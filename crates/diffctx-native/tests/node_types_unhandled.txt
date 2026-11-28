@@ -140,6 +140,10 @@ c_sharp declaration_list
 c_sharp declaration_pattern
 c_sharp default_expression
 c_sharp delegate_declaration
+c_sharp directive_kind
+c_sharp directive_name
+c_sharp directive_separator
+c_sharp directive_value
 c_sharp discard
 c_sharp do_statement
 c_sharp element_access_expression
@@ -148,6 +152,7 @@ c_sharp empty_statement
 c_sharp event_declaration
 c_sharp event_field_declaration
 c_sharp expression_element
+c_sharp extension_body
 c_sharp extern_alias_directive
 c_sharp field_declaration
 c_sharp file_scoped_namespace_declaration
@@ -161,6 +166,7 @@ c_sharp global_statement
 c_sharp goto_statement
 c_sharp group_clause
 c_sharp if_statement
+c_sharp ignored_directive
 c_sharp implicit_array_creation_expression
 c_sharp implicit_object_creation_expression
 c_sharp implicit_parameter
@@ -226,6 +232,7 @@ c_sharp qualified_name
 c_sharp query_expression
 c_sharp range_expression
 c_sharp real_literal
+c_sharp receiver_parameter
 c_sharp recursive_pattern
 c_sharp ref_expression
 c_sharp ref_type
@@ -237,6 +244,7 @@ c_sharp scoped_type
 c_sharp select_clause
 c_sharp shebang_directive
 c_sharp sizeof_expression
+c_sharp slice_pattern
 c_sharp spread_element
 c_sharp stackalloc_expression
 c_sharp subpattern
@@ -742,6 +750,7 @@ erlang deprecated_fas
 erlang deprecated_wildcard
 erlang deprecation_desc
 erlang dotdotdot
+erlang dyn_pattern_marker
 erlang export_attribute
 erlang export_record_attribute
 erlang export_type_attribute

@@ -50,7 +50,7 @@ repos:
   # PYPROJECT.TOML FORMATTING
   # ============================================================================
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: "v2.30.6"
+    rev: "v2.31.2"
     hooks:
       - id: pyproject-fmt
         name: pyproject-fmt (normalize pyproject.toml)
@@ -158,7 +158,7 @@ repos:
         exclude: ^datasets/dcbench/v1/instances/
 
   - repo: https://github.com/semgrep/pre-commit
-    rev: v1.185.0
+    rev: v1.186.0
     hooks:
       - id: semgrep
         name: semgrep (AST-based security & policy)
@@ -339,7 +339,7 @@ repos:
   # COMMIT MESSAGE QUALITY
   # ============================================================================
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.19.4
+    rev: v4.20.0
     hooks:
       - id: commitizen
         stages: [commit-msg]
