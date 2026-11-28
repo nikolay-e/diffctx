@@ -839,7 +839,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
       - name: Wait for PyPI propagation and install
         shell: bash
@@ -1078,7 +1078,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
       - name: Install from the cp314t wheel, never the sdist
         shell: bash
@@ -1178,7 +1178,7 @@ jobs:
 
       - name: Set up uv
         if: github.event.inputs.publish_to_pypi == 'true'
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
       # The plugin directory reads a uv.lock beside .mcp.json as the uvx
       # launcher's whole dependency tree, and a lock can hash only what PyPI
@@ -1815,7 +1815,7 @@ jobs:
 
       - name: Set up uv
         if: matrix.channel == 'plugin'
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
       - name: Set up Node
         if: matrix.channel == 'npm'
