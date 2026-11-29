@@ -1205,6 +1205,15 @@ class TestPathsScopeAMonorepo:
         assert "svc_a" not in text
 
     @pytest.mark.asyncio
+    async def test_a_path_copied_from_the_answer_scopes_like_the_scope_relative_one(self, server, monorepo):
+        # The answer names files from the repository root; a path copied from it
+        # back into `paths` under a subdirectory repo_path must still scope (fj#303).
+        scoped = await self._ask(server, monorepo.path / "svc_a", paths=["calc.py"])
+        copied = await self._ask(server, monorepo.path / "svc_a", paths=["svc_a/calc.py"])
+        assert "svc_a/calc.py" in scoped
+        assert copied == scoped
+
+    @pytest.mark.asyncio
     async def test_a_file_scope_analyses_that_file_alone_as_the_cli_does(self, server, monorepo):
         text = await self._ask(server, monorepo.path, paths=["svc_a/calc.py"])
         assert "1 changed file(s)" in text
@@ -1240,7 +1249,7 @@ class TestPathsScopeAMonorepo:
         [
             ("../elsewhere", "Path is outside the repository: ../elsewhere"),
             ("escape", "Path is outside the repository: escape"),
-            ("svc_c", "No such path: svc_c"),
+            ("svc_c", "No such path: svc_c (read against repo_path, then the repository root)"),
             ("  ", "an empty path names nothing"),
         ],
     )

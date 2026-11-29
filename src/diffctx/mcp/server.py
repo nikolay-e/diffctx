@@ -27,7 +27,7 @@ from diffctx._native import Delivery, GitError, deliver
 from diffctx.clipboard import ClipboardError, copy_to_clipboard
 
 from .fetch import fetch_result
-from .security import validate_repo_path, validate_scope, validate_scope_paths
+from .security import validate_repo_path, validate_scope_paths
 
 logger = logging.getLogger(__name__)
 
@@ -374,7 +374,9 @@ async def diffctx_context(
     include_overflow: bool = False,
 ) -> str:
     validated_path = validate_repo_path(repo_path)
-    scope = validate_scope(repo_path)
+    # A subdirectory is the scope, as for the CLI run there: widening it to the root
+    # analysed a whole monorepo range for a request about one project (#457).
+    scope = Path(repo_path).resolve()
     _validate_max_tokens(max_tokens)
     _validate_budget_tokens(budget_tokens)
     note = _budget_note(budget_tokens, max_tokens)
