@@ -352,7 +352,8 @@ class TestAgentPlugin:
                     assert shell in entry["matcher"].split("|"), (host, event)
                     assert all(h["timeout"] > _diffctx_hook_deadline() * (1000 if host == "gemini" else 1) for h in group)
                 handlers.extend(group)
-        assert handlers and all(h["command"] == command for h in handlers), host
+        assert handlers, host
+        assert all(h["command"] == command for h in handlers), host
         if host == "codex":
             assert _load("plugins/diffctx/plugin.json")["extensions"]["com.openai"]["hooks"] == f"./{rel}"
 
@@ -375,7 +376,7 @@ class TestAgentPlugin:
         text = rule.read_text(encoding="utf-8")
         assert text.startswith("---\ntrigger: always_on\n")
         assert "`diffctx_context`" in text
-        assert "/Users/" not in text and "/home/" not in text
+        assert not re.search("/Users/|/home/", text)
 
     @pytest.mark.parametrize("skill_name", ["diffctx", "diffctx-impact", "diffctx-commit"])
     def test_skills_match_folder_name_pin_release_and_reference_exported_tools(self, skill_name):
@@ -385,9 +386,9 @@ class TestAgentPlugin:
         assert front, skill_name
         name_match = re.search(r"^name:\s*(\S+)\s*$", front.group(1), re.MULTILINE)
         desc_match = re.search(r"^description:\s*(.+)$", front.group(1), re.MULTILINE)
-        assert name_match and name_match.group(1) == skill_name
-        assert desc_match and len(desc_match.group(1)) <= 1024
-        assert "/Users/" not in text and "/home/" not in text
+        assert name_match.group(1) == skill_name
+        assert len(desc_match.group(1)) <= 1024
+        assert not re.search("/Users/|/home/", text)
 
         specs = re.findall(r"uvx (diffctx\S*)", text)
         assert specs, skill_name
