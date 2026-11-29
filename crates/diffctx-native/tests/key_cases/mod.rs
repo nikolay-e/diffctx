@@ -87,9 +87,9 @@ pub(crate) fn load_cases(dirs: &[PathBuf]) -> Vec<Case> {
     out
 }
 
-/// The in-memory form of the case the way the git runner and
-/// `examples/diffctx-test.rs` lay it out: distractors and garbage in both
-/// trees, renames moved, deletions dropped from the final tree.
+/// The in-memory form of the case the way the git runner lays it out:
+/// distractors and garbage in both trees, renames moved, deletions dropped
+/// from the final tree.
 fn build_case(name: String, test: TestCase) -> Case {
     let mut initial: FxHashMap<String, String> = test
         .repo
