@@ -404,15 +404,26 @@ fn shed_weakest_caller(output: &mut ImpactOutput) -> bool {
     // still has a tail to shed would make the selection look arbitrary, one
     // function listed with all its callers and another with none (#386). The
     // strongest caller of a symbol is the fact, so the symbol goes whole once
-    // that is all it has left, never one caller at a time.
+    // that is all it has left, never one caller at a time, and never the last
+    // listed: an answer that names none tells a lookup nothing (gh#1040). A run
+    // that stopped sheds it too, at once (fj#157).
+    use diffctx_snapshot::resource::LimitReason::{Cancelled, Deadline};
+    let stopped = output
+        .limits
+        .iter()
+        .any(|l| matches!(l, Deadline | Cancelled));
+    let mut listed = output
+        .changed
+        .iter()
+        .filter(|c| !is_omitted(c) && !is_unfinished(c));
     match last_dealt(&output.changed, |c, _| {
         c.callers.len() == 1 && c.unresolved.is_none()
     }) {
-        Some((i, _)) => {
+        Some((i, _)) if stopped || listed.nth(1).is_some() => {
             shed_definition(output, i);
             true
         }
-        None => false,
+        _ => false,
     }
 }
 
