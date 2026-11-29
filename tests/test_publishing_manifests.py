@@ -445,6 +445,20 @@ class TestDistributionPins:
             (tmp_path / name).write_bytes(b"x")
         assert set(render.collect_checksums(tmp_path, "1.0.0")) == assets
 
+    def test_every_workflow_rust_pin_is_the_toolchain_file(self):
+        """A pin that missed a bump (maturin-action's rust-toolchain stayed at
+        1.92.0 under a 1.100.0 toolchain file) adds the cross target to a
+        toolchain the build never uses: the Intel-Mac wheel failed with
+        "can't find crate for core" only at release time."""
+        channel = tomllib.loads((PROJECT_ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
+        pins = {
+            (wf.name, v)
+            for wf in (PROJECT_ROOT / ".github/workflows").glob("*.yml")
+            for v in re.findall(r"(?m)^\s*(?:rust-)?toolchain:\s*['\"]?(\d+\.\d+(?:\.\d+)?)", wf.read_text(encoding="utf-8"))
+        }
+        assert pins
+        assert {pin for pin in pins if pin[1] != channel} == set()
+
     def test_cd_republishes_the_registry_with_oidc(self):
         """The registry version must track releases; the job doing that needs
         the OIDC grant or it fails only at release time."""

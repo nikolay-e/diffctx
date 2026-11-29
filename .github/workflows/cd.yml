@@ -490,7 +490,7 @@ jobs:
           args: >-
             --release --locked --out dist -i python3.14t
             -i ${{ matrix.manylinux != 'off' && 'python3.12' || 'python' }}
-          rust-toolchain: '1.92.0'
+          rust-toolchain: '1.100.0'
           docker-options: -e DIFFCTX_BUILD_SHA
 
       - name: List built wheel
