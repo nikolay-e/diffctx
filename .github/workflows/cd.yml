@@ -422,7 +422,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             maturin_target: aarch64
             manylinux: '2_28'
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64-apple-darwin
             maturin_target: aarch64
             manylinux: 'off'
@@ -432,7 +432,7 @@ jobs:
           # by the same kind of process an Intel-Mac user has — the arm64
           # interpreter cannot import it, and until this leg the Intel wheel
           # shipped without ever being imported anywhere.
-          - runner: macos-14
+          - runner: macos-15
             target: x86_64-apple-darwin
             maturin_target: x86_64
             manylinux: 'off'
@@ -645,10 +645,10 @@ jobs:
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
             archive: tar.gz
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64-apple-darwin
             archive: tar.gz
-          - runner: macos-14
+          - runner: macos-15
             target: x86_64-apple-darwin
             archive: tar.gz
           - runner: windows-latest
