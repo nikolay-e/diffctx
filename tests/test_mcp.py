@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import signal
 import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +33,12 @@ def mcp_repo(tmp_path):
     )
     repo.commit("add subtract function")
     return repo
+
+
+_INITIALIZE = (
+    b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",'
+    b'"capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'
+)
 
 
 @pytest.fixture
@@ -91,6 +101,33 @@ class TestMcpMainEntrypoint:
         assert exc_info.value.code == 2
         captured = capsys.readouterr()
         assert "unrecognized arguments" in captured.err
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Popen.send_signal(SIGINT) is POSIX-only")
+    def test_an_idle_server_exits_on_sigint(self):
+        """gh#932: the stdio reader blocks a worker thread on stdin, which a
+        cancelled loop waited for, so an idle server outlived SIGINT until the
+        client fell back to SIGTERM or SIGKILL. Stdin stays open here, as a
+        client's does; closing it would end the server by EOF instead."""
+        import diffctx
+
+        env = {**os.environ, "PYTHONPATH": str(Path(diffctx.__file__).parents[1])}
+        server = subprocess.Popen(
+            [sys.executable, "-m", "diffctx.mcp"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        try:
+            assert server.stdin is not None and server.stdout is not None
+            server.stdin.write(_INITIALIZE + b"\n")
+            server.stdin.flush()
+            assert b'"result"' in server.stdout.readline()
+            server.send_signal(signal.SIGINT)
+            # A hang guard, not a timing claim: the defect never exits at all.
+            assert server.wait(timeout=120) == 0
+        finally:
+            server.kill()
 
 
 class TestMcpSubcommand:

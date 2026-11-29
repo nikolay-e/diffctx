@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import shlex
+import signal
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable
@@ -17,7 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from diffctx._diffctx import BUILD_LABEL, CancelToken, count_tokens
-from diffctx._diffctx import DEFAULT_TIMEOUT as _ENGINE_DEFAULT_TIMEOUT
+from diffctx._diffctx import DEFAULT_TIMEOUT as _DEFAULT_TIMEOUT_SECONDS
 
 # Every module a tool call needs is imported here, at startup, never inside the
 # call: a running server whose package is replaced on disk (`uv tool install
@@ -74,8 +75,7 @@ _DEFAULT_MAX_TOKENS = 25_000
 # The engine caps each git subprocess at this value, but the CPU-bound phases
 # (parse, fragment, score) have no cap of their own — without a wall-clock
 # deadline here a single tool call can wedge the server for as long as a
-# pathological repository takes.
-_DEFAULT_TIMEOUT_SECONDS: int = _ENGINE_DEFAULT_TIMEOUT
+# pathological repository takes. _DEFAULT_TIMEOUT_SECONDS is that value.
 # The engine stops at its own deadline and then folds and renders the partial
 # answer it holds. A guard that fires at that same instant cancels the call
 # first and throws the answer away, so the guard around the engine waits this
@@ -167,6 +167,17 @@ def _git_failure(diff_ref: str, e: GitError) -> ValueError:
 # notice charged with it), so a budget above it is fitted to it, never refused.
 # `_capped_by_max_tokens` only catches what the engine cannot promise: the least
 # an answer can say, or a patch bundled whole, outgrowing the ceiling by itself.
+# Per mode: what a clipboard reply says, and how to shrink an answer over max_tokens.
+_MODE_REPLY = {
+    "impact": ("Copied impact summary to clipboard", "narrow diff_range"),
+    "locate": ("Copied locate JSON ({listed} items) to clipboard", "lower budget_tokens or narrow diff_range"),
+    "pack": (
+        "Copied diff context ({listed} fragments) to clipboard",
+        "lower budget_tokens, narrow diff_ref, or use clipboard=true",
+    ),
+}
+
+
 async def _reply(
     scope: Path,
     mode: str,
@@ -176,8 +187,6 @@ async def _reply(
     budget_tokens: int | None,
     max_tokens: int,
     clipboard: bool,
-    copied: Callable[[Delivery], str],
-    hint: str,
     note: str = "",
     symbol: str | None = None,
     unfold: bool = False,
@@ -214,11 +223,12 @@ async def _reply(
         except GitError as e:
             raise _git_failure(diff_range, e) from e
 
+    copied, hint = _MODE_REPLY[mode]
     delivery = await delivered(note)
     if clipboard:
         degraded_notice = await _copy_or_degrade(delivery.text.removeprefix(note))
         if degraded_notice is None:
-            return copied(delivery)
+            return copied.format(listed=delivery.listed)
         # Charged with the answer, so the reply keeps within the ceiling.
         delivery = await delivered(note + degraded_notice)
     return _capped_by_max_tokens(delivery.text, max_tokens, hint)
@@ -382,8 +392,6 @@ async def diffctx_context(
             budget_tokens=budget_tokens,
             max_tokens=max_tokens,
             clipboard=clipboard,
-            copied=_copied_impact,
-            hint="narrow diff_range",
             note=note,
             symbol=symbol,
             unfold=unfold,
@@ -405,12 +413,6 @@ async def diffctx_context(
         raise ValueError(f'mode="{mode}" emits no source; include_raw_diff applies to mode="pack" only')
     if include_overflow and mode != "locate":
         raise ValueError(f'include_overflow applies to mode="locate" only, got mode="{mode}"')
-    shape = {
-        "impact": (_copied_impact, "narrow diff_range"),
-        "locate": (_copied_locate, "lower budget_tokens or narrow diff_range"),
-        "pack": (_copied_pack, "lower budget_tokens, narrow diff_ref, or use clipboard=true"),
-    }
-    copied, hint = shape[mode]
     return await _reply(
         scope,
         mode,
@@ -419,26 +421,12 @@ async def diffctx_context(
         budget_tokens=budget_tokens,
         max_tokens=max_tokens,
         clipboard=clipboard,
-        copied=copied,
-        hint=hint,
         # Locate's reply is a JSON document: a note before it would break it.
         note="" if mode == "locate" else note,
         unfold=unfold,
         include_raw_diff=include_raw_diff,
         include_overflow=include_overflow,
     )
-
-
-def _copied_impact(_: Delivery) -> str:
-    return "Copied impact summary to clipboard"
-
-
-def _copied_locate(delivery: Delivery) -> str:
-    return f"Copied locate JSON ({delivery.listed} items) to clipboard"
-
-
-def _copied_pack(delivery: Delivery) -> str:
-    return f"Copied diff context ({delivery.listed} fragments) to clipboard"
 
 
 async def _fetch_response(validated_path: Path, diff_ref: str, fragment_ids: list[str], clipboard: bool, max_tokens: int) -> str:
@@ -487,4 +475,9 @@ def run_server() -> None:
         logging.getLogger(__name__).warning(
             "DIFFCTX_ALLOWED_PATHS is not set: every repository this process can read is reachable through the tools"
         )
+    # The stdio transport reads stdin on a worker thread, and a loop cancelled by
+    # KeyboardInterrupt waits for it until the client closes stdin, so an idle
+    # server outlived SIGINT (gh#932). Interrupt ends the process instead: a
+    # call in flight is abandoned, as cancellation would abandon it.
+    signal.signal(signal.SIGINT, lambda _signum, _frame: os._exit(0))
     mcp.run(transport="stdio")
