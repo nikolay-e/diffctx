@@ -602,9 +602,11 @@ pub fn untested_unlisted(out: &mut String, a: &Answer) {
     );
 }
 
-/// Word matches, listed as text and never counted as callers.
-fn textual_rows(doc: &ImpactV2) -> Vec<String> {
-    let mut rows = Vec::new();
+/// Word matches, listed as text and never counted as callers, and the files of a
+/// group listed with no line: never searched, so whether they spell the name is
+/// not known (gh#1017).
+fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
+    let (mut rows, mut unread) = (Vec::new(), Vec::new());
     for d in &doc.definitions {
         let named = d.symbol.as_deref().map_or(d.path.as_str(), base_symbol);
         for r in d.rows.iter().filter(|r| r.standing == Standing::Name) {
@@ -612,15 +614,16 @@ fn textual_rows(doc: &ImpactV2) -> Vec<String> {
             rows.push(format!("{}{at} names {named}", r.path));
         }
         for f in &d.missed_in {
-            let at = f.lines.first().map_or(String::new(), |l| format!(":{l}"));
-            rows.push(format!(
-                "{}{at} names {named} ({})",
-                f.path,
-                diffctx_facts::parsers::unanalysed_text(f.reason)
-            ));
+            let why = diffctx_facts::parsers::unanalysed_text(f.reason);
+            match f.lines.first() {
+                Some(l) => rows.push(format!("{}:{l} names {named} ({why})", f.path)),
+                None => unread.push(format!("{} ({why})", f.path)),
+            }
         }
     }
-    rows
+    unread.sort_unstable();
+    unread.dedup();
+    (rows, unread)
 }
 
 /// What is left to say after the entries: the files, the lists and the notes.
@@ -654,13 +657,16 @@ pub fn tail(out: &mut String, a: &Answer) {
             )
         },
     );
+    let (textual, unread) = textual_rows(doc);
     list(
         out,
         &format!("Named in code outside the diff ({TEXTUAL_MATCH}):"),
-        &textual_rows(doc),
+        &textual,
         MAX_TEXTUAL_SHOWN,
         a.tally.shed_textual,
     );
+    let heading = "Not read, so a use of a changed definition there is not seen:";
+    list(out, heading, &unread, MAX_TEXTUAL_SHOWN, 0);
     listed(
         out,
         "Named by path outside the diff (a command line, a config, another runtime):",

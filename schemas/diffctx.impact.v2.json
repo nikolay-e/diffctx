@@ -590,25 +590,6 @@
           ]
         },
         {
-          "description": "`files` generate objects whose names are not written in any file.",
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "rendered_elsewhere"
-            },
-            "files": {
-              "type": "integer",
-              "format": "uint",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "kind",
-            "files"
-          ]
-        },
-        {
           "description": "`pointers` name a source outside the repository, which was not followed.",
           "type": "object",
           "properties": {

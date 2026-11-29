@@ -75,7 +75,3 @@ def copy_to_clipboard(text: str) -> None:
         raise ClipboardError(stderr_msg or f"Command failed with code {e.returncode}") from e
     except OSError as e:
         raise ClipboardError(f"Failed to execute clipboard command: {e}") from e
-
-
-def clipboard_available() -> bool:
-    return detect_clipboard_command() is not None

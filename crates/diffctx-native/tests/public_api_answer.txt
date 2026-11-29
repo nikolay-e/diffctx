@@ -161,7 +161,6 @@ answer::v2::Gap::NotTraced variant NotTraced
 answer::v2::Gap::OutsideScope variant OutsideScope { files: usize, }
 answer::v2::Gap::Overridable variant Overridable { via: String, }
 answer::v2::Gap::PassedAsValue variant PassedAsValue { #[serde(default, skip_serializing_if = "Vec::is_empty")] to: Vec<String>, }
-answer::v2::Gap::RenderedElsewhere variant RenderedElsewhere { files: usize, }
 answer::v2::Gap::SourceFlag variant SourceFlag { files: usize, }
 answer::v2::Gap::Stopped variant Stopped { reasons: Vec<LimitReason>, }
 answer::v2::Gap::Templated variant Templated { files: usize, }
@@ -398,7 +397,6 @@ decide::gap::Gap::NameUnsearched variant NameUnsearched
 decide::gap::Gap::NotTraced variant NotTraced
 decide::gap::Gap::OutsideScope variant OutsideScope { files: usize }
 decide::gap::Gap::PassedAsValue variant PassedAsValue { to: Vec<String> }
-decide::gap::Gap::RenderedElsewhere variant RenderedElsewhere { files: usize }
 decide::gap::Gap::SourceFlag variant SourceFlag { files: usize }
 decide::gap::Gap::Stopped variant Stopped { reasons: Vec<LimitReason> }
 decide::gap::Gap::Templated variant Templated { files: usize }

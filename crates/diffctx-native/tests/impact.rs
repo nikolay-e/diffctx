@@ -1548,6 +1548,41 @@ fn a_changed_file_over_the_size_cap_is_named_never_empty() {
     assert!(md.contains("over the size cap"), "{md}");
 }
 
+/// gh#1017: a file of the changed definition's group over the size cap was
+/// listed as naming it ("BigBaseTest.java names compute") though its text
+/// never spells the name. Never searched, it is named as not read, never as a
+/// textual match nor counted as one.
+#[test]
+fn an_unread_file_is_never_said_to_name_the_definition() {
+    let svc = |k: u32| {
+        format!(
+            "package demo;\npublic class Svc {{\n    public int compute(int x) {{ return x + {k}; }}\n}}\n"
+        )
+    };
+    let mut big = String::from("package demo;\npublic class BigBaseTest {\n");
+    for i in 0..200_000 {
+        big.push_str(&format!("    void helper{i}() {{ int a{i} = {i}; }}\n"));
+    }
+    big.push_str("}\n");
+    assert!(big.len() > 5_100_000 && !big.contains("compute"));
+    let test = "package demo;\npublic class SvcTest {\n    void t() { new Svc().compute(1); }\n}\n";
+    let tmp = repo(
+        &[
+            ("src/main/java/demo/Svc.java", &svc(1)),
+            ("src/test/java/demo/SvcTest.java", test),
+            ("src/test/java/demo/BigBaseTest.java", &big),
+        ],
+        &[("src/main/java/demo/Svc.java", &svc(2))],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(!md.contains("names compute"), "{md}");
+    assert!(!md.contains("named only textually"), "{md}");
+    assert!(
+        md.contains("  - src/test/java/demo/BigBaseTest.java (over the size cap)"),
+        "{md}"
+    );
+}
+
 fn over_the_size_cap(code: &str) -> String {
     let mut text = code.to_string();
     let filler = "# padding line that keeps the file over the changed-file size cap\n";

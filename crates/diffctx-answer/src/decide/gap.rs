@@ -72,10 +72,6 @@ pub enum Gap {
     /// `files` of a chart or release whose values or context are not determined:
     /// a key that no release is known to read is not an unread key.
     ContextUnbound { files: usize },
-    /// The object is generated (a Kustomize generator, `count` or `for_each`,
-    /// a rendered chart): its name is not written in any file.
-    #[allow(dead_code, reason = "the config cells of wave 7 build it")]
-    RenderedElsewhere { files: usize },
     /// `pointers` name a source outside the repository (a remote repository,
     /// a registry module, an image): what they reach is not held.
     ExternalSource { pointers: usize },
@@ -159,10 +155,6 @@ impl std::fmt::Display for Gap {
             Self::ContextUnbound { files } => write!(
                 f,
                 "{files} file(s) of a chart or release whose context is not determined"
-            ),
-            Self::RenderedElsewhere { files } => write!(
-                f,
-                "{files} file(s) generate objects whose names are not written in any file"
             ),
             Self::ExternalSource { pointers } => write!(
                 f,

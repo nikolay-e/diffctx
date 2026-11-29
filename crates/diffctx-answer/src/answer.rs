@@ -281,7 +281,9 @@ impl Tally {
             untested_callers: rows().filter(|r| r.without_link()).count() + shed(|s| s.untested),
             folded_callers,
             textual: rows().filter(|r| r.standing == Standing::Name).count()
-                + defs.iter().map(|d| d.missed_in.len()).sum::<usize>()
+                + (defs.iter().flat_map(|d| &d.missed_in))
+                    .filter(|f| !f.lines.is_empty())
+                    .count()
                 + shed(|s| s.name),
             shed_textual: shed(|s| s.name),
             undetermined: defs

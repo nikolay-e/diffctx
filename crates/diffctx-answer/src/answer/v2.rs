@@ -207,10 +207,6 @@ pub enum Gap {
     ContextUnbound {
         files: usize,
     },
-    /// `files` generate objects whose names are not written in any file.
-    RenderedElsewhere {
-        files: usize,
-    },
     /// `pointers` name a source outside the repository, which was not followed.
     ExternalSource {
         pointers: usize,
@@ -320,7 +316,6 @@ impl Gap {
             Self::Untracked { .. } => 14,
             Self::Templated { .. } => 15,
             Self::ContextUnbound { .. } => 16,
-            Self::RenderedElsewhere { .. } => 17,
             Self::ExternalSource { .. } => 18,
             Self::SourceFlag { .. } => 19,
             Self::UnreadDirectories { .. } => 21,
@@ -366,9 +361,6 @@ impl Gap {
             decide::gap::Gap::ImplicitlyConstructed => Self::ImplicitlyConstructed,
             decide::gap::Gap::Templated { files } => Self::Templated { files: *files },
             decide::gap::Gap::ContextUnbound { files } => Self::ContextUnbound { files: *files },
-            decide::gap::Gap::RenderedElsewhere { files } => {
-                Self::RenderedElsewhere { files: *files }
-            }
             decide::gap::Gap::ExternalSource { pointers } => Self::ExternalSource {
                 pointers: *pointers,
             },
@@ -413,7 +405,6 @@ impl Gap {
             Self::ImplicitlyConstructed => Cell::ImplicitlyConstructed,
             Self::Templated { files } => Cell::Templated { files: *files },
             Self::ContextUnbound { files } => Cell::ContextUnbound { files: *files },
-            Self::RenderedElsewhere { files } => Cell::RenderedElsewhere { files: *files },
             Self::ExternalSource { pointers } => Cell::ExternalSource {
                 pointers: *pointers,
             },
