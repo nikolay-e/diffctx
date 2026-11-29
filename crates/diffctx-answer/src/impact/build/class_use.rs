@@ -26,7 +26,7 @@ impl ClassUse {
         &self,
         stopped: Option<decide::gap::Gap>,
     ) -> decide::coverage::Coverages {
-        decide::coverage::Coverages::local(stopped.into_iter().collect())
+        decide::coverage::Coverages::of_run(stopped.into_iter().collect())
             .with_reads(self.open.then_some(decide::gap::Gap::NotTraced))
     }
 }
