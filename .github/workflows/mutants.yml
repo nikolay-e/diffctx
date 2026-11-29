@@ -35,7 +35,7 @@ name: mutants
         type: boolean
         default: true
       per_job:
-        description: 'Survivors per heavy job, empty for 27 (raised until they fit 40 jobs, run 20 at a time)'
+        description: 'Survivors per heavy job, empty for 24 (raised until they fit 40 jobs, run 20 at a time)'
         default: ''
       reuse:
         description: 'Run id whose fast and heavy verdicts count as done (skips the fast stage); empty starts fresh'
@@ -73,15 +73,18 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
       heavy: ${{ steps.m.outputs.heavy }}
       per_job: ${{ steps.m.outputs.per_job }}
+      reuse: ${{ steps.m.outputs.reuse }}
     steps:
       - id: m
         env:
           SHARDS: ${{ inputs.shards }}
           PICK: ${{ inputs.pick }}
           PER_JOB: ${{ inputs.per_job }}
+          REUSE: ${{ inputs.reuse }}
           HEAVY: ${{ github.event_name == 'push' || inputs.heavy }}
           # A push takes the inputs from trailers of its head commit: `Mutants-pick: occurrence:11,answer:3`,
-          # `Mutants-shards: 100`, `Mutants-per-job: 3`.
+          # `Mutants-shards: 100`, `Mutants-per-job: 3`, `Mutants-reuse: <run id>` (a branch push cannot
+          # dispatch, so finishing the survivors an earlier run left unjudged needs the trailer).
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
@@ -103,7 +106,10 @@ jobs:
           assert jobs, "nothing picked"
           print("matrix=" + json.dumps({"include": jobs}))
           print("heavy=" + os.environ["HEAVY"])
-          print("per_job=" + setting("PER_JOB", "Mutants-per-job", "27"))
+          # 27 a job at eleven minutes each left 297 of the step's 335: two mutants at the 25 minute
+          # timeout cut the job and left a survivor unjudged (run 46283937405). 24 leaves 70.
+          print("per_job=" + setting("PER_JOB", "Mutants-per-job", "24"))
+          print("reuse=" + setting("REUSE", "Mutants-reuse", ""))
           PY
 
   # The case suites on the unmutated tree, once: a mutant is "caught" by a red suite, so a tree whose own
@@ -149,7 +155,7 @@ jobs:
 
   fast:
     needs: plan
-    if: inputs.reuse == ''
+    if: needs.plan.outputs.reuse == ''
     name: fast ${{ matrix.pkg }} ${{ matrix.shard }}/${{ matrix.of }}
     runs-on: ubuntu-latest
     # The fast jobs of 2026-11-25 hit a 150 minute cap with 100 mutants unrun: the step is cut at four and
@@ -243,16 +249,16 @@ jobs:
         with:
           pattern: fast-*
           path: fast
-          run-id: ${{ inputs.reuse || github.run_id }}
+          run-id: ${{ needs.plan.outputs.reuse || github.run_id }}
           github-token: ${{ github.token }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        if: inputs.reuse != ''
+        if: needs.plan.outputs.reuse != ''
         continue-on-error: true
         with:
           pattern: heavy-*
           path: earlier
-          run-id: ${{ inputs.reuse }}
+          run-id: ${{ needs.plan.outputs.reuse }}
           github-token: ${{ github.token }}
 
       - id: s
@@ -376,12 +382,12 @@ jobs:
           path: heavy
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        if: inputs.reuse != ''
+        if: needs.plan.outputs.reuse != ''
         continue-on-error: true
         with:
           pattern: heavy-*
           path: earlier
-          run-id: ${{ inputs.reuse }}
+          run-id: ${{ needs.plan.outputs.reuse }}
           github-token: ${{ github.token }}
 
       - name: Survivors without a heavy verdict
