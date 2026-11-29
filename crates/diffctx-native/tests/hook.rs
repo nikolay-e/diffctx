@@ -3231,6 +3231,35 @@ fn a_git_grep_over_a_revision_is_answered() {
     assert!(!log.contains("not-git"), "{log}");
 }
 
+/// A path a search names that is not there (a misspelled file) or that git
+/// leaves out (`:!dir`) is no directory to ask git about: read as one, the
+/// lookup went unanswered as `error:git`.
+#[test]
+fn a_search_naming_a_missing_or_excluded_path_is_answered() {
+    let tmp = repo_with_pending_change();
+    let repo = tmp.path();
+    commit_all(repo, "vat");
+    for query in [
+        "grep -rn 'total(' shop/no_such.py shop/",
+        "git grep -n 'total(' -- ':!tests'",
+    ] {
+        let cache = TempDir::new().unwrap();
+        let h = hook_with(
+            repo,
+            cache.path(),
+            "posttooluse",
+            &[],
+            &search_payload(repo, "Bash", query),
+        );
+        let log = hook_log(cache.path());
+        assert!(!log.contains("error:git"), "{query}: {log}");
+        assert!(
+            context_of(&h).contains("shop/checkout.py::charge"),
+            "{query}: {log}"
+        );
+    }
+}
+
 /// #402: a qualified chain in a search pattern searches for its last name;
 /// `total.rate` is no search for the edited `total`, while an alternation
 /// branch that names it still is.
