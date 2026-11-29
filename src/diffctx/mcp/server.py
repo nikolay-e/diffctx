@@ -16,7 +16,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from diffctx._diffctx import BUILD_LABEL, CancelToken
+from diffctx._diffctx import BUILD_LABEL, CancelToken, count_tokens
 from diffctx._diffctx import DEFAULT_TIMEOUT as _ENGINE_DEFAULT_TIMEOUT
 
 # Every module a tool call needs is imported here, at startup, never inside the
@@ -24,7 +24,6 @@ from diffctx._diffctx import DEFAULT_TIMEOUT as _ENGINE_DEFAULT_TIMEOUT
 # --force`) otherwise dies on its first lazy import (#291).
 from diffctx._native import Delivery, GitError, deliver
 from diffctx.clipboard import ClipboardError, copy_to_clipboard
-from diffctx.tokens import count_tokens
 
 from .fetch import fetch_result
 from .security import validate_repo_path, validate_scope, validate_scope_paths
@@ -138,7 +137,7 @@ def _over_token_budget_notice(tool: str, token_count: int, max_tokens: int, hint
 
 
 def _capped_by_max_tokens(content: str, max_tokens: int, hint: str) -> str:
-    token_count = count_tokens(content).count
+    token_count = count_tokens(content)
     if token_count > max_tokens:
         return _over_token_budget_notice("diffctx_context", token_count, max_tokens, hint)
     return content
