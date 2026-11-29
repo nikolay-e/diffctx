@@ -31,9 +31,8 @@ items are removed rather than logged — history lives in git.
   `_DEFAULT_ALPHA`, the scoring-mode list and the pipeline timeout were on
   this list and are no longer duplicated — all four are read from the
   extension, which both layers already sit on.)
-- `compute_scored_state` / `select_with_params` /
-  `clipboard_available`: product-dead but load-bearing for the eval
-  harness and test skip-guards.
+- `compute_scored_state` / `select_with_params`: product-dead but
+  load-bearing for the eval harness.
 - `eval/` research scaffolding: reachable via `python -m eval` and CI,
   required to reproduce the frozen paper-v2 results.
 
