@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,7 +41,11 @@ def _configure_windows_utf8() -> None:
         pass
 
 
-def _ensure_git_repo(root_dir: Path, prog: str) -> None:
+def _ensure_git_repo(root_dir: Path, prog: str, flag: str) -> None:
+    def refuse(why: str) -> NoReturn:
+        print(f"{prog}: {flag} {why}", file=sys.stderr)
+        sys.exit(_EXIT_ENVIRONMENT)
+
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--is-bare-repository"],
@@ -54,29 +58,14 @@ def _ensure_git_repo(root_dir: Path, prog: str) -> None:
             check=False,
         )
     except OSError as exc:
-        print(
-            f"{prog}: --diff requires git to be installed and on PATH ({exc}); install git or run without --diff.",
-            file=sys.stderr,
-        )
-        sys.exit(_EXIT_ENVIRONMENT)
+        refuse(f"requires git to be installed and on PATH ({exc}); install git or run without {flag}.")
     if result.returncode != 0:
         fatal = next((line for line in result.stderr.splitlines() if line.startswith("fatal:")), "")
         if fatal and "not a git repository" not in fatal:
-            print(f"{prog}: --diff cannot run git in {root_dir}: {fatal}", file=sys.stderr)
-            sys.exit(_EXIT_ENVIRONMENT)
-        print(
-            f"{prog}: --diff requires a git repository (cwd: {root_dir}); "
-            "run inside a working tree or pass --diff <range> with a valid git context.",
-            file=sys.stderr,
-        )
-        sys.exit(_EXIT_ENVIRONMENT)
+            refuse(f"cannot run git in {root_dir}: {fatal}")
+        refuse(f"requires a git repository (cwd: {root_dir}); run it inside a git working tree.")
     if result.stdout.strip() == "true":
-        print(
-            f"{prog}: --diff requires a working tree (bare repository: {root_dir}); "
-            "clone it with a working tree or run without --diff.",
-            file=sys.stderr,
-        )
-        sys.exit(_EXIT_ENVIRONMENT)
+        refuse(f"requires a working tree (bare repository: {root_dir}); clone it with a working tree or run without {flag}.")
 
     head_result = subprocess.run(
         ["git", "rev-parse", "--verify", "-q", "HEAD"],
@@ -87,12 +76,10 @@ def _ensure_git_repo(root_dir: Path, prog: str) -> None:
         check=False,
     )
     if head_result.returncode != 0:
-        print(
-            f"{prog}: --diff requires at least one commit (no HEAD in this repository yet); "
-            "commit first, or run without --diff to map the working tree.",
-            file=sys.stderr,
+        refuse(
+            "requires at least one commit (no HEAD in this repository yet); "
+            f"commit first, or run without {flag} to map the working tree."
         )
-        sys.exit(_EXIT_ENVIRONMENT)
 
 
 def _log_latency(latency: dict[str, Any] | None) -> None:
@@ -436,7 +423,7 @@ def _deliver_diff_mode(args: ParsedArgs, prog: str) -> Delivery:
     in `diffctx::delivery`."""
     from ._native import deliver
 
-    _ensure_git_repo(args.root_dir, prog)
+    _ensure_git_repo(args.root_dir, prog, "--symbol" if args.symbol else "--diff")
     try:
         return _call_with_wall_clock_deadline(
             lambda: deliver(

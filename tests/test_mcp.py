@@ -118,6 +118,55 @@ class TestMcpSubcommand:
         assert ran, "non-mcp invocation must still reach the tree/diff pipeline"
 
 
+_MCP_SPELLING_ARGV = {
+    "--diff-ref": [".", "{}", "HEAD~1..HEAD"],
+    "--budget-tokens": [".", "--diff", "{}", "4000"],
+    "--include-raw-diff": [".", "--diff", "{}"],
+    "--include-overflow": [".", "--diff", "--mode", "locate", "{}"],
+    "--clipboard": [".", "--diff", "{}"],
+}
+
+
+# MCP arguments the CLI spells as positionals, or that only an MCP reply has.
+_MCP_ONLY_ARGUMENTS = frozenset({"repo_path", "paths", "fragment_ids", "max_tokens"})
+
+
+class TestMcpArgumentsAreCliSpellings:
+    """fj#184: agents type the MCP schema's argument names as CLI flags, so
+    every argument the tool publishes parses on the CLI to the same request as
+    the flag the help names, or is one the CLI spells otherwise."""
+
+    @pytest.mark.asyncio
+    async def test_every_published_argument_has_a_cli_spelling(self, server):
+        from diffctx.cli import _MCP_SPELLINGS, _build_main_parser
+
+        tool = next(t for t in await server.list_tools() if t.name == "diffctx_context")
+        flags = set(_build_main_parser()._option_string_actions)
+        unspelled = {
+            name
+            for name in tool.input_schema["properties"]
+            if name not in _MCP_ONLY_ARGUMENTS and f"--{name.replace('_', '-')}" not in flags | set(_MCP_SPELLINGS)
+        }
+        assert unspelled == set()
+        assert set(_MCP_SPELLING_ARGV) == set(_MCP_SPELLINGS)
+
+    @pytest.mark.parametrize("spelling", sorted(_MCP_SPELLING_ARGV))
+    def test_an_mcp_spelling_parses_to_the_flag_it_names(self, spelling, tmp_path, monkeypatch):
+        from diffctx.cli import _MCP_SPELLINGS, parse_args
+
+        monkeypatch.chdir(tmp_path)
+        template = _MCP_SPELLING_ARGV[spelling]
+        mcp_spelled = parse_args([token.format(spelling) for token in template])
+        cli_spelled = parse_args([token.format(_MCP_SPELLINGS[spelling]) for token in template])
+        assert mcp_spelled == cli_spelled
+
+    def test_an_mcp_spelling_takes_its_value_after_an_equals_sign(self, tmp_path, monkeypatch):
+        from diffctx.cli import parse_args
+
+        monkeypatch.chdir(tmp_path)
+        assert parse_args([".", "--diff-ref=HEAD~1..HEAD"]) == parse_args([".", "--diff=HEAD~1..HEAD"])
+
+
 class TestServerIdentity:
     """The `initialize` response is how a client learns which diffctx it is
     talking to. An unset version makes

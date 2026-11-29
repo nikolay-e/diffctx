@@ -84,7 +84,12 @@ def test_the_same_input_and_configuration_hash_the_same(tmp_path):
 
 
 def _child(env: dict[str, str], code: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**os.environ, **env})
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env={**{k: v for k, v in os.environ.items() if not k.startswith("DIFFCTX_")}, **env},
+    )
 
 
 def test_an_override_changes_the_hash_and_is_recorded(tmp_path):
