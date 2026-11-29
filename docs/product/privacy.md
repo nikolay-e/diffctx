@@ -1,3 +1,7 @@
+---
+description: "diffctx collects nothing: no account, telemetry or analytics, no model or API calls. What the CLI, MCP server, plugins and GitHub Action read and download."
+---
+
 # Privacy
 
 diffctx collects nothing. It has no account, no telemetry, no analytics and no
@@ -19,7 +23,8 @@ server of its own, and it makes no model or API calls.
   as a step output and a file; what happens to it next is your workflow's
   choice.
 - **This site** is static pages on GitHub Pages with no scripts that report
-  anything; GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)
+  anything, and it loads nothing from another host: its fonts are served from
+  the site itself. GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)
   covers the hosting.
 
 Questions: [open an issue](https://github.com/nikolay-e/diffctx/issues).

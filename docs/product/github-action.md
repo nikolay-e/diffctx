@@ -1,3 +1,7 @@
+---
+description: "A GitHub Action that turns a pull request diff into a token-budgeted context file for the LLM review step after it. No secret, no model of its own."
+---
+
 # GitHub Action — diffctx LLM Diff Context
 
 A composite action that turns a pull request diff into a token-budgeted

@@ -1,3 +1,7 @@
+---
+description: "Which tokenizer diffctx counts --budget in (tiktoken o200k_base), what happens when you omit it, and what --with-raw-diff and the MCP max_tokens ceiling cost."
+---
+
 # Token counting and the raw diff bundle
 
 Reference for two questions the CLI answers only in passing: *whose* tokens

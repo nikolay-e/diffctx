@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="{{ page.lang | default: site.lang | default: "en-US" }}">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+{% seo %}
+    <link rel="stylesheet" href="{{ "/assets/css/style.css?v=" | append: site.github.build_revision | relative_url }}">
+    <link rel="manifest" href="{{ "/manifest.webmanifest" | relative_url }}">
+  </head>
+  <body>
+    <div class="container-lg px-3 my-5 markdown-body">
+      <nav aria-label="diffctx documentation">
+        <a href="{{ "/" | relative_url }}">diffctx</a> ·
+        <a href="{{ "/product/cli.html" | relative_url }}">CLI reference</a> ·
+        <a href="{{ "/product/integrations.html" | relative_url }}">Install and MCP clients</a> ·
+        <a href="{{ "/product/github-action.html" | relative_url }}">GitHub Action</a> ·
+        <a href="{{ "/product/token-budget.html" | relative_url }}">Token counting</a> ·
+        <a href="{{ "/product/faq.html" | relative_url }}">FAQ</a> ·
+        <a href="{{ "/product/privacy.html" | relative_url }}">Privacy</a>
+      </nav>
+
+      {{ content }}
+
+      <div class="footer border-top border-gray-light mt-5 pt-3 text-right text-gray">
+        {% github_edit_link "Improve this page" %}
+      </div>
+    </div>
+  </body>
+</html>

@@ -62,12 +62,9 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f0d'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2352f2a8'/%3E%3Ccircle cx='7' cy='9' r='2.2' fill='%23e8b44f'/%3E%3Ccircle cx='25' cy='10' r='2.2' fill='%2352f2a8' opacity='.55'/%3E%3Ccircle cx='24' cy='24' r='2.2' fill='%2352f2a8' opacity='.3'/%3E%3Cpath d='M16 16L7 9M16 16l9-6m-9 6l8 8' stroke='%2352f2a8' stroke-opacity='.4'/%3E%3C/svg%3E"
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&family=JetBrains+Mono:ital,wght@0,300..700;1,300..700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="preload" href="/fonts/jetbrains-mono-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/fraunces-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
       :root {
         --ink: #0a0d0b;
@@ -1500,6 +1497,14 @@
             (Zenodo, 2026)</a
           >.
         </p>
+        <p class="sec-sub reveal">
+          Every install channel and MCP client:
+          <a href="product/integrations.html">install and MCP clients</a>.
+          Every flag: <a href="product/cli.html">command-line reference</a>.
+          On pull requests: <a href="product/github-action.html">the GitHub Action</a>.
+          Whose tokens <code>--budget</code> counts:
+          <a href="product/token-budget.html">token counting</a>.
+        </p>
       </div>
     </section>
 
@@ -1518,6 +1523,8 @@
           >license</a
         >
         <a href="https://doi.org/10.5281/zenodo.18824579">paper</a>
+        <a href="product/faq.html">faq</a>
+        <a href="product/privacy.html">privacy</a>
       </div>
     </footer>
 

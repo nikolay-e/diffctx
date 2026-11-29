@@ -627,6 +627,28 @@ class TestLandingPageDiscoverability:
             target = self.DOCS / (loc.removeprefix(origin + "/") or "index.html")
             assert target.is_file() or target.with_suffix(".md").is_file(), loc
 
+    def test_sitemap_lists_every_product_page(self):
+        locs = set(re.findall(r"<loc>([^<]+)</loc>", (self.DOCS / "sitemap.xml").read_text(encoding="utf-8")))
+        for page in (self.DOCS / "product").glob("*.md"):
+            assert f"{self._origin()}/product/{page.stem}.html" in locs, page.name
+
+    def test_every_product_page_has_its_own_description(self):
+        seen: dict[str, str] = {}
+        for page in sorted((self.DOCS / "product").glob("*.md")):
+            front = re.match(r'---\ndescription: "([^"]{50,170})"\n---\n', page.read_text(encoding="utf-8"))
+            assert front is not None, page.name
+            assert front.group(1) not in seen, (page.name, seen.get(front.group(1)))
+            seen[front.group(1)] = page.name
+
+    def test_no_page_loads_from_another_origin(self):
+        # A font CDN or a script host learns the address of every reader; the
+        # Jekyll theme's own layout loads anchor-js from one, hence ours.
+        loaded = re.compile(
+            r'<(?:script|link|img|iframe)\b(?![^>]*rel="canonical")[^>]*\b(?:src|href)="(?:https?:)?//[^"]+"', re.I
+        )
+        for page in [self.DOCS / "index.html", self.DOCS / "_layouts" / "default.html"]:
+            assert loaded.findall(page.read_text(encoding="utf-8")) == [], page.name
+
 
 class TestLicenseSurfaces:
     """Every distribution surface declares PolyForm Shield 1.0.0 and preserves
