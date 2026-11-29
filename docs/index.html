@@ -1216,7 +1216,8 @@
           This is a live model of the pipeline — a toy repository of 18
           fragments, scored and selected in your browser with the same rules the
           engine uses: relevance decays with graph distance, selection is
-          greedy, and the budget is a hard wall. Step through the stages, then
+          greedy, and no fragment is added past the budget (the list of changed
+          paths always ships, even when it alone is over). Step through the stages, then
           drag the dials. The token counts here belong to this 18-fragment toy;
           the 169,574 → 47,381 above was measured on the real home-assistant
           commit it links.
