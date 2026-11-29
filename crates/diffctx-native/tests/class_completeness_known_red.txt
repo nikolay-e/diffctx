@@ -13,3 +13,4 @@
 #   awk -F'\t' '{print $1" | "$2" | "$3" | "$4" | "$5" | "$6" # "$7}' <file> | sort -u
 # The synthetic suite's rows are below. The corpus suite's rows ("corpus A/…"
 # and "corpus B/…") come from its own run on the release profile.
+corpus B/python | B | python | impact/python/py_type_alias_value_change_lists_only_the_annotations_a_framework_may_run | strip_imports | impact # complete_empty=false: a caller stripped of its imports leaves the answer with no gap (calls_complete) (fj#313)
