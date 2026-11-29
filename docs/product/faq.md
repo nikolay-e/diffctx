@@ -1,3 +1,7 @@
+---
+description: "Answers to recurring questions about diffctx: heuristic or oracle, monorepos, secrets and ignored files, determinism, the token cache, and why the raw diff is opt-in."
+---
+
 # Frequently asked questions
 
 The questions that come back in reviews, issues and first-visit probes,

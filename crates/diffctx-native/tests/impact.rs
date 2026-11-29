@@ -1282,7 +1282,9 @@ fn a_definition_called_only_inside_the_diff_is_not_one_nothing_calls() {
         .split_once("Changed, called only from inside the diff, no static test link:")
         .unwrap_or_else(|| panic!("{md}"));
     let (_, nothing) = before
-        .split_once("Changed, nothing calls them, no static test link:")
+        .split_once(
+            "Changed, no static caller found among the candidates (heuristic model), no static test link:",
+        )
         .unwrap_or_else(|| panic!("{md}"));
     assert!(nothing.contains("  - app/rates.py::quote ("), "{md}");
     assert!(!nothing.contains("_scale"), "{md}");
@@ -1544,6 +1546,41 @@ fn a_changed_file_over_the_size_cap_is_named_never_empty() {
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
     assert!(!md.contains("No resolved static callers"), "{md}");
     assert!(md.contains("over the size cap"), "{md}");
+}
+
+/// gh#1017: a file of the changed definition's group over the size cap was
+/// listed as naming it ("BigBaseTest.java names compute") though its text
+/// never spells the name. Never searched, it is named as not read, never as a
+/// textual match nor counted as one.
+#[test]
+fn an_unread_file_is_never_said_to_name_the_definition() {
+    let svc = |k: u32| {
+        format!(
+            "package demo;\npublic class Svc {{\n    public int compute(int x) {{ return x + {k}; }}\n}}\n"
+        )
+    };
+    let mut big = String::from("package demo;\npublic class BigBaseTest {\n");
+    for i in 0..200_000 {
+        big.push_str(&format!("    void helper{i}() {{ int a{i} = {i}; }}\n"));
+    }
+    big.push_str("}\n");
+    assert!(big.len() > 5_100_000 && !big.contains("compute"));
+    let test = "package demo;\npublic class SvcTest {\n    void t() { new Svc().compute(1); }\n}\n";
+    let tmp = repo(
+        &[
+            ("src/main/java/demo/Svc.java", &svc(1)),
+            ("src/test/java/demo/SvcTest.java", test),
+            ("src/test/java/demo/BigBaseTest.java", &big),
+        ],
+        &[("src/main/java/demo/Svc.java", &svc(2))],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(!md.contains("names compute"), "{md}");
+    assert!(!md.contains("named only textually"), "{md}");
+    assert!(
+        md.contains("  - src/test/java/demo/BigBaseTest.java (over the size cap)"),
+        "{md}"
+    );
 }
 
 fn over_the_size_cap(code: &str) -> String {
@@ -7280,7 +7317,10 @@ fn a_removed_private_typescript_constant_is_listed_alone() {
     assert_eq!(factor["rows"], serde_json::json!([]), "{doc:#}");
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
     assert!(md.contains("src/util.ts::factor (removed; was "), "{md}");
-    assert!(md.contains("nothing references it"), "{md}");
+    assert!(
+        md.contains("no reference found among the candidates (heuristic model)"),
+        "{md}"
+    );
 }
 
 /// A contract row is about the export's place in the surface: a declaration

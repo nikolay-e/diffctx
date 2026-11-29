@@ -67,34 +67,27 @@ def validate_repo_path(repo_path: str) -> Path:
     return repo_root
 
 
-def validate_scope(repo_path: str) -> Path:
-    """The directory asked about, once its repository passes `validate_repo_path`.
-
-    A subdirectory is the scope the CLI reads from the same path; widening it
-    to the repository root analysed a whole monorepo range for a request about
-    one project (#457).
-    """
-    validate_repo_path(repo_path)
-    return Path(repo_path).resolve()
-
-
 def validate_scope_paths(paths: list[str], scope: Path, repo_root: Path) -> list[str]:
     """The `paths` argument as the absolute spellings the CLI hands the engine.
 
     Relative names are read against the directory asked about, as the CLI reads
-    them against its working directory. Each must stay inside the repository
-    root, so a `..` or a symlink cannot widen the analysis past it.
+    them against its working directory, then against the repository root, which
+    is how the answer prints them (fj#303). Each must stay inside the root, so a
+    `..` or a symlink cannot widen the analysis past it.
     """
     resolved: list[str] = []
     for given in paths:
         if not given.strip():
             raise ValueError("paths: an empty path names nothing; give a directory or file inside the repository")
-        path = (scope / given).resolve()
-        _check_allowed(path, given)
-        if not path.is_relative_to(repo_root):
-            raise ValueError(f"Path is outside the repository: {given}")
-        if not path.exists():
-            raise ValueError(f"No such path: {given}")
+        for base in (scope, repo_root):
+            path = (base / given).resolve()
+            _check_allowed(path, given)
+            if not path.is_relative_to(repo_root):
+                raise ValueError(f"Path is outside the repository: {given}")
+            if path.exists():
+                break
+        else:
+            raise ValueError(f"No such path: {given} (read against repo_path, then the repository root)")
         resolved.append(str(path))
     return resolved
 

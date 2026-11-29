@@ -13,8 +13,12 @@ from tests.framework.pygit2_backend import Pygit2Repo
 
 pytest.importorskip("mcp")
 
-from diffctx.mcp.fetch import fetch_fragments
+from diffctx.mcp.fetch import fetch_result
 from diffctx.mcp.security import validate_dir_path, validate_repo_path
+
+
+def fetch_fragments(repo: Path, diff_ref: str, fragment_ids: list[str], max_file_bytes: int) -> str:
+    return fetch_result(repo, diff_ref, fragment_ids, max_file_bytes).markdown
 
 
 def _repo(tmp_path):
@@ -124,7 +128,7 @@ def test_a_broken_pipe_exits_141_in_tree_mode(tmp_path):
     for i in range(300):
         (root / f"m{i}.py").write_text(f"def f{i}():\n    return {i}\n" * 40)
 
-    script = f"{sys.executable} -m diffctx . -f md | head -c 1 >/dev/null; " 'echo "exit=${PIPESTATUS[0]}"'
+    script = f'{sys.executable} -m diffctx . -f md | head -c 1 >/dev/null; echo "exit=${{PIPESTATUS[0]}}"'
     proc = subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True)
 
     assert "exit=141" in proc.stdout, proc.stdout + proc.stderr

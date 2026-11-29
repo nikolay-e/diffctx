@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import signal
 import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +33,12 @@ def mcp_repo(tmp_path):
     )
     repo.commit("add subtract function")
     return repo
+
+
+_INITIALIZE = (
+    b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",'
+    b'"capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'
+)
 
 
 @pytest.fixture
@@ -92,6 +102,33 @@ class TestMcpMainEntrypoint:
         captured = capsys.readouterr()
         assert "unrecognized arguments" in captured.err
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="Popen.send_signal(SIGINT) is POSIX-only")
+    def test_an_idle_server_exits_on_sigint(self):
+        """gh#932: the stdio reader blocks a worker thread on stdin, which a
+        cancelled loop waited for, so an idle server outlived SIGINT until the
+        client fell back to SIGTERM or SIGKILL. Stdin stays open here, as a
+        client's does; closing it would end the server by EOF instead."""
+        import diffctx
+
+        env = {**os.environ, "PYTHONPATH": str(Path(diffctx.__file__).parents[1])}
+        server = subprocess.Popen(
+            [sys.executable, "-m", "diffctx.mcp"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        try:
+            assert server.stdin is not None and server.stdout is not None
+            server.stdin.write(_INITIALIZE + b"\n")
+            server.stdin.flush()
+            assert b'"result"' in server.stdout.readline()
+            server.send_signal(signal.SIGINT)
+            # A hang guard, not a timing claim: the defect never exits at all.
+            assert server.wait(timeout=120) == 0
+        finally:
+            server.kill()
+
 
 class TestMcpSubcommand:
     """MCP clients that resolve the executable from the published package name
@@ -116,6 +153,55 @@ class TestMcpSubcommand:
         monkeypatch.setattr(cli.sys, "argv", ["diffctx", str(tmp_path)])
         cli.main()
         assert ran, "non-mcp invocation must still reach the tree/diff pipeline"
+
+
+_MCP_SPELLING_ARGV = {
+    "--diff-ref": [".", "{}", "HEAD~1..HEAD"],
+    "--budget-tokens": [".", "--diff", "{}", "4000"],
+    "--include-raw-diff": [".", "--diff", "{}"],
+    "--include-overflow": [".", "--diff", "--mode", "locate", "{}"],
+    "--clipboard": [".", "--diff", "{}"],
+}
+
+
+# MCP arguments the CLI spells as positionals, or that only an MCP reply has.
+_MCP_ONLY_ARGUMENTS = frozenset({"repo_path", "paths", "fragment_ids", "max_tokens"})
+
+
+class TestMcpArgumentsAreCliSpellings:
+    """fj#184: agents type the MCP schema's argument names as CLI flags, so
+    every argument the tool publishes parses on the CLI to the same request as
+    the flag the help names, or is one the CLI spells otherwise."""
+
+    @pytest.mark.asyncio
+    async def test_every_published_argument_has_a_cli_spelling(self, server):
+        from diffctx.cli import _MCP_SPELLINGS, _build_main_parser
+
+        tool = next(t for t in await server.list_tools() if t.name == "diffctx_context")
+        flags = set(_build_main_parser()._option_string_actions)
+        unspelled = {
+            name
+            for name in tool.input_schema["properties"]
+            if name not in _MCP_ONLY_ARGUMENTS and f"--{name.replace('_', '-')}" not in flags | set(_MCP_SPELLINGS)
+        }
+        assert unspelled == set()
+        assert set(_MCP_SPELLING_ARGV) == set(_MCP_SPELLINGS)
+
+    @pytest.mark.parametrize("spelling", sorted(_MCP_SPELLING_ARGV))
+    def test_an_mcp_spelling_parses_to_the_flag_it_names(self, spelling, tmp_path, monkeypatch):
+        from diffctx.cli import _MCP_SPELLINGS, parse_args
+
+        monkeypatch.chdir(tmp_path)
+        template = _MCP_SPELLING_ARGV[spelling]
+        mcp_spelled = parse_args([token.format(spelling) for token in template])
+        cli_spelled = parse_args([token.format(_MCP_SPELLINGS[spelling]) for token in template])
+        assert mcp_spelled == cli_spelled
+
+    def test_an_mcp_spelling_takes_its_value_after_an_equals_sign(self, tmp_path, monkeypatch):
+        from diffctx.cli import parse_args
+
+        monkeypatch.chdir(tmp_path)
+        assert parse_args([".", "--diff-ref=HEAD~1..HEAD"]) == parse_args([".", "--diff=HEAD~1..HEAD"])
 
 
 class TestServerIdentity:
@@ -544,11 +630,11 @@ class TestBudgetTokensValidation:
 
     @pytest.mark.asyncio
     async def test_a_response_exactly_at_max_tokens_is_returned_uncapped(self, server, mcp_repo):
-        from diffctx.tokens import count_tokens
+        from diffctx._diffctx import count_tokens
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD"}
         full = _get_text(await server.call_tool("diffctx_context", args))
-        n = count_tokens(full).count
+        n = count_tokens(full)
         exact = _get_text(await server.call_tool("diffctx_context", {**args, "max_tokens": n, "budget_tokens": n}))
         assert exact == full
 
@@ -557,15 +643,15 @@ class TestBudgetTokensValidation:
         """#645: budget_tokens=30000 under max_tokens=25000 was fitted to 30000
         and then refused whole, or overflowed the client; it is fitted to the
         cap, and the reply says the budget was lowered."""
-        from diffctx.tokens import count_tokens
+        from diffctx._diffctx import count_tokens
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"}
         full = _get_text(await server.call_tool("diffctx_context", args))
-        cap = count_tokens(full).count - 1
+        cap = count_tokens(full) - 1
         fitted = _get_text(await server.call_tool("diffctx_context", {**args, "max_tokens": cap, "budget_tokens": cap * 4}))
         assert fitted.startswith(f"Note: budget_tokens={cap * 4:,} is above max_tokens={cap:,}"), fitted
         assert "exceeding max_tokens" not in fitted, fitted
-        assert count_tokens(fitted).count <= cap, fitted
+        assert count_tokens(fitted) <= cap, fitted
 
     @pytest.mark.asyncio
     async def test_unlimited_budget_is_still_capped_by_max_tokens(self, server, mcp_repo):
@@ -1119,6 +1205,15 @@ class TestPathsScopeAMonorepo:
         assert "svc_a" not in text
 
     @pytest.mark.asyncio
+    async def test_a_path_copied_from_the_answer_scopes_like_the_scope_relative_one(self, server, monorepo):
+        # The answer names files from the repository root; a path copied from it
+        # back into `paths` under a subdirectory repo_path must still scope (fj#303).
+        scoped = await self._ask(server, monorepo.path / "svc_a", paths=["calc.py"])
+        copied = await self._ask(server, monorepo.path / "svc_a", paths=["svc_a/calc.py"])
+        assert "svc_a/calc.py" in scoped
+        assert copied == scoped
+
+    @pytest.mark.asyncio
     async def test_a_file_scope_analyses_that_file_alone_as_the_cli_does(self, server, monorepo):
         text = await self._ask(server, monorepo.path, paths=["svc_a/calc.py"])
         assert "1 changed file(s)" in text
@@ -1154,7 +1249,7 @@ class TestPathsScopeAMonorepo:
         [
             ("../elsewhere", "Path is outside the repository: ../elsewhere"),
             ("escape", "Path is outside the repository: escape"),
-            ("svc_c", "No such path: svc_c"),
+            ("svc_c", "No such path: svc_c (read against repo_path, then the repository root)"),
             ("  ", "an empty path names nothing"),
         ],
     )

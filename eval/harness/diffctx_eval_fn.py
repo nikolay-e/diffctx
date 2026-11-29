@@ -12,7 +12,7 @@ import os
 import time
 from pathlib import Path
 
-from diffctx.tokens import count_tokens
+from diffctx._diffctx import count_tokens
 from eval.harness.adapters import BenchmarkInstance, GoldenFragment
 from eval.harness.adapters.base import EvalResult
 from eval.harness.adapters.evaluator import SelectionOutput, UniversalEvaluator
@@ -35,7 +35,7 @@ def _compute_used_tokens(output: dict) -> int:
         if isinstance(content, str) and content:
             # The engine's own o200k_base count: tiktoken fetched its tables
             # from an outside host at import and failed collection offline.
-            total += count_tokens(content).count
+            total += count_tokens(content)
     return total
 
 

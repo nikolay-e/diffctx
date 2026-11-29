@@ -1,3 +1,7 @@
+---
+description: "Every diffctx command-line flag with its default and meaning: pack, locate and impact modes, --budget, output formats, --symbol lookups and the native binary's subset."
+---
+
 # Command-line reference
 
 Every flag `diffctx` accepts, with its default and one line of meaning. This

@@ -898,6 +898,22 @@ const RED: &[(&str, &str)] = &[
         "the resolver records no relation for the call under the `__main__` guard; the impact answer names the script through its entry-point rule",
     ),
     (
+        "impact/python/py_removed_defaulted_field_construction_arguments_are_read_by_their_text",
+        "every build() instantiates `Item`, which is true at the resolver's layer; keeping only the constructions whose arguments can fill the removed field is the impact layer's removed-field rule",
+    ),
+    (
+        "impact/python/py_removed_field_defaults_are_told_from_other_calls_in_the_class_body",
+        "build() instantiates `Counted`, which is true at the resolver's layer; telling a field default from another call in the class body is the impact layer's removed-field rule",
+    ),
+    (
+        "impact/python/py_two_removed_defaulted_fields_keep_the_constructions_that_pass_either",
+        "every build() instantiates `Item`, which is true at the resolver's layer; keeping only the constructions that pass a removed field is the impact layer's removed-field rule",
+    ),
+    (
+        "impact/python/py_type_alias_value_change_lists_only_the_annotations_a_framework_may_run",
+        "the resolver relates no annotation to a module-level `TypeAlias`; which annotations run (a class body, a decorated function, a file importing pydantic) is the impact layer's fold",
+    ),
+    (
         "impact/python/py_removed_defaulted_field_written_with_brackets_keeps_only_the_sites_naming_it",
         "every build() instantiates `Item`, which is true at the resolver's layer; keeping only the constructions that name the removed field is the impact layer's removed-field rule",
     ),

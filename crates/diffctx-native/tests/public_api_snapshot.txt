@@ -159,7 +159,7 @@ snapshot use loss::{Loss, SideTag, Stage}
 snapshot use range::{ RangeSpec, commits, duration_base, is_staged_keyword, resolve, split_diff_range, staged, working_tree, }
 snapshot use reader::{Entry, Listing, Side, SnapshotReader}
 snapshot use repo::{ PlanStep, Refs, RepoRoot, StagedSnapshot, capture_planned, empty_tree_id, find_toplevel, index_tree, is_ancestor, is_git_repo, open, reflog_since, refs, rev_oid, }
-snapshot use run::{ commit_count, commit_message, commit_messages, hash_object_paths, run_git, run_git_or_none, run_git_z, }
+snapshot use run::{ CommitLog, commit_log, commit_message, hash_object_paths, run_git, run_git_or_none, run_git_z, }
 snapshot use types::{Bytes, ContentId, Cursor, Mode, Oid, RefName, ReflogEntry, Remote, RepoPath}
 snapshot use untracked::{Untracked, untracked}
 snapshot use workspace::WorkspaceModel

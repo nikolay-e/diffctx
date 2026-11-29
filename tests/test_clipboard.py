@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from diffctx.clipboard import ClipboardError, clipboard_available, copy_to_clipboard, detect_clipboard_command
+from diffctx.clipboard import ClipboardError, copy_to_clipboard, detect_clipboard_command
 from diffctx.tokens import _format_size
 from tests.conftest import run_diffctx_subprocess
 
@@ -44,15 +44,15 @@ class TestDetectClipboardCommand:
 
 
 class TestCopyToClipboard:
-    @pytest.mark.skipif(not clipboard_available(), reason="Clipboard not available")
+    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available")
     def test_copies_to_clipboard(self):
         copy_to_clipboard("integration test")
 
-    @pytest.mark.skipif(not clipboard_available(), reason="Clipboard not available")
+    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available")
     def test_empty_string(self):
         copy_to_clipboard("")
 
-    @pytest.mark.skipif(not clipboard_available(), reason="Clipboard not available")
+    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available")
     def test_unicode_content(self):
         copy_to_clipboard("\u65e5\u672c\u8a9e\u30c6\u30b9\u30c8")
 
@@ -60,14 +60,6 @@ class TestCopyToClipboard:
         monkeypatch.setattr("diffctx.clipboard.detect_clipboard_command", lambda: None)
         with pytest.raises(ClipboardError, match="No clipboard tool found"):
             copy_to_clipboard("test")
-
-
-class TestClipboardAvailable:
-    def test_returns_bool(self):
-        assert isinstance(clipboard_available(), bool)
-
-    def test_consistent_with_detect(self):
-        assert clipboard_available() == (detect_clipboard_command() is not None)
 
 
 class TestFormatSize:
@@ -100,7 +92,7 @@ class TestCliCopyFlags:
         result = run_diffctx_subprocess([".", "-c"], cwd=temp_project)
         assert result.returncode == 0
 
-    @pytest.mark.skipif(not clipboard_available(), reason="Clipboard not available (no display or clipboard tool)")
+    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available (no display or clipboard tool)")
     def test_copy_suppresses_stdout(self, temp_project):
         result = run_diffctx_subprocess([".", "-c"], cwd=temp_project)
         assert result.returncode == 0
@@ -137,7 +129,7 @@ def _read_clipboard():
 
 
 class TestCopyRoundTrip:
-    @pytest.mark.skipif(not clipboard_available(), reason="Clipboard not available (no display or clipboard tool)")
+    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available (no display or clipboard tool)")
     def test_copied_text_equals_the_stdout_artifact(self, temp_project):
         expected = run_diffctx_subprocess(["src", "-f", "txt", "-o", "-"], cwd=temp_project).stdout
         for _attempt in range(3):
@@ -180,7 +172,7 @@ class TestForceStdout:
         assert result.stdout != ""
         assert "file.txt" in result.stdout
 
-    @pytest.mark.skipif(not clipboard_available(), reason="Clipboard not available (no display or clipboard tool)")
+    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available (no display or clipboard tool)")
     def test_copy_without_explicit_stdout_suppresses_output(self, temp_project):
         result = run_diffctx_subprocess([".", "-c"], cwd=temp_project)
         assert result.returncode == 0

@@ -12,7 +12,11 @@ from tests.framework.pygit2_backend import Pygit2Repo
 
 pytest.importorskip("mcp")
 
-from diffctx.mcp.fetch import fetch_fragments
+from diffctx.mcp.fetch import fetch_result
+
+
+def fetch_fragments(repo: Path, diff_ref: str, fragment_ids: list[str], max_file_bytes: int) -> str:
+    return fetch_result(repo, diff_ref, fragment_ids, max_file_bytes).markdown
 
 
 def _repo(tmp_path):

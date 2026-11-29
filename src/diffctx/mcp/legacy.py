@@ -8,9 +8,8 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-from diffctx._diffctx import sanitize_text
+from diffctx._diffctx import count_tokens, sanitize_text
 from diffctx.ignore import get_ignore_specs, get_whitelist_spec, should_ignore
-from diffctx.tokens import count_tokens
 from diffctx.tree import TreeBuildContext, build_tree
 from diffctx.writer import tree_to_string
 
@@ -74,24 +73,24 @@ async def get_tree_map(
         return tree_to_string(tree, output_format)
 
     content: str = await _run_with_deadline("get_tree_map", _build)
-    token_info = count_tokens(content)
+    token_count = count_tokens(content)
 
     if clipboard:
         degraded_notice = await _copy_or_degrade(content)
         if degraded_notice is None:
-            return f"Copied to clipboard ({token_info.count:,} tokens, {token_info.encoding})"
+            return f"Copied to clipboard ({token_count:,} tokens, o200k_base)"
         content = degraded_notice + content
-        token_info = count_tokens(content)
+        token_count = count_tokens(content)
 
-    if token_info.count > max_tokens:
+    if token_count > max_tokens:
         return _over_token_budget_notice(
             "get_tree_map",
-            token_info.count,
+            token_count,
             max_tokens,
             "use subdirectory, no_content=true, or max_depth",
         )
 
-    return f"<!-- {token_info.count:,} tokens ({token_info.encoding}) -->\n{content}"
+    return f"<!-- {token_count:,} tokens (o200k_base) -->\n{content}"
 
 
 _FILE_CONTEXT_DESCRIPTION = (
@@ -252,7 +251,7 @@ async def get_file_context(
             return f"Copied {n_files} files ({n_lines:,} lines) to clipboard"
         content = degraded_notice + content
 
-    token_count = count_tokens(content).count
+    token_count = count_tokens(content)
     if token_count > max_tokens:
         return _over_token_budget_notice(
             "get_file_context",

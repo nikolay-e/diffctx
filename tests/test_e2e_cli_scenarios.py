@@ -239,12 +239,19 @@ class TestUsageErrorJourneys:
         assert needle.lower() in result.stderr.lower()
         assert result.stdout == "", "a refused invocation must not print a tree"
 
-    def test_diff_flags_without_diff_emit_warning(self, temp_project):
-        result = run_diffctx_subprocess([str(temp_project), "--budget", "5000", "--alpha", "0.5"])
-        assert result.returncode == EXIT_OK
-        assert "ignored without --diff" in result.stderr
-        assert "--budget" in result.stderr
-        assert "--alpha" in result.stderr
+    @pytest.mark.parametrize(
+        "flags",
+        [["--mode", "impact"], ["--budget", "5000", "--alpha", "0.5"], ["--timeout", "5"], ["--with-raw-diff"]],
+    )
+    def test_diff_flags_without_an_anchor_refuse_instead_of_mapping_the_tree(self, temp_project, flags):
+        """gh#908: ignoring one of these swapped the answer for a whole-tree map."""
+        result = run_diffctx_subprocess([str(temp_project), *flags])
+        assert result.returncode == EXIT_USAGE
+        assert result.stdout == ""
+        assert "only with --diff [RANGE] or --symbol NAME" in result.stderr
+        for flag in flags:
+            if flag.startswith("--"):
+                assert flag in result.stderr
 
 
 class TestDiffModeJourneys:
@@ -354,6 +361,40 @@ class TestDiffModeJourneys:
         assert "ambiguous argument" not in result.stderr
         assert "Use '--' to separate paths" not in result.stderr
 
+    def test_symbol_environment_errors_name_the_flag_that_was_passed(self, temp_project, tmp_path):
+        """fj#210, gh#933: --symbol was told "--diff requires …"."""
+        outside = run_diffctx_subprocess([".", "--symbol", "main"], cwd=temp_project)
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=empty, check=True)
+        unborn = run_diffctx_subprocess([".", "--symbol", "main"], cwd=empty)
+        assert (outside.returncode, unborn.returncode) == (EXIT_ENVIRONMENT, EXIT_ENVIRONMENT)
+        assert "--symbol requires a git repository" in outside.stderr
+        assert "--symbol requires at least one commit" in unborn.stderr
+        assert "--diff" not in outside.stderr + unborn.stderr
+
+    def test_git_index_spellings_review_the_index(self, diff_repo):
+        """gh#745: --staged and --cached are git's spelling of --diff staged."""
+        diff_repo.path.joinpath("src", "calc.py").write_text("def add(a, b):\n    return b + a\n", encoding="utf-8")
+        subprocess.run(["git", "add", "src/calc.py"], cwd=diff_repo.path, check=True)
+        expected = run_diffctx_subprocess([".", "--diff", "staged", "--mode", "impact", "-f", "json"], cwd=diff_repo.path)
+        assert expected.returncode == EXIT_OK, expected.stderr
+        for spelling in (["--diff", "--staged"], ["--cached"]):
+            result = run_diffctx_subprocess([".", *spelling, "--mode", "impact", "-f", "json"], cwd=diff_repo.path)
+            assert result.returncode == EXIT_OK, result.stderr
+            assert json.loads(result.stdout) == json.loads(expected.stdout)
+        clash = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--staged"], cwd=diff_repo.path)
+        assert clash.returncode == EXIT_USAGE
+        assert "--staged reads the index alone" in clash.stderr
+
+    def test_impact_to_a_txt_file_writes_its_text(self, diff_repo):
+        """fj#289: -o out.txt picked -f txt, which impact refused with exit 2."""
+        out = diff_repo.path / "out.txt"
+        result = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--mode", "impact", "-o", str(out)], cwd=diff_repo.path)
+        assert result.returncode == EXIT_OK, result.stderr
+        expected = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--mode", "impact", "-f", "md"], cwd=diff_repo.path)
+        assert out.read_text(encoding="utf-8") == expected.stdout
+
     def test_diff_invalid_range_fails_cleanly(self, diff_repo):
         result = run_diffctx_subprocess([".", "--diff", "no_such_ref..HEAD"], cwd=diff_repo.path)
         assert result.returncode == EXIT_ENVIRONMENT
@@ -370,12 +411,6 @@ class TestDiffModeJourneys:
         result = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--timeout", "0"], cwd=diff_repo.path)
         assert result.returncode == EXIT_USAGE
         assert "--timeout must be >= 1" in result.stderr
-
-    def test_timeout_without_diff_warns_and_is_ignored(self, temp_project):
-        result = run_diffctx_subprocess([".", "--timeout", "5"], cwd=temp_project)
-        assert result.returncode == EXIT_OK
-        assert "diff-mode flags ignored without --diff" in result.stderr
-        assert "--timeout" in result.stderr
 
     def test_expired_deadline_aborts_with_exit_124(self):
         """The wall-clock watchdog must hard-abort a pipeline that outlives

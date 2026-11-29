@@ -422,7 +422,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             maturin_target: aarch64
             manylinux: '2_28'
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64-apple-darwin
             maturin_target: aarch64
             manylinux: 'off'
@@ -432,7 +432,7 @@ jobs:
           # by the same kind of process an Intel-Mac user has — the arm64
           # interpreter cannot import it, and until this leg the Intel wheel
           # shipped without ever being imported anywhere.
-          - runner: macos-14
+          - runner: macos-15
             target: x86_64-apple-darwin
             maturin_target: x86_64
             manylinux: 'off'
@@ -490,7 +490,7 @@ jobs:
           args: >-
             --release --locked --out dist -i python3.14t
             -i ${{ matrix.manylinux != 'off' && 'python3.12' || 'python' }}
-          rust-toolchain: '1.92.0'
+          rust-toolchain: '1.100.0'
           docker-options: -e DIFFCTX_BUILD_SHA
 
       - name: List built wheel
@@ -503,10 +503,12 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BUILD_SHA: ${{ needs.prepare-version.outputs.commit_sha }}
+          # The binary prints Cargo's spelling (2.0.0-rc.0), not version.py's
+          # PEP 440 one (2.0.0rc0); the two agree only on a final release.
+          SEMVER: ${{ needs.prepare-version.outputs.semver }}
         run: |
           run=()
           if [ "$TARGET" = "x86_64-apple-darwin" ]; then run=(arch -x86_64); fi
-          version=$(cut -d'"' -f2 src/diffctx/version.py)
           for pair in "python:abi3" "python3.14t:cp314t"; do
             python="${pair%%:*}" tag="${pair##*:}"
             wheel=$(ls dist/*-"${tag}"-*.whl)
@@ -518,7 +520,7 @@ jobs:
               "${run[@]}" "$bin/python" -c 'import platform; print(platform.machine())' | grep -qx x86_64
             fi
             "${run[@]}" "$bin/python" -m pip install --quiet --disable-pip-version-check "$wheel"
-            "${run[@]}" "$bin/diffctx" --version | grep -qx "diffctx ${version}"
+            "${run[@]}" "$bin/diffctx" --version | grep -qx "diffctx ${SEMVER}"
             if [ "$tag" = cp314t ]; then
               "${run[@]}" "$bin/python" -c 'import sys, diffctx._diffctx; assert not sys._is_gil_enabled()'
             fi
@@ -601,13 +603,15 @@ jobs:
       # on a user's machine.
       - name: Smoke - the sdist builds and runs from a fresh venv
         shell: bash
+        env:
+          SEMVER: ${{ needs.prepare-version.outputs.semver }}
         run: |
           python -m venv "${RUNNER_TEMP}/sdist-smoke"
           bin="${RUNNER_TEMP}/sdist-smoke/bin"
           "$bin/python" -m pip install --quiet --disable-pip-version-check ./repo/dist/*.tar.gz
           # Built on the installing machine, not by this pipeline, so it says
           # it is a source build (#570); the wheels and binaries carry the SHA.
-          "$bin/diffctx" --version | grep -qx "diffctx $(cut -d'"' -f2 ./repo/src/diffctx/version.py)+source"
+          "$bin/diffctx" --version | grep -qx "diffctx ${SEMVER}+source"
           SMOKE=$(mktemp -d)
           cd "$SMOKE"
           git init -q
@@ -641,10 +645,10 @@ jobs:
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
             archive: tar.gz
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64-apple-darwin
             archive: tar.gz
-          - runner: macos-14
+          - runner: macos-15
             target: x86_64-apple-darwin
             archive: tar.gz
           - runner: windows-latest

@@ -54,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A diff-mode flag without `--diff` or `--symbol` (`--mode`, `--budget`,
+  `--timeout`, `--with-raw-diff`, …) is a usage error naming the fix. It was
+  a warning, after which the run mapped the whole repository, so
+  `diffctx . --mode impact` printed the tree instead of the change's callers.
+
 - Python 3.11 or newer is required; 3.10 is past end of life (see
   MIGRATION.md).
 - Provenance is `diffctx.provenance.v2`: it drops `input.diff_range`, which
@@ -89,6 +94,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool said 8 000 for all three). The raw diff counts against `max_tokens`.
 
 ### Fixed
+
+- The MCP tool's argument names are accepted as CLI flags: `--diff-ref`,
+  `--budget-tokens`, `--include-raw-diff`, `--include-overflow` and
+  `--clipboard` parse as `--diff`, `--budget`, `--with-raw-diff`, `--overflow`
+  and `--copy`. git's `--staged` and `--cached` read as `--diff staged`.
+- `--symbol` outside a git repository, or in one with no commits, names
+  `--symbol` in its error rather than `--diff`.
+- `--mode impact -o out.txt` (or `-f txt`) writes the impact text instead of
+  exiting 2; a structured extension such as `.yaml` is still refused.
 
 - Two methods of one name in one file (`A::new` and `B::new`, `A.run` and
   `B.run`) that call a changed function are two callers, not one row named

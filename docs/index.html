@@ -62,12 +62,9 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f0d'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2352f2a8'/%3E%3Ccircle cx='7' cy='9' r='2.2' fill='%23e8b44f'/%3E%3Ccircle cx='25' cy='10' r='2.2' fill='%2352f2a8' opacity='.55'/%3E%3Ccircle cx='24' cy='24' r='2.2' fill='%2352f2a8' opacity='.3'/%3E%3Cpath d='M16 16L7 9M16 16l9-6m-9 6l8 8' stroke='%2352f2a8' stroke-opacity='.4'/%3E%3C/svg%3E"
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&family=JetBrains+Mono:ital,wght@0,300..700;1,300..700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="preload" href="/fonts/jetbrains-mono-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/fraunces-normal-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
       :root {
         --ink: #0a0d0b;
@@ -429,6 +426,47 @@
       .ratio .source a {
         color: var(--fg-dim);
       }
+      .ratio .sizes {
+        padding: 0 26px 18px;
+        overflow-x: auto;
+        font-size: 12.5px;
+        line-height: 1.6;
+        color: var(--fg-faint);
+      }
+      .ratio .sizes table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      .ratio .sizes th,
+      .ratio .sizes td {
+        text-align: right;
+        padding: 4px 10px;
+        border-bottom: 1px solid var(--line-soft);
+        white-space: nowrap;
+      }
+      .ratio .sizes th:first-child,
+      .ratio .sizes td:first-child {
+        text-align: left;
+        padding-left: 0;
+        white-space: normal;
+      }
+      .ratio .sizes th {
+        font-weight: 400;
+        color: var(--fg-dim);
+      }
+      .ratio .sizes a,
+      .ratio .sizes code {
+        color: var(--fg-dim);
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .ratio .sizes b {
+        color: var(--sig);
+        font-weight: 400;
+      }
+      .ratio .sizes p {
+        margin: 8px 0 0;
+      }
       @media (max-width: 760px) {
         .ratio .wrap {
           grid-template-columns: 1fr;
@@ -440,6 +478,16 @@
         }
         .ratio .cell:first-child {
           border-top: none;
+        }
+        .ratio .sizes {
+          padding: 0 0 18px;
+        }
+        .ratio .sizes th,
+        .ratio .sizes td {
+          padding: 4px 4px;
+        }
+        .ratio .sizes td:last-child {
+          white-space: normal;
         }
       }
 
@@ -1099,16 +1147,16 @@
     <div class="ratio">
       <div class="wrap">
         <div class="cell">
-          <div class="num">169,809</div>
+          <div class="num">169,574</div>
           <div class="lbl">tokens — the raw <code>git diff</code> of the commit</div>
         </div>
         <div class="cell">
-          <div class="num"><b>43,769</b></div>
+          <div class="num"><b>47,381</b></div>
           <div class="lbl">tokens — what diffctx selects, callers and types included</div>
         </div>
         <div class="cell">
           <div class="num">
-            <b>3.9×</b>
+            <b>3.6×</b>
             <span style="font-size: 20px; color: var(--fg-dim)">smaller</span>
           </div>
           <div class="lbl">than pasting the diff, at the default budget</div>
@@ -1121,19 +1169,41 @@
           >home-assistant/core@1d885bd0</a
         >
         — “Restrict device registry entries to a single config entry and subentry”, 66 files
-        changed — with <code>diffctx . --diff 1d885bd0^..1d885bd0</code> at the
-        default auto budget, counted with the o200k_base tokenizer. Clone the
+        changed — with diffctx 1.20.0, <code>diffctx . --diff 1d885bd0^..1d885bd0</code> at the
+        default auto budget, against <code>git diff 1d885bd0^ 1d885bd0</code>, both counted
+        with the o200k_base tokenizer. Clone the
         repo and run the command to reproduce it. The selection is smaller than
         the patch and still carries the callers, types and config the patch
         alone does not show. A second ratio, against a different baseline:
         against pasting the 66 changed files whole — 768,268 tokens — it is
-        17.6× (13.9× without the one 158k-token generated test snapshot among
-        them). The ratio is not a constant:
-        it tracks how much of the changed files is unrelated to the change, so a
-        wide refactor across large files compresses far more than a three-file
-        fix, where diffctx often <em>adds</em> tokens because it pulls in the
-        callers and types the diff alone does not show.
+        16.2× (12.9× without the one 158k-token generated test snapshot among
+        them). The ratio is not a constant. On a typical pull request diffctx
+        <em>adds</em> tokens: the diff is small, and the answer carries the
+        callers, tests and types it does not show. The same measurement on
+        recent commits of the same repository:
       </p>
+      <div class="sizes">
+        <table>
+          <thead>
+            <tr><th>commit</th><th>files</th><th><code>git diff</code></th><th>diffctx</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr><td><a href="https://github.com/home-assistant/core/commit/802bc5050e9257c1ac983dd41d1c85d68f581d6e">802bc505</a> log failed members of legacy notify groups</td><td>2</td><td>804</td><td>7,415</td><td>9.2× larger</td></tr>
+            <tr><td><a href="https://github.com/home-assistant/core/commit/9953f7d586e14d50934e47bd4e52ecb1c935b604">9953f7d5</a> write the Acmeda roller state on the event loop</td><td>2</td><td>729</td><td>6,320</td><td>8.7× larger</td></tr>
+            <tr><td><a href="https://github.com/home-assistant/core/commit/aba069f046e2829600c4aa7e22ffa7930bcf8946">aba069f0</a> raise a repair when a Bluetooth key is rejected</td><td>8</td><td>16,033</td><td>47,800</td><td>3.0× larger</td></tr>
+            <tr><td><a href="https://github.com/home-assistant/core/commit/5a00a4db65b572cfb8f129ecd6f27d189183af7a">5a00a4db</a> fix push threading issues in Fibaro</td><td>11</td><td>2,985</td><td>11,949</td><td>4.0× larger</td></tr>
+            <tr><td><a href="https://github.com/home-assistant/core/commit/2ad578c0491eab5dded89787b71f8e72d4272d6d">2ad578c0</a> split the ProxmoxVE coordinator in two</td><td>14</td><td>12,643</td><td>45,731</td><td>3.6× larger</td></tr>
+            <tr><td><a href="https://github.com/home-assistant/core/commit/481c7b613da29a46b2159b3d942822a73177d8bd">481c7b61</a> dynamic and stale devices for Velbus</td><td>16</td><td>10,955</td><td>41,825</td><td>3.8× larger</td></tr>
+            <tr><td><a href="https://github.com/home-assistant/core/commit/1d885bd073d9c8037c9c363204b1636662121bb6">1d885bd0</a> the commit above</td><td>66</td><td>169,574</td><td>47,381</td><td><b>3.6× smaller</b></td></tr>
+          </tbody>
+        </table>
+        <p>
+          Each row is <code>git diff A^ A</code> against <code>diffctx . --diff A^..A</code>
+          at the default budget, diffctx 1.20.0, o200k_base. diffctx saves tokens
+          once the diff outgrows the budget, and below that it spends them on
+          what the diff leaves out.
+        </p>
+      </div>
     </div>
 
     <section id="lab">
@@ -1146,9 +1216,10 @@
           This is a live model of the pipeline — a toy repository of 18
           fragments, scored and selected in your browser with the same rules the
           engine uses: relevance decays with graph distance, selection is
-          greedy, and the budget is a hard wall. Step through the stages, then
+          greedy, and no fragment is added past the budget (the list of changed
+          paths always ships, even when it alone is over). Step through the stages, then
           drag the dials. The token counts here belong to this 18-fragment toy;
-          the 169,809 → 43,769 above was measured on the real home-assistant
+          the 169,574 → 47,381 above was measured on the real home-assistant
           commit it links.
         </p>
 
@@ -1500,6 +1571,14 @@
             (Zenodo, 2026)</a
           >.
         </p>
+        <p class="sec-sub reveal">
+          Every install channel and MCP client:
+          <a href="product/integrations.html">install and MCP clients</a>.
+          Every flag: <a href="product/cli.html">command-line reference</a>.
+          On pull requests: <a href="product/github-action.html">the GitHub Action</a>.
+          Whose tokens <code>--budget</code> counts:
+          <a href="product/token-budget.html">token counting</a>.
+        </p>
       </div>
     </section>
 
@@ -1518,6 +1597,8 @@
           >license</a
         >
         <a href="https://doi.org/10.5281/zenodo.18824579">paper</a>
+        <a href="product/faq.html">faq</a>
+        <a href="product/privacy.html">privacy</a>
       </div>
     </footer>
 

@@ -394,10 +394,12 @@ fn search_args(args: &[String], git: bool) -> Option<SearchArgs> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if options_end {
-            if git {
-                pathspec.push(a);
-            } else {
-                words.push(a);
+            // `:!dir`, `:^dir` and `:(exclude)dir` leave a place out; none is searched.
+            let excluded = [":!", ":^", ":(exclude"].iter().any(|m| a.starts_with(m));
+            match git {
+                true if !excluded => pathspec.push(a),
+                true => {}
+                false => words.push(a),
             }
         } else if a == "--" {
             options_end = true;

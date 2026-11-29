@@ -9,6 +9,8 @@
 //! doors yet: [`ImpactV2::from_v1`] builds it from the v1 answer, field by field,
 //! until the builders produce it natively.
 
+pub mod unlisted;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +23,10 @@ use crate::impact::{self};
 use diffctx_snapshot::resource::LimitReason;
 
 use super::Tally;
+use unlisted::{Entered, Unlisted, Unreached, split_role};
+
+mod definition;
+use definition::definition;
 
 pub const IMPACT_SCHEMA_V2: &str = "diffctx.impact.v2";
 
@@ -201,10 +207,6 @@ pub enum Gap {
     ContextUnbound {
         files: usize,
     },
-    /// `files` generate objects whose names are not written in any file.
-    RenderedElsewhere {
-        files: usize,
-    },
     /// `pointers` name a source outside the repository, which was not followed.
     ExternalSource {
         pointers: usize,
@@ -314,7 +316,6 @@ impl Gap {
             Self::Untracked { .. } => 14,
             Self::Templated { .. } => 15,
             Self::ContextUnbound { .. } => 16,
-            Self::RenderedElsewhere { .. } => 17,
             Self::ExternalSource { .. } => 18,
             Self::SourceFlag { .. } => 19,
             Self::UnreadDirectories { .. } => 21,
@@ -360,9 +361,6 @@ impl Gap {
             decide::gap::Gap::ImplicitlyConstructed => Self::ImplicitlyConstructed,
             decide::gap::Gap::Templated { files } => Self::Templated { files: *files },
             decide::gap::Gap::ContextUnbound { files } => Self::ContextUnbound { files: *files },
-            decide::gap::Gap::RenderedElsewhere { files } => {
-                Self::RenderedElsewhere { files: *files }
-            }
             decide::gap::Gap::ExternalSource { pointers } => Self::ExternalSource {
                 pointers: *pointers,
             },
@@ -407,7 +405,6 @@ impl Gap {
             Self::ImplicitlyConstructed => Cell::ImplicitlyConstructed,
             Self::Templated { files } => Cell::Templated { files: *files },
             Self::ContextUnbound { files } => Cell::ContextUnbound { files: *files },
-            Self::RenderedElsewhere { files } => Cell::RenderedElsewhere { files: *files },
             Self::ExternalSource { pointers } => Cell::ExternalSource {
                 pointers: *pointers,
             },
@@ -970,64 +967,6 @@ pub struct Tests {
     pub definitions_without_link: Count,
 }
 
-#[derive(Serialize, JsonSchema, Clone, Debug)]
-pub struct Entered {
-    pub def: DefRef,
-    pub role: String,
-}
-
-/// A definition listed apart from the entries, with the role that gives it an
-/// implicit caller when it has one (a runner, a registry): the role is why a missing
-/// test link is a finding there.
-#[derive(Serialize, JsonSchema, Clone, Debug)]
-pub struct Unreached {
-    #[serde(flatten)]
-    pub def: DefRef,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub role: Option<String>,
-}
-
-/// v1 wrote a definition and its role in one string: `path::symbol (lines) — role`.
-fn split_role(text: &str) -> (&str, Option<String>) {
-    match text.split_once(" \u{2014} ") {
-        Some((def, role)) => (def, Some(role.to_string())),
-        None => (text, None),
-    }
-}
-
-impl Unreached {
-    fn parse(text: &str) -> Self {
-        let (def, role) = split_role(text);
-        Self {
-            def: DefRef::parse(def),
-            role,
-        }
-    }
-}
-
-/// Changed definitions the answer does not list as entries, each for a reason.
-#[derive(Serialize, JsonSchema, Clone, Debug, Default)]
-pub struct Unlisted {
-    /// Complete searches found no caller: the absence claim.
-    #[serde(default, skip_serializing_if = "Listing::is_empty")]
-    pub no_caller: Listing<Unreached>,
-    #[serde(default, skip_serializing_if = "Listing::is_empty")]
-    pub called_in_diff: Listing<Unreached>,
-    #[serde(default, skip_serializing_if = "Listing::is_empty")]
-    pub entered_by: Listing<Entered>,
-    #[serde(default, skip_serializing_if = "Listing::is_empty")]
-    pub layout_only: Listing<DefRef>,
-}
-
-impl Unlisted {
-    pub fn is_empty(&self) -> bool {
-        self.no_caller.is_empty()
-            && self.called_in_diff.is_empty()
-            && self.entered_by.is_empty()
-            && self.layout_only.is_empty()
-    }
-}
-
 /// What the run did not cover as a whole.
 #[derive(Serialize, JsonSchema, Clone, Debug)]
 pub struct RunCoverage {
@@ -1112,6 +1051,20 @@ pub struct Summary {
     /// Changed definitions whose callers were traced; none with comments or
     /// formatting only is "callers not traced", not "no callers".
     pub traced: usize,
+    /// What the answer's absence claims rest on, when it makes any: a zero count
+    /// or an empty `unlisted.no_caller` is a fact of the repository under
+    /// `precise` and the heuristic model's finding under `model`. `exact` and
+    /// `complete` keep saying the static count is closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound: Option<Bound>,
+}
+
+/// What an absence claim is bounded by.
+#[derive(Serialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Bound {
+    Precise,
+    Model,
 }
 
 /// The cap the answer was fitted to.
@@ -1351,6 +1304,7 @@ impl ImpactV2 {
                 untested_callers: 0,
                 files: 0,
                 traced: v1.traced_definitions,
+                bound: None,
             },
             fit: Fit {
                 asked: None,
@@ -1372,138 +1326,4 @@ fn refs(labels: &[String]) -> Vec<DefRef> {
 
 fn unreached(labels: &[String]) -> Vec<Unreached> {
     labels.iter().map(|l| Unreached::parse(l)).collect()
-}
-
-fn definition(c: &ChangedSymbol, tests_known: bool) -> Definition {
-    let removed = c.kind == "removed";
-    let local_of = match &c.unresolved {
-        Some(Unknown::LocalOf { enclosing, .. }) => Some(LocalOf {
-            enclosing: enclosing.clone(),
-        }),
-        _ => None,
-    };
-    // The name the gaps are about: the definition's own, without its owner.
-    let name = c.symbol.as_deref().map_or(String::new(), |s| {
-        s.rsplit(['.', ':']).next().unwrap_or(s).to_string()
-    });
-    let mut gaps: Vec<Gap> = c
-        .coverage
-        .all()
-        .gaps()
-        .iter()
-        .map(|g| Gap::of(g, &name))
-        .collect();
-    // What the coverage could only call "a route nothing traces", the answer's own
-    // reason names.
-    let specific = match &c.unresolved {
-        Some(Unknown::Ambiguous {
-            name,
-            definitions,
-            language,
-        }) => Some(Gap::Ambiguous {
-            name: name.clone(),
-            definitions: *definitions,
-            language: (*language).to_string(),
-        }),
-        Some(Unknown::NotModelled { language }) => Some(Gap::NotModelled {
-            language: (*language).to_string(),
-        }),
-        Some(Unknown::Overridable { via }) => Some(Gap::Overridable { via: via.clone() }),
-        Some(Unknown::Untracked { name }) => Some(Gap::Untracked {
-            files: 1,
-            name: Some(name.clone()),
-        }),
-        // The answer's own reasons that no cell gap carries: a name on too many
-        // lines to trace, candidates at their sites, a member of a trait, a run
-        // stopped before the search.
-        Some(Unknown::CommonWord { name, lines }) => Some(Gap::Unlanded {
-            name: name.clone(),
-            uses: *lines,
-            sites: Vec::new(),
-        }),
-        Some(Unknown::Candidates { name, uses, sites }) => Some(Gap::Unlanded {
-            name: name.clone(),
-            uses: *uses,
-            sites: sites.clone(),
-        }),
-        Some(Unknown::Dispatched { trait_name }) => Some(Gap::Dispatched {
-            via: trait_name.clone(),
-        }),
-        Some(Unknown::Unfinished { stops }) => Some(Gap::Stopped {
-            reasons: stops.clone(),
-        }),
-        _ => None,
-    };
-    if let Some(gap) = specific {
-        // One gap of a kind: the answer's own reason names what a cell gap of the
-        // same kind could only count.
-        gaps.retain(|g| {
-            *g != Gap::NotTraced && std::mem::discriminant(g) != std::mem::discriminant(&gap)
-        });
-        gaps.push(gap);
-    }
-    let mut folded: Vec<Fold> = c
-        .folded
-        .iter()
-        .map(|f| Fold {
-            rule: f.rule.to_string(),
-            kind: f.kind.to_string(),
-            count: Count {
-                n: f.count,
-                exact: f.exact,
-            },
-            examples: refs(&f.examples),
-            parameters: f.parameters.clone(),
-            sharing: f.sharing,
-        })
-        .collect();
-    // A reference to an interface or a type is never folded (condition (д)): what a
-    // member added to one earns is no count of calls the change cannot have affected.
-    let type_level = matches!(c.kind.as_str(), "interface" | "type" | "typealias");
-    if c.compatible_callers > 0 && !type_level {
-        // The text rule for the fields a class gained reports through the same fold.
-        folded.push(Fold {
-            rule: "check-the-default".to_string(),
-            kind: "calls".to_string(),
-            count: Count {
-                n: c.compatible_callers,
-                exact: c.coverage.calls().witness().is_some(),
-            },
-            examples: Vec::new(),
-            parameters: Vec::new(),
-            sharing: 0,
-        });
-    }
-    Definition {
-        path: c.path.clone(),
-        symbol: c.symbol.clone(),
-        lines: c.lines.clone(),
-        kind: (!matches!(c.kind.as_str(), "removed" | "local" | "omitted")).then(|| c.kind.clone()),
-        // The cell's own reading where there is one; a removal read off the text has
-        // only its kind.
-        change: c.change.clone().unwrap_or(Change {
-            kind: if removed {
-                ChangeKind::Removed
-            } else {
-                ChangeKind::Edited
-            },
-            delta: None,
-            origin: None,
-        }),
-        local_of,
-        commits: c.commits,
-        entry: c.entry.clone(),
-        guard: c.untested.map(Guard::bare),
-        rows: c.callers.iter().map(|r| Row::of(r, tests_known)).collect(),
-        folded,
-        also_changed: refs(&c.also_changed),
-        possibly_also_changed: refs(&c.possibly_also_changed),
-        coverage: Searched {
-            calls: Search::of(c.coverage.calls(), &name),
-            reads: Search::of(c.coverage.reads(), &name),
-        },
-        missed_in: c.missed_in.clone(),
-        gaps,
-        shed: c.shed,
-    }
 }

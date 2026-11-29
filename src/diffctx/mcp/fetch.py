@@ -195,10 +195,6 @@ class FetchResult:
     resolved: int
 
 
-def fetch_fragments(repo: Path, diff_ref: str, fragment_ids: list[str], max_file_bytes: int) -> str:
-    return fetch_result(repo, diff_ref, fragment_ids, max_file_bytes).markdown
-
-
 def fetch_result(repo: Path, diff_ref: str, fragment_ids: list[str], max_file_bytes: int) -> FetchResult:
     # Every id is accounted for in the output — resolved, or named with the reason it was not. A
     # silently dropped id would read as "this fragment is empty", which is a different claim than

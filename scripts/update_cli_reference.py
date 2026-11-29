@@ -15,7 +15,11 @@ from diffctx.cli import _build_graph_parser, _build_main_parser  # noqa: E402
 
 TARGET = ROOT / "docs" / "product" / "cli.md"
 
-INTRO = """# Command-line reference
+INTRO = """---
+description: "Every diffctx command-line flag with its default and meaning: pack, locate and impact modes, --budget, output formats, --symbol lookups and the native binary's subset."
+---
+
+# Command-line reference
 
 Every flag `diffctx` accepts, with its default and one line of meaning. This
 page is rendered from the parsers themselves by `scripts/update_cli_reference.py`

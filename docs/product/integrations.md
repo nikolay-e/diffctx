@@ -1,3 +1,7 @@
+---
+description: "Install diffctx with uvx, pipx, pip, cargo, npm or Docker; connect its MCP server to Claude Code, Codex, Gemini CLI, Cursor, Windsurf or Zed; call the Python API."
+---
+
 # Install channels, MCP clients and the Python API
 
 Everything the README points at in one line. Flags are in the

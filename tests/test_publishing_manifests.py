@@ -352,7 +352,8 @@ class TestAgentPlugin:
                     assert shell in entry["matcher"].split("|"), (host, event)
                     assert all(h["timeout"] > _diffctx_hook_deadline() * (1000 if host == "gemini" else 1) for h in group)
                 handlers.extend(group)
-        assert handlers and all(h["command"] == command for h in handlers), host
+        assert handlers, host
+        assert all(h["command"] == command for h in handlers), host
         if host == "codex":
             assert _load("plugins/diffctx/plugin.json")["extensions"]["com.openai"]["hooks"] == f"./{rel}"
 
@@ -375,7 +376,7 @@ class TestAgentPlugin:
         text = rule.read_text(encoding="utf-8")
         assert text.startswith("---\ntrigger: always_on\n")
         assert "`diffctx_context`" in text
-        assert "/Users/" not in text and "/home/" not in text
+        assert not re.search("/Users/|/home/", text)
 
     @pytest.mark.parametrize("skill_name", ["diffctx", "diffctx-impact", "diffctx-commit"])
     def test_skills_match_folder_name_pin_release_and_reference_exported_tools(self, skill_name):
@@ -385,9 +386,9 @@ class TestAgentPlugin:
         assert front, skill_name
         name_match = re.search(r"^name:\s*(\S+)\s*$", front.group(1), re.MULTILINE)
         desc_match = re.search(r"^description:\s*(.+)$", front.group(1), re.MULTILINE)
-        assert name_match and name_match.group(1) == skill_name
-        assert desc_match and len(desc_match.group(1)) <= 1024
-        assert "/Users/" not in text and "/home/" not in text
+        assert name_match.group(1) == skill_name
+        assert len(desc_match.group(1)) <= 1024
+        assert not re.search("/Users/|/home/", text)
 
         specs = re.findall(r"uvx (diffctx\S*)", text)
         assert specs, skill_name
@@ -443,6 +444,20 @@ class TestDistributionPins:
         for name in assets:
             (tmp_path / name).write_bytes(b"x")
         assert set(render.collect_checksums(tmp_path, "1.0.0")) == assets
+
+    def test_every_workflow_rust_pin_is_the_toolchain_file(self):
+        """A pin that missed a bump (maturin-action's rust-toolchain stayed at
+        1.92.0 under a 1.100.0 toolchain file) adds the cross target to a
+        toolchain the build never uses: the Intel-Mac wheel failed with
+        "can't find crate for core" only at release time."""
+        channel = tomllib.loads((PROJECT_ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
+        pins = {
+            (wf.name, v)
+            for wf in (PROJECT_ROOT / ".github/workflows").glob("*.yml")
+            for v in re.findall(r"(?m)^\s*(?:rust-)?toolchain:\s*['\"]?(\d+\.\d+(?:\.\d+)?)", wf.read_text(encoding="utf-8"))
+        }
+        assert pins
+        assert {pin for pin in pins if pin[1] != channel} == set()
 
     def test_cd_republishes_the_registry_with_oidc(self):
         """The registry version must track releases; the job doing that needs
@@ -626,6 +641,28 @@ class TestLandingPageDiscoverability:
             assert loc.startswith(origin + "/"), loc
             target = self.DOCS / (loc.removeprefix(origin + "/") or "index.html")
             assert target.is_file() or target.with_suffix(".md").is_file(), loc
+
+    def test_sitemap_lists_every_product_page(self):
+        locs = set(re.findall(r"<loc>([^<]+)</loc>", (self.DOCS / "sitemap.xml").read_text(encoding="utf-8")))
+        for page in (self.DOCS / "product").glob("*.md"):
+            assert f"{self._origin()}/product/{page.stem}.html" in locs, page.name
+
+    def test_every_product_page_has_its_own_description(self):
+        seen: dict[str, str] = {}
+        for page in sorted((self.DOCS / "product").glob("*.md")):
+            front = re.match(r'---\ndescription: "([^"]{50,170})"\n---\n', page.read_text(encoding="utf-8"))
+            assert front is not None, page.name
+            assert front.group(1) not in seen, (page.name, seen.get(front.group(1)))
+            seen[front.group(1)] = page.name
+
+    def test_no_page_loads_from_another_origin(self):
+        # A font CDN or a script host learns the address of every reader; the
+        # Jekyll theme's own layout loads anchor-js from one, hence ours.
+        loaded = re.compile(
+            r'<(?:script|link|img|iframe)\b(?![^>]*rel="canonical")[^>]*\b(?:src|href)="(?:https?:)?//[^"]+"', re.I
+        )
+        for page in [self.DOCS / "index.html", self.DOCS / "_layouts" / "default.html"]:
+            assert loaded.findall(page.read_text(encoding="utf-8")) == [], page.name
 
 
 class TestLicenseSurfaces:

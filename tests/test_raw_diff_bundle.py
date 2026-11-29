@@ -142,15 +142,6 @@ class TestRawDiffBundle:
         assert capped.get("fragments", []) == []
         assert "+    return a + b + 0" in capped["raw_diff"]
 
-    def test_warns_when_used_outside_diff_mode(self, tmp_path):
-        repo = _build_repo(tmp_path)
-
-        result = run_diffctx_subprocess([str(repo.path), "--with-raw-diff"], cwd=repo.path)
-
-        assert result.returncode == 0
-        assert "--with-raw-diff" in result.stderr
-        assert "ignored without --diff" in result.stderr
-
     def test_patch_keeps_sections_that_carry_no_hunks(self, tmp_path):
         repo = Pygit2Repo(tmp_path / "repo")
         repo.add_file("old_name.py", "def a():\n    return 1\n")

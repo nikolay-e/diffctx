@@ -10,26 +10,30 @@ from pathlib import Path
 from typing import NoReturn
 
 from diffctx._diffctx import BUILD_LABEL as _BUILD_LABEL
-from diffctx._diffctx import DEFAULT_ALPHA as _ENGINE_DEFAULT_ALPHA
-from diffctx._diffctx import DEFAULT_SCORING as _ENGINE_DEFAULT_SCORING
-from diffctx._diffctx import DEFAULT_TAU as _ENGINE_DEFAULT_TAU
-from diffctx._diffctx import DEFAULT_TIMEOUT as _ENGINE_DEFAULT_TIMEOUT
+from diffctx._diffctx import DEFAULT_ALPHA as _DEFAULT_ALPHA
+from diffctx._diffctx import DEFAULT_SCORING as _DEFAULT_SCORING
+from diffctx._diffctx import DEFAULT_TAU as _DEFAULT_TAU
+from diffctx._diffctx import DEFAULT_TIMEOUT as _DEFAULT_TIMEOUT
 from diffctx._diffctx import SCORING_MODES as _ENGINE_SCORING_MODES
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_FILE_BYTES = 256 * 1024  # 256 KB
-# Read from the engine, not restated. These same three numbers were written out
-# by hand in the CLI, the MCP server and two eval harnesses, and they drifted:
-# tau shipped as 0.12 while contextbench measured 0.08 and the in-memory runner
-# 0.05 (#175). The extension is the one place that cannot disagree with itself.
-_DEFAULT_ALPHA: float = _ENGINE_DEFAULT_ALPHA
-_DEFAULT_TAU: float = _ENGINE_DEFAULT_TAU
-# The accepted --scoring values, for the same reason: this list was a literal
-# and went stale the moment a mode was added to the engine.
+# Defaults and --scoring values are read from the engine, not restated: written
+# out by hand in the CLI, the MCP server and two eval harnesses they drifted
+# (tau shipped as 0.12 while contextbench measured 0.08, #175), and a literal
+# mode list went stale the moment the engine gained a mode.
 _SCORING_CHOICES: list[str] = list(_ENGINE_SCORING_MODES)
-_DEFAULT_SCORING: str = _ENGINE_DEFAULT_SCORING
-_DEFAULT_TIMEOUT: int = _ENGINE_DEFAULT_TIMEOUT
+# Agents read the MCP tool's schema and this help interchangeably, so an MCP
+# argument name typed as a flag cost a usage error and a second call (fj#184).
+# Each is a hidden spelling of the one flag the help names.
+_MCP_SPELLINGS = {
+    "--diff-ref": "--diff",
+    "--budget-tokens": "--budget",
+    "--include-raw-diff": "--with-raw-diff",
+    "--include-overflow": "--overflow",
+    "--clipboard": "--copy",
+}
 
 
 class _Unset:
@@ -612,6 +616,7 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
             "index alone, captured once. Bare --diff shows uncommitted changes (working tree vs HEAD)."
         ),
     )
+    diff_group.add_argument("--staged", "--cached", dest="staged", action="store_true", help=argparse.SUPPRESS)
     diff_group.add_argument(
         "--budget",
         type=int,
@@ -731,39 +736,31 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
     return parser
 
 
-def _warn_diff_only_flags(args: argparse.Namespace) -> None:
+def _flags_given(args: argparse.Namespace, *dests: str) -> list[str]:
+    # Identity, not equality: `--budget 0` and `--alpha 0.0` are given.
+    return [
+        f"--{dest.replace('_', '-')}"
+        for dest in dests
+        if all(getattr(args, dest) is not unset for unset in (_UNSET, None, False))
+    ]
+
+
+def _refuse_diff_only_flags(args: argparse.Namespace) -> None:
+    # Ignoring one of these does not trim the answer, it swaps it: the run maps
+    # the whole tree (hundreds of thousands of lines) for a caller who asked
+    # for a change's context (gh#908).
     if args.diff_range or args.symbol:
         return
-    used = []
-    if args.budget is not _UNSET:
-        used.append("--budget")
-    if args.alpha is not _UNSET:
-        used.append("--alpha")
-    if args.tau is not _UNSET:
-        used.append("--tau")
-    if args.full:
-        used.append("--full")
-    if args.with_raw_diff:
-        used.append("--with-raw-diff")
-    if args.scoring is not _UNSET:
-        used.append("--scoring")
-    if args.mode is not _UNSET:
-        used.append("--mode")
-    if args.timeout is not _UNSET:
-        used.append("--timeout")
+    used = _flags_given(args, "budget", "alpha", "tau", "full", "with_raw_diff", "scoring", "mode", "timeout")
     if used:
-        flags = ", ".join(used)
-        _warn(f"diff-mode flags ignored without --diff: {flags}")
+        _exit_usage_error(
+            f"{', '.join(used)} {'applies' if len(used) == 1 else 'apply'} only with --diff [RANGE] or --symbol NAME; "
+            "without either this run would map the whole tree. Add --diff (bare --diff reviews the uncommitted work)"
+        )
 
 
 def _warn_tree_only_flags(args: argparse.Namespace) -> None:
-    used = []
-    if args.max_depth is not None:
-        used.append("--max-depth")
-    if args.max_file_bytes is not _UNSET:
-        used.append("--max-file-bytes")
-    if args.no_file_size_limit:
-        used.append("--no-file-size-limit")
+    used = _flags_given(args, "max_depth", "max_file_bytes", "no_file_size_limit")
     if used:
         _warn(f"tree-mode flags ignored with --diff: {', '.join(used)}")
 
@@ -848,6 +845,10 @@ def _resolve_max_file_bytes(args: argparse.Namespace) -> int | None:
 
 def _resolve_anchor(args: argparse.Namespace) -> tuple[str | None, str]:
     mode = "pack" if args.mode is _UNSET else args.mode
+    if args.staged:
+        if args.diff_range not in (None, _DIFF_SENTINEL, "staged", "--cached"):
+            _exit_usage_error(f"--staged reads the index alone; it cannot be combined with --diff {args.diff_range}")
+        args.diff_range = "staged"
     diff_range = "HEAD" if args.diff_range == _DIFF_SENTINEL else args.diff_range
     if diff_range is not None and not diff_range.strip():
         _exit_usage_error("--diff requires a non-empty range")
@@ -878,7 +879,7 @@ def _resolve_diff_params(args: argparse.Namespace) -> tuple[str | None, int | No
     _validate_alpha(alpha)
     _validate_tau(tau)
     _validate_timeout(timeout)
-    _warn_diff_only_flags(args)
+    _refuse_diff_only_flags(args)
     _warn_full_selection_conflict(args)
     if diff_range and not args.full and args.alpha is not _UNSET and scoring != "ppr":
         _warn(f"--alpha only affects --scoring ppr (current scoring: {scoring}); value ignored")
@@ -899,7 +900,7 @@ def _validate_locate_mode(args: argparse.Namespace, mode: str) -> None:
         if args.with_raw_diff:
             _exit_usage_error("--mode impact emits no source; --with-raw-diff applies to pack mode only")
         resolved = _resolve_format(args.format, args.output_file)
-        if resolved not in ("json", "md"):
+        if resolved not in ("json", "md", "txt"):
             _exit_usage_error(f"-f {resolved} is not available with --mode impact (json or md)")
         return
     if mode != "locate":
@@ -930,6 +931,9 @@ def _build_tree_parsed_args(args: argparse.Namespace) -> ParsedArgs:
     extra_files = files or None
 
     output_format = _resolve_format(args.format, args.output_file)
+    # Impact's text is its md (fj#289): `-o out.txt` writes it rather than exiting 2.
+    if mode == "impact" and output_format == "txt":
+        output_format = "md"
     output_file, force_stdout = _resolve_output_file(args.output_file, args.save, output_format)
     ignore_file = _resolve_ignore_file(args.ignore, root_dir)
     whitelist_file = _resolve_whitelist_file(args.whitelist, root_dir)
@@ -968,6 +972,16 @@ def _build_tree_parsed_args(args: argparse.Namespace) -> ParsedArgs:
     )
 
 
+def _canonical_spellings(argv: list[str]) -> list[str]:
+    spelled: list[str] = []
+    for index, token in enumerate(argv):
+        if token == "--":
+            return [*spelled, *argv[index:]]
+        name, equals, value = token.partition("=")
+        spelled.append(f"{_MCP_SPELLINGS[name]}{equals}{value}" if name in _MCP_SPELLINGS else token)
+    return spelled
+
+
 def parse_args(argv: list[str] | None = None, *, prog: str = "diffctx", version: str = _BUILD_LABEL) -> ParsedArgs:
     global _current_prog
     _current_prog = prog
@@ -979,5 +993,5 @@ def parse_args(argv: list[str] | None = None, *, prog: str = "diffctx", version:
         args = _build_graph_parser(prog=f"{prog} graph").parse_args(raw_args[1:])
         return _build_graph_parsed_args(args)
 
-    args = _build_main_parser(prog=prog, version=version).parse_args(raw_args)
+    args = _build_main_parser(prog=prog, version=version).parse_args(_canonical_spellings(raw_args))
     return _build_tree_parsed_args(args)

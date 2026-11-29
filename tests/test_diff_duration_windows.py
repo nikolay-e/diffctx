@@ -136,11 +136,11 @@ class TestDurationWindows:
         """A window ends at the working tree, so `git show 24h:file` is not the
         source of its bodies — uncommitted edits and untracked files have no
         committed blob to read."""
-        from diffctx.mcp.fetch import fetch_fragments
+        from diffctx.mcp.fetch import fetch_result
 
         (straddling_repo / "recent.py").write_text("def recent():\n    return 'edited'\n", encoding="utf-8")
         (straddling_repo / "brand_new.py").write_text("def brand_new():\n    return 1\n", encoding="utf-8")
-        bodies = fetch_fragments(straddling_repo, "24h", ["recent.py:1-2", "brand_new.py:1-2"], 1_000_000)
+        bodies = fetch_result(straddling_repo, "24h", ["recent.py:1-2", "brand_new.py:1-2"], 1_000_000).markdown
         assert "at working tree" in bodies
         assert "return 'edited'" in bodies
         assert "def brand_new():" in bodies

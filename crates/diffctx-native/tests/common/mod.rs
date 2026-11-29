@@ -8,12 +8,11 @@ use diffctx_answer::render::{DiffContextOutput, FragmentEntry};
 
 #[derive(Debug, Deserialize, Clone, Default)]
 pub(crate) struct TestCase {
-    // Shared with examples/diffctx-test.rs, which filters and labels by these.
     #[serde(default)]
-    #[allow(dead_code, reason = "read by the diffctx-test example only")]
+    #[allow(dead_code, reason = "read by the key suites only")]
     pub name: String,
     #[serde(default)]
-    #[allow(dead_code, reason = "read by the diffctx-test example only")]
+    #[allow(dead_code, reason = "read by the key suites only")]
     pub tags: Vec<String>,
     #[serde(default)]
     pub repo: Repo,

@@ -256,9 +256,9 @@ runs:
 
         # Python names the file: on Windows bash's `pwd` yields /d/a/..., a
         # path the JavaScript actions consuming `context-file` cannot open.
-        counter='import sys, pathlib, diffctx.tokens as t;'
+        counter='import sys, pathlib; from diffctx._diffctx import count_tokens;'
         counter=$counter'p = pathlib.Path(sys.argv[1]).resolve(); data = p.read_bytes();'
-        counter=$counter'print(p, t.count_tokens(data.decode("utf-8")).count, len(data), sep="\n")'
+        counter=$counter'print(p, count_tokens(data.decode("utf-8")), len(data), sep="\n")'
         { read -r abs_out; read -r tokens; read -r size; } < <("$BIN/python" -c "$counter" "$out" | tr -d '\r')
 
         {

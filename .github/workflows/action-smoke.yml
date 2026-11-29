@@ -46,7 +46,7 @@ jobs:
         with:
           manylinux: ${{ runner.os == 'Linux' && '2_28' || 'off' }}
           args: --release --out dist
-          rust-toolchain: '1.92.0'
+          rust-toolchain: '1.100.0'
 
       - name: Add the runtime dependency for a no-index install
         shell: bash

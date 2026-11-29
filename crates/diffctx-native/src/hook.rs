@@ -1589,12 +1589,10 @@ fn payload_cwd(payload: &serde_json::Value) -> Option<PathBuf> {
 /// ran it, which the payload names; this process's cwd is a guess.
 fn root_dir(payload: &serde_json::Value, dir: Option<&str>) -> Option<PathBuf> {
     let dir = resolve_dir(&payload_cwd(payload)?, dir);
-    // A search names a file as often as a directory.
-    Some(if dir.is_file() {
-        dir.parent()?.to_path_buf()
-    } else {
-        dir
-    })
+    // A search names a file as often as a directory, and a path that is not
+    // there (a misspelled file) is still in the directory above it: asked of
+    // git as a directory, it read as a refused read (`error:git`).
+    Some(dir.ancestors().find(|d| d.is_dir())?.to_path_buf())
 }
 
 /// The work tree a payload's directory is in: a directory that is no
