@@ -513,16 +513,29 @@ fn a_failing_untracked_scan_is_an_error_not_a_clean_tree() {
 /// the run's own: git refusing one ends the run in git's own words (exit 3),
 /// where a missing title, a count of zero or the checkout's own path would
 /// have read as a change with no history. Each target is the argument only
-/// that call carries.
+/// that call carries, on a range that makes the call: the one log of the range,
+/// the head's own message when the range starts at the empty tree, and the count once
+/// the log stops at its 20 messages.
 #[test]
 fn a_refused_range_read_is_an_error_not_a_range_with_no_history() {
-    for (target, subcommand) in [
-        ("--format=%B%x1e", "log"),
-        ("--format=%s%n%b", "log"),
-        ("--count", "rev-list"),
-        ("--show-toplevel", "rev-parse"),
+    for (target, subcommand, range) in [
+        ("--format=%s%x00%b%x00%B%x1e", "log", "HEAD~1..HEAD"),
+        (
+            "--format=%s%n%b",
+            "log",
+            "4b825dc642cb6eb9a060e54bf8d69288fbee4904..HEAD",
+        ),
+        ("--count", "rev-list", "HEAD~21..HEAD"),
+        ("--show-toplevel", "rev-parse", "HEAD~1..HEAD"),
     ] {
-        let fx = fixture();
+        let mut fx = fixture();
+        if range == "HEAD~21..HEAD" {
+            for n in 0..20 {
+                let step = format!("step {n}");
+                git(&fx.repo(), &["commit", "-q", "--allow-empty", "-m", &step]);
+            }
+        }
+        fx.range = range.to_string();
         for (mode, out) in [
             ("pack", fx.pack_whole(target, "fail", &[])),
             ("impact", fx.impact_whole(target, "fail")),
