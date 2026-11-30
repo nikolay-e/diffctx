@@ -4454,25 +4454,33 @@ fn upgrade_notice(session: Option<&str>) -> Option<String> {
     ))
 }
 
-/// Orders `X.Y.Z` releases and the development builds before them, in either
-/// spelling (`2.0.0.dev0`, `2.0.0-dev.0`), `+source` marks ignored: a dev build
-/// sorts after the previous release and before its own (#570).
+const PRE_RELEASE_STAGES: [&str; 4] = ["dev", "a", "b", "rc"];
+
+/// Orders `X.Y.Z` releases and the pre-releases `tree_version.py` ships before
+/// them (`PRE_RELEASE_STAGES`), PEP 440 or semver spelled (`2.0.0rc0`,
+/// `2.0.0-rc.0`), `+source` marks ignored (#570).
 #[allow(
     clippy::disallowed_methods,
     reason = "a directory name that is no number is no release: None says so"
 )]
-fn release_key(name: &str) -> Option<(u64, u64, u64, bool, u64)> {
+fn release_key(name: &str) -> Option<(u64, u64, u64, usize, u64)> {
     let name = name.split('+').next()?;
-    let (base, dev) = match name.split_once("-dev").or_else(|| name.split_once(".dev")) {
-        Some((base, n)) => (base, Some(n.trim_start_matches('.').parse::<u64>().ok()?)),
-        None => (name, None),
+    let (base, stage, n) = match name.find(|c: char| c.is_ascii_alphabetic()) {
+        None => (name, PRE_RELEASE_STAGES.len(), 0),
+        Some(at) => {
+            let (base, tail) = name.split_at(at);
+            let (label, n) = tail.split_at(tail.find(|c: char| !c.is_ascii_alphabetic())?);
+            let stage = PRE_RELEASE_STAGES.iter().position(|l| *l == label)?;
+            let n = n.strip_prefix('.').unwrap_or(n).parse::<u64>().ok()?;
+            (base.strip_suffix(['.', '-']).unwrap_or(base), stage, n)
+        }
     };
     let mut parts = base.split('.').map(|p| p.parse::<u64>().ok());
     let (major, minor, patch) = (parts.next()??, parts.next()??, parts.next()??);
     parts
         .next()
         .is_none()
-        .then_some((major, minor, patch, dev.is_none(), dev.unwrap_or(0)))
+        .then_some((major, minor, patch, stage, n))
 }
 
 fn with_notice(answer: &str, notice: &str) -> String {
@@ -4502,7 +4510,7 @@ mod tests {
             "1000.0",
             "not-a-version",
             "2.0.0.dev",
-            "2.0.0-rc.1",
+            "2.0.0-rc",
             "1.2.3.4",
         ] {
             assert_eq!(release_key(not_a_release), None, "{not_a_release}");

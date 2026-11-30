@@ -295,11 +295,18 @@ fn an_older_pin_says_once_per_session_that_a_newer_one_is_installed() {
     let repo = tmp.path();
     let running = env!("CARGO_PKG_VERSION");
     let root = plugins.path().join(running);
-    for dir in [running, "999.0.0", "1000.0", "not-a-version"] {
+    for dir in [
+        running,
+        "999.0.0rc1",
+        "999.0.0-b.2",
+        "998.0.0",
+        "1000.0",
+        "not-a-version",
+    ] {
         std::fs::create_dir_all(plugins.path().join(dir)).unwrap();
     }
     let env = [("CLAUDE_PLUGIN_ROOT", root.as_path())];
-    let notice = format!("diffctx 999.0.0 is installed; this session runs {running}.");
+    let notice = format!("diffctx 999.0.0rc1 is installed; this session runs {running}.");
     let pre = |session: &str| {
         hook_in_env(
             repo,
