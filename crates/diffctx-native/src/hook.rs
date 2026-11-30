@@ -234,16 +234,6 @@ fn pattern_names(pattern: &str) -> Vec<String> {
     names
 }
 
-/// A pattern that is one identifier and nothing else, with or without word
-/// anchors (`\b`): no alternation, no regex metacharacter.
-fn is_lookup_pattern(pattern: &str) -> bool {
-    let bare = pattern
-        .trim()
-        .trim_start_matches("\\b")
-        .trim_end_matches("\\b");
-    !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_')
-}
-
 /// A read git answers "no" to by exit status 1 (`rev-parse --verify --quiet`
 /// of an absent ref, `merge-base` of unrelated histories) is `None`: an
 /// absence (#416). Any other failure is one the review cannot go on past.
@@ -600,6 +590,7 @@ struct Landing {
 fn commit_move(action: &str) -> Option<&'static str> {
     Some(match action {
         "commit" | "commit (initial)" | "commit (amend)" | "commit (merge)" | "am" => "commit",
+        "git-mux" => "commit", // what `git mux commit` records (gh#1029)
         "cherry-pick" => "cherry-pick",
         "revert" => "revert",
         a if a.starts_with("merge ") => "merge",
@@ -1350,12 +1341,8 @@ fn configured_cache_root() -> Option<PathBuf> {
     Some(base.join("diffctx"))
 }
 
-fn cache_dir() -> Option<PathBuf> {
-    Some(cache_root()?.join("seen"))
-}
-
 fn marker(key: &str) -> Option<PathBuf> {
-    Some(cache_dir()?.join(key))
+    Some(cache_root()?.join("seen").join(key))
 }
 
 pub fn is_seen(key: &str) -> bool {
@@ -1565,15 +1552,6 @@ struct Trace {
 /// Why the hook stayed silent, as its log line names it; `shown` otherwise.
 type Silence = &'static str;
 
-fn verb_of(trigger: &Trigger) -> &'static str {
-    match trigger {
-        Trigger::Commit { .. } => "commit",
-        Trigger::Landed { verb, .. } => verb,
-        Trigger::PullRequest { .. } => "pr",
-        Trigger::Inspect { .. } => "inspect",
-    }
-}
-
 #[allow(
     clippy::disallowed_methods,
     reason = "no working directory is `not-git` to every caller, which names it"
@@ -1632,7 +1610,12 @@ fn prepare(
             }
         }
     };
-    trace.verb = Some(verb_of(&trigger));
+    trace.verb = Some(match &trigger {
+        Trigger::Commit { .. } => "commit",
+        Trigger::Landed { verb, .. } => verb,
+        Trigger::PullRequest { .. } => "pr",
+        Trigger::Inspect { .. } => "inspect",
+    });
     let root = repo_root_checked(payload, None)?.ok_or("not-git")?;
     trace.root = Some(root.clone());
     if let Trigger::Inspect {
@@ -1679,7 +1662,9 @@ fn prepare_landed(
         return Ok(found);
     }
     if in_background(payload) {
-        keep_pending(record, trace.session.as_deref());
+        let mut records = pending(trace.session.as_deref());
+        records.push(record);
+        store_pending(trace.session.as_deref(), &records);
         return Err("pending");
     }
     Err("nothing-landed")
@@ -1845,12 +1830,6 @@ fn store_pending(session: Option<&str>, records: &[Record]) {
         Ok(json) if !records.is_empty() => mark_seen_with(&pending_key(session), &json),
         _ => unmark(&pending_key(session)),
     }
-}
-
-fn keep_pending(record: Record, session: Option<&str>) {
-    let mut records = pending(session);
-    records.push(record);
-    store_pending(session, &records);
 }
 
 /// A repository this session's own line just reviewed: an earlier
@@ -2102,7 +2081,7 @@ fn changed_paths(
     let changed = if staged {
         snap::open(root)
             .and_then(|repo| snap::staged(&repo))
-            .and_then(|spec| named_changes(root, spec))
+            .and_then(|spec| Ok(range_changes(root, spec)?.named()))
             .and_then(|mut changed| {
                 if !pathspecs.is_empty() {
                     let mut args = vec![
@@ -3351,7 +3330,14 @@ fn search_answer(
         // build an answer from (gh#667).
         silence = "out-of-scope";
     } else if !others.is_empty() {
-        let lookup = is_lookup_pattern(&search.pattern);
+        // A pattern that is one identifier, with or without word anchors
+        // (`\b`): no alternation, no regex metacharacter.
+        let bare = search
+            .pattern
+            .trim()
+            .trim_start_matches("\\b")
+            .trim_end_matches("\\b");
+        let lookup = !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_');
         match symbol_answer(&root, &others, &scope, lookup, started, trace) {
             Ok(text) => answers.push(text),
             Err(why) => silence = why,
@@ -3637,9 +3623,8 @@ fn one_symbol_answer(
         0 => String::new(),
         n => format!(" where you searched ({n} more definition(s) elsewhere)"),
     };
-    let lead = format!(
-        "You searched for `{name}`; diffctx resolved it{elsewhere} (`diffctx . --symbol {name} -f md` gives the whole answer):\n"
-    );
+    let lead =
+        format!("diffctx on `{name}`{elsewhere}; `diffctx . --symbol {name} -f md` lists all:\n");
     let room = SYMBOL_TOKEN_CAP.saturating_sub(diffctx_base::tokenizer::count_tokens(&lead));
     let text = diffctx_answer::impact::deliver::render_automatic(&mut output, room);
     Ok(format!("{lead}{text}"))
@@ -3711,13 +3696,6 @@ fn range_changes(
 ) -> Result<snap::ChangeSet, snap::SnapshotError> {
     let budget = snap::RunBudget::default();
     Ok(snap::AnalysisContext::new(snap::open(root)?, spec, budget)?.changes)
-}
-
-fn named_changes(
-    root: &Path,
-    spec: snap::RangeSpec,
-) -> Result<snap::NamedChanges, snap::SnapshotError> {
-    Ok(range_changes(root, spec)?.named())
 }
 
 /// What a range changes and nothing else: prose files added or edited and
@@ -4046,8 +4024,12 @@ fn answer(
             return Err("empty");
         }
         // What landed was reviewed before (the gate, an inspection, a manual
-        // run): pointed at, never silence, which read as no review (#501).
-        (Some(d), _) if !d.partial && (event == Event::PreToolUse || landed) => {
+        // run), or partly by every attempt it gets (gh#1039): pointed at, never
+        // silence, which read as no review (#501).
+        (Some(d), _)
+            if (!d.partial || attempts(&prepared.tries_key) >= MAX_ATTEMPTS)
+                && (event == Event::PreToolUse || landed) =>
+        {
             mark_seen(&prepared.record_key);
             note_reviewed(&made, trace);
             trace.noted = Some("reminder");
@@ -4454,25 +4436,33 @@ fn upgrade_notice(session: Option<&str>) -> Option<String> {
     ))
 }
 
-/// Orders `X.Y.Z` releases and the development builds before them, in either
-/// spelling (`2.0.0.dev0`, `2.0.0-dev.0`), `+source` marks ignored: a dev build
-/// sorts after the previous release and before its own (#570).
+const PRE_RELEASE_STAGES: [&str; 4] = ["dev", "a", "b", "rc"];
+
+/// Orders `X.Y.Z` releases and the pre-releases `tree_version.py` ships before
+/// them (`PRE_RELEASE_STAGES`), PEP 440 or semver spelled (`2.0.0rc0`,
+/// `2.0.0-rc.0`), `+source` marks ignored (#570).
 #[allow(
     clippy::disallowed_methods,
     reason = "a directory name that is no number is no release: None says so"
 )]
-fn release_key(name: &str) -> Option<(u64, u64, u64, bool, u64)> {
+fn release_key(name: &str) -> Option<(u64, u64, u64, usize, u64)> {
     let name = name.split('+').next()?;
-    let (base, dev) = match name.split_once("-dev").or_else(|| name.split_once(".dev")) {
-        Some((base, n)) => (base, Some(n.trim_start_matches('.').parse::<u64>().ok()?)),
-        None => (name, None),
+    let (base, stage, n) = match name.find(|c: char| c.is_ascii_alphabetic()) {
+        None => (name, PRE_RELEASE_STAGES.len(), 0),
+        Some(at) => {
+            let (base, tail) = name.split_at(at);
+            let (label, n) = tail.split_at(tail.find(|c: char| !c.is_ascii_alphabetic())?);
+            let stage = PRE_RELEASE_STAGES.iter().position(|l| *l == label)?;
+            let n = n.strip_prefix('.').unwrap_or(n).parse::<u64>().ok()?;
+            (base.strip_suffix(['.', '-']).unwrap_or(base), stage, n)
+        }
     };
     let mut parts = base.split('.').map(|p| p.parse::<u64>().ok());
     let (major, minor, patch) = (parts.next()??, parts.next()??, parts.next()??);
     parts
         .next()
         .is_none()
-        .then_some((major, minor, patch, dev.is_none(), dev.unwrap_or(0)))
+        .then_some((major, minor, patch, stage, n))
 }
 
 fn with_notice(answer: &str, notice: &str) -> String {
@@ -4502,7 +4492,7 @@ mod tests {
             "1000.0",
             "not-a-version",
             "2.0.0.dev",
-            "2.0.0-rc.1",
+            "2.0.0-rc",
             "1.2.3.4",
         ] {
             assert_eq!(release_key(not_a_release), None, "{not_a_release}");

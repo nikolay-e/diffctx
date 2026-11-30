@@ -295,11 +295,18 @@ fn an_older_pin_says_once_per_session_that_a_newer_one_is_installed() {
     let repo = tmp.path();
     let running = env!("CARGO_PKG_VERSION");
     let root = plugins.path().join(running);
-    for dir in [running, "999.0.0", "1000.0", "not-a-version"] {
+    for dir in [
+        running,
+        "999.0.0rc1",
+        "999.0.0-b.2",
+        "998.0.0",
+        "1000.0",
+        "not-a-version",
+    ] {
         std::fs::create_dir_all(plugins.path().join(dir)).unwrap();
     }
     let env = [("CLAUDE_PLUGIN_ROOT", root.as_path())];
-    let notice = format!("diffctx 999.0.0 is installed; this session runs {running}.");
+    let notice = format!("diffctx 999.0.0rc1 is installed; this session runs {running}.");
     let pre = |session: &str| {
         hook_in_env(
             repo,
@@ -1868,6 +1875,37 @@ fn a_partial_answer_is_retried_a_bounded_number_of_times() {
     assert_eq!(&outcomes[..2], ["partial", "partial"], "{log}");
 }
 
+/// A change whose inspections each delivered a partial answer has been
+/// reviewed: its commit points at that answer, never "did not review"
+/// (gh#1039).
+#[test]
+fn a_commit_after_partial_reviews_points_at_them() {
+    let tmp = repo_with_pending_change();
+    let cache = TempDir::new().unwrap();
+    let repo = tmp.path();
+    let deadline: [(&str, &std::path::Path); 1] =
+        [("DIFFCTX_TEST_DEADLINE_EXPIRED", std::path::Path::new("1"))];
+    let event = |kind: &str, command: &str| {
+        let payload = payload_for(kind, repo, command);
+        hook_in_env(
+            repo,
+            cache.path(),
+            &kind.to_lowercase(),
+            &[],
+            &deadline,
+            &payload,
+        )
+    };
+    for _ in 0..2 {
+        assert!(event("PostToolUse", "git diff").stdout.contains("partial"));
+    }
+    event("PreToolUse", "git commit -am vat");
+    sh(repo, &[], "git commit -qam vat");
+    let landed = context_of(&event("PostToolUse", "git commit -am vat"));
+    assert!(!landed.contains("did not review"), "{landed}");
+    assert!(landed.contains("shown earlier in this session"), "{landed}");
+}
+
 /// A wide change in one commit, the shape of Forgejo #113: `n` modules each
 /// edited, each called from a module of its own.
 fn repo_with_wide_change(n: usize) -> TempDir {
@@ -2276,6 +2314,21 @@ fn a_line_in_two_repositories_is_reviewed_in_the_one_the_call_started_in() {
         context.contains("did not analyse this command"),
         "{context}"
     );
+}
+
+/// A read in another repository leaves nothing there unreviewed: it gets no
+/// note that it was not analysed, the hook's most frequent answer before.
+#[test]
+fn a_read_only_git_line_in_another_repository_gets_no_note() {
+    let a = repo_with_pending_change();
+    let b = repo_with_pending_change();
+    let cache = TempDir::new().unwrap();
+    let command = format!(
+        "git -C '{0}' log -1 --oneline && cd '{0}' && git rev-parse HEAD",
+        b.path().display()
+    );
+    let h = run_line(a.path(), cache.path(), &command);
+    assert!(!h.stdout.contains("did not analyse"), "{}", h.stdout);
 }
 
 /// #608: one commit pushed to two remotes moved one range: one review, and
@@ -4073,6 +4126,51 @@ fn a_push_of_this_sessions_earlier_commit_names_nothing() {
     assert!(!context.contains("did not make"), "{context}");
 }
 
+/// A `git-mux` ahead of the real git on `PATH` that commits the way git-mux
+/// does — `update-ref -m git-mux`, never `git commit` — and pushes with git.
+#[cfg(unix)]
+fn path_with_git_mux(dir: &Path) -> std::ffi::OsString {
+    use std::os::unix::fs::PermissionsExt as _;
+    let shim = dir.join("git-mux");
+    std::fs::write(
+        &shim,
+        "#!/bin/sh\nset -e\nverb=$1; shift\nif [ \"$verb\" = push ]; then exec git push -q origin HEAD:main; fi\nmsg=\nwhile [ $# -gt 0 ]; do case $1 in -m) msg=$2; shift 2;; --) shift; break;; *) shift;; esac; done\ngit add -- \"$@\"\nparent=$(git rev-parse HEAD)\nc=$(git commit-tree \"$(git write-tree)\" -p \"$parent\" -m \"$msg\")\ngit update-ref -m git-mux \"$(git symbolic-ref HEAD)\" \"$c\" \"$parent\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut paths = vec![dir.to_path_buf()];
+    paths.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    std::env::join_paths(paths).unwrap()
+}
+
+/// gh#1029: `git mux commit` is a commit of this session's, reviewed when it
+/// lands, and the `git mux push` after it names none of it as foreign.
+#[cfg(unix)]
+#[test]
+fn a_git_mux_commit_is_this_sessions_own() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
+    let repo = tmp.path();
+    let tools = TempDir::new().unwrap();
+    let path = path_with_git_mux(tools.path());
+    let env = [("PATH", Path::new(&path))];
+    let cache = TempDir::new().unwrap();
+    let committed = line_in(
+        "s1",
+        repo,
+        cache.path(),
+        &env,
+        "git mux commit -m vat -- . | grep -c vat",
+    );
+    let context = context_of(&committed);
+    assert!(context.contains("what this commit recorded"), "{context}");
+    let pushed = line_in("s1", repo, cache.path(), &env, "git mux push");
+    let context = context_of(&pushed);
+    assert!(context.contains("none of it is new to review"), "{context}");
+    assert!(!context.contains("did not make"), "{context}");
+}
+
 /// #640: a push of commits this session's calls made and had reviewed when
 /// they landed says so in one line, and does not list their callers again
 /// under "check these callers" - the one that reached nothing included.
@@ -4203,8 +4301,64 @@ fn a_clean_tree_search_answer_fits_one_hundred_and_fifty_tokens() {
     );
     let context = context_of(&h);
     assert!(context.contains("--symbol total"), "{context}");
+    assert!(
+        context.contains("shop/pricing.py::total"),
+        "the definition is named: {context}"
+    );
+    assert!(
+        context.contains("called from shop/"),
+        "with a caller: {context}"
+    );
     let tokens = diffctx_base::tokenizer::count_tokens(&context);
     assert!(tokens <= 150, "{tokens} tokens: {context}");
+}
+
+/// The cap never sheds the last definition a lookup names: one whose path
+/// and caller leave no room under 150 tokens is still named with its
+/// strongest caller, where it used to become a line naming only the budget
+/// that would show it (gh#1040).
+#[test]
+fn a_lookup_names_its_definition_even_past_the_cap() {
+    let tmp = repo_with_pending_change();
+    let cache = TempDir::new().unwrap();
+    let repo = tmp.path();
+    let deep = "services/billing_reconciliation/adapters/settlement_providers";
+    write(
+        repo,
+        &format!("{deep}/quarterly_settlement_reconciliation.py"),
+        "def reconcile_quarterly_settlement_statement(statement):\n    return statement\n",
+    );
+    write(repo, &format!("{deep}/__init__.py"), "");
+    for i in 0..6 {
+        write(
+            repo,
+            &format!("{deep}/settlement_statement_consumer_number_{i}.py"),
+            &format!(
+                "from services.billing_reconciliation.adapters.settlement_providers.quarterly_settlement_reconciliation import reconcile_quarterly_settlement_statement\n\n\ndef consume_settlement_statement_{i}(s):\n    return reconcile_quarterly_settlement_statement(s)\n"
+            ),
+        );
+    }
+    commit_all(repo, "settlement");
+    let h = hook_with(
+        repo,
+        cache.path(),
+        "posttooluse",
+        &[],
+        &search_payload(
+            repo,
+            "Bash",
+            "grep -rn 'reconcile_quarterly_settlement_statement(' services/",
+        ),
+    );
+    let context = context_of(&h);
+    assert!(
+        context.contains(
+            "quarterly_settlement_reconciliation.py::reconcile_quarterly_settlement_statement"
+        ),
+        "{context}"
+    );
+    assert!(context.contains("called from "), "{context}");
+    assert!(!context.contains("omitted: the answer cap"), "{context}");
 }
 
 /// M1: a log line names the tool call it belongs to, which joins a call's

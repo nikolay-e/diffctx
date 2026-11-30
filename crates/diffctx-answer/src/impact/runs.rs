@@ -1332,12 +1332,12 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
     static STRING: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
         regex::Regex::new(r#""([^"\\\n]{8,80})"|'([^'\\\n]{8,80})'"#).expect("string regex")
     });
-    let changed: FxHashSet<String> = changed_rels(state).collect();
     // (the file as fragments spell it, as the answer prints it, the symbol, its strings)
     let mut held: Vec<(String, String, String, Vec<String>)> = Vec::new();
     for f in state.run.scan(&state.all_fragments) {
         let shown = rel(state, f.path());
-        if !changed.contains(&shown)
+        // The core's own definitions: a changed file's others filled the cap (gh#1040).
+        if !state.core_ids.contains(&f.id)
             || !f.kind.is_definition_kind()
             || declared.runs(&shown)
             || !super::callers::is_code_file(&shown)
