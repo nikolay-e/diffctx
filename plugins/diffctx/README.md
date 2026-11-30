@@ -15,8 +15,8 @@ agy plugin install https://github.com/nikolay-e/diffctx/tree/main/plugins/diffct
 codex plugin marketplace add nikolay-e/diffctx
 codex plugin add diffctx@diffctx
 
-# Gemini CLI (from the release after 1.20.0; before it: gemini extensions install ./plugins/diffctx)
-gemini extensions install https://github.com/nikolay-e/diffctx
+# Gemini CLI (until 2.0.0 the extension ships only with pre-releases)
+gemini extensions install https://github.com/nikolay-e/diffctx --pre-release
 ```
 
 Claude Code has its own plugin: `claude plugin marketplace add nikolay-e/diffctx`

@@ -44,7 +44,8 @@ Stdio transport, read-only, published in the official MCP registry as
 - Codex: `codex plugin marketplace add nikolay-e/diffctx` +
   `codex plugin add diffctx@diffctx`
 - Gemini CLI: `gemini mcp add diffctx uvx -- --from 'diffctx[mcp]' diffctx-mcp`
-  (extension: `gemini extensions install https://github.com/nikolay-e/diffctx`)
+  (extension: `gemini extensions install https://github.com/nikolay-e/diffctx --pre-release`
+  until 2.0.0)
 Tool: `diffctx_context` — by default the callers, tests and contracts a diff
 reaches (`symbol` for a name without a diff); `mode=locate` ranks without
 bodies, `fragment_ids` fetches them, `mode=pack` returns the selected context. The pre-v3
