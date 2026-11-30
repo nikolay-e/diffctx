@@ -650,7 +650,7 @@ wheels = [
 
 [[package]]
 name = "diffctx"
-version = "2.0.0rc0"
+version = "2.0.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "pathspec" },
