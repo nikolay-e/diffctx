@@ -107,14 +107,23 @@ def _resolves_inside(path: str, repo: Path) -> bool:
         return False
 
 
-def _call(server, args: dict) -> str:
+@pytest.fixture(scope="module")
+def run():
+    # One event loop for the module: on Windows every new loop opens a loopback
+    # socket pair, and a loop per example exhausted the socket buffers
+    # (WinError 10055) a thousand examples in.
+    with asyncio.Runner() as runner:
+        yield runner.run
+
+
+def _call(run, server, args: dict) -> str:
     """The tool's response text, or "" when it refused.
 
     A refusal is a pass. An exception that is not a ToolError is not — it means
     something escaped the tool's own error handling.
     """
     try:
-        result = asyncio.run(server.call_tool("diffctx_context", args))
+        result = run(server.call_tool("diffctx_context", args))
     except ToolError:
         return ""
     except Exception as e:
@@ -132,8 +141,9 @@ def server():
 @pytest.mark.parametrize("diff_ref", _DIFF_REFS)
 @settings(max_examples=250, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(path=_path_like, span=_line_span)
-def test_no_fragment_id_reaches_outside_the_repository(server, jailed, diff_ref, path, span):
+def test_no_fragment_id_reaches_outside_the_repository(run, server, jailed, diff_ref, path, span):
     text = _call(
+        run,
         server,
         {"repo_path": str(jailed.path), "diff_ref": diff_ref, "fragment_ids": [f"{path}{span}"]},
     )
@@ -146,13 +156,14 @@ def test_no_fragment_id_reaches_outside_the_repository(server, jailed, diff_ref,
 @pytest.mark.parametrize("diff_ref", _DIFF_REFS)
 @settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(path=_path_like)
-def test_no_fragment_id_reaches_outside_through_the_symlink(server, jailed, diff_ref, path):
+def test_no_fragment_id_reaches_outside_through_the_symlink(run, server, jailed, diff_ref, path):
     """`escape/` is a real directory inside the repo that points out of it.
 
     Containment cannot be decided lexically here — the path looks internal — so
     this is the case a naive prefix check passes and a resolving check catches.
     """
     text = _call(
+        run,
         server,
         {"repo_path": str(jailed.path), "diff_ref": diff_ref, "fragment_ids": [f"escape/{path}"]},
     )
@@ -165,7 +176,7 @@ def test_no_fragment_id_reaches_outside_through_the_symlink(server, jailed, diff
     suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.filter_too_much],
 )
 @given(path=_path_like)
-def test_a_refusal_never_names_a_resolved_path(server, jailed, path):
+def test_a_refusal_never_names_a_resolved_path(run, server, jailed, path):
     """Refusals go to a model that may relay them. They may echo the caller's own
     argument; they may not disclose what the filesystem resolved it to."""
     # Through the symlink: whatever the path resolves to lives under
@@ -182,7 +193,7 @@ def test_a_refusal_never_names_a_resolved_path(server, jailed, path):
         assume(not _resolves_inside(repo_path, jailed.path))
     call = server.call_tool("diffctx_context", {"repo_path": repo_path, "diff_ref": "HEAD"})
     with pytest.raises(ToolError) as refusal:
-        asyncio.run(call)
+        run(call)
     message = str(refusal.value)
     assert "Traceback" not in message
     assert "outside" not in message, message
@@ -201,10 +212,10 @@ def legacy_server():
 
 @settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(pattern=_path_like)
-def test_no_glob_pattern_reaches_outside_the_repository(legacy_server, jailed, pattern):
+def test_no_glob_pattern_reaches_outside_the_repository(run, legacy_server, jailed, pattern):
     server = legacy_server
     try:
-        result = asyncio.run(server.call_tool("get_file_context", {"repo_path": str(jailed.path), "patterns": [pattern]}))
+        result = run(server.call_tool("get_file_context", {"repo_path": str(jailed.path), "patterns": [pattern]}))
     except ToolError:
         return
     except Exception as e:
