@@ -6,6 +6,8 @@ use diffctx_base::testfiles::DeclaredTests;
 use diffctx_base::types::Fragment;
 use rustc_hash::FxHashMap;
 
+use super::super::ScoredState;
+use super::super::changes::rel;
 use super::super::dispatch::base_symbol;
 use super::Run;
 
@@ -36,6 +38,25 @@ impl TestFilter {
         self.memo.borrow_mut().insert(path.to_string(), runs);
         runs
     }
+}
+
+/// The runs whose tests may reference the file they run: a test of one project
+/// never runs a definition of another that it declares no dependency on, however
+/// a channel found it (a string both spell, a route, a script's name). A run that
+/// named tests and keeps none is gone; one that named none stays, as it was.
+pub(in crate::impact) fn within_projects(state: &ScoredState, runs: Vec<Run>) -> Vec<Run> {
+    let source = state.run.source();
+    runs.into_iter()
+        .filter_map(|mut run| {
+            if run.tests.is_empty() {
+                return Some(run);
+            }
+            let file = rel(state, &run.file);
+            run.tests
+                .retain(|(test, _)| source.may_reference(test, &file));
+            (!run.tests.is_empty()).then_some(run)
+        })
+        .collect()
 }
 
 /// [`Run`]s indexed by target file as fragments spell it, preserving `runs` order.
