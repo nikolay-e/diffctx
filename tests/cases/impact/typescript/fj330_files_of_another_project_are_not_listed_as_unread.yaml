@@ -1,0 +1,68 @@
+name: fj330_files_of_another_project_are_not_listed_as_unread
+mode: impact
+source: fj#330
+issue_state: open
+tags:
+- typescript
+- project-boundary
+- decoy
+- monorepo
+- manifest
+repo:
+  initial_files:
+    apps/shop/web/package.json: |
+      {"name":"shop-web","private":true}
+    apps/shop/web/tsconfig.json: |
+      {"compilerOptions":{"jsx":"react-jsx","strict":true},"include":["src"]}
+    apps/shop/web/src/App.tsx: |
+      export default function App() {
+        return <div>hello</div>;
+      }
+    apps/shop/web/src/main.tsx: |
+      import App from "./App";
+      import { createRoot } from "react-dom/client";
+
+      createRoot(document.getElementById("root")!).render(<App />);
+    apps/admin/web/package.json: |
+      {"name":"admin-web","private":true}
+    apps/admin/web/tsconfig.json: |
+      {"compilerOptions":{"jsx":"react-jsx",,},"include":["src"]}
+    apps/admin/web/index.html: |
+      <!doctype html><div id="root"></div><script type="module" src="/src/main.tsx"></script>
+    apps/admin/web/src/App.tsx: |
+      export default function App() {
+        return <div>admin</div>;
+      }
+    apps/admin/web/src/main.tsx: |
+      import App from "./App";
+      import { createRoot } from "react-dom/client";
+
+      createRoot(document.getElementById("root")!).render(<App />);
+    apps/admin/web/tests/e2e/app.spec.ts: |
+      import App from "../../src/App";
+      import { test } from "@playwright/test";
+
+      test("App renders", async ({ page }) => {
+        await page.goto("/");
+        void App;
+      });
+  changed_files:
+    apps/shop/web/src/App.tsx: |
+      export default function App() {
+        return <div>goodbye</div>;
+      }
+  commit_message: Say goodbye
+expect:
+  relations:
+  - from: apps/shop/web/src/main.tsx
+    to: apps/shop/web/src/App.tsx::App
+    kind: calls
+    resolution: resolved
+    site: 4
+  exact: false
+  decoys:
+    apps/shop/web/src/App.tsx::App:
+    - apps/admin/web/index.html
+    - apps/admin/web/src/App.tsx
+    - apps/admin/web/src/main.tsx
+    - apps/admin/web/tests/e2e/app.spec.ts
