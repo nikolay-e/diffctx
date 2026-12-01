@@ -1,0 +1,9 @@
+# The cases the drop sweep (drop_sweep.rs) finds red today, one per line:
+#   <case> | <reason>
+# A case that leaves a false claim and is not listed fails the run; a listed case that
+# no longer does fails it too, so a row cannot outlive its fix. The release gate is an
+# empty file. Fill it from a report: run with DIFFCTX_DROP_IGNORE_RED=1 and
+# DIFFCTX_DROP_REPORT=<file>, which gets one `<case> | <finding>` line per red case.
+impact/python/py_closure_cell_rebound_after_the_inner_def_keeps_the_call_open | EXT-B fj#356: the fix is on relay/ext4, not on next
+impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open | EXT-B fj#356: the fix is on relay/ext4, not on next
+impact/python/py_package_attribute_alias_called_by_an_importer_stays_open | EXT-B fj#356: the fix is on relay/ext4, not on next
