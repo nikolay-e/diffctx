@@ -35,9 +35,11 @@
 //!   the trait itself, from the implementing type, and a `TypeUse` of that type.
 //! - `#[test]`-like functions are `Test` entry points, a top-level `main` is
 //!   `Main`.
-//! - Hashes are FNV-1a over the definition's own parts: members that are
-//!   definitions themselves (fields, variants, a trait's items, a module's
-//!   items) are left out of their container's.
+//! - A definition's span starts at its first attribute, and its text hash covers them
+//!   (`rust/leading.rs`); a doc comment is no part of either. Hashes are FNV-1a
+//!   over its own parts: members that are definitions themselves (fields,
+//!   variants, a trait's items, a module's items), with their attributes, are
+//!   left out of their container's.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -47,13 +49,14 @@ use tree_sitter::Node;
 use super::walker::{hash_outside, hash_tree, is_member};
 use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span, through_errors};
 use crate::facts::{
-    BlobFacts, Def, DefKind, Disambig, EntryKind, EntryPoint, Export, Extractor, Fact, Hasher,
-    Import, ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name, Namespace,
-    Receiver, Ref, Scope, Star, TypeName, UseKind, Visibility, expired,
+    BlobFacts, Def, DefKind, Disambig, EntryKind, EntryPoint, Export, Extractor, Fact, Import,
+    ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name, Namespace, Receiver, Ref,
+    Scope, Star, TypeName, UseKind, Visibility, expired,
 };
 use diffctx_snapshot::snapshot::RunBudget;
 
 mod elements;
+mod leading;
 mod macros;
 
 const MAX_DEPTH: u16 = 256;
@@ -413,26 +416,19 @@ impl<'t> Walker<'t> {
             .chain(cx.exported.as_deref())
             .map(Name::new)
             .collect();
-        let doc_hash = {
-            let mut hasher = Hasher::new();
-            for doc in docs {
-                for word in doc.split_whitespace() {
-                    hasher.token(word.trim_start_matches('/').as_bytes());
-                }
-            }
-            hasher.finish()
-        };
+        let (outer, text_hash) =
+            leading::with_attributes(self.bytes, node, hash_outside(self.bytes, node, &members));
         self.facts.push(Fact::Definition(Def {
             local: key.clone(),
             kind: shape.kind,
-            span: span(node),
+            span: outer,
             name_span: span(name_node),
             signature: Some(signature),
             decorators,
             visibility: self.visibility(node, cx),
             body_hash: self.body_hash(node, &members),
-            text_hash: hash_outside(self.bytes, node, &members),
-            doc_hash,
+            text_hash,
+            doc_hash: leading::doc_hash(docs),
             initializer: Default::default(),
         }));
         Some(key)
@@ -1777,18 +1773,19 @@ fn members_of<'t>(node: Node<'t>) -> Vec<Node<'t>> {
             .collect()
     };
     match node.kind() {
-        "struct_item" | "union_item" => take(&["field_declaration"]),
-        "enum_item" => take(&["enum_variant"]),
+        "struct_item" | "union_item" => take(&["field_declaration", "attribute_item"]),
+        "enum_item" => take(&["enum_variant", "attribute_item"]),
         "trait_item" => take(&[
             "function_item",
             "function_signature_item",
             "associated_type",
             "const_item",
+            "attribute_item",
         ]),
         "mod_item" => {
             let mut cursor = body.walk();
             body.named_children(&mut cursor)
-                .filter(|c| !c.kind().ends_with("comment") && c.kind() != "attribute_item")
+                .filter(|c| !c.kind().ends_with("comment"))
                 .collect()
         }
         _ => Vec::new(),

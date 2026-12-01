@@ -723,7 +723,8 @@ impl Cell {
     }
 
     /// Whether the definition at the head is a function, method or class with
-    /// decorators.
+    /// decorators, or a field, type or variant with attributes or annotations
+    /// written before it (a Go name's only decorator is its export).
     fn decorated_at_head(&self, d: &SemanticDef) -> bool {
         let Some(file) = d.head.as_ref() else {
             return false;
@@ -735,10 +736,18 @@ impl Cell {
         };
         found.is_some_and(|def| {
             !def.decorators.is_empty()
-                && matches!(
-                    def.kind,
-                    DefKind::Function | DefKind::Method | DefKind::Constructor | DefKind::Class
-                )
+                && match def.kind {
+                    DefKind::Function | DefKind::Method | DefKind::Constructor | DefKind::Class => {
+                        true
+                    }
+                    DefKind::Field
+                    | DefKind::Struct
+                    | DefKind::Enum
+                    | DefKind::EnumMember
+                    | DefKind::Trait
+                    | DefKind::Interface => d.key.language != Language::Go,
+                    _ => false,
+                }
         })
     }
 
