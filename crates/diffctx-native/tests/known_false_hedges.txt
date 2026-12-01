@@ -11,5 +11,4 @@
 # mechanism. An honest hedge is declared under `partial:` in the case, with the reader
 # or the gap it stands for written beside it; it is listed here only while the engine
 # fails to name it.
-impact/typescript/ts_a_callback_parameter_is_no_use_of_a_function_a_local_in_another_file_holds  # fj#350 a local alias is searched in every file
 impact/python/py_super_call_in_a_class_of_builtin_bases_is_no_caller_of_a_project_method  # fj#351 super() over builtin bases, NoMember candidate

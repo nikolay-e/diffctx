@@ -69,6 +69,44 @@ const ARGUMENT_FAMILIES: [Language; 8] = [
 /// Families whose extractors read the shorthand of an object pattern at the span of the local it binds.
 const PATTERN_FAMILIES: [Language; 2] = [Language::JavaScript, Language::TypeScript];
 
+/// Families whose extractors bind a local inside its function body only (a Python
+/// `global` is read as a local, so Python is left out).
+const FUNCTION_SCOPED_FAMILIES: [Language; 2] = [Language::JavaScript, Language::TypeScript];
+
+/// Where `name` bound in `scope` is in force: the file that declares it when it is a
+/// local of a function body or a callback, else the scope's reach (module level is
+/// exported, and a write to an undeclared name makes a global).
+fn scope_of(file: &FileFacts, name: &Name, scope: Scope) -> AliasScope {
+    let function = match &scope {
+        Scope::Def(key) => file.defs().any(|def| {
+            def.local == *key
+                && matches!(
+                    def.kind,
+                    DefKind::Function
+                        | DefKind::Method
+                        | DefKind::Constructor
+                        | DefKind::Variable
+                        | DefKind::Constant
+                        | DefKind::Property
+                        | DefKind::Field
+                )
+        }),
+        Scope::Callback { .. } => true,
+        Scope::Module => false,
+    };
+    let declared = FUNCTION_SCOPED_FAMILIES.contains(&file.language())
+        && function
+        && file.blob.facts.iter().any(|fact| {
+            matches!(fact, Fact::LocalBinding(local)
+                if local.name == *name && local.enclosing == scope)
+        });
+    if declared {
+        AliasScope::File(file.path.clone())
+    } else {
+        AliasScope::Declared(scope)
+    }
+}
+
 /// The scope a definition is declared in; a container no definition names reads
 /// as the module (wider).
 fn declared_in(file: &FileFacts, local: &LocalKey) -> Scope {
@@ -347,8 +385,7 @@ pub fn value_use(
     ) {
         return None;
     }
-    let alias = |name: &Name, scope: Scope, basis| {
-        let scope = AliasScope::Declared(scope);
+    let alias = |name: &Name, scope: AliasScope, basis| {
         let alias = Alias {
             name: name.clone(),
             scope,
@@ -370,7 +407,7 @@ pub fn value_use(
     if let Some(def) = aliased {
         return alias(
             &def.local.name,
-            declared_in(file, &def.local),
+            AliasScope::Declared(declared_in(file, &def.local)),
             Basis::TypeAlias,
         );
     }
@@ -399,13 +436,13 @@ pub fn value_use(
         _ => None,
     });
     if let Some((name, scope)) = shorthand.filter(|_| PATTERN_FAMILIES.contains(&file.language())) {
-        return alias(&name, scope, Basis::Assignment);
+        return alias(&name, scope_of(file, &name, scope), Basis::Assignment);
     }
     if let Some((name, scope, store)) = assigned_to(file, text, at) {
         return if store {
             Some((Outcome::Leak(ValuePlace::Store), Basis::ValuePosition))
         } else {
-            alias(&name, scope, Basis::Assignment)
+            alias(&name, scope_of(file, &name, scope), Basis::Assignment)
         };
     }
     if use_kind == UseKind::PassAsValue && ARGUMENT_FAMILIES.contains(&file.language()) {

@@ -84,7 +84,7 @@ pub enum ValuePlace {
 /// Where a new name of the definition is in force.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum AliasScope {
-    /// The importing file.
+    /// One file: the importing one, or the one that holds a local of a function body.
     File(RepoPath),
     /// Every importer of the re-exporting module.
     Importers(ModulePath),
