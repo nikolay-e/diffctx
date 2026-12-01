@@ -56,6 +56,7 @@ const SCOPES: &[(&str, Option<&[&str]>)] = &[
     ("overlay/css.rs", Some(&["css"])),
     ("facts/lang/rust.rs", Some(&["rust"])),
     ("facts/lang/rust/elements.rs", Some(&["rust"])),
+    ("facts/lang/rust/leading.rs", Some(&["rust"])),
     ("facts/lang/rust/macros.rs", Some(&["rust"])),
     ("parsers/rust_tests.rs", Some(&["rust"])),
     ("facts/lang/go.rs", Some(&["go"])),
