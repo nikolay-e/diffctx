@@ -15,6 +15,20 @@ use crate::facts::language::Language;
 use crate::facts::{BlobFacts, Span, expired};
 use diffctx_snapshot::snapshot::RunBudget;
 
+/// Runs the tree walker `$make` makes over `$root` and records what it read in `$blob`: the
+/// facts, the deadline and the depth limit (the walker's `$too_deep` field, read as written).
+macro_rules! walked_by {
+    ($blob:expr, $root:expr, $make:expr, $($too_deep:tt)+) => {{
+        let mut walker = $make;
+        walker.run($root);
+        $blob.walked(
+            std::mem::take(&mut walker.facts),
+            walker.halted,
+            walker.$($too_deep)+,
+        );
+    }};
+}
+
 #[macro_use]
 mod walker;
 

@@ -85,28 +85,18 @@ impl Extractor for PhpExtractor {
     }
 
     fn extract(&self, text: &[u8], budget: &RunBudget) -> BlobFacts {
-        extract(text, budget)
+        read_tree(
+            Language::Php,
+            Language::Php,
+            text,
+            budget,
+            error_lines,
+            |root, blob| {
+                walked_by!(blob, root, Walker::new(text, budget), too_deep);
+                framework::derive(blob);
+            },
+        )
     }
-}
-
-fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
-    read_tree(
-        Language::Php,
-        Language::Php,
-        text,
-        budget,
-        error_lines,
-        |root, blob| {
-            let mut walker = Walker::new(text, budget);
-            walker.run(root);
-            blob.walked(
-                std::mem::take(&mut walker.facts),
-                walker.halted,
-                walker.too_deep,
-            );
-            framework::derive(blob);
-        },
-    )
 }
 
 /// The nodes whose named children the walk reads as statements, an error

@@ -64,27 +64,17 @@ impl Extractor for TerraformExtractor {
     }
 
     fn extract(&self, text: &[u8], budget: &RunBudget) -> BlobFacts {
-        extract(text, budget)
+        read_tree(
+            Language::Terraform,
+            Language::Terraform,
+            text,
+            budget,
+            error_lines,
+            |root, blob| {
+                walked_by!(blob, root, Walker::new(text, budget), too_deep);
+            },
+        )
     }
-}
-
-fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
-    read_tree(
-        Language::Terraform,
-        Language::Terraform,
-        text,
-        budget,
-        error_lines,
-        |root, blob| {
-            let mut walker = Walker::new(text, budget);
-            walker.run(root);
-            blob.walked(
-                std::mem::take(&mut walker.facts),
-                walker.halted,
-                walker.too_deep,
-            );
-        },
-    )
 }
 
 /// A construct the walk reads, wherever the grammar put it.

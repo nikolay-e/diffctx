@@ -133,13 +133,7 @@ fn extract(text: &[u8], budget: &RunBudget, language: Language) -> BlobFacts {
         budget,
         |root| error_lines(root, cpp),
         |root, blob| {
-            let mut walker = Walker::new(text, budget, cpp);
-            walker.run(root);
-            blob.walked(
-                std::mem::take(&mut walker.facts),
-                walker.halted,
-                walker.too_deep.get(),
-            );
+            walked_by!(blob, root, Walker::new(text, budget, cpp), too_deep.get());
         },
     )
 }
