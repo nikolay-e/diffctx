@@ -3,12 +3,17 @@
 # engine source (crates/*/src, src) must carry the test that would have caught
 # the fix's class: an added or changed case under tests/cases/{diff,impact,symbol},
 # a case whose row it takes off known_below_threshold.txt or known_false_hedges.txt,
-# or the metamorphic, fault, hook-property or gap-reasons suite. That test must FAIL on the
+# the metamorphic, fault, hook-property or gap-reasons suite, a row it takes off
+# identity_without_account.txt (witnessed by identity_corpus, run with --ignored), or a
+# pytest node the PR body names after `Class test:` (a Python fix: src/diffctx).
+# That test must FAIL on the
 # pull request's base and PASS on its head, or any unrelated test change would
 # satisfy the gate. At least one of them must be red on the base; the others
 # may be green there (a guard that keeps a right answer, a moved expectation),
 # and all must pass on the head. The escape is a reviewed line in the PR body:
 #   Class test: none — truth|leak|delivery gh#N
+# A pytest witness is named, and only named, in the same field:
+#   Class test: tests/test_x.py::test_y [tests/test_z.py::test_w ...]
 #
 # Both sides run with the baselines ignored (DIFFCTX_YAML_IGNORE_BASELINE), except
 # a changed case the head lists in known_below_threshold.txt or
@@ -23,22 +28,32 @@
 #   selection (diff) cases   in-process, so the base's own harness with only the
 #                            pull request's case files laid over it
 #   suites                   the base with the pull request's tests laid over it
+#   identity rows            the base with the head's identity_without_account.txt laid
+#                            over it: a case the fix gives an account is unlisted there
+#                            and has none on the base, so identity_corpus fails
+#   pytest nodes             the base's Python with the pull request's tests/ laid over
+#                            it and the head's built extension copied in (a Python fix
+#                            does not move the native layer); red is a failed node, a
+#                            collection or setup error or a missing node is a gate error
 # A test is red on the base only when its own assertion fails: a compile error,
 # a crash, a missing binary or a harness setup error is an error of the gate
 # (exit 2), never red. A case's assertion opens its failure with the line the
 # harness defines as ASSERTION_FAILED (tests/common/oracle/mod.rs); a suite's is
-# a failed test result.
+# a failed test result, a pytest node's is its FAILED line.
 #
 # Needs BASE_SHA and HEAD_SHA (history of both), PR_BODY, cargo, and a checkout
 # of HEAD_SHA as the working directory. BASE_TARGET_DIR is the cargo target
-# directory of the base build; CI caches it by BASE_SHA.
+# directory of the base build; CI caches it by BASE_SHA. A pytest witness runs with
+# CLASS_TEST_PYTHON (a python with the head installed and the dev extras) or, when unset,
+# with the environment `uv sync` builds in the checkout.
 set -euo pipefail
 : "${BASE_SHA:?}" "${HEAD_SHA:?}"
 PR_BODY=${PR_BODY:-}
 
 crate=crates/diffctx-native
 engine='^(crates/[^/]+/src/|src/)'
-suites='^crates/[^/]+/tests/(metamorphic|git_faults|hook_property|gap_reasons)\.rs$'
+suites='^crates/[^/]+/tests/(metamorphic|git_faults|hook_property|gap_reasons|identity_corpus)\.rs$'
+pytest_node='tests/[A-Za-z0-9_./-]+\.py::[^[:space:],;]+'
 cases='^tests/cases/(diff|impact|symbol)/.+\.ya?ml$'
 suite_overlay='^(crates/[^/]+/tests/|tests/cases/)|^crates/[^/]+/Cargo\.toml$|^Cargo\.lock$'
 selection_cases='^tests/cases/diff/'
@@ -86,10 +101,33 @@ for row in $(comm -23 <(list_rows "$BASE_SHA") <(list_rows "$HEAD_SHA")); do
   done
 done
 class_cases=$(sed '/^$/d' <<<"$class_cases" | sort -u)
-if [[ -z "$class_cases$class_suites" ]]; then
+# A row the range takes off identity_without_account.txt means its case gained an
+# account: identity_corpus is the suite that fails on the base without the row.
+identity_rows() { # rev: the cases the identity list holds
+  { git show "${1}:${crate}/tests/identity_without_account.txt" 2>/dev/null || true; } |
+    sed -e 's/#.*//' | awk 'NF {print $1}' | sort -u
+}
+for row in $(comm -23 <(identity_rows "$BASE_SHA") <(identity_rows "$HEAD_SHA")); do
+  for path in "tests/cases/${row}.yaml" "tests/cases/${row}.yml"; do
+    if git cat-file -e "${HEAD_SHA}:${path}" 2>/dev/null; then
+      class_suites+=$'\n'"${crate}/tests/identity_corpus.rs"
+      break
+    fi
+  done
+done
+class_suites=$(sed '/^$/d' <<<"$class_suites" | sort -u)
+pytest_nodes=$(grep -E '^[[:space:]]*Class test:' <<<"$PR_BODY" | grep -oE "$pytest_node" | sort -u || true)
+for node in $pytest_nodes; do
+  if ! git cat-file -e "${HEAD_SHA}:${node%%::*}" 2>/dev/null; then
+    echo "::error::${node}: the PR body names a test file the head does not have"
+    exit 1
+  fi
+done
+if [[ -z "$class_cases$class_suites$pytest_nodes" ]]; then
   echo "::error::a fix commit touches engine source and no class test was added or changed" \
-    "(tests/cases/{diff,impact,symbol}/, a row taken off known_below_threshold.txt or known_false_hedges.txt," \
-    "metamorphic.rs, git_faults.rs, hook_property.rs, gap_reasons.rs)." \
+    "(tests/cases/{diff,impact,symbol}/, a row taken off known_below_threshold.txt, known_false_hedges.txt" \
+    "or identity_without_account.txt, metamorphic.rs, git_faults.rs, hook_property.rs, gap_reasons.rs," \
+    "or a pytest node named after 'Class test:' in the PR body)." \
     "Add one, or write 'Class test: none — truth|leak|delivery gh#N' in the PR body."
   exit 1
 fi
@@ -172,7 +210,9 @@ if [[ -n "$process_cases_changed" ]]; then
     exit 2
   fi
 fi
-head_cargo --no-run ${suite_args[@]+"${suite_args[@]}"} ${case_args[@]+"${case_args[@]}"}
+if [[ -n "$class_suites$class_cases" ]]; then
+  head_cargo --no-run ${suite_args[@]+"${suite_args[@]}"} ${case_args[@]+"${case_args[@]}"}
+fi
 
 failures=0
 base_red=0
@@ -203,9 +243,35 @@ expect() { # side expected-verdict label assertion-marker command...
 
 for path in $class_suites; do
   name=$(basename "$path" .rs)
-  expect base red "suite ${name}" "$suite_assertion" base_cargo base-suites --test "$name"
-  expect head green "suite ${name}" "$suite_assertion" head_cargo --test "$name"
+  extra=()
+  if [[ "$name" == identity_corpus ]]; then extra=(-- --ignored); fi # the corpus run is #[ignore]d
+  expect base red "suite ${name}" "$suite_assertion" base_cargo base-suites --test "$name" ${extra[@]+"${extra[@]}"}
+  expect head green "suite ${name}" "$suite_assertion" head_cargo --test "$name" ${extra[@]+"${extra[@]}"}
 done
+
+if [[ -n "$pytest_nodes" ]]; then
+  py=${CLASS_TEST_PYTHON:-}
+  if [[ -z "$py" ]]; then
+    uv sync --locked --extra dev --extra mcp --extra full || {
+      echo "::error::uv sync failed: no Python to run the pytest witness"
+      exit 2
+    }
+    py="$PWD/.venv/bin/python"
+  fi
+  if ! compgen -G "src/diffctx/_diffctx*" >/dev/null; then
+    echo "::error::the head has no built extension under src/diffctx: a pytest witness needs the installed package"
+    exit 2
+  fi
+  add_tree base-pytest '^tests/'
+  cp src/diffctx/_diffctx* "${work}/base-pytest/src/diffctx/"
+  pytest_args=(-p no:cacheprovider -n0 --no-header --tb=no -q -rf)
+  head_pytest() { "$py" -m pytest "${pytest_args[@]}" "$@"; }
+  base_pytest() { (cd "${work}/base-pytest" && "$py" -m pytest "${pytest_args[@]}" "$@"); }
+  for node in $pytest_nodes; do
+    expect base red "pytest ${node}" "FAILED ${node}" base_pytest "$node"
+    expect head green "pytest ${node}" "FAILED ${node}" head_pytest "$node"
+  done
+fi
 
 if [[ -n "$class_cases" ]]; then
   listing=$(head_cargo --test yaml_cases -- --list 2>/dev/null)

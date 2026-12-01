@@ -141,6 +141,12 @@ jobs:
       - name: Fetch the base
         run: git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
 
+      # Only a pytest witness named in the PR body builds the Python package with it.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          python-version: '3.12'
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
