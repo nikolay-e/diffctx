@@ -552,6 +552,21 @@ impl Guard {
                 ..bare(GuardState::Linked)
             };
         }
+        // A resolved caller in a test file the answer holds no fragment of (it was over
+        // the size cap) is a test function: it names itself, as a fragment of a test
+        // file does.
+        if caller.evidence == "resolved"
+            && diffctx_base::testfiles::is_test_path(std::path::Path::new(&caller.path))
+        {
+            return Self {
+                test: Some(caller.path.clone()),
+                name: caller
+                    .symbol
+                    .as_deref()
+                    .map(|name| crate::impact::dispatch::base_symbol(name).to_string()),
+                ..bare(GuardState::Linked)
+            };
+        }
         if let Some(registrar) = &caller.registered_by {
             let state = if registrar.starts_with(diffctx_facts::facts::framework::ENTRY_PREFIX) {
                 GuardState::EntryPoint

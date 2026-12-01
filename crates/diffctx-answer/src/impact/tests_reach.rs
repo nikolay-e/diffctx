@@ -39,11 +39,12 @@ use diffctx_occurrence::tokens::Names;
 use diffctx_resolve::vocabulary::family::Group;
 
 /// What a use of a definition leads to one hop up: the fragments that hold it,
-/// and a test file whose own code does with no fragment to name it.
+/// and the tests of a file whose own code does with no fragment to name them
+/// (one per use: the file was not fragmented, so each is a test the hop shows).
 #[derive(Default)]
 struct Up<'a> {
     fragments: Vec<&'a Fragment>,
-    test: Option<(String, Option<String>)>,
+    tests: Vec<(String, Option<String>)>,
 }
 
 pub(super) struct TestsReach<'a> {
@@ -488,7 +489,7 @@ impl<'a> TestsReach<'a> {
                             .of(&file)
                             .and_then(|cell| cell.function_at(&file, line))
                             .map(str::to_string);
-                        up.test = Some((file, name));
+                        up.tests.push((file, name));
                     }
                     _ => {}
                 }
@@ -604,13 +605,15 @@ impl<'a> TestsReach<'a> {
         up: &mut Up<'a>,
     ) {
         let (asked, members) = self.fixture_scope(Some(cell), shown, fixture, name);
-        if is_autouse(fixture) && up.test.is_none() {
-            up.test = members
-                .iter()
-                .filter(|f| self.is_test(f))
-                .map(|f| f.path())
-                .min()
-                .map(|path| (path.to_string(), None));
+        if is_autouse(fixture) && up.tests.is_empty() {
+            up.tests.extend(
+                members
+                    .iter()
+                    .filter(|f| self.is_test(f))
+                    .map(|f| f.path())
+                    .min()
+                    .map(|path| (path.to_string(), None)),
+            );
         }
         up.fragments.extend(
             members
@@ -657,8 +660,9 @@ impl<'a> TestsReach<'a> {
             up.fragments.iter().any(|u| {
                 !self.is_test(u) || !named(u.path(), u.symbol_name.as_deref().map(base_symbol))
             }) || up
-                .test
-                .is_some_and(|(path, name)| !named(&path, name.as_deref()))
+                .tests
+                .iter()
+                .any(|(path, name)| !named(path, name.as_deref()))
         };
         let mut doctests = doctested(caller, None);
         let mut found = direct(caller, None);
@@ -694,7 +698,7 @@ impl<'a> TestsReach<'a> {
             let mut found = Vec::new();
             for &f in &frontier {
                 let up = self.up(f, state, link);
-                found.extend(up.test.map(|(path, name)| TestLink {
+                found.extend(up.tests.into_iter().map(|(path, name)| TestLink {
                     path,
                     name,
                     via: None,
@@ -809,7 +813,7 @@ impl<'a> TestsReach<'a> {
         let mut found = None;
         'walk: while let Some(at) = todo.pop() {
             let up = self.up(at, self.state, link);
-            if !self.state.run.check() || up.test.is_some() {
+            if !self.state.run.check() || !up.tests.is_empty() {
                 found = Some(at);
                 break;
             }
