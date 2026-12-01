@@ -41,6 +41,7 @@ mod hook;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed, TestError, TestRunner};
 
+use hook::calls::{Call, Session};
 use hook::line::{Cwd, Join, Line, Op, Part, Reach, Repo, Wrapper};
 
 /// The line as an agent runs it in the repository its first part works in:
@@ -451,6 +452,118 @@ fn a_peer_commit_in_the_window_is_read_as_changed_during_the_call() {
         Expect::Green,
         &home(hook::strategies::peer_commits_in_the_window()),
     );
+}
+
+/// What a session's calls are shown is keyed to the call that caused it and to
+/// the repository its command names, not to the repository the session
+/// started in or to whatever git recorded while the call ran. One call per
+/// shape: gh#1049, gh#894, gh#1019, gh#1037, fj#344.
+fn pending_edit(world: &hook::world::World, repo: Repo, step: usize) {
+    std::fs::write(
+        world.path(repo).join("tracked.py"),
+        format!("def total(items):\n    return sum(items) + {step}\n"),
+    )
+    .expect("HARNESS: write");
+}
+
+#[test]
+fn a_commit_in_a_repository_the_session_did_not_start_in_is_reviewed() {
+    let world = hook::world::World::new();
+    let target = world.path(Repo::B);
+    for (step, start) in [world.neutral(), world.path(Repo::A)].iter().enumerate() {
+        pending_edit(&world, Repo::B, step + 1);
+        let command = format!("cd '{}' && git commit -q -am bump", target.display());
+        let session = format!("s{step}");
+        let printed = Session::new(&world, &session).line(&Call::new("t1", start, &command));
+        assert!(
+            printed.contains("caller.py::charge"),
+            "{command} from {}: {printed}",
+            start.display()
+        );
+        assert!(!printed.contains("did not analyse"), "{printed}");
+    }
+}
+
+#[test]
+fn a_read_in_another_repository_gets_no_block() {
+    let world = hook::world::World::new();
+    let (start, other) = (world.path(Repo::A), world.path(Repo::B));
+    pending_edit(&world, Repo::B, 1);
+    let other = other.display();
+    let session = Session::new(&world, "s1");
+    for (step, command) in [
+        format!("git -C '{other}' status --short"),
+        format!("git -C '{other}' diff"),
+        format!("git -C '{other}' show HEAD"),
+        format!("cd '{other}' && git log -1 --oneline"),
+        format!("cd '{other}' && git status"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = format!("t{step}");
+        let printed = session.line(&Call::new(&id, &start, command));
+        assert_eq!(printed, "", "{command}");
+    }
+}
+
+#[test]
+fn a_commit_a_rebase_rewrote_is_still_the_sessions_own() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    session.line(&Call::new("t1", &work, "git commit -q -am own"));
+    // Another clone publishes to main, and a rebase no hook call saw (a
+    // wrapper, another thread) puts the session's commit on top of it.
+    world.peer_push(Repo::A);
+    world.git(
+        &world.root().join("peer-A"),
+        &["push", "-q", "origin", "HEAD:main"],
+    );
+    world.git(&work, &["fetch", "-q", "origin"]);
+    world.git(&work, &["rebase", "-q", "origin/main"]);
+    let printed = session.line(&Call::new("t2", &work, "git push -q origin HEAD:main"));
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+    assert!(!printed.contains("did not make"), "{printed}");
+}
+
+#[test]
+fn a_background_search_is_not_closed_as_a_push_of_a_peers_commits() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    let search = Call::new("t1", &work, "grep -rn total .").in_background();
+    session.pre(&search);
+    session.launched(&search);
+    world.peer_commit(Repo::A);
+    world.peer_commit(Repo::A);
+    let printed = session.line(&Call::new("t2", &work, "echo done"));
+    assert_eq!(printed, "", "the next call is shown the peer's commits");
+}
+
+#[test]
+fn a_parents_commit_is_not_delivered_into_a_scouts_unrelated_calls() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    for (step, scout_answers_first) in [true, false].into_iter().enumerate() {
+        pending_edit(&world, Repo::A, step + 1);
+        let (scout_id, parent_id) = (format!("u{step}"), format!("m{step}"));
+        let scout = Call::new(&scout_id, &work, "sleep 240").by("agent-1");
+        let commit = Call::new(&parent_id, &work, "git commit -q -am bump");
+        assert_eq!(session.pre(&scout), "");
+        assert_eq!(session.pre(&commit), "");
+        world.git(&work, &["commit", "-q", "-am", "bump"]);
+        let (to_scout, to_parent) = if scout_answers_first {
+            (session.post(&scout, ""), session.post(&commit, ""))
+        } else {
+            let parent = session.post(&commit, "");
+            (session.post(&scout, ""), parent)
+        };
+        assert_eq!(to_scout, "", "the scout's `sleep` is shown the commit");
+        assert!(to_parent.contains("caller.py::charge"), "{to_parent}");
+    }
 }
 
 /// A script the call starts from another directory commits in a repository
