@@ -25,6 +25,8 @@ use diffctx_facts::facts::{DefKey, DefKind, ModulePath, Name, Scope, Span};
 use diffctx_resolve::resolve::{CandidateReason, Relation, UnresolvedReason};
 use diffctx_snapshot::snapshot::{Loss, RepoPath};
 
+use outcome::stands_in;
+
 pub use diffctx_facts::facts::Lexical;
 pub use implicit::{Known, entered, implicit_kinds};
 pub use local::account_local;
@@ -425,7 +427,10 @@ impl Account {
                 !matches!(entry.outcome, Outcome::Candidate(_))
                     || counts_against(entry, kind, relation)
             })
-            .cloned()
+            .map(|entry| Entry {
+                relation: stands_in(entry.relation, kind),
+                ..entry.clone()
+            })
             .collect();
         account
     }
