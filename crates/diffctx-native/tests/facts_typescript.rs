@@ -929,7 +929,7 @@ export class Svc {
             .iter()
             .map(|n| n.as_str())
             .collect::<Vec<_>>(),
-        ["Injectable"]
+        ["Injectable()"]
     );
     assert!(svc.doc_hash.is_some());
     assert!(matches!(svc.visibility, Visibility::Public));
@@ -939,7 +939,7 @@ export class Svc {
             .iter()
             .map(|n| n.as_str())
             .collect::<Vec<_>>(),
-        ["Input"]
+        ["Input()"]
     );
     assert!(matches!(
         def_named(&facts, "Svc.secret").visibility,
