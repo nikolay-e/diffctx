@@ -1,0 +1,59 @@
+name: gh1030_textual_match_in_a_sibling_project_is_not_listed
+mode: impact
+source: gh#1030
+issue_state: open
+tags:
+- python
+- project-boundary
+- decoy
+- monorepo
+repo:
+  initial_files:
+    appa/pyproject.toml: |
+      [project]
+      name = "appa"
+    appa/tests/helpers.py: |
+      def explode(message):
+          raise RuntimeError(message)
+    appa/tests/test_boom.py: |
+      from tests.helpers import explode
+
+
+      def test_boom():
+          try:
+              explode("x")
+          except RuntimeError:
+              pass
+    appb/pyproject.toml: |
+      [project]
+      name = "appb"
+    appb/tests/helpers.py: |
+      def explode(message):
+          raise ValueError(message)
+    appb/tests/test_other.py: |
+      from tests.helpers import explode
+
+
+      def test_other():
+          explode("y")
+    appb/tests/test_dynamic.py: |
+      import importlib
+
+
+      def test_dynamic():
+          getattr(importlib.import_module("tests.helpers"), "explode")("z")
+  changed_files:
+    appa/tests/helpers.py: |
+      def explode(message):
+          raise RuntimeError(f"boom: {message}")
+  commit_message: Say what blew up
+expect:
+  relations:
+  - from: appa/tests/test_boom.py::test_boom
+    to: appa/tests/helpers.py::explode
+    kind: calls
+  exact: false
+  decoys:
+    appa/tests/helpers.py::explode:
+    - appb/tests/test_dynamic.py
+    - appb/tests/test_other.py
