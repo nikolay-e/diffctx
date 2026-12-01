@@ -8,10 +8,10 @@ use tree_sitter::Node;
 use super::lines_of;
 use crate::facts::{Hasher, Span};
 
-/// The definition's span and text hash with its leading attributes in them. Whitespace
-/// inside an attribute is layout, and a doc comment above or between them stays out of
-/// the hash.
-pub(super) fn with_attributes(bytes: &[u8], node: Node<'_>, text_hash: u64) -> (Span, u64) {
+/// The definition's span with its leading attributes in it, and the hash of the attributes
+/// (`None` for an item with none). Whitespace inside an attribute is layout, and a doc
+/// comment above or between them stays out of the hash.
+pub(super) fn with_attributes(bytes: &[u8], node: Node<'_>) -> (Span, Option<u64>) {
     let (_, last) = lines_of(node);
     let mut first = node;
     let mut hasher = Hasher::new();
@@ -37,15 +37,20 @@ pub(super) fn with_attributes(bytes: &[u8], node: Node<'_>, text_hash: u64) -> (
         bytes: first.start_byte() as u32..node.end_byte() as u32,
         lines: (first.start_position().row as u32 + 1, last),
     };
-    match hasher.finish() {
-        Some(attributes) => {
-            let mut both = Hasher::new();
-            both.bytes(&text_hash.to_le_bytes())
-                .bytes(&attributes.to_le_bytes());
-            (span, both.finish().unwrap_or(text_hash))
-        }
-        None => (span, text_hash),
-    }
+    (span, hasher.finish())
+}
+
+/// A hash of the item's own text with its attributes mixed in: an attribute's arguments
+/// (`inline` to `inline(never)`) are code a caller compiles against, and no name list of
+/// them sees the edit.
+pub(super) fn with_attributes_hash(hash: u64, attributes: Option<u64>) -> u64 {
+    let Some(attributes) = attributes else {
+        return hash;
+    };
+    let mut both = Hasher::new();
+    both.bytes(&hash.to_le_bytes())
+        .bytes(&attributes.to_le_bytes());
+    both.finish().unwrap_or(hash)
 }
 
 /// The words of the doc comments, `None` for an item with none.

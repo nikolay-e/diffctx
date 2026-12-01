@@ -416,8 +416,8 @@ impl<'t> Walker<'t> {
             .chain(cx.exported.as_deref())
             .map(Name::new)
             .collect();
-        let (outer, text_hash) =
-            leading::with_attributes(self.bytes, node, hash_outside(self.bytes, node, &members));
+        let (outer, attributes) = leading::with_attributes(self.bytes, node);
+        let mix = |hash| leading::with_attributes_hash(hash, attributes);
         self.facts.push(Fact::Definition(Def {
             local: key.clone(),
             kind: shape.kind,
@@ -426,8 +426,8 @@ impl<'t> Walker<'t> {
             signature: Some(signature),
             decorators,
             visibility: self.visibility(node, cx),
-            body_hash: self.body_hash(node, &members),
-            text_hash,
+            body_hash: mix(self.body_hash(node, &members)),
+            text_hash: mix(hash_outside(self.bytes, node, &members)),
             doc_hash: leading::doc_hash(docs),
             initializer: Default::default(),
         }));
