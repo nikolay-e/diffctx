@@ -170,3 +170,8 @@ impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open  # `retu
 impact/python/py_package_attribute_alias_called_by_an_importer_stays_open  # `x()` through the alias `x = hit` is settled as a use of `hit` and listed under `x` only
 impact/python/py_metaclass_call_that_builds_through_super_keeps_init_open  # `Config()` runs the metaclass `__call__` before `__init__`: the sites of `Config()` are called the whole route
 impact/typescript/ts_class_registered_then_built_through_the_value_stays_open  # fj#355: `register(Foo)` then `new made()`: the class handed to a callee leaks nothing against its constructions
+impact/python/py_document_naming_a_replaced_dependency_is_stale  # a document that still names the replaced package is not searched: the key search skips documents yet says no line outside the diff spells it
+impact/python/py_public_function_gaining_a_parameter_is_a_contract  # is_public states no visibility for Python, so a public function's new parameter is no contract
+impact/typescript/ts_default_flip_is_read_through_a_typed_chain  # a key of a defaults object typed by an interface is no write of that member, so its typed readers are not reached
+impact/typescript/ts_exported_class_member_gaining_a_parameter_is_a_contract  # is_public reads the member's own text, which carries no `export`: an exported class's member is no contract
+impact/typescript/ts_manifest_listing_a_package_no_code_requires_any_more_is_stale  # a manifest naming a package whose last import the change removed is not a stale reference

@@ -1,0 +1,37 @@
+name: py_public_function_gaining_a_parameter_is_a_contract
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, contract, public-surface]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      from .render import export_report as export_report
+    pkg/render.py: |
+      def export_report(rows, theme="light"):
+          return [theme + str(r) for r in rows]
+    pkg/_private.py: |
+      def _grow(size):
+          return size
+    pkg/cli.py: |
+      from pkg.render import export_report
+
+
+      def main(rows):
+          return export_report(rows)
+  changed_files:
+    pkg/render.py: |
+      def export_report(rows, theme="light", aspect_ratio=0.61):
+          return [theme + str(r) + str(aspect_ratio) for r in rows]
+    pkg/_private.py: |
+      def _grow(size, step=1):
+          return size + step
+  commit_message: "render: an optional aspect ratio"
+# A name without a leading underscore in a module without one is the package's
+# public surface by Python's own convention, and a new parameter moves it: the
+# answer lists it among the contracts. A private helper in a private module is
+# no contract.
+expect:
+  exact: false
+  contracts: [pkg/render.py]
+  not_contracts: [pkg/_private.py]
