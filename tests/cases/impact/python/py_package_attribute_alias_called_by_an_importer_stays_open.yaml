@@ -1,0 +1,39 @@
+name: py_package_attribute_alias_called_by_an_importer_stays_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, alias, import, absence-claim]
+# `from pkg import x` takes the attribute `x = hit` that the package sets (it wins over
+# the submodule `pkg/x.py`), so `main.py` calls `hit` through the alias. The row that
+# names the assignment is not that call.
+repo:
+  initial_files:
+    main.py: |
+      from pkg import x
+
+      x()
+    pkg/__init__.py: |
+      def hit():
+          pass
+
+
+      x = hit
+    pkg/x.py: |
+      def hit():
+          pass
+
+
+      hit()
+  changed_files:
+    pkg/__init__.py: |
+      def hit():
+          return 1
+
+
+      x = hit
+  commit_message: "pkg: hit returns a value"
+expect:
+  exact: false
+  coverage:
+    pkg/__init__.py::hit:
+      calls: partial

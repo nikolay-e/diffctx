@@ -1,0 +1,46 @@
+name: py_metaclass_call_that_builds_through_super_keeps_init_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, metaclass, construction, absence-claim]
+# `Config()` runs `Singleton.__call__` first, and only its `super().__call__(...)` runs
+# `__init__`, once: the sites of `Config()` are not the whole route to the constructor.
+repo:
+  initial_files:
+    main.py: |
+      class Singleton(type):
+          def __call__(cls, *args):
+              if not hasattr(cls, "instance"):
+                  cls.instance = super().__call__(*args)
+              return cls.instance
+
+
+      class Config(metaclass=Singleton):
+          def __init__(self):
+              pass
+
+
+      Config()
+      Config()
+  changed_files:
+    main.py: |
+      class Singleton(type):
+          def __call__(cls, *args):
+              if not hasattr(cls, "instance"):
+                  cls.instance = super().__call__(*args)
+              return cls.instance
+
+
+      class Config(metaclass=Singleton):
+          def __init__(self):
+              self.ready = True
+
+
+      Config()
+      Config()
+  commit_message: "config: ready on construction"
+expect:
+  exact: false
+  coverage:
+    main.py::Config:
+      calls: partial
