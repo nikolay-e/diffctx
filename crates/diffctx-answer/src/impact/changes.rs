@@ -324,10 +324,17 @@ enum Literal {
     Text(String),
 }
 
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a text that is no number is a literal of another kind, not a failed read"
-)]
+/// A text that fails to parse is a literal of another kind, not a failed read.
+fn number(value: &str) -> Option<Literal> {
+    if !value.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')) {
+        return None;
+    }
+    match value.replace('_', "").parse::<f64>() {
+        Ok(number) => Some(Literal::Number(number)),
+        Err(_) => None,
+    }
+}
+
 fn literal(value: &str) -> Option<Literal> {
     let value = value.trim();
     match value {
@@ -335,11 +342,8 @@ fn literal(value: &str) -> Option<Literal> {
         "false" | "False" => return Some(Literal::Bool(false)),
         _ => {}
     }
-    let number = Some(value)
-        .filter(|v| v.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')))
-        .and_then(|v| v.replace('_', "").parse::<f64>().ok());
-    if let Some(number) = number {
-        return Some(Literal::Number(number));
+    if let Some(number) = number(value) {
+        return Some(number);
     }
     let quote = value
         .chars()
