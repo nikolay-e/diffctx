@@ -179,6 +179,10 @@ pub(crate) struct Expect {
     pub named_by: Vec<String>,
     #[serde(default)]
     pub not_named_by: Vec<String>,
+    /// How many consumers named by path the text counts without listing them
+    /// ("N not listed", "and N more"): a shed section carries its count.
+    #[serde(default)]
+    pub not_listed: Option<usize>,
     /// The kind of place (`code`, `config`, `command`, `prose`, `data`,
     /// `ignore_list`) each listed path names the change from, in `stale_references`
     /// or `named_by`.
