@@ -21,7 +21,7 @@ use super::super::callers::{
 };
 use super::super::cells::{
     FINDING_WEIGHT, KEY_MATCH, Reach, cell_caller, cell_row, lifted_caller,
-    owned_by_a_nested_definition, reach_of,
+    owned_by_a_nested_definition, reach_of, scoped_by_the_resolver,
 };
 use super::super::changes::{lines_of, names_of, rel, same_runtime, spelling_files};
 use super::super::dispatch::base_symbol;
@@ -197,6 +197,7 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
             };
             users.push(match frag {
                 Some(frag) => {
+                    let frag = scoped_by_the_resolver(file_of(frag), frag, u);
                     let owner = lifted_caller(file_of(frag), frag);
                     place(&u.file, owner.symbol_name.as_deref(), &lines_of(&owner.id))
                 }

@@ -101,6 +101,43 @@ pub(super) fn owned_by_a_nested_definition(frag: &Fragment, u: &decide::verdict:
         })
 }
 
+/// The fragment that holds the definition the resolver scopes a use to, when the smallest
+/// fragment around the line is a piece of it. In TypeScript an object-literal member of a
+/// method (`set: (…) => …` in `new Proxy(…, { … })`) is a fragment and no definition: the
+/// resolver owns its uses by the method, so the row names the method's fragment.
+pub(super) fn scoped_by_the_resolver<'a>(
+    frags: &[&'a Fragment],
+    frag: &'a Fragment,
+    u: &decide::verdict::Use,
+) -> &'a Fragment {
+    let diffctx_facts::facts::Scope::Def(local) = &u.scope else {
+        return frag;
+    };
+    let own = frag.symbol_name.as_deref().map(base_symbol);
+    if own == Some(local.name.as_str())
+        || !matches!(
+            diffctx_base::languages::get_language_for_file(&u.file),
+            Some("typescript" | "javascript")
+        )
+    {
+        return frag;
+    }
+    frags
+        .iter()
+        .copied()
+        .filter(|f| {
+            f.symbol_name.as_deref().map(base_symbol) == Some(local.name.as_str())
+                && f.kind != FragmentKind::Chunk
+                && f.kind != FragmentKind::Excerpt
+                && !f.kind.is_signature()
+                && f.line_count() > frag.line_count()
+                && f.start_line() <= frag.start_line()
+                && frag.end_line() <= f.end_line()
+        })
+        .min_by_key(|f| f.line_count())
+        .unwrap_or(frag)
+}
+
 /// The definition a fragment that owns a line of use is a piece of: the function
 /// around a local variable, an anonymous arrow, a chunk of a long function, the
 /// class holding a field, the test function around a def or class declared inside
