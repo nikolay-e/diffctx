@@ -6,6 +6,7 @@ use rustc_hash::FxHashSet;
 use crate::decide::{self};
 
 use diffctx_base::types::Fragment;
+use diffctx_resolve::vocabulary::{self, RelationKind};
 
 use super::super::callers::is_code_file;
 use super::super::changes::{changed_rels, layout_files, lines_of, moved_verbatim, rel};
@@ -75,14 +76,24 @@ pub(super) fn unread(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             .filter(|l| !l.is_empty())
             .unwrap_or("this language");
         let name = core.symbol_name.as_deref().map_or(asked, base_symbol);
+        // A tiered language has a binding model: "no model reads it" is false of it.
+        let untiered = vocabulary::absence_strength(core.path(), RelationKind::Calls)
+            == vocabulary::Absence::Never;
+        let not_traced = decide::gap::Gap::NotTraced;
         found.changed.push(ChangedSymbol {
-            unresolved: Some(Unknown::NotModelled { language }),
+            unresolved: Some(if untiered {
+                Unknown::NotModelled { language }
+            } else {
+                Unknown::Uncovered {
+                    why: not_traced.to_string(),
+                }
+            }),
             ..ChangedSymbol::bare(
                 rel(state, core.path()),
                 Some(name.to_string()),
                 lines_of(&core.id),
                 format!("{:?}", core.kind).to_lowercase(),
-                decide::coverage::Coverages::partial(decide::gap::Gap::NotTraced),
+                decide::coverage::Coverages::partial(not_traced),
             )
         });
     }
