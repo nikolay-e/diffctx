@@ -1,0 +1,33 @@
+name: dockerfile_symbol_build_arg_is_never_a_zero_while_the_name_is_spelled
+mode: symbol
+source: gh#1052
+issue_state: open
+tags:
+- dockerfile
+- arg
+- symbol
+- textual
+repo:
+  initial_files:
+    images/app/Dockerfile: |
+      FROM busybox:1.37 AS build
+      ARG IMAGE_VERSION=1.2.3
+      LABEL version=${IMAGE_VERSION}
+    images/worker/Dockerfile: |
+      FROM busybox:1.37 AS build
+      ARG IMAGE_VERSION=2.0.0
+      LABEL version=${IMAGE_VERSION}
+    tools/plan.py: |
+      import re
+
+      ARG = re.compile(r"^ARG IMAGE_VERSION=(\S+)", re.M)
+
+
+      def version(path):
+          return ARG.search(open(path).read()).group(1)
+  commit_message: Add build args
+query:
+  symbol: IMAGE_VERSION
+expect:
+  never_empty: true
+  no_negative_claims: true
