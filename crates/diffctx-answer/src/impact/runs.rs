@@ -25,7 +25,7 @@ use super::rust;
 use super::{Cells, Fragment, ScoredState, names_word};
 
 mod spelling;
-pub(super) use spelling::{RunIndex, TestFilter, spelled_as_command};
+pub(super) use spelling::{RunIndex, TestFilter, spelled_as_command, within_projects};
 
 /// How a test runs code that no use of its own reaches: `file` as the fragments
 /// spell it, `symbol` the one function of the file that runs (none: the whole
@@ -72,7 +72,10 @@ pub(super) fn all(
         .into_iter()
         .flat_map(|source| source.read(state, diff_range))
         .collect();
-    (runs, asserted.read(state, diff_range))
+    (
+        within_projects(state, runs),
+        within_projects(state, asserted.read(state, diff_range)),
+    )
 }
 
 /// The distinct (file, line) sites, in path then line order.
@@ -144,7 +147,7 @@ pub(super) fn doctest_runs(state: &ScoredState) -> Vec<Run> {
             imported_doctest_runs(&mut runs, state, document, &text, Vec::new());
         }
     }
-    runs
+    within_projects(state, runs)
 }
 
 /// Prose a doctest runner reads (`--doctest-glob`) or a reader runs by hand.
