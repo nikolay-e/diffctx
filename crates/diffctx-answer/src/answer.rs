@@ -225,8 +225,9 @@ pub struct Tally {
     pub(crate) bound: Option<Bound>,
     /// Files naming a changed file by path or key that the cap emptied of rows while a
     /// definition still lists one: counted in the trailer, under no heading of their
-    /// own, so they never cost a caller its row (fj#342).
-    pub(crate) named_dropped: usize,
+    /// own, so they never cost a caller its row (fj#342): those naming a changed path,
+    /// and those naming a changed key or value.
+    pub(crate) named_dropped: (usize, usize),
 }
 
 impl Tally {
@@ -334,14 +335,14 @@ impl Tally {
 
 /// What a named-by section the cap emptied counts, while a definition still lists a
 /// row. With no row listed the count keeps its heading: an answer never says nothing.
-fn named_dropped(doc: &ImpactV2) -> usize {
+fn named_dropped(doc: &ImpactV2) -> (usize, usize) {
     if doc.definitions.iter().all(|d| d.rows.is_empty()) {
-        return 0;
+        return (0, 0);
     }
     let bare = |by: &v2::Listing<crate::impact::output::PathReference>| {
         if by.items.is_empty() { by.total } else { 0 }
     };
-    bare(&doc.named.by_path) + bare(&doc.named.by_key)
+    (bare(&doc.named.by_path), bare(&doc.named.by_key))
 }
 
 /// The weakest backing of the files an absence is stated about: the definitions

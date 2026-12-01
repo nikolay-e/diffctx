@@ -177,7 +177,7 @@ fn named_listed<T>(
     shown: usize,
     line: impl Fn(&T) -> String,
 ) {
-    if a.tally.named_dropped == 0 || !listing.items.is_empty() {
+    if a.tally.named_dropped == (0, 0) || !listing.items.is_empty() {
         listed(out, heading, listing, shown, line);
     }
 }
@@ -779,13 +779,18 @@ pub fn tail(out: &mut String, a: &Answer) {
         },
     );
     // The omitted entry says how many callers it carries and its own budget.
-    let (weaker, apart) = (a.tally.shed_from_listed, a.tally.named_dropped);
-    if weaker + apart > 0 {
-        let omitted = match (weaker, apart) {
-            (w, 0) => format!("{w} weaker caller(s) omitted"),
-            (0, n) => format!("{n} named only textually, not listed"),
-            (w, n) => format!("{w} weaker caller(s) omitted, {n} named only textually not listed"),
-        };
+    let (by_path, by_key) = a.tally.named_dropped;
+    let omitted: Vec<String> = [
+        (a.tally.shed_from_listed, "weaker caller(s) omitted"),
+        (by_path, "that name a changed path not listed"),
+        (by_key, "named only textually not listed"),
+    ]
+    .into_iter()
+    .filter(|&(n, _)| n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect();
+    if !omitted.is_empty() {
+        let omitted = omitted.join(", ");
         let _ = writeln!(
             out,
             "({omitted} to stay under {} tokens; a larger budget (--budget, budget_tokens) lists them)",
