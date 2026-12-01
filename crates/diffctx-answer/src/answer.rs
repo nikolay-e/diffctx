@@ -342,15 +342,20 @@ fn bound_of(doc: &ImpactV2) -> Option<Bound> {
     let weakest = listed
         .chain(shed)
         .chain(apart)
-        .flat_map(|path| {
-            Relation::ALL.map(|r| vocabulary::absence_strength(path, vocabulary::kind_of_use(r)))
-        })
+        .filter_map(absence_of)
         .min()?;
     Some(if weakest == Absence::Stated {
         Bound::Precise
     } else {
         Bound::Model
     })
+}
+
+/// The weakest backing of an absence stated about one file, over every kind of use.
+pub(crate) fn absence_of(path: &str) -> Option<Absence> {
+    (Relation::ALL.into_iter())
+        .map(|r| vocabulary::absence_strength(path, vocabulary::kind_of_use(r)))
+        .min()
 }
 
 /// One list read a page at a time: the first `cap` of its items, and what is left
