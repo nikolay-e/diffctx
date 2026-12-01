@@ -615,6 +615,12 @@ pub struct KeySearch {
     pub keys: Vec<String>,
     /// The lines outside the diff naming any of them.
     pub named: usize,
+    /// Documents, comments and tables that spell one of them: no reader, and not an absence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) kept_apart: Vec<PathReference>,
+    /// Lines of that kind beyond those listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) kept_apart_omitted: Option<usize>,
 }
 
 #[derive(Debug, Serialize, JsonSchema, Clone)]

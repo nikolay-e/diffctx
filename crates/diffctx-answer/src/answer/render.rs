@@ -701,7 +701,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         .named
         .key_searches
         .iter()
-        .filter(|k| k.named == 0)
+        .filter(|k| k.named == 0 && k.kept_apart.is_empty())
         .map(|k| format!("{} ({})", k.path, k.keys.join(", ")))
         .collect();
     if !unnamed.is_empty() {
@@ -709,6 +709,32 @@ pub fn tail(out: &mut String, a: &Answer) {
             out,
             "(changed keys and values searched as text; no line outside the diff spells: {})",
             unnamed.join("; ")
+        );
+    }
+    for search in &doc.named.key_searches {
+        let lines: Vec<String> = search
+            .kept_apart
+            .iter()
+            .map(|r| {
+                format!(
+                    "{}:{} spells {} [{}]",
+                    r.path,
+                    r.line,
+                    r.key.as_deref().unwrap_or(""),
+                    r.class.name()
+                )
+            })
+            .collect();
+        let heading = format!(
+            "Documents and comments outside the diff that spell a key changed in {} (they read nothing):",
+            search.path
+        );
+        list(
+            out,
+            &heading,
+            &lines,
+            usize::MAX,
+            search.kept_apart_omitted.unwrap_or(0),
         );
     }
     listed(

@@ -1830,6 +1830,22 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "kept_apart": {
+          "description": "Documents, comments and tables that spell one of them: no reader, and not an absence.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PathReference"
+          }
+        },
+        "kept_apart_omitted": {
+          "description": "Lines of that kind beyond those listed.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
         }
       },
       "required": [

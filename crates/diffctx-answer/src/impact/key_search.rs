@@ -292,14 +292,16 @@ pub(super) fn key_references(
         .filter(|n| super::keys::is_phrase(n))
         .collect();
     let mut by_key: FxHashMap<String, Vec<(String, u32)>> = FxHashMap::default();
+    let mut apart: FxHashMap<String, Vec<(String, u32, MentionClass)>> = FxHashMap::default();
     for (path, line, text) in state.run.bounded(&spelled.rows) {
         let class = class_of(&state.root_dir, &source, path, text, None);
         let unknown = class == MentionClass::Data
             && super::mentions::unclassified(&state.root_dir, &source, path)
             && !super::mentions::commented_in(path, text);
-        if changed.contains(path) || !(class.reads() || unknown) {
+        if changed.contains(path) {
             continue;
         }
+        let reads = class.reads() || unknown;
         let spelled = super::keys::words(text)
             .filter(|w| wanted.contains(w.as_str()))
             .chain(
@@ -310,10 +312,20 @@ pub(super) fn key_references(
             );
         let mut seen: FxHashSet<String> = FxHashSet::default();
         for word in spelled {
-            if seen.insert(word.clone()) {
+            if !seen.insert(word.clone()) {
+                continue;
+            }
+            // A document, a comment or a table spells the key and reads nothing:
+            // kept apart, so the answer never says no line spells it.
+            if reads {
                 let rows = by_key.entry(word).or_default();
                 if !rows.iter().any(|(p, _)| p == path) {
                     rows.push((path.clone(), *line));
+                }
+            } else {
+                let rows = apart.entry(word).or_default();
+                if !rows.iter().any(|(p, ..)| p == path) {
+                    rows.push((path.clone(), *line, class));
                 }
             }
         }
@@ -358,6 +370,8 @@ pub(super) fn key_references(
         }
         let mut named = 0;
         let mut listed: FxHashSet<(String, u32)> = FxHashSet::default();
+        let mut kept_apart: Vec<PathReference> = Vec::new();
+        let mut kept_apart_omitted = 0;
         for key in &searchable {
             if !claimed.insert(key.as_str()) {
                 continue;
@@ -380,11 +394,26 @@ pub(super) fn key_references(
                     class,
                 });
             }
+            for (path, line, class) in apart.get(*key).into_iter().flatten() {
+                if kept_apart.len() >= MAX_NAMED_BY_PER_TARGET {
+                    kept_apart_omitted += 1;
+                    continue;
+                }
+                kept_apart.push(PathReference {
+                    path: path.clone(),
+                    line: *line,
+                    target: target.clone(),
+                    key: Some((*key).clone()),
+                    class: *class,
+                });
+            }
         }
         searches.push(KeySearch {
             path: target.clone(),
             keys: searchable.into_iter().cloned().collect(),
             named,
+            kept_apart_omitted: (kept_apart_omitted > 0).then_some(kept_apart_omitted),
+            kept_apart,
         });
     }
     (refs, omitted, searches, unsearched, unread)
