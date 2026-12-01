@@ -16,7 +16,7 @@ tokens::occurrence mod
 tokens::occurrence use alias::{callee_of, close_aliases, value_use}
 tokens::occurrence use diffctx_facts::facts::Lexical
 tokens::occurrence use implicit::{Known, entered, implicit_kinds}
-tokens::occurrence use local::account_local
+tokens::occurrence use local::{account_local, account_module}
 tokens::occurrence use outcome::{FileOutcomes, Index, View, admitted, counts_against, outcomes}
 tokens::occurrence use scanner::{Case, Scan, scan}
 tokens::occurrence use seal::{Accounted, Sealed, Settled, Settlement}

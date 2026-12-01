@@ -29,7 +29,7 @@ use outcome::stands_in;
 
 pub use diffctx_facts::facts::Lexical;
 pub use implicit::{Known, entered, implicit_kinds};
-pub use local::account_local;
+pub use local::{account_local, account_module};
 pub use outcome::{FileOutcomes, Index, View, admitted, counts_against, outcomes};
 pub use scanner::{Case, Scan, scan};
 pub use seal::{Accounted, Sealed, Settled, Settlement};

@@ -286,7 +286,8 @@ impl Coverages {
         }
     }
 
-    /// The coverage of a local: its account of the body it lives in, sealed like a definition's.
+    /// The coverage of a local or a module: its account of the body or the files it lives in, sealed
+    /// like a definition's.
     /// `gaps` are the ones the file leaves besides (a name the code computes).
     pub(crate) fn local(seals: &[Sealed; 6], gaps: &[Gap]) -> Self {
         let by_relation = Coverage::close_all(seals, gaps);
