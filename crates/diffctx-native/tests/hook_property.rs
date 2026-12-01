@@ -15,9 +15,10 @@
 //! one that fails is a regression. A red family is built so that every line
 //! in it shows the miss, so the baseline does not depend on the seed. The
 //! hook decides from git's record and watches the repository the call
-//! starts in with its linked work trees: the green families are lines run
-//! from their own repository, however they spell the way to it, and what is
-//! red is a repository the call does not start in (T21, fj#127).
+//! starts in with its linked work trees and every repository its recording
+//! statements name: the green families are lines run from their own
+//! repository, however they spell the way to it, and what is red is a
+//! repository no statement of the call names (T21, fj#127).
 //!
 //! The git-failure family at the end fails each git call a review makes, in
 //! turn, through the `FAKE_GIT` shim of `git_faults.rs`: what the agent is
@@ -495,7 +496,8 @@ fn a_read_in_another_repository_gets_no_block() {
         format!("git -C '{other}' status --short"),
         format!("git -C '{other}' diff"),
         format!("git -C '{other}' show HEAD"),
-        format!("cd '{other}' && git log -1 --oneline"),
+        format!("git -C '{other}' log -1 --oneline"),
+        format!("cd '{other}' && git log -1 --oneline && git rev-parse HEAD"),
         format!("cd '{other}' && git status"),
     ]
     .iter()
@@ -584,11 +586,10 @@ fn red_a_script_commits_in_a_repository_the_call_does_not_name() {
 
 /// A commit in a repository the call does not start in, however the line
 /// names it (`cd`, `-C`, a subshell, a variable, `--git-dir`, `GIT_DIR`, a
-/// loop). git's record of the repository the call starts in holds nothing
-/// of it, so the line is not reviewed: the hook says it did not analyse it
-/// (fj#127).
+/// loop): reviewed where it is named, or, when only the shell could name the
+/// directory (the loop), said in one line not to be analysed (fj#127).
 #[test]
-fn a_commit_in_a_repository_the_call_does_not_start_in_is_reported_unreviewed() {
+fn a_commit_in_a_repository_the_call_does_not_start_in_is_reviewed_or_reported() {
     let elsewhere = prop_oneof![
         hook::strategies::commit_forms().prop_map(|mut line| {
             line.parts.truncate(1);
