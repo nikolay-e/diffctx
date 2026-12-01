@@ -706,7 +706,8 @@ pub fn tail(out: &mut String, a: &Answer) {
             unnamed.join("; ")
         );
     }
-    for search in &doc.named.key_searches {
+    // A file some line reads makes no absence claim for a document to back.
+    for search in doc.named.key_searches.iter().filter(|k| k.named == 0) {
         // A line the stale section lists is not listed twice.
         let lines: Vec<String> = search
             .kept_apart
