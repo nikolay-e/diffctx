@@ -30,6 +30,7 @@
 #![deny(clippy::disallowed_methods)]
 
 mod intent;
+mod ownership;
 mod scope;
 
 use std::io::Write as _;
@@ -44,6 +45,7 @@ use diffctx_config::config::limits::{DEFAULT_PPR_ALPHA, DEFAULT_SCORING};
 use diffctx_config::mode::ScoringMode;
 use diffctx_snapshot::snapshot as snap;
 use intent::{Intent, Search, before_glob, is_absolute_dir};
+use ownership::{claim_made, claimed_by_another, made_by};
 
 /// A reviewed content hash stays reviewed this long. Long enough for a
 /// review, a fix and the push that follows; short enough that the same
@@ -779,9 +781,7 @@ fn landed(
     let (Some((end, verb)), Some(start)) = (last, start) else {
         return Ok(found);
     };
-    for oid in &ours[1..] {
-        claim(oid, session);
-    }
+    claim_made(root, &ours[1..], session);
     // A push of the commit the line made reviews it already.
     if let Some(tip) = &published {
         if ancestor_of(&repo, &end, tip)? {
@@ -797,27 +797,6 @@ fn landed(
         unmade: Vec::new(),
     });
     Ok(found)
-}
-
-/// A commit a session's hook took as its line's is no other session's: the
-/// marker names the session, so a background line of another one that could
-/// have written it does not claim it again (Forgejo #97).
-fn claim(oid: &str, session: Option<&str>) {
-    let session = file_safe(session);
-    if !session.is_empty() {
-        mark_seen_with(&format!("claim-{oid}"), &session);
-    }
-}
-
-fn claimed_by_another(oid: &str, session: Option<&str>) -> bool {
-    let session = file_safe(session);
-    !session.is_empty()
-        && seen_headline(&format!("claim-{oid}"), SEEN_TTL)
-            .is_some_and(|by| !by.is_empty() && by != session)
-}
-
-fn claimed_by(oid: &str, session: &str) -> bool {
-    seen_headline(&format!("claim-{oid}"), SEEN_TTL).is_some_and(|by| by == session)
 }
 
 /// The commits of `range` that this call did not commit (its reflog entries
@@ -837,14 +816,12 @@ fn unmade_commits(
     if session.is_empty() {
         return Ok(Vec::new());
     }
-    let made: rustc_hash::FxHashSet<String> = entries
+    let made: Vec<String> = entries
         .iter()
         .filter(|e| commit_move(&e.action).is_some() || is_rebase_step(&e.action))
         .map(|e| e.new.to_string())
         .collect();
-    for oid in &made {
-        claim(oid, Some(session.as_str()));
-    }
+    claim_made(root, &made, Some(session.as_str()));
     let Some(listing) = git_checked(
         root,
         &["log", "-n", "500", "--format=%H %h %s", range, "--"],
@@ -852,15 +829,20 @@ fn unmade_commits(
     else {
         return Ok(Vec::new());
     };
-    Ok(listing
+    let listed: Vec<(&str, &str)> = listing
         .lines()
-        .filter_map(|line| {
-            let (oid, rest) = line.split_once(' ')?;
-            (!made.contains(oid) && !claimed_by(oid, &session)).then(|| {
-                let (short, subject) = rest.split_once(' ').unwrap_or((rest, ""));
-                let subject: String = subject.chars().take(60).collect();
-                format!("{short} '{subject}'")
-            })
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(oid, _)| !made.iter().any(|m| m == *oid))
+        .collect();
+    let candidates: Vec<String> = listed.iter().map(|(oid, _)| oid.to_string()).collect();
+    let own = made_by(root, &candidates, &session)?;
+    Ok(listed
+        .into_iter()
+        .filter(|(oid, _)| !own.contains(*oid))
+        .map(|(_, rest)| {
+            let (short, subject) = rest.split_once(' ').unwrap_or((rest, ""));
+            let subject: String = subject.chars().take(60).collect();
+            format!("{short} '{subject}'")
         })
         .collect())
 }
