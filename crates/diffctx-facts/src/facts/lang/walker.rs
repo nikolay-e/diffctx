@@ -23,6 +23,13 @@ pub(super) fn hash_outside(bytes: &[u8], node: Node<'_>, members: &[Node<'_>]) -
     hash_text(&pieces.join(&b'\n'))
 }
 
+/// Whether `kind` is hashed by its text, children and all: Python keeps a string's characters
+/// in a hidden token, so once an escape (`\n`, `{{`) is a child the text around it belongs to
+/// no node.
+fn is_text(kind: &str) -> bool {
+    matches!(kind, "string_content" | "format_specifier")
+}
+
 /// Mixes a node's tree into `hash`: node kinds and leaf text, left out the comments and,
 /// below the root, every node `held` names.
 pub(super) fn hash_tree_into(
@@ -40,7 +47,7 @@ pub(super) fn hash_tree_into(
         if node.kind().ends_with("comment") || (node.id() != root.id() && held(node)) {
             continue;
         }
-        if node.child_count() == 0 {
+        if node.child_count() == 0 || is_text(node.kind()) {
             hash.bytes(&[3]).token(node.kind().as_bytes());
             let text = std::str::from_utf8(&bytes[node.start_byte()..node.end_byte()]);
             hash.token(text.unwrap_or("").as_bytes());
