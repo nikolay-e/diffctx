@@ -5,10 +5,10 @@
 use std::ops::Range;
 
 use super::rows::STATEMENT_KEYWORDS;
-use super::{Alias, AliasBound, AliasScope, Basis, Outcome, Reason, ValuePlace};
+use super::{Alias, AliasBound, AliasScope, Basis, Entry, Outcome, Reason, ValuePlace, Witness};
 use diffctx_facts::facts::config::UseOf;
 use diffctx_facts::facts::{
-    DefKind, Fact, FileFacts, Language, LocalKey, LocalKind, Name, Scope, UseKind,
+    DefKey, DefKind, Fact, FileFacts, Language, LocalKey, LocalKind, Name, Scope, UseKind,
 };
 use diffctx_resolve::resolve::Relation;
 
@@ -116,6 +116,90 @@ fn declared_in(file: &FileFacts, local: &LocalKey) -> Scope {
     file.defs()
         .find(|def| def.local.name == *owner && def.local.container.as_slice() == outer)
         .map_or(Scope::Module, |def| Scope::Def(def.local.clone()))
+}
+
+/// Whether the occurrence `entry` of the alias `name` is a use of the alias: a name the resolver
+/// bound to a variable, or to a local of the scope the alias was declared in, which is the same
+/// variable bound twice. What a function declares is in force inside that function only. A
+/// function or a class of the same name is another definition, whatever file holds it.
+pub(super) fn alias_use(
+    files: &[FileFacts],
+    file: &FileFacts,
+    text: &[u8],
+    name: &Name,
+    scope: &AliasScope,
+    entry: &Entry,
+) -> bool {
+    let declared = match scope {
+        AliasScope::Declared(declared) => Some(declared),
+        _ => None,
+    };
+    match &entry.outcome {
+        Outcome::NotOurs {
+            witness: Witness::OtherDefinition(other),
+        } => {
+            holds_value(files, other)
+                && declared.is_none_or(|declared| {
+                    in_force(file, text, name, declared, &entry.occurrence.bytes)
+                })
+        }
+        Outcome::NotOurs {
+            witness: Witness::Local(site),
+        } => declared.is_some_and(|declared| {
+            (file.blob.facts.iter()).any(|fact| {
+                matches!(fact, Fact::LocalBinding(local)
+                    if local.site == *site && local.enclosing == *declared)
+            })
+        }),
+        _ => false,
+    }
+}
+
+/// Whether `key` is a binding that holds another definition (a variable, a constant, a field).
+/// A definition no file read says nothing, and stays one.
+fn holds_value(files: &[FileFacts], key: &DefKey) -> bool {
+    let kind = (files.iter())
+        .filter(|file| {
+            file.module == key.module
+                && file.project == key.project
+                && file.language() == key.language
+        })
+        .flat_map(FileFacts::defs)
+        .find(|def| def.local == key.local)
+        .map(|def| def.kind);
+    kind.is_none_or(|kind| {
+        matches!(
+            kind,
+            DefKind::Variable | DefKind::Constant | DefKind::Property | DefKind::Field
+        )
+    })
+}
+
+/// Whether a name declared in `declared` is in force at `at`. Only a function bounds its names; a
+/// body that rebinds the name outer (`global`, `nonlocal`) bounds nothing.
+fn in_force(file: &FileFacts, text: &[u8], name: &Name, declared: &Scope, at: &Range<u32>) -> bool {
+    let Scope::Def(key) = declared else {
+        return true;
+    };
+    let function = file.defs().find(|def| {
+        def.local == *key
+            && matches!(
+                def.kind,
+                DefKind::Function | DefKind::Method | DefKind::Constructor
+            )
+    });
+    let Some(body) = function.map(|def| &def.span.bytes) else {
+        return true;
+    };
+    let lines = (text.get(body.start as usize..body.end as usize)).unwrap_or_default();
+    (body.start <= at.start && at.end <= body.end)
+        || lines.split(|byte| *byte == b'\n').any(|line| {
+            let line = line.trim_ascii_start();
+            (line.starts_with(b"global ") || line.starts_with(b"nonlocal "))
+                && (line.split(|byte| !(byte.is_ascii_alphanumeric() || *byte == b'_')))
+                    .skip(1)
+                    .any(|word| word == name.as_str().as_bytes())
+        })
 }
 
 fn byte_before(text: &[u8], start: u32) -> Option<u8> {
