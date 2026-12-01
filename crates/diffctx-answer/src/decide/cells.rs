@@ -278,8 +278,11 @@ impl Cells {
         };
         match ctx.head.read(&path) {
             Ok(bytes) => bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
-            Err(_) => {
-                state.run.note(LimitReason::ReadFailed);
+            Err(e) => {
+                tracing::warn!("impact: {rel} was not read at the head ({e})");
+                state
+                    .run
+                    .note_file(diffctx_snapshot::resource::reason_for(&e), rel.to_string());
                 None
             }
         }
