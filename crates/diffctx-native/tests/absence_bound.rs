@@ -32,6 +32,20 @@ fn impact(repo: &Path, format: &str) -> String {
     String::from_utf8(out.stdout).expect("utf8")
 }
 
+fn symbol(repo: &Path, name: &str) -> String {
+    let out = diffctx_unclocked()
+        .current_dir(repo)
+        .args(["--symbol", name, "-q", "-f", "md"])
+        .output()
+        .expect("run diffctx");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).expect("utf8")
+}
+
 fn impact_json(repo: &Path) -> serde_json::Value {
     serde_json::from_str(&impact(repo, "json")).expect("json")
 }
@@ -81,6 +95,29 @@ fn an_absence_names_the_bound_of_its_languages_tier() {
     );
     let doc = impact_json(ruby.path());
     assert!(doc["summary"].get("bound").is_none(), "{doc:#}");
+}
+
+/// Two classes define `speak`; only the one the annotation names has a caller.
+/// The other's row must not read as a bare definition: its absence is the model's.
+#[test]
+fn a_definition_with_no_caller_under_a_model_bound_says_so() {
+    let source = "class Cat:\n    def speak(self):\n        pass\n\n\nclass Robot:\n    def speak(self):\n        pass\n\n\ndef talk(speaker: Cat) -> None:\n    speaker.speak()\n\n\ntalk(Robot())\n";
+    let wrong_annotation = repo(&[("main.py", "")], &[("main.py", source)]);
+    let md = symbol(wrong_annotation.path(), "speak");
+    let marker = "  - no static caller found among the candidates (heuristic model)";
+    let lines: Vec<&str> = md.lines().collect();
+    let row = |header: &str| {
+        lines
+            .iter()
+            .position(|l| *l == header)
+            .unwrap_or_else(|| panic!("no row {header}\n{md}"))
+    };
+    assert_eq!(lines[row("- main.py::speak (7-8)") + 1], marker, "{md}");
+    assert!(
+        lines[row("- main.py::speak (2-3)") + 1].contains("called from main.py::talk"),
+        "{md}"
+    );
+    assert_eq!(md.matches(marker).count(), 1, "{md}");
 }
 
 /// The families the engine reads and the README's tiers are two tables: a
