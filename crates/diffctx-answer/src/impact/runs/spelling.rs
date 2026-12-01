@@ -44,6 +44,8 @@ impl TestFilter {
 /// never runs a definition of another that it declares no dependency on, however
 /// a channel found it (a string both spell, a route, a script's name). A run that
 /// named tests and keeps none is gone; one that named none stays, as it was.
+/// A test that spells the script's path runs it from any project: `script_runs`
+/// keeps those and asks only for a bare name.
 pub(in crate::impact) fn within_projects(state: &ScoredState, runs: Vec<Run>) -> Vec<Run> {
     let source = state.run.source();
     runs.into_iter()

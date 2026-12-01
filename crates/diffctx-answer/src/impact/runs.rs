@@ -53,11 +53,11 @@ pub(super) fn all(
     later: &[String],
 ) -> (Vec<Run>, Vec<Run>) {
     let sources = [
-        binary_runs(state),
-        swift_product_runs(state, declared),
-        console_runs(state, spelled, declared),
-        script_runs(state, spelled, declared),
-        framework_runs(state, cells, spelled, declared),
+        (binary_runs(state), true),
+        (swift_product_runs(state, declared), true),
+        (console_runs(state, spelled, declared), true),
+        (script_runs(state, spelled, declared), false),
+        (framework_runs(state, cells, spelled, declared), true),
     ];
     let asserted = literal_runs(state, declared);
     announce(
@@ -65,16 +65,24 @@ pub(super) fn all(
         diff_range,
         sources
             .iter()
+            .map(|(source, _)| source)
             .chain([&asserted])
             .map(Search::needles)
             .chain([later]),
     );
     let runs = sources
         .into_iter()
-        .flat_map(|source| source.read(state, diff_range))
+        .flat_map(|(source, bounded)| {
+            let runs = source.read(state, diff_range);
+            if bounded {
+                within_projects(state, runs)
+            } else {
+                runs
+            }
+        })
         .collect();
     (
-        within_projects(state, runs),
+        runs,
         within_projects(state, asserted.read(state, diff_range)),
     )
 }
@@ -703,7 +711,9 @@ fn is_runnable(path: &str) -> bool {
 
 /// The tests that run a changed script by its path: a test file with a line
 /// that starts a program and spells the path as a command line does (the same
-/// reading `named_by_path` gives a path, which an import is not).
+/// reading `named_by_path` gives a path, which an import is not). A path names
+/// the script whatever project the test is in; a bare name only where the test's
+/// project may reference the script's.
 fn script_runs<'a>(
     state: &'a ScoredState,
     spelled: &'a FxHashMap<&str, &str>,
@@ -733,20 +743,19 @@ fn script_runs<'a>(
                         && token_re.find_iter(text).any(|m| {
                             let token = m.as_str().trim_end_matches('.');
                             token.ends_with(basename.as_str())
-                                && matches!(
-                                    naming(
-                                        token,
-                                        path,
-                                        target,
-                                        basenames.get(&basename) == Some(&1),
-                                        &root
-                                    ),
-                                    Some(
-                                        Naming::FullPath
-                                            | Naming::RelativePath
-                                            | Naming::UniqueBasename
-                                    )
-                                )
+                                && match naming(
+                                    token,
+                                    path,
+                                    target,
+                                    basenames.get(&basename) == Some(&1),
+                                    &root,
+                                ) {
+                                    Some(Naming::FullPath | Naming::RelativePath) => true,
+                                    Some(Naming::UniqueBasename) => {
+                                        state.run.source().may_reference(path, target)
+                                    }
+                                    _ => false,
+                                }
                         })
                 })
                 .map(|(path, line, _)| (path.clone(), *line))
