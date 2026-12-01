@@ -27,7 +27,10 @@ repo:
           def append(self, x):
               super().append(x + 0)
   commit_message: change
+# `super().append(x)` runs `list.append` and is no use of `Bag.append`, so no occurrence is left
+# unlanded. What stays open is the route `fill(xs: list)` takes to `Bag.append`: a `list`
+# receiver may hold a `Bag`, which no model traces, for a call and for a read of the method.
 expect:
   changed: ['pkg/bag.py::append']
   partial:
-    pkg/bag.py::append: {calls: unlanded}
+    pkg/bag.py::append: {calls: not_traced, reads: not_traced}
