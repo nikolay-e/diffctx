@@ -227,6 +227,27 @@ fn element_of(text: &[u8], at: &Range<u32>) -> bool {
         && callee_of(text, at).is_none()
 }
 
+/// Whether the occurrence at `at` is metadata of an `Annotated[type, metadata, ...]`: past the first
+/// top-level comma of an unclosed `Annotated[`. The runtime hands the metadata back as values.
+fn annotated_metadata(text: &[u8], at: &Range<u32>) -> bool {
+    const REACH: usize = 2000;
+    let start = (at.start as usize).min(text.len());
+    let (mut depth, mut comma) = (0usize, false);
+    for index in (start.saturating_sub(REACH)..start).rev() {
+        match text[index] {
+            b')' | b']' | b'}' => depth += 1,
+            b',' if depth == 0 => comma = true,
+            b'(' | b'{' if depth == 0 => return false,
+            b'[' if depth == 0 => {
+                return comma && text[..index].trim_ascii_end().ends_with(b"Annotated");
+            }
+            b'(' | b'[' | b'{' => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// What the `ours` occurrence at `at` (a byte range of `text`) of a definition of
 /// `kind` is where the definition is not called: an alias, a leak at a place the
 /// facts tell, or, for a callable, a candidate; `None` leaves it `ours`. The
@@ -316,7 +337,13 @@ pub fn value_use(
         );
     }
     if use_kind == UseKind::TypeUse {
-        return None;
+        let metadata = file.language() == Language::Python
+            && matches!(
+                kind,
+                DefKind::Function | DefKind::Method | DefKind::Constructor
+            )
+            && annotated_metadata(text, at);
+        return metadata.then_some((Outcome::Leak(ValuePlace::Element), Basis::ValuePosition));
     }
     // A shorthand in an object pattern is the read of the member and the name it goes by.
     let shorthand = file.blob.facts.iter().find_map(|fact| match fact {
