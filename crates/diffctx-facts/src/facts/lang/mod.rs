@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree};
 
+use crate::facts::config::syntax::{lines_of, span};
 use crate::facts::extractor::{Extractor, Registry};
 use crate::facts::hash::Hasher;
 use crate::facts::language::Language;
@@ -219,6 +220,15 @@ fn parse_tree(language: Language, text: &[u8], budget: &RunBudget) -> Option<Tre
     })
 }
 
+/// The hash of a doc comment's words, comment markers trimmed: equal docs hash alike.
+pub(super) fn doc_hash(doc: Option<&str>) -> Option<u64> {
+    let mut hasher = Hasher::new();
+    for word in doc?.split_whitespace() {
+        hasher.token(word.trim_matches(|c| c == '/' || c == '*').as_bytes());
+    }
+    hasher.finish()
+}
+
 /// What the extractors that parse a tree and walk it do around their walk: a blob that
 /// is the deadline or an unsupported text, the unread lines, the walk, the lexical spans.
 fn read_tree(
@@ -248,17 +258,6 @@ fn read_tree(
     blob
 }
 
-fn lines_of(node: Node) -> (u32, u32) {
-    let start = node.start_position();
-    let end = node.end_position();
-    let first = start.row as u32 + 1;
-    let mut last = end.row as u32 + 1;
-    if end.column == 0 && end.row > start.row {
-        last -= 1;
-    }
-    (first, last.max(first))
-}
-
 /// How many ranges of unread lines a file's facts keep.
 pub(crate) const ERROR_RANGES_KEPT: usize = 32;
 
@@ -274,13 +273,6 @@ pub(crate) fn merge_ranges(mut ranges: Vec<(u32, u32)>, keep: usize) -> Vec<(u32
     }
     merged.truncate(keep);
     merged
-}
-
-fn span(node: Node) -> Span {
-    Span {
-        bytes: node.start_byte() as u32..node.end_byte() as u32,
-        lines: lines_of(node),
-    }
 }
 
 /// Where each line of a text starts, for the readers that take spans off byte ranges.
