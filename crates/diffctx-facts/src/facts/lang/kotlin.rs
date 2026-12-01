@@ -43,9 +43,10 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::jvm::shared_reader_methods;
-use super::{ERROR_RANGES_KEPT, LineStarts, parse_tree};
-use crate::facts::framework;
+use super::jvm::{
+    Leaf, MAX_ALIAS_HOPS, POLL_EVERY, TEST_ANNOTATIONS, leaves_of, shared_reader_methods,
+};
+use super::{LineStarts, parse_or_lose};
 use crate::facts::kotlin as old;
 use crate::facts::model::{HeldAs, HeldString};
 use crate::facts::{
@@ -54,19 +55,6 @@ use crate::facts::{
     Scope, Span, Star, TypeName, UseKind, Visibility, expired, hash_text, hash_tokens,
 };
 use diffctx_snapshot::snapshot::RunBudget;
-
-pub(super) const POLL_EVERY: usize = 256;
-/// Names an unwrapped binding is followed back through to the one that types it.
-const MAX_ALIAS_HOPS: usize = 4;
-
-/// Annotations that make a function a test a runner calls.
-const TEST_ANNOTATIONS: &[&str] = &[
-    "Test",
-    "ParameterizedTest",
-    "RepeatedTest",
-    "TestFactory",
-    "TestTemplate",
-];
 
 pub struct KotlinExtractor;
 
@@ -81,18 +69,13 @@ impl Extractor for KotlinExtractor {
 }
 
 fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
-    let mut blob = BlobFacts::new(Language::Kotlin);
-    let Some(tree) = parse_tree(Language::Kotlin, text, budget) else {
-        if expired(budget) {
-            blob.deadline();
-        } else {
-            blob.unsupported();
-        }
-        return blob;
-    };
-    let root = tree.root_node();
-    let read = old::extract(root, text);
-    blob_of(Language::Kotlin, Dialect::Kotlin, text, root, &read, budget)
+    blob_of(
+        Language::Kotlin,
+        Dialect::Kotlin,
+        text,
+        budget,
+        old::extract,
+    )
 }
 
 /// What differs between the languages this reader serves: Swift's syntax facts
@@ -104,43 +87,23 @@ pub(super) enum Dialect {
     Swift,
 }
 
-/// The facts of one blob, from the syntax facts the language's walk made of it.
+/// The facts of one blob, from the syntax facts the language's walk makes of its tree.
 pub(super) fn blob_of(
     language: Language,
     dialect: Dialect,
     text: &[u8],
-    root: Node<'_>,
-    read: &old::KotlinFacts,
     budget: &RunBudget,
+    walk: impl FnOnce(Node<'_>, &[u8]) -> old::KotlinFacts,
 ) -> BlobFacts {
     let mut blob = BlobFacts::new(language);
-    let lines = error_ranges(&read.error_lines);
-    if !lines.is_empty() {
-        blob.parse_error(lines);
-    }
-    let mut reader = Reader::new(dialect, text, root, read, budget);
+    let Some(tree) = parse_or_lose(&mut blob, language, text, budget) else {
+        return blob;
+    };
+    let root = tree.root_node();
+    let read = walk(root, text);
+    let mut reader = Reader::new(dialect, text, root, &read, budget);
     reader.run();
-    if reader.halted {
-        blob.deadline();
-    }
-    blob.facts = reader.facts;
-    framework::derive_in(&mut blob, text);
-    blob.record_lexical(root);
-    blob.in_source_order();
-    blob
-}
-
-/// The error lines (sorted, distinct) as merged ranges.
-pub(super) fn error_ranges(lines: &[u32]) -> Vec<(u32, u32)> {
-    let mut ranges: Vec<(u32, u32)> = Vec::new();
-    for &line in lines {
-        match ranges.last_mut() {
-            Some(last) if line <= last.1 + 1 => last.1 = line,
-            _ => ranges.push((line, line)),
-        }
-    }
-    ranges.truncate(ERROR_RANGES_KEPT);
-    ranges
+    reader.into_blob(blob, text, root)
 }
 
 /// The class a `@file:JvmName("X")` annotation names, when it is a plain name.
@@ -161,13 +124,6 @@ fn jvm_name(annotation: &str) -> Option<&str> {
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '$');
     plain.then_some(name)
-}
-
-/// A leaf of the tree: its bytes, and whether it is a comment.
-pub(super) struct Leaf {
-    pub start: usize,
-    pub end: usize,
-    pub comment: bool,
 }
 
 struct Reader<'a> {
@@ -193,37 +149,16 @@ impl<'a> Reader<'a> {
         budget: &'a RunBudget,
     ) -> Self {
         let line_starts = LineStarts::new(bytes);
-        let mut leaves = Vec::new();
         let mut file_annotations = Vec::new();
-        let mut cursor = root.walk();
-        let mut descending = true;
-        loop {
-            let node = cursor.node();
-            if descending && node.kind() == "file_annotation" {
-                file_annotations.push(node.byte_range());
-            }
-            if descending && node.child_count() == 0 && node.end_byte() > node.start_byte() {
-                leaves.push(Leaf {
-                    start: node.start_byte(),
-                    end: node.end_byte(),
-                    comment: matches!(
-                        node.kind(),
-                        "line_comment" | "multiline_comment" | "comment"
-                    ),
-                });
-            }
-            if descending && cursor.goto_first_child() {
-                continue;
-            }
-            if cursor.goto_next_sibling() {
-                descending = true;
-                continue;
-            }
-            if !cursor.goto_parent() {
-                break;
-            }
-            descending = false;
-        }
+        let leaves = leaves_of(
+            root,
+            &["line_comment", "multiline_comment", "comment"],
+            |node| {
+                if node.kind() == "file_annotation" {
+                    file_annotations.push(node.byte_range());
+                }
+            },
+        );
         Self {
             dialect,
             bytes,
@@ -272,146 +207,6 @@ impl<'a> Reader<'a> {
                 site: self.span(range),
                 local: Some(Name::new(name)),
             }));
-        }
-    }
-
-    fn imports(&mut self) {
-        for import in &self.read.imports {
-            let line = import.line.saturating_sub(1) as usize;
-            let start = self.line_starts.get(line).copied().unwrap_or(0);
-            let end = self
-                .line_starts
-                .get(line + 1)
-                .copied()
-                .unwrap_or(self.bytes.len());
-            let site = self.span(start..end.max(start + 1));
-            let (module, names, star) = if import.wildcard {
-                (import.path.clone(), Vec::new(), Star::Glob)
-            } else {
-                let (module, last) = match import.path.rsplit_once('.') {
-                    Some((module, last)) => (module.to_string(), last),
-                    None => (String::new(), import.path.as_str()),
-                };
-                let alias = import.alias.as_deref().map(Name::new);
-                (module, vec![(Name::new(last), alias)], Star::None)
-            };
-            self.facts.push(Fact::Import(Import {
-                site,
-                enclosing: Scope::Module,
-                module: ModulePath::new(module),
-                relative: 0,
-                kind: ImportKind::Static,
-                names,
-                star,
-                default: None,
-            }));
-        }
-    }
-
-    // ---- definitions
-
-    fn definitions(&mut self) {
-        let decls = &self.read.declarations;
-        let mut keys: Vec<LocalKey> = Vec::with_capacity(decls.len());
-        let mut seen: Vec<(Vec<Name>, Name, Namespace, bool, u16)> = Vec::new();
-        for d in decls {
-            // A Swift `extension T` is a definition that extends `T`, as a Kotlin
-            // extension function extends its receiver type.
-            let extends = d.kind == "extension";
-            let extension = d.receiver.is_some() || extends;
-            let mut container: Vec<Name> = d.owners.iter().map(|o| Name::new(o.as_str())).collect();
-            if let Some(receiver) = &d.receiver {
-                container.push(Name::new(receiver.as_str()));
-            }
-            let ns = if d.is_type() || extends {
-                Namespace::Type
-            } else {
-                Namespace::Value
-            };
-            let name = Name::new(d.name.as_str());
-            let at = seen.iter_mut().find(|(c, n, s, e, _)| {
-                *c == container && *n == name && *s == ns && *e == extension
-            });
-            let twin = match at {
-                Some(entry) => {
-                    entry.4 += 1;
-                    entry.4
-                }
-                None => {
-                    seen.push((container.clone(), name.clone(), ns, extension, 0));
-                    0
-                }
-            };
-            let mut key = LocalKey::new(container, name, ns);
-            if let Some(receiver) = &d.receiver {
-                key = key.with_disambig(Disambig::ImplOf(TypeName::new(receiver.as_str())));
-            } else if extends {
-                key = key.with_disambig(Disambig::ImplOf(TypeName::new(d.name.as_str())));
-            } else if twin > 0 {
-                key = key.with_disambig(Disambig::Overload(twin));
-            }
-            keys.push(key);
-        }
-        self.keys = keys;
-        for index in 0..self.read.declarations.len() {
-            if self.tick() {
-                return;
-            }
-            let def = self.definition(index);
-            self.facts.push(Fact::Definition(def));
-            self.entry_point(index);
-        }
-    }
-
-    fn definition(&self, index: usize) -> Def {
-        let decls = &self.read.declarations;
-        let d = &decls[index];
-        let key = self.keys[index].clone();
-        let kind = self.kind_of(d);
-        let nested = self.nested(index);
-        let header = d.header.start.min(d.span.end)..d.header.end.min(d.span.end);
-        let body_range = header.end..d.span.end;
-        let first = self.leaves.partition_point(|l| l.start < body_range.start);
-        let mut tokens: Vec<&[u8]> = Vec::new();
-        let mut skip = 0;
-        for leaf in &self.leaves[first..] {
-            if leaf.end > body_range.end {
-                break;
-            }
-            while skip < nested.len() && nested[skip].end <= leaf.start {
-                skip += 1;
-            }
-            let inside = nested
-                .get(skip)
-                .is_some_and(|n| leaf.start >= n.start && leaf.end <= n.end);
-            if !leaf.comment && !inside {
-                tokens.push(&self.bytes[leaf.start..leaf.end]);
-            }
-        }
-        let body = hash_tokens(tokens);
-        let mut text = Vec::new();
-        let mut at = d.span.start;
-        for range in &nested {
-            text.extend_from_slice(&self.bytes[at.min(range.start)..range.start]);
-            at = range.end;
-        }
-        text.extend_from_slice(&self.bytes[at.min(d.span.end)..d.span.end]);
-        Def {
-            local: key,
-            kind,
-            span: self.span(d.span.clone()),
-            name_span: self.name_span(d),
-            signature: Some(self.signature(d)),
-            decorators: d
-                .annotations
-                .iter()
-                .map(|a| Name::new(a.as_str()))
-                .collect(),
-            visibility: visibility_of(d),
-            body_hash: body.unwrap_or(0),
-            text_hash: hash_text(&text),
-            doc_hash: self.doc_hash(d.span.start),
-            initializer: Default::default(),
         }
     }
 
@@ -543,12 +338,7 @@ impl<'a> Reader<'a> {
         let d = &self.read.declarations[index];
         if self.dialect == Dialect::Swift {
             if let Some(kind) = self.swift_entry(d) {
-                self.facts.push(Fact::EntryPoint(EntryPoint {
-                    site: self.name_span(d),
-                    kind,
-                    target: Scope::Def(self.keys[index].clone()),
-                    framework: None,
-                }));
+                self.entry(index, kind);
                 return;
             }
         }
@@ -566,54 +356,17 @@ impl<'a> Reader<'a> {
         } else {
             return;
         };
-        self.facts.push(Fact::EntryPoint(EntryPoint {
-            site: self.name_span(d),
-            kind,
-            target: Scope::Def(self.keys[index].clone()),
-            framework: None,
-        }));
+        self.entry(index, kind);
     }
 
     // ---- references
 
-    fn references(&mut self) {
-        let uses = &self.read.uses;
-        let positions: Vec<usize> = uses.iter().map(|u| u.at).collect();
-        let owners = self.owners(&positions);
-        for (u, owner) in uses.iter().zip(owners) {
-            if self.tick() {
-                return;
-            }
-            let (receiver, qualifier) = self.receiver_of(u);
-            let use_kind = match u.kind {
-                old::UseKind::Call => UseKind::Call,
-                old::UseKind::TypeUse => UseKind::TypeUse,
-                old::UseKind::Reference => UseKind::PassAsValue,
-                old::UseKind::Access if self.assigned(u) => UseKind::Write,
-                old::UseKind::Access => UseKind::Read,
-            };
-            let site = self.span(u.at..u.at + u.name.len());
-            self.facts.push(Fact::Reference(Ref {
-                site,
-                enclosing: self.scope_of(owner),
-                receiver,
-                use_kind,
-                name: Name::new(u.name.as_str()),
-                qualifier,
-            }));
-        }
-        for (index, d) in self.read.declarations.iter().enumerate() {
-            if d.is_override && d.kind != "constructor" {
-                self.facts.push(Fact::Reference(Ref {
-                    site: self.name_span(d),
-                    enclosing: Scope::Def(self.keys[index].clone()),
-                    receiver: Receiver::None,
-                    use_kind: UseKind::Override,
-                    name: Name::new(d.name.as_str()),
-                    qualifier: Vec::new(),
-                }));
-            }
-        }
+    fn construction(&self, _u: &old::Use) -> Option<Vec<Name>> {
+        None
+    }
+
+    fn overrides(&self, d: &old::Declaration) -> bool {
+        d.is_override && d.kind != "constructor"
     }
 
     /// Whether the name is the target of an assignment.
@@ -628,46 +381,6 @@ impl<'a> Reader<'a> {
                 .iter()
                 .any(|op| rest.starts_with(op))
     }
-
-    /// A written chain and what its head is, when the head is a local.
-    fn chain(&self, at: usize, parts: &[String]) -> (Receiver, Vec<Name>) {
-        let mut qualifier: Vec<Name> = parts.iter().map(|p| Name::new(p.as_str())).collect();
-        let Some(head) = parts.first() else {
-            return (Receiver::None, qualifier);
-        };
-        let Some(mut binding) = self.read.binding_at(head, at) else {
-            return (Receiver::None, qualifier);
-        };
-        // `if let t = maybe` and `guard let t = maybe` bind a name that has the
-        // type of the one it unwraps: the chain goes on from that name, a local
-        // of its own or one the resolver finds in scope.
-        for _ in 0..MAX_ALIAS_HOPS {
-            let (None, None, Some(from)) = (&binding.type_name, &binding.init_call, &binding.alias)
-            else {
-                break;
-            };
-            qualifier[0] = Name::new(from.as_str());
-            match self.read.binding_at(from, at) {
-                Some(next) => binding = next,
-                None => return (Receiver::None, qualifier),
-            }
-        }
-        let receiver = if let Some(written) = &binding.type_name {
-            Receiver::Typed(TypeName::new(written.as_str()))
-        } else if let Some(call) = &binding.init_call {
-            let mut chain: Vec<Name> = Vec::new();
-            if let Some(receiver) = &call.receiver {
-                chain.push(Name::new(receiver.as_str()));
-            }
-            chain.push(Name::new(call.callee.as_str()));
-            Receiver::CallResult(chain)
-        } else {
-            Receiver::Unknown
-        };
-        (receiver, qualifier)
-    }
-
-    // ---- locals
 }
 
 fn visibility_of(d: &old::Declaration) -> Visibility {

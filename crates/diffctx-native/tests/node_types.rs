@@ -65,6 +65,7 @@ const SCOPES: &[(&str, Option<&[&str]>)] = &[
     ("facts/lang/java.rs", Some(&["java"])),
     ("facts/java.rs", Some(&["java"])),
     ("facts/lang/kotlin.rs", Some(&["kotlin"])),
+    ("facts/lang/jvm.rs", Some(&["java", "kotlin"])),
     ("facts/kotlin.rs", Some(&["kotlin"])),
     ("facts/kotlin/bindings.rs", Some(&["kotlin"])),
     ("facts/reflect.rs", Some(&["java", "kotlin"])),

@@ -45,10 +45,12 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::jvm::shared_reader_methods;
-use super::kotlin::{Leaf, POLL_EVERY, error_ranges, has_word};
-use super::{LineStarts, parse_tree};
-use crate::facts::framework::{self, jvm::balanced};
+use super::jvm::{
+    Leaf, MAX_ALIAS_HOPS, POLL_EVERY, TEST_ANNOTATIONS, leaves_of, shared_reader_methods,
+};
+use super::kotlin::has_word;
+use super::{LineStarts, parse_or_lose};
+use crate::facts::framework::jvm::balanced;
 use crate::facts::kotlin as old;
 use crate::facts::model::{HeldAs, HeldString};
 use crate::facts::{
@@ -57,15 +59,6 @@ use crate::facts::{
     Star, TypeName, UseKind, Visibility, expired, hash_text, hash_tokens,
 };
 use diffctx_snapshot::snapshot::RunBudget;
-
-/// Annotations that make a method a test a runner calls.
-const TEST_ANNOTATIONS: &[&str] = &[
-    "Test",
-    "ParameterizedTest",
-    "RepeatedTest",
-    "TestFactory",
-    "TestTemplate",
-];
 
 /// Where the parameter list opens: the first parenthesis that is no annotation's
 /// (`@GetMapping("/x") void list()` opens at the one after `list`).
@@ -105,31 +98,15 @@ impl Extractor for JavaExtractor {
 
 fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
     let mut blob = BlobFacts::new(Language::Java);
-    let Some(tree) = parse_tree(Language::Java, text, budget) else {
-        if expired(budget) {
-            blob.deadline();
-        } else {
-            blob.unsupported();
-        }
+    let Some(tree) = parse_or_lose(&mut blob, Language::Java, text, budget) else {
         return blob;
     };
     let root = tree.root_node();
     let mut read = crate::facts::java::extract(root, text);
     enum_members(root, text, &mut read);
-    let lines = error_ranges(&read.error_lines);
-    if !lines.is_empty() {
-        blob.parse_error(lines);
-    }
     let mut reader = Reader::new(text, root, &read, budget);
     reader.run();
-    if reader.halted {
-        blob.deadline();
-    }
-    blob.facts = reader.facts;
-    framework::derive_in(&mut blob, text);
-    blob.record_lexical(root);
-    blob.in_source_order();
-    blob
+    reader.into_blob(blob, text, root)
 }
 
 /// The constants of every enum, which the first walk does not declare: each is a
@@ -228,30 +205,7 @@ impl<'a> Reader<'a> {
         budget: &'a RunBudget,
     ) -> Self {
         let line_starts = LineStarts::new(bytes);
-        let mut leaves = Vec::new();
-        let mut cursor = root.walk();
-        let mut descending = true;
-        loop {
-            let node = cursor.node();
-            if descending && node.child_count() == 0 && node.end_byte() > node.start_byte() {
-                leaves.push(Leaf {
-                    start: node.start_byte(),
-                    end: node.end_byte(),
-                    comment: matches!(node.kind(), "line_comment" | "block_comment"),
-                });
-            }
-            if descending && cursor.goto_first_child() {
-                continue;
-            }
-            if cursor.goto_next_sibling() {
-                descending = true;
-                continue;
-            }
-            if !cursor.goto_parent() {
-                break;
-            }
-            descending = false;
-        }
+        let leaves = leaves_of(root, &["line_comment", "block_comment"], |_| {});
         Self {
             bytes,
             read,
@@ -283,133 +237,22 @@ impl<'a> Reader<'a> {
         self.computed_names();
     }
 
-    // ---- package and imports
-
-    fn imports(&mut self) {
-        for import in &self.read.imports {
-            let line = import.line.saturating_sub(1) as usize;
-            let start = self.line_starts.get(line).copied().unwrap_or(0);
-            let end = self
-                .line_starts
-                .get(line + 1)
-                .copied()
-                .unwrap_or(self.bytes.len());
-            let site = self.span(start..end.max(start + 1));
-            let (module, names, star) = if import.wildcard {
-                (import.path.clone(), Vec::new(), Star::Glob)
-            } else {
-                let (module, last) = match import.path.rsplit_once('.') {
-                    Some((module, last)) => (module.to_string(), last),
-                    None => (String::new(), import.path.as_str()),
-                };
-                (module, vec![(Name::new(last), None)], Star::None)
-            };
-            self.facts.push(Fact::Import(Import {
-                site,
-                enclosing: Scope::Module,
-                module: ModulePath::new(module),
-                relative: 0,
-                kind: ImportKind::Static,
-                names,
-                star,
-                default: None,
-            }));
-        }
+    fn signature(&self, d: &old::Declaration) -> String {
+        d.signature.clone()
     }
 
-    // ---- definitions
-
-    fn definitions(&mut self) {
-        let decls = &self.read.declarations;
-        let mut keys: Vec<LocalKey> = Vec::with_capacity(decls.len());
-        let mut seen: Vec<(Vec<Name>, Name, Namespace, u16)> = Vec::new();
-        for d in decls {
-            let container: Vec<Name> = d.owners.iter().map(|o| Name::new(o.as_str())).collect();
-            let ns = if d.is_type() {
-                Namespace::Type
-            } else {
-                Namespace::Value
-            };
-            let name = Name::new(d.name.as_str());
-            let at = seen
-                .iter_mut()
-                .find(|(c, n, s, _)| *c == container && *n == name && *s == ns);
-            let twin = match at {
-                Some(entry) => {
-                    entry.3 += 1;
-                    entry.3
-                }
-                None => {
-                    seen.push((container.clone(), name.clone(), ns, 0));
-                    0
-                }
-            };
-            let mut key = LocalKey::new(container, name, ns);
-            if twin > 0 {
-                key = key.with_disambig(Disambig::Overload(twin));
+    fn kind_of(&self, d: &old::Declaration) -> DefKind {
+        match d.kind {
+            "class" if has_word(&d.signature, "enum") => DefKind::Enum,
+            "class" => DefKind::Class,
+            "interface" => DefKind::Interface,
+            "constructor" => DefKind::Constructor,
+            "fun" => DefKind::Method,
+            "constant" => DefKind::EnumMember,
+            "property" if has_word(&d.signature, "static") && has_word(&d.signature, "final") => {
+                DefKind::Constant
             }
-            keys.push(key);
-        }
-        self.keys = keys;
-        for index in 0..self.read.declarations.len() {
-            if self.tick() {
-                return;
-            }
-            let def = self.definition(index);
-            self.facts.push(Fact::Definition(def));
-            self.entry_point(index);
-        }
-    }
-
-    fn definition(&self, index: usize) -> Def {
-        let decls = &self.read.declarations;
-        let d = &decls[index];
-        let key = self.keys[index].clone();
-        let kind = kind_of(d);
-        let nested = self.nested(index);
-        let header = d.header.start.min(d.span.end)..d.header.end.min(d.span.end);
-        let body_range = header.end..d.span.end;
-        let first = self.leaves.partition_point(|l| l.start < body_range.start);
-        let mut tokens: Vec<&[u8]> = Vec::new();
-        let mut skip = 0;
-        for leaf in &self.leaves[first..] {
-            if leaf.end > body_range.end {
-                break;
-            }
-            while skip < nested.len() && nested[skip].end <= leaf.start {
-                skip += 1;
-            }
-            let inside = nested
-                .get(skip)
-                .is_some_and(|n| leaf.start >= n.start && leaf.end <= n.end);
-            if !leaf.comment && !inside {
-                tokens.push(&self.bytes[leaf.start..leaf.end]);
-            }
-        }
-        let body = hash_tokens(tokens);
-        let mut text = Vec::new();
-        let mut at = d.span.start;
-        for range in &nested {
-            text.extend_from_slice(&self.bytes[at.min(range.start)..range.start]);
-            at = range.end;
-        }
-        text.extend_from_slice(&self.bytes[at.min(d.span.end)..d.span.end]);
-        Def {
-            local: key,
-            kind,
-            span: self.span(d.span.clone()),
-            name_span: self.name_span(d),
-            signature: Some(d.signature.clone()),
-            decorators: d
-                .annotations
-                .iter()
-                .map(|a| Name::new(a.as_str()))
-                .collect(),
-            visibility: visibility_of(d),
-            body_hash: body.unwrap_or(0),
-            text_hash: hash_text(&text),
-            doc_hash: self.doc_hash(d.span.start),
-            initializer: Default::default(),
+            _ => DefKind::Field,
         }
     }
 
@@ -478,60 +321,16 @@ impl<'a> Reader<'a> {
         } else {
             return;
         };
-        self.facts.push(Fact::EntryPoint(EntryPoint {
-            site: self.name_span(d),
-            kind,
-            target: Scope::Def(self.keys[index].clone()),
-            framework: None,
-        }));
+        self.entry(index, kind);
     }
 
-    // ---- references
+    fn overrides(&self, d: &old::Declaration) -> bool {
+        d.is_override && d.kind == "fun"
+    }
 
-    fn references(&mut self) {
-        let uses = &self.read.uses;
-        let positions: Vec<usize> = uses.iter().map(|u| u.at).collect();
-        let owners = self.owners(&positions);
-        for (u, owner) in uses.iter().zip(owners) {
-            if self.tick() {
-                return;
-            }
-            let instantiates = u.kind == old::UseKind::Call && self.after_new(u.at);
-            let (receiver, qualifier) = if instantiates && u.receiver.is_none() {
-                (Receiver::None, self.written_qualifier(u))
-            } else {
-                self.receiver_of(u)
-            };
-            let use_kind = match u.kind {
-                old::UseKind::Call if instantiates => UseKind::Instantiate,
-                old::UseKind::Call => UseKind::Call,
-                old::UseKind::TypeUse => UseKind::TypeUse,
-                old::UseKind::Reference => UseKind::PassAsValue,
-                old::UseKind::Access if self.assigned(u) => UseKind::Write,
-                old::UseKind::Access => UseKind::Read,
-            };
-            let site = self.span(u.at..u.at + u.name.len());
-            self.facts.push(Fact::Reference(Ref {
-                site,
-                enclosing: self.scope_of(owner),
-                receiver,
-                use_kind,
-                name: Name::new(u.name.as_str()),
-                qualifier,
-            }));
-        }
-        for (index, d) in self.read.declarations.iter().enumerate() {
-            if d.is_override && d.kind == "fun" {
-                self.facts.push(Fact::Reference(Ref {
-                    site: self.name_span(d),
-                    enclosing: Scope::Def(self.keys[index].clone()),
-                    receiver: Receiver::None,
-                    use_kind: UseKind::Override,
-                    name: Name::new(d.name.as_str()),
-                    qualifier: Vec::new(),
-                }));
-            }
-        }
+    /// What is written before the type `u` constructs, when it follows `new`.
+    fn construction(&self, u: &old::Use) -> Option<Vec<Name>> {
+        (u.kind == old::UseKind::Call && self.after_new(u.at)).then(|| self.written_qualifier(u))
     }
 
     /// Whether the type written at `at` follows the keyword `new`.
@@ -571,47 +370,6 @@ impl<'a> Reader<'a> {
             || ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "++", "--"]
                 .iter()
                 .any(|op| rest.starts_with(op))
-    }
-
-    /// A written chain and what its head is, when the head is a local.
-    fn chain(&self, at: usize, parts: &[String]) -> (Receiver, Vec<Name>) {
-        let qualifier: Vec<Name> = parts.iter().map(|p| Name::new(p.as_str())).collect();
-        let Some(head) = parts.first() else {
-            return (Receiver::None, qualifier);
-        };
-        let Some(binding) = self.read.binding_at(head, at) else {
-            return (Receiver::None, qualifier);
-        };
-        let receiver = if let Some(written) = &binding.type_name {
-            Receiver::Typed(TypeName::new(written.as_str()))
-        } else if let Some(call) = &binding.init_call {
-            let mut chain: Vec<Name> = Vec::new();
-            if let Some(receiver) = &call.receiver {
-                chain.push(Name::new(receiver.as_str()));
-            }
-            chain.push(Name::new(call.callee.as_str()));
-            Receiver::CallResult(chain)
-        } else {
-            Receiver::Unknown
-        };
-        (receiver, qualifier)
-    }
-
-    // ---- locals
-}
-
-fn kind_of(d: &old::Declaration) -> DefKind {
-    match d.kind {
-        "class" if has_word(&d.signature, "enum") => DefKind::Enum,
-        "class" => DefKind::Class,
-        "interface" => DefKind::Interface,
-        "constructor" => DefKind::Constructor,
-        "fun" => DefKind::Method,
-        "constant" => DefKind::EnumMember,
-        "property" if has_word(&d.signature, "static") && has_word(&d.signature, "final") => {
-            DefKind::Constant
-        }
-        _ => DefKind::Field,
     }
 }
 

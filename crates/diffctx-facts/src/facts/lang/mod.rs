@@ -229,6 +229,25 @@ pub(super) fn doc_hash(doc: Option<&str>) -> Option<u64> {
     hasher.finish()
 }
 
+/// The tree of the text; when there is none, the loss it names is the blob's: the deadline or
+/// an unsupported text.
+fn parse_or_lose(
+    blob: &mut BlobFacts,
+    grammar: Language,
+    text: &[u8],
+    budget: &RunBudget,
+) -> Option<Tree> {
+    let tree = parse_tree(grammar, text, budget);
+    if tree.is_none() {
+        if expired(budget) {
+            blob.deadline();
+        } else {
+            blob.unsupported();
+        }
+    }
+    tree
+}
+
 /// What the extractors that parse a tree and walk it do around their walk: a blob that
 /// is the deadline or an unsupported text, the unread lines, the walk, the lexical spans.
 fn read_tree(
@@ -240,12 +259,7 @@ fn read_tree(
     walk: impl FnOnce(Node, &mut BlobFacts),
 ) -> BlobFacts {
     let mut blob = BlobFacts::new(language);
-    let Some(tree) = parse_tree(grammar, text, budget) else {
-        if expired(budget) {
-            blob.deadline();
-        } else {
-            blob.unsupported();
-        }
+    let Some(tree) = parse_or_lose(&mut blob, grammar, text, budget) else {
         return blob;
     };
     let root = tree.root_node();
