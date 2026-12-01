@@ -461,7 +461,7 @@ pub struct Caller {
     pub lines: String,
     pub weight: f64,
     /// The row sits in a test file.
-    pub in_test_file: bool,
+    pub(crate) in_test_file: bool,
     /// The tests that reach this caller at the fewest hops: the ones the change
     /// touches, then path then name order.
     pub tests: Vec<TestLink>,
