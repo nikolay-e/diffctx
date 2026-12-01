@@ -6,7 +6,11 @@
 
 use std::path::Path;
 
-use super::{Before, Silence, intent, payload_cwd, repos_before, resolve_dir, searched, snap};
+use super::intent::Records;
+use super::{
+    Before, Record, Silence, Trace, before_key, bracket_before, head_log, intent, log_len,
+    mark_seen_with, now_secs, payload_cwd, refs_of, resolve_dir, searched, snap, work_trees,
+};
 
 /// A repository one of the line's recording statements points git at.
 enum Named {
@@ -41,7 +45,7 @@ fn named(cwd: &Path, command: &str) -> Vec<Named> {
 
 /// Where each repository the line names, and its linked work trees, stand
 /// before the call, beyond those `have` already holds.
-pub(super) fn named_before(cwd: &Path, command: &str, have: &[Before]) -> Vec<Before> {
+fn named_before(cwd: &Path, command: &str, have: &[Before]) -> Vec<Before> {
     let mut found: Vec<Before> = Vec::new();
     for place in named(cwd, command) {
         let Named::Repo(repo) = place else { continue };
@@ -75,4 +79,96 @@ pub(super) fn unread_note(payload: &serde_json::Value) -> Option<String> {
             "diffctx did not analyse this command in a repository only the shell could name (a loop variable, a substitution): git's record was read for the repositories the line spells out and the one the call started in. Run `diffctx <repo> --diff --mode impact` in that repository before going on."
                 .to_string()
         })
+}
+
+/// Whether a call's `PostToolUse` may be shown what landed during it. A line
+/// that runs nothing but readers cannot have landed a commit, and a
+/// subagent's call that runs a program the text does not explain is not the
+/// parent's commit's: git's record cannot say whose a move was, so what the
+/// line itself can do decides (gh#1037, fj#344).
+fn may_land(payload: &serde_json::Value, command: &str) -> bool {
+    match intent::records(command) {
+        Records::No => false,
+        Records::Maybe => payload["agent_id"].as_str().is_none(),
+        Records::Git => true,
+    }
+}
+
+/// Before any Bash call: what the call's own work tree holds by stat, and, for
+/// a call that can land something, where the repository it starts in, every
+/// repository its recording statements name and each one's linked work trees
+/// stand. Git's reflog says afterwards what the call did, and whatever moved
+/// in these repositories during it is the call's (a peer committing in the
+/// same checkout is indistinguishable from it). Nothing here reads a file's
+/// bytes, and git is asked about refs once for the repository, not once per
+/// work tree.
+pub(super) fn record_before(
+    payload: &serde_json::Value,
+    command: &str,
+    trace: &mut Trace,
+) -> Result<(), Silence> {
+    let _phase = diffctx_base::profile::phase("hook.record");
+    let landing = may_land(payload, command);
+    let cwd = payload_cwd(payload).ok_or("not-git")?;
+    if !cwd.is_dir() {
+        return Err("not-git");
+    }
+    let home = match snap::open(&cwd) {
+        Ok(repo) => Some(repo),
+        Err(snap::SnapshotError::NotARepo(_)) => None,
+        Err(_) => return Err("error:git"),
+    };
+    // The stat listing is one git call of its own: it runs beside the refs.
+    let mut repos = match &home {
+        Some(home) => std::thread::scope(|scope| {
+            let stamped = scope.spawn(diffctx_base::profile::carry(|| {
+                bracket_before(payload, &home.work_tree);
+            }));
+            let repos = if landing {
+                repos_before(home)
+            } else {
+                Ok(Vec::new())
+            };
+            let _ = stamped.join();
+            repos
+        })?,
+        None => Vec::new(),
+    };
+    if !landing {
+        return Err("no-landing");
+    }
+    repos.extend(named_before(&cwd, command, &repos));
+    trace.root = Some(repos.first().ok_or("not-git")?.root.clone());
+    let record = Record {
+        repos,
+        at: now_secs(),
+    };
+    let json = serde_json::to_string(&record).map_err(|_| "error:record")?;
+    mark_seen_with(
+        &before_key(payload, command, trace.session.as_deref()),
+        &json,
+    );
+    Ok(())
+}
+
+/// `home` and its linked work trees as the call finds them. The remote-tracking
+/// refs are shared by every work tree, so only `home`'s record holds them; the
+/// others hold where their own `HEAD` stands.
+fn repos_before(home: &snap::RepoRoot) -> Result<Vec<Before>, Silence> {
+    let mut repos = vec![refs_of(home)?];
+    for (work_tree, head) in work_trees(home)? {
+        if work_tree == home.work_tree || !work_tree.is_dir() {
+            continue;
+        }
+        let log = head_log(&work_tree)?;
+        repos.push(Before {
+            root: work_tree,
+            head,
+            tracking: Vec::new(),
+            head_cursor: log_len(&log)?,
+            head_log: Some(log),
+            common: Some(home.common_dir.clone()),
+        });
+    }
+    Ok(repos)
 }

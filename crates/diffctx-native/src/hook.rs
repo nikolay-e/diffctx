@@ -1653,77 +1653,6 @@ fn prepare_landed(
     Err("nothing-landed")
 }
 
-/// Before any Bash call runs: where the repository it starts in, and each
-/// of that repository's linked work trees, stand, and what the call's own
-/// work tree holds by stat. Nothing about what the call will do is read off
-/// its text: git's reflog says it afterwards, and whatever moved in these
-/// repositories during the call is the call's (a peer committing in the same
-/// checkout is indistinguishable from it). Nothing here reads a file's
-/// bytes, and git is asked about refs once for the repository, not once per
-/// work tree.
-fn record_before(
-    payload: &serde_json::Value,
-    command: &str,
-    trace: &mut Trace,
-) -> Result<(), Silence> {
-    let _phase = diffctx_base::profile::phase("hook.record");
-    let cwd = payload_cwd(payload).ok_or("not-git")?;
-    if !cwd.is_dir() {
-        return Err("not-git");
-    }
-    let home = match snap::open(&cwd) {
-        Ok(repo) => Some(repo),
-        Err(snap::SnapshotError::NotARepo(_)) => None,
-        Err(_) => return Err("error:git"),
-    };
-    // The stat listing is one git call of its own: it runs beside the refs.
-    let mut repos = match &home {
-        Some(home) => std::thread::scope(|scope| {
-            let stamped = scope.spawn(diffctx_base::profile::carry(|| {
-                bracket_before(payload, &home.work_tree);
-            }));
-            let repos = repos_before(home);
-            let _ = stamped.join();
-            repos
-        })?,
-        None => Vec::new(),
-    };
-    repos.extend(scope::named_before(&cwd, command, &repos));
-    trace.root = Some(repos.first().ok_or("not-git")?.root.clone());
-    let record = Record {
-        repos,
-        at: now_secs(),
-    };
-    let json = serde_json::to_string(&record).map_err(|_| "error:record")?;
-    mark_seen_with(
-        &before_key(payload, command, trace.session.as_deref()),
-        &json,
-    );
-    Ok(())
-}
-
-/// `home` and its linked work trees as the call finds them. The remote-tracking
-/// refs are shared by every work tree, so only `home`'s record holds them; the
-/// others hold where their own `HEAD` stands.
-fn repos_before(home: &snap::RepoRoot) -> Result<Vec<Before>, Silence> {
-    let mut repos = vec![refs_of(home)?];
-    for (work_tree, head) in work_trees(home)? {
-        if work_tree == home.work_tree || !work_tree.is_dir() {
-            continue;
-        }
-        let log = head_log(&work_tree)?;
-        repos.push(Before {
-            root: work_tree,
-            head,
-            tracking: Vec::new(),
-            head_cursor: log_len(&log)?,
-            head_log: Some(log),
-            common: Some(home.common_dir.clone()),
-        });
-    }
-    Ok(repos)
-}
-
 /// Every repository of `record` that moved, as a range to review each.
 fn landed_in(
     record: &Record,
@@ -3808,7 +3737,7 @@ fn review(
         return answer_search(search, trace);
     }
     if event == Event::PreToolUse && recording {
-        let recorded = record_before(&payload, command, trace);
+        let recorded = scope::record_before(&payload, command, trace);
         let intent = intent::of(false, command);
         let gated_commit = gate && matches!(intent, Some(Intent::Commit { .. }));
         let opens_pr = matches!(intent, Some(Intent::PullRequest { .. }));
@@ -3816,7 +3745,8 @@ fn review(
             Ok(()) if !gated_commit && !opens_pr => {
                 return Err("recorded");
             }
-            Ok(()) | Err("not-git") => {}
+            Err("no-landing") if !opens_pr => return Err("no-landing"),
+            Ok(()) | Err("not-git" | "no-landing") => {}
             Err(why) => return Ok(not_analysed(event, why, trace)),
         }
     }

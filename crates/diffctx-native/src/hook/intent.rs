@@ -784,9 +784,74 @@ fn statements(command: &str) -> Vec<Statement> {
 pub(super) fn places(command: &str) -> Vec<Place> {
     statements(command)
         .into_iter()
-        .filter(|st| st.git && !NON_RECORDING_VERBS.split(' ').any(|v| v == st.verb))
+        .filter(Statement::records)
         .flat_map(|st| st.named)
         .collect()
+}
+
+impl Statement {
+    /// A git statement whose verb can commit, merge or push.
+    fn records(&self) -> bool {
+        self.git && !NON_RECORDING_VERBS.split(' ').any(|v| v == self.verb)
+    }
+}
+
+/// Whether a line can have landed a commit, by what its own text runs.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Records {
+    /// Every program it runs reads, searches, prints or waits.
+    No,
+    /// It runs a program or script whose effect the text does not say.
+    Maybe,
+    /// A git statement with a recording verb.
+    Git,
+}
+
+/// Programs that never run git: a call made of these alone cannot have
+/// landed a commit, whatever moved in the repository meanwhile (gh#1037,
+/// fj#344).
+const INERT_PROGRAMS: &str = "ls cat head tail wc echo printf pwd cd pushd popd true false sleep date sort uniq cut tr jq yq stat file du df which type test [ [[ curl wget ssh scp ping dig nslookup tree diff cmp read wait export unset set";
+
+/// Shell words that open or close a compound command and run nothing.
+const SHELL_KEYWORDS: &str = "if then do else elif while until ! { time";
+const SHELL_CLOSERS: &str = "fi done esac } for case select in";
+
+pub(super) fn records(command: &str) -> Records {
+    if statements(command).iter().any(Statement::records) {
+        return Records::Git;
+    }
+    // A substitution runs a command the words do not show.
+    if command.contains("$(") || command.contains('`') {
+        return Records::Maybe;
+    }
+    let mut head = true;
+    for w in words(command) {
+        if is_operator(&w) {
+            head = true;
+            continue;
+        }
+        let assignment = w
+            .split_once('=')
+            .is_some_and(|(n, _)| is_assignment_name(n));
+        if !head || w == STDOUT_TO_FILE || assignment || SHELL_KEYWORDS.split(' ').any(|k| k == w) {
+            continue;
+        }
+        head = false;
+        if SHELL_CLOSERS.split(' ').any(|k| k == w) {
+            continue;
+        }
+        let prog = Path::new(&w)
+            .file_name()
+            .map_or_else(String::new, |f| f.to_string_lossy().to_string());
+        // Its statements were judged above: a git verb left here records nothing.
+        let inert = prog == "git"
+            || SEARCH_TOOLS.contains(&prog.as_str())
+            || INERT_PROGRAMS.split(' ').any(|p| p == prog);
+        if !inert {
+            return Records::Maybe;
+        }
+    }
+    Records::No
 }
 
 /// `git push` options whose value is the next word.
@@ -1324,6 +1389,31 @@ mod tests {
             places("L=$(pwd); cd $L && git commit -m x"),
             [Place::Unknown]
         );
+    }
+
+    #[test]
+    fn a_line_says_whether_it_can_have_landed_a_commit() {
+        for no in [
+            "grep -rn total . | head",
+            "sleep 240",
+            "curl -s https://example.com/x && echo done",
+            "git log -1 && git status; ls",
+            "for d in a b; do ls \"$d\"; done",
+            "N=1 sleep 3",
+        ] {
+            assert_eq!(records(no), Records::No, "{no}");
+        }
+        for maybe in [
+            "./build.sh",
+            "make test",
+            "out=$(git commit -qm x)",
+            "sh -c 'echo'",
+        ] {
+            assert_eq!(records(maybe), Records::Maybe, "{maybe}");
+        }
+        for git in ["git commit -qm x", "cd /r && git push", "ls; git ci -m x"] {
+            assert_eq!(records(git), Records::Git, "{git}");
+        }
     }
 
     #[test]
