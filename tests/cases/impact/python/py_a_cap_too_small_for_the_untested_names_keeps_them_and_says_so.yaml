@@ -1,0 +1,31 @@
+name: py_a_cap_too_small_for_the_untested_names_keeps_them_and_says_so
+mode: impact
+source: fj#342
+issue_state: open
+tags: [python, budget, shedding, untested]
+query:
+  args: ["--budget", "1"]
+repo:
+  initial_files:
+    lib/util.py: |
+      def alpha():
+          return 1
+
+
+      def beta():
+          return 2
+  changed_files:
+    lib/util.py: |
+      def alpha():
+          return 10
+
+
+      def beta():
+          return 20
+  commit_message: Change two functions nothing calls under a cap no answer can fit
+expect:
+  never_empty: true
+  untested:
+  - lib/util.py::alpha
+  - lib/util.py::beta
+  exact: false
