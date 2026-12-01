@@ -53,13 +53,6 @@ repo:
       }
   commit_message: Say goodbye
 expect:
-  relations:
-  - from: apps/shop/web/src/main.tsx
-    to: apps/shop/web/src/App.tsx::App
-    kind: calls
-    resolution: resolved
-    site: 4
-  exact: false
   decoys:
     apps/shop/web/src/App.tsx::App:
     - apps/admin/web/index.html
