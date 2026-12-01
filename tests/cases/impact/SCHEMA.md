@@ -85,6 +85,7 @@ expect:
   named_by: [Dockerfile]
   mention_class: {Dockerfile: command}  # the place a path is named from: code, config, command, prose, data, ignore_list
   not_named_by: [notes/transcript.md]
+  key_spelled_in: [README.md]  # a document or a comment the key search lists as spelling a changed key
   contracts: [api/schema.py]
   not_contracts: [tests/test_api.py]
   removed: [legacy]
@@ -181,6 +182,9 @@ Everything is optional; an absent field asserts nothing.
 - `stale`, `named_by`, `contracts` and their `not_` forms are membership of
   paths in the answer's `stale_references`, `named_by` and `contracts`; for
   exact sets use `relations`.
+- `key_spelled_in` reads the documents and comments the key search lists
+  apart from its readers (`named.key_searches[].kept_apart`); the text must then
+  not say that no line outside the diff spells the key.
 - `mention_class` reads the `class` of the row of `stale_references` or `named_by`
   that names the path; `named_by` lists `code`, `config` and `command` only.
 - `tests_open` reads the caller rows whose guard is `not_established`, or `linked`
