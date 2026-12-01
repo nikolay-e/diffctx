@@ -172,4 +172,3 @@ impact/python/py_metaclass_call_that_builds_through_super_keeps_init_open  # `Co
 impact/typescript/ts_class_registered_then_built_through_the_value_stays_open  # fj#355: `register(Foo)` then `new made()`: the class handed to a callee leaks nothing against its constructions
 impact/typescript/ts_default_flip_is_read_through_a_typed_chain  # a key of a defaults object typed by an interface is no write of that member, so its typed readers are not reached
 impact/typescript/ts_manifest_listing_a_package_no_code_requires_any_more_is_stale  # a manifest naming a package whose last import the change removed is not a stale reference
-impact/python/py_default_flip_of_a_keyword_default_is_a_contract  # a literal flipped on a keyword default of a public value is a body edit: no contract

@@ -1,10 +1,11 @@
 //! The public API a changed definition moves.
 
-use diffctx_base::types::Fragment;
+use diffctx_base::types::{Fragment, FragmentKind};
+use diffctx_facts::facts::DefKind;
 
 use super::super::changes::{
-    is_public, is_public_by_convention, rel, signature_changed, tool_contract_changed,
-    without_decorators,
+    is_public, is_public_by_convention, literal_default_flipped, rel, signature_changed,
+    tool_contract_changed, without_decorators,
 };
 use super::super::dispatch::enclosing_class;
 use super::super::output::{Caller, Contract};
@@ -30,7 +31,9 @@ pub(super) fn note_public_api(
     // An export's place in the surface moves when it is added, renamed or
     // moved, or its kind or signature changes: the facts layer says it for
     // its languages (Kotlin's cell also says which are public), the
-    // declaration text and the language's convention for the rest.
+    // declaration text for the rest. A literal flipped in a public value (a
+    // defaults object, a keyword default) moves what every reader sees under
+    // an unchanged head: a contract of its own kind, never a body edit's.
     let kind = match py
         .filter(|c| diffctx_base::languages::get_language_for_file(&c.file) == Some("kotlin"))
     {
@@ -58,7 +61,22 @@ pub(super) fn note_public_api(
                 && super::super::rust::module_is_public(&state.run.source(), core.path());
             let moved =
                 || py.map_or_else(|| signature_changed(state, base_texts, core), |def| def.api);
-            (public && moved()).then_some("public_api")
+            let holds_value = match py {
+                Some(def) => matches!(
+                    def.kind,
+                    DefKind::Variable | DefKind::Constant | DefKind::Field | DefKind::Property
+                ),
+                None => matches!(core.kind, FragmentKind::Variable | FragmentKind::Property),
+            };
+            if !public {
+                None
+            } else if moved() {
+                Some("public_api")
+            } else if holds_value && literal_default_flipped(&cx.hunks_in(core)) {
+                Some("default_changed")
+            } else {
+                None
+            }
         }
     };
     // A test's declarations are no API: nothing but its runner calls
