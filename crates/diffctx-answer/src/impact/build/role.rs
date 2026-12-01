@@ -8,7 +8,7 @@ use diffctx_base::types::Fragment;
 use diffctx_facts::facts::framework;
 
 use super::super::callers::is_code_file;
-use super::super::cells::cell_unknown;
+use super::super::cells::{cell_unknown, in_typescript};
 use super::super::dispatch::{base_symbol, dispatch_route, enclosing_class};
 use super::super::entry::{Entered, http_handler_base, is_program_main};
 use super::super::output::{Caller, Unknown};
@@ -53,12 +53,13 @@ pub(super) fn of(
     // Unless nothing could be resolved: an empty list is then no finding,
     // and silence would read as one. A trait method is reached through
     // its trait, whatever else shares its name (`fmt` in `impl Display`).
-    // A data field or a class is no call target a framework dispatches to.
+    // A data field or a class is no call target a framework dispatches to; a TypeScript
+    // field is redeclared (`override code = …`) in a subclass the way a method is.
     let dispatchable = py.is_none_or(|def| {
         matches!(
             def.kind,
             diffctx_facts::facts::DefKind::Method | diffctx_facts::facts::DefKind::Property
-        )
+        ) || (def.kind == diffctx_facts::facts::DefKind::Field && in_typescript(core.path()))
     });
     let route = (callers.is_empty() && !resolved_in_diff && dispatchable)
         .then(|| {

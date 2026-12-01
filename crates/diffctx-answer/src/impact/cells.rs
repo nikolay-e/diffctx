@@ -79,7 +79,7 @@ pub(super) fn cell_caller<'a>(frags: &[&'a Fragment], line: u32) -> Option<&'a F
         .min_by_key(|f| (f.symbol_name.is_none(), f.line_count()))
 }
 
-fn in_typescript(file: &str) -> bool {
+pub(super) fn in_typescript(file: &str) -> bool {
     matches!(
         diffctx_base::languages::get_language_for_file(file),
         Some("typescript" | "javascript")
