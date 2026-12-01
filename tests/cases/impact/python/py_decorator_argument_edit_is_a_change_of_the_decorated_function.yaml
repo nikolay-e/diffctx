@@ -1,0 +1,41 @@
+name: py_decorator_argument_edit_is_a_change_of_the_decorated_function
+mode: impact
+source: fj#359
+issue_state: closed
+tags:
+- python
+- decorator
+repo:
+  initial_files:
+    view.py: |
+      from deco import route
+
+
+      @route("/a")
+      def list_items():
+          return 1
+    use.py: |
+      from view import list_items
+
+
+      def go():
+          return list_items()
+  changed_files:
+    view.py: |
+      from deco import route
+
+
+      @route("/b")
+      def list_items():
+          return 1
+  commit_message: Route list_items at another path
+expect:
+  changed:
+  - view.py::list_items
+  relations:
+  - from: use.py::go
+    to: view.py::list_items
+    kind: calls
+    resolution: resolved
+    site: 5
+  exact: true
