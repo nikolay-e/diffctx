@@ -172,4 +172,3 @@ impact/python/py_closure_cell_rebound_after_the_inner_def_keeps_the_call_open  #
 impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open  # `return a` reads the alias `a` of `func`, which the account takes for another local
 impact/python/py_package_attribute_alias_called_by_an_importer_stays_open  # `x()` through the alias `x = hit` is settled as a use of `hit` and listed under `x` only
 impact/python/py_metaclass_call_that_builds_through_super_keeps_init_open  # `Config()` runs the metaclass `__call__` before `__init__`: the sites of `Config()` are called the whole route
-impact/python/py_function_in_annotated_metadata_called_later_stays_open  # a function inside `Annotated[...]` is a type use only: its value use is not a leak
