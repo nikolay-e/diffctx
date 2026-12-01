@@ -430,8 +430,14 @@ fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
             {
                 continue;
             }
-            let resolution = match binding.resolution {
+            // A `Declared` call stands resolved on the declaration it names, first among
+            // its targets, and is a candidate on the overrides beside it.
+            let resolution = match &binding.resolution {
                 Resolution::Resolved { .. } => "resolved",
+                Resolution::Candidate {
+                    targets,
+                    reason: CandidateReason::Declared,
+                } if targets.first() == Some(&named.key) => "resolved",
                 Resolution::Candidate { .. } => "candidate",
                 _ => continue,
             };
