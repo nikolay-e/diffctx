@@ -957,3 +957,78 @@ fn a_push_whose_every_git_call_fails_in_turn_is_reviewed_or_not_reviewed() {
 fn an_inspection_whose_every_git_call_fails_in_turn_is_reviewed_or_not_reviewed() {
     git_failure_sweep(Scenario::Inspect);
 }
+
+/// fj#367: what a search the hook cannot help leaves in a world with a
+/// pending change: what the agent was shown, the git calls the hook made and
+/// the last row of its log. The search runs for real, as Claude Code hands
+/// its output to the hook.
+fn searched_for_nothing(
+    world: &hook::world::World,
+    cwd: &std::path::Path,
+    query: &str,
+) -> (String, String, String) {
+    let ran = world
+        .command("sh")
+        .args(["-c", query])
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("HARNESS: run the search");
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&line_payload(world, "PostToolUse", cwd, query))
+            .expect("HARNESS: payload");
+    payload["tool_response"] =
+        serde_json::json!({ "stdout": String::from_utf8_lossy(&ran.stdout), "stderr": "" });
+    std::fs::remove_dir_all(world.root().join("slots-posttooluse")).ok();
+    let (printed, _) =
+        event_with_failing_git(world, "posttooluse", cwd, &payload.to_string(), None);
+    let calls = std::fs::read_to_string(world.root().join("slots-posttooluse").join("calls"))
+        .unwrap_or_default();
+    let log = std::fs::read_to_string(world.cache().join("diffctx").join("hook-runs.log"))
+        .unwrap_or_default();
+    (printed, calls, log.lines().last().unwrap_or("").to_string())
+}
+
+/// A search that no pending change could answer costs a log row and nothing
+/// else: the hook builds no snapshot of the tree (`check-ignore` is its
+/// admission) and an inverted search starts no git at all. `charge` is
+/// defined in `caller.py`, which the pending edit leaves alone; the two files
+/// of `notes/` only spell it in a comment.
+#[test]
+fn a_search_the_hook_cannot_help_spawns_no_git_and_builds_no_snapshot() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def total(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("notes/a.py"), "# charge the cart nightly\n").expect("HARNESS: write");
+    std::fs::write(work.join("notes/b.py"), "# call charge( again at noon\n")
+        .expect("HARNESS: write");
+    world.git(&work, &["add", "notes"]);
+    world.git(&work, &["commit", "-q", "-m", "notes"]);
+    let searches = [
+        ("grep -rhn charge notes", "out-of-scope", false),
+        ("grep -rhn 'charge(' notes", "out-of-scope", false),
+        ("grep -vn charge notes/a.py", "not-a-lookup", true),
+    ];
+    let mut broken = Vec::new();
+    for (query, label, starts_no_git) in searches {
+        let (printed, calls, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() {
+            broken.push(format!("`{query}` was answered:\n{printed}"));
+        }
+        if !log.contains(&format!(" {label} ")) {
+            broken.push(format!("`{query}` is not `{label}`: {log}"));
+        }
+        if calls.contains("check-ignore") {
+            broken.push(format!("`{query}` built a snapshot:\n{calls}"));
+        }
+        if starts_no_git && !calls.is_empty() {
+            broken.push(format!("`{query}` started git:\n{calls}"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
