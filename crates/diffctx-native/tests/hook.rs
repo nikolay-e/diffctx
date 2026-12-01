@@ -5309,7 +5309,7 @@ fn a_heading_whose_items_the_cap_shed_carries_its_count() {
             !context.contains(":\n  - and "),
             "pad {pad}: a heading over an overflow line alone\n{context}"
         );
-        if context.contains("14 named only textually, not listed to stay under") {
+        if context.contains("14 that name a changed path not listed to stay under") {
             counted += 1;
         }
     }
