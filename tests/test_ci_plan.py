@@ -331,3 +331,13 @@ def test_a_plan_that_cannot_run_falls_back_to_the_full_set_without_the_script(tm
         env={"CI_PLAN_BODY": "", "PATH": ""},
     ).stdout
     assert output.read_text(encoding="utf-8") == full
+
+
+def test_the_class_test_judges_the_head_by_the_gate_of_the_merge_commit():
+    job = _ci()["class-test"]
+    checkout = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
+    runs = [s["run"] for s in job["steps"] if "run" in s]
+    assert any('git show "$GITHUB_SHA:.github/scripts/class-test.sh"' in run for run in runs)
+    gate = [run for run in runs if "class-test.sh" in run and "git show" not in run]
+    assert gate == ['bash "$RUNNER_TEMP/class-test.sh"']

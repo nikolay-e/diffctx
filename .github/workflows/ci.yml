@@ -157,6 +157,13 @@ jobs:
       - name: Fetch the base
         run: git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
 
+      # The head is judged, the gate is the merge commit's: a branch cut before a change to the
+      # gate is judged by the gate the base carries, and a pull request that edits it by its own edit.
+      - name: Take the gate from the commit the workflow runs from
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/scripts/class-test.sh" > "$RUNNER_TEMP/class-test.sh"
+
       # Only a pytest witness named in the PR body builds the Python package with it.
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
@@ -189,7 +196,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: bash .github/scripts/class-test.sh
+        run: bash "$RUNNER_TEMP/class-test.sh"
 
   # ============================================================================
   # Rust dependency advisories. Separate job because the pre-commit hook can
