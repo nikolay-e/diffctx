@@ -330,6 +330,15 @@ def test_every_row_names_where_its_value_was_read(gate: Setup) -> None:
     }
 
 
+def test_the_table_states_how_many_gates_are_green(gate: Setup) -> None:
+    _, out, rows = gate.run()
+    total = len({row[0].split("[")[0] for row in rows})
+    assert f"{total}/{total} gates green." in out
+    (gate.evidence / TABLE["verifier"]["evidence"]).unlink()
+    code, out, _ = gate.run()
+    assert code == 1 and f"{total - 1}/{total} gates green." in out, out
+
+
 def test_the_evidence_file_holds_the_rows_the_script_prints(gate: Setup) -> None:
     _, out, _ = gate.run()
     printed = [line for line in out.splitlines() if line.startswith("| ")]

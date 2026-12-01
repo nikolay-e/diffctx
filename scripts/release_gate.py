@@ -267,10 +267,12 @@ def gate_verdicts(rows: list[Row]) -> dict[str, bool]:
 
 def render(sha: str, rows: list[Row], required: list[str]) -> str:
     verdicts = [row.verdict for row in rows]
+    gates = gate_verdicts(rows)
+    count = f"{sum(gates.values())}/{len(gates)} gates green."
     summary = (
-        "GREEN: every gate measured on this commit and inside its threshold."
+        f"GREEN: {count} Every gate measured on this commit and inside its threshold."
         if verdicts and set(verdicts) == {GREEN}
-        else f"NOT GREEN: {verdicts.count(RED)} red, {verdicts.count(UNMEASURED)} not measured. A gate not measured is not a pass."
+        else f"NOT GREEN: {count} {verdicts.count(RED)} red rows, {verdicts.count(UNMEASURED)} not measured. A gate not measured is not a pass."
     )
     lines = [
         f"# Release gates for {sha}",
