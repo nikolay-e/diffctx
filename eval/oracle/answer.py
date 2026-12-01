@@ -66,6 +66,7 @@ class Answer:
     # Per file, the lines of the definitions it names, and whether they are base-side (a removal) or head-side lines.
     named_spans: dict[str, list[tuple[int, int, bool]]] = field(default_factory=dict)
     renamed: dict[str, int] = field(default_factory=dict)  # per file, the entries that state `origin: renamed`
+    moved: set[str] = field(default_factory=set)  # the entries that state `origin: moved`: a definition named at its new path
 
 
 def parse_answer(data: dict, resolve: Resolver) -> Answer:
