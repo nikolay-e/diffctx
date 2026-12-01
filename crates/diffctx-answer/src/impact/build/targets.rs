@@ -24,6 +24,7 @@ pub(super) struct Targets<'a> {
     pub(super) cell_removed: Vec<decide::changed::Changed>,
     pub(super) cell_untracked: Vec<&'a Fragment>,
     pub(super) cell_unread: Vec<(&'a Fragment, decide::gap::Reason)>,
+    pub(super) cell_unmodelled: Vec<&'a Fragment>,
     pub(super) cell_lost: Vec<&'a Fragment>,
     pub(super) bordering: FxHashSet<&'a FragmentId>,
     pub(super) held: FxHashMap<String, Vec<(u32, u32)>>,
@@ -177,6 +178,9 @@ pub(super) fn read<'a>(
     // A queried name in a file its cell lost (a syntax error, a read): the
     // definition is not in the facts, and the file's loss is the answer.
     let mut cell_unread: Vec<(&Fragment, decide::gap::Reason)> = Vec::new();
+    // A core of the queried run that no cell stands a definition behind and no loss
+    // explains: said as not modelled, never dropped.
+    let mut cell_unmodelled: Vec<&Fragment> = Vec::new();
     let asked = query
         .and_then(parse_symbol_query)
         .and_then(|(_, segments)| segments.last().copied());
@@ -207,9 +211,10 @@ pub(super) fn read<'a>(
                 if defined.is_empty() && is_module_block_binding(core, file_of(core)) {
                     cell_untracked.push(core);
                 } else if defined.is_empty() {
-                    if let Some(reason) = cell.loss_about(&rel(state, core.path())) {
-                        let core: &Fragment = core;
-                        cell_unread.push((core, reason));
+                    let core: &Fragment = core;
+                    match cell.loss_about(&rel(state, core.path())) {
+                        Some(reason) => cell_unread.push((core, reason)),
+                        None => cell_unmodelled.push(core),
                     }
                 }
                 entries.extend(defined);
@@ -309,6 +314,7 @@ pub(super) fn read<'a>(
         cell_removed,
         cell_untracked,
         cell_unread,
+        cell_unmodelled,
         cell_lost,
         bordering,
         held,
