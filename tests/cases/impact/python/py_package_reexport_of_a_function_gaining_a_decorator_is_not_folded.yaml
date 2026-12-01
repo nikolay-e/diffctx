@@ -1,0 +1,34 @@
+name: py_package_reexport_of_a_function_gaining_a_decorator_is_not_folded
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, reexport, fold, public-surface, decorator]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      from .core import command as command
+    pkg/core.py: |
+      def traced(fn):
+          return fn
+
+
+      def command(name):
+          return name
+  changed_files:
+    pkg/core.py: |
+      def traced(fn):
+          return fn
+
+
+      @traced
+      def command(name):
+          return name
+  commit_message: "core: command is traced"
+expect:
+  exact: false
+  # Only a body edit leaves what the package exports as it was; a decorator
+  # replaces the object the package re-exports, so the re-export is a user,
+  # never folded as not affected.
+  relations:
+    - {from: "pkg/__init__.py", to: "pkg/core.py::command", kind: reexports, resolution: resolved, site: 1}
+  not_folded: [pkg/__init__.py]
