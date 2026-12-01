@@ -385,9 +385,23 @@ fn reached_bare(subject: &Definition) -> bool {
 /// Whether the entry stands in the way of `relation`: its binding's own relation,
 /// else every relation the kind admits.
 pub fn counts_against(entry: &Entry, kind: DefKind, relation: Relation) -> bool {
-    entry
-        .relation
+    stands_in(entry.relation, kind)
         .map_or_else(|| admitted(kind).contains(&relation), |own| own == relation)
+}
+
+/// The relation a binding's own relation stands in for a definition of `kind`: a type position
+/// that names a value (a module-level `Handler = Callable[...]` annotated with by its name) reads
+/// it, since no account of the kind is of type uses.
+pub(super) fn stands_in(relation: Option<Relation>, kind: DefKind) -> Option<Relation> {
+    let admits = admitted(kind);
+    match relation {
+        Some(Relation::TypeUses)
+            if admits.contains(&Relation::Reads) && !admits.contains(&Relation::TypeUses) =>
+        {
+            Some(Relation::Reads)
+        }
+        other => other,
+    }
 }
 
 struct Claim {
