@@ -5,11 +5,7 @@ use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::decide::cells::Cells;
 use crate::decide::{self};
-use crate::run_provenance::state::ScoredState;
-use diffctx_occurrence::tokens::Names;
-use diffctx_resolve::vocabulary::family::Group;
 
 use super::super::mentions::{named_by_path, stale_references, twin_references};
 
@@ -248,15 +244,13 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
             unanalysed.push(file);
         }
     }
-    let spelling_unread = unread_spellers(state, cells, &traced_names);
     // Read after the last phase that can stop: a deadline the stale-reference
     // search hit was missing from an answer that had dropped its lines. A
     // changed file outside code holds no definition and calls nothing: one
     // over the cap is named in `unanalysed`, and no caller is missing for it
     // (#626).
     let (mut limits, _, _) = diffctx_snapshot::resource::classify_limits(&state.run, &[], &|p| {
-        (changed_set.contains(p) && (is_code_file(p) || Path::new(p).extension().is_none()))
-            || spelling_unread.contains(p)
+        changed_set.contains(p) && (is_code_file(p) || Path::new(p).extension().is_none())
     });
     // A changed file cut to the fragment cap keeps every fragment the diff
     // touched: pack loses context there, impact loses no changed definition,
@@ -316,25 +310,4 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     };
     output.empty = proves_empty(&output);
     output
-}
-
-/// The files the size cap kept out that spell a traced name and that no cell read:
-/// what they say of the definitions is unknown, and a test in one may reach them.
-/// A file a cell read whole is traced whatever its size (gh#599).
-fn unread_spellers(state: &ScoredState, cells: &Cells, names: &[String]) -> FxHashSet<String> {
-    let wanted = Names::new(names.iter().map(String::as_str));
-    state
-        .run
-        .limited_files()
-        .into_iter()
-        .filter(|f| f.reason == diffctx_snapshot::resource::LimitReason::FileTooLarge)
-        .filter(|f| !cells.of(&f.path).is_some_and(|cell| cell.is_bound(&f.path)))
-        .filter(|f| {
-            Group::of_name(&f.path)
-                .and_then(|group| cells.group_tokens(state, group))
-                .and_then(|tokens| tokens.spells(&f.path, &wanted))
-                == Some(true)
-        })
-        .map(|f| f.path)
-        .collect()
 }
