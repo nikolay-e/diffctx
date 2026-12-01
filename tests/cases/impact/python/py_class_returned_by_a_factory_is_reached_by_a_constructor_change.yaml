@@ -34,3 +34,7 @@ expect:
       kind: passes_as_value
       resolution: resolved
       site: 6
+  partial:
+    # `return Counter` hands the class to every caller of `make_counter`, which build it: the use is a candidate.
+    counting/factory.py::Counter:
+      calls: unlanded

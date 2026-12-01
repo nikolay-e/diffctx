@@ -33,3 +33,7 @@ expect:
       kind: passes_as_value
       resolution: resolved
       site: 8
+  partial:
+    # `build(default_kind)` hands the class to a function that calls it as `kind()`: the route is not followed.
+    shop/pets.py::Cat:
+      calls: passed_as_value

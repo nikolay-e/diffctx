@@ -39,3 +39,7 @@ expect:
       kind: "instantiates"
       resolution: "resolved"
       site: 5
+  partial:
+    # `upsert_data(db, Steps, ...)` hands the class to a callee that may build it.
+    models/wearables.py::Steps:
+      calls: passed_as_value

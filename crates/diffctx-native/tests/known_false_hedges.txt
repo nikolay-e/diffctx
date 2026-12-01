@@ -11,3 +11,8 @@
 # mechanism. An honest hedge is declared under `partial:` in the case, with the reader
 # or the gap it stands for written beside it; it is listed here only while the engine
 # fails to name it.
+impact/python/py_class_assigned_then_called_through_a_parameter_is_reached_by_a_constructor_change  # fj#355: a Python class handed to a callee leaks nothing against its instantiations
+impact/python/py_class_returned_by_a_factory_is_reached_by_a_constructor_change  # fj#355: `return Counter` is a value use of the class that no hedge counts
+impact/python/py_class_passed_as_value_is_a_reference  # fj#355: a Python class handed to a callee leaks nothing against its instantiations
+impact/python/py_base_handed_to_type_is_reached_by_a_constructor_change  # fj#355: a class in a tuple is a value use that leaks nothing
+impact/python/py_class_held_in_a_class_attribute_is_referenced_by_its_holder  # fj#355: a class held in an annotated class attribute is a value use that no hedge counts

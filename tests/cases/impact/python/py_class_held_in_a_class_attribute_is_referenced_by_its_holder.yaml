@@ -52,3 +52,7 @@ expect:
     resolution: resolved
   untested:
   - highlights
+  partial:
+    # `self.HIGHLIGHTER_CLASS()` builds the class held in the attribute (fj#186): the use is a candidate.
+    shop/highlight.py::ReprHighlighter:
+      calls: unlanded
