@@ -43,6 +43,7 @@ use crate::facts::{
 use diffctx_snapshot::snapshot::RunBudget;
 
 mod mutations;
+mod namespace;
 
 const MAX_DEPTH: u16 = 256;
 const DESTRUCTURING: [&str; 9] = [
@@ -252,16 +253,6 @@ fn decorator_nodes(wrapper: Node) -> Vec<Node> {
         .named_children(&mut cursor)
         .filter(|c| c.kind() == "decorator")
         .collect()
-}
-
-/// Whether the namespace `globals()` or `locals()` returns is indexed (`globals()[k]`,
-/// `globals().get(k)`) rather than handed on whole (`render(**locals())`).
-fn looked_up_by_key(call: Node) -> bool {
-    call.parent().is_some_and(|parent| match parent.kind() {
-        "subscript" => parent.child_by_field_name("value") == Some(call),
-        "attribute" => parent.child_by_field_name("object") == Some(call),
-        _ => false,
-    })
 }
 
 /// Statements and blocks a definition can sit in.
@@ -2400,8 +2391,10 @@ impl<'t> Walker<'t> {
                     self.computed_name(node, true, false, prefix);
                 }
                 ["eval" | "exec"] => self.computed_name(node, false, false, None),
-                ["globals" | "locals"] if looked_up_by_key(node) => {
-                    self.computed_name(node, false, false, None);
+                ["globals" | "locals"] if namespace::looked_up_by_key(node) => {
+                    let key = namespace::lookup_key(node, self.bytes);
+                    let prefix = key.and_then(|n| self.literal_prefix(n));
+                    self.computed_name(node, false, false, prefix);
                 }
                 _ => {}
             }
