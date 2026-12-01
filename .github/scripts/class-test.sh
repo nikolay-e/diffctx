@@ -3,7 +3,7 @@
 # engine source (crates/*/src, src) must carry the test that would have caught
 # the fix's class: an added or changed case under tests/cases/{diff,impact,symbol},
 # a case whose row it takes off known_below_threshold.txt or known_false_hedges.txt,
-# the metamorphic, fault, hook-property or gap-reasons suite, a row it takes off
+# the metamorphic, fault, hook-property, gap-reasons or absence-bound suite, a row it takes off
 # identity_without_account.txt (witnessed by identity_corpus, run with --ignored), or a
 # pytest node the PR body names after `Class test:` (a Python fix: src/diffctx).
 # That test must FAIL on the
@@ -52,7 +52,7 @@ PR_BODY=${PR_BODY:-}
 
 crate=crates/diffctx-native
 engine='^(crates/[^/]+/src/|src/)'
-suites='^crates/[^/]+/tests/(metamorphic|git_faults|hook_property|gap_reasons|identity_corpus)\.rs$'
+suites='^crates/[^/]+/tests/(metamorphic|git_faults|hook_property|gap_reasons|identity_corpus|absence_bound)\.rs$'
 pytest_node='tests/[A-Za-z0-9_./-]+\.py::[^[:space:],;]+'
 cases='^tests/cases/(diff|impact|symbol)/.+\.ya?ml$'
 suite_overlay='^(crates/[^/]+/tests/|tests/cases/)|^crates/[^/]+/Cargo\.toml$|^Cargo\.lock$'
@@ -126,7 +126,7 @@ done
 if [[ -z "$class_cases$class_suites$pytest_nodes" ]]; then
   echo "::error::a fix commit touches engine source and no class test was added or changed" \
     "(tests/cases/{diff,impact,symbol}/, a row taken off known_below_threshold.txt, known_false_hedges.txt" \
-    "or identity_without_account.txt, metamorphic.rs, git_faults.rs, hook_property.rs, gap_reasons.rs," \
+    "or identity_without_account.txt, metamorphic.rs, git_faults.rs, hook_property.rs, gap_reasons.rs, absence_bound.rs," \
     "or a pytest node named after 'Class test:' in the PR body)." \
     "Add one, or write 'Class test: none — truth|leak|delivery gh#N' in the PR body."
   exit 1
