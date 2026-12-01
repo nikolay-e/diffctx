@@ -102,7 +102,6 @@ resolve::UnresolvedReason::Opaque variant Opaque
 resolve::UnresolvedReason::OutsideProject variant OutsideProject
 resolve::UnresolvedReason::TooManyCandidates variant TooManyCandidates
 resolve::UnresolvedReason::UntypedRead variant UntypedRead
-resolve::UnresolvedReason::is_ours fn (self) -> bool
 resolve::UnresolvedReason::is_unknown fn (self) -> bool
 vocabulary mod
 vocabulary::Absence enum derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)

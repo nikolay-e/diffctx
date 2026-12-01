@@ -329,7 +329,7 @@ pub enum UnresolvedReason {
 impl UnresolvedReason {
     /// Whether a name that was not found is for the project to answer: what lies
     /// in outside code is not.
-    pub const fn is_ours(self) -> bool {
+    pub(crate) const fn is_ours(self) -> bool {
         !matches!(self, Self::External | Self::Builtin | Self::OutsideProject)
     }
 
