@@ -659,6 +659,15 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
+    if let Some(expected) = expect.not_listed {
+        let counted = answer.markdown.as_deref().map(named_by_path_not_listed);
+        if counted != Some(expected) {
+            failures.push(format!(
+                "the text counts {counted:?} consumers named by path it does not list; \
+                 {expected} are shed"
+            ));
+        }
+    }
     if expect.no_negative_claims {
         let claims = answer
             .markdown
@@ -672,6 +681,32 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
+}
+
+const NAMED_BY_PATH_HEADING: &str = "Named by path outside the diff";
+
+/// The consumers named by path that the text counts without listing: the
+/// heading's "N not listed", or the closing "and N more" of its rows.
+fn named_by_path_not_listed(markdown: &str) -> usize {
+    let mut lines = markdown
+        .lines()
+        .skip_while(|line| !line.starts_with(NAMED_BY_PATH_HEADING));
+    let heading = lines.next().unwrap_or("");
+    let counted_in_heading = heading
+        .strip_suffix(" not listed")
+        .and_then(|rest| rest.rsplit(' ').next())
+        .and_then(|n| n.parse().ok());
+    counted_in_heading.unwrap_or_else(|| {
+        lines
+            .take_while(|line| line.starts_with("  - "))
+            .find_map(|line| {
+                line.strip_prefix("  - and ")?
+                    .strip_suffix(" more")?
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or(0)
+    })
 }
 
 /// The text form must say what the JSON says: the header's count of callers

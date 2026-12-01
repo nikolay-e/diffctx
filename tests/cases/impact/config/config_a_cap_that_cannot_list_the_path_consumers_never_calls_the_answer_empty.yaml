@@ -55,4 +55,5 @@ repo:
 expect:
   never_empty: true
   no_negative_claims: true
+  not_listed: 10
   exact: false
