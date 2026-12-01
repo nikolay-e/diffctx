@@ -227,6 +227,39 @@ fn element_of(text: &[u8], at: &Range<u32>) -> bool {
         && callee_of(text, at).is_none()
 }
 
+/// Callees that take a Python class and go no further with it: they read it (`type(Point)`,
+/// `pytest.raises(Error)`) or build it on the spot, in the caller's frame (`map(Point, rows)`).
+const CLASS_TAKERS: &[&str] = &[
+    "isinstance",
+    "issubclass",
+    "super",
+    "type",
+    "id",
+    "hash",
+    "repr",
+    "raises",
+    "map",
+    "filter",
+    "sorted",
+    "min",
+    "max",
+    "reduce",
+];
+
+/// Whether a Python class at `at` is built by no one later: it is raised or caught (`raise Error`,
+/// `except Error`), compared (`is`), or subscripted (`Box[int]`, a type, or the call that follows).
+fn class_inert(text: &[u8], at: &Range<u32>) -> bool {
+    let before = (text.get(..at.start as usize))
+        .unwrap_or_default()
+        .trim_ascii_end();
+    let word = (before.rsplit(|byte| !(byte.is_ascii_alphanumeric() || *byte == b'_'))).next();
+    let subscripted = text
+        .get(at.end as usize..)
+        .and_then(|rest| rest.iter().find(|byte| !byte.is_ascii_whitespace()))
+        == Some(&b'[');
+    subscripted || matches!(word, Some(b"raise" | b"except" | b"is"))
+}
+
 /// Whether the occurrence at `at` is metadata of an `Annotated[type, metadata, ...]`: past the first
 /// top-level comma of an unclosed `Annotated[`. The runtime hands the metadata back as values.
 fn annotated_metadata(text: &[u8], at: &Range<u32>) -> bool {
@@ -272,10 +305,15 @@ pub fn value_use(
         if member_of(text, at).is_some_and(|member| !CALLING_MEMBERS.contains(&member)) {
             return None;
         }
-        let callable = matches!(
-            kind,
-            DefKind::Function | DefKind::Method | DefKind::Constructor
-        );
+        let python_class = kind == DefKind::Class
+            && file.language() == Language::Python
+            && relation != Some(Relation::TypeUses)
+            && !class_inert(text, at);
+        let callable = python_class
+            || matches!(
+                kind,
+                DefKind::Function | DefKind::Method | DefKind::Constructor
+            );
         let placed = if file.language() == Language::Python && element_of(text, at) {
             (Outcome::Leak(ValuePlace::Element), Basis::ValuePosition)
         } else {
@@ -371,6 +409,15 @@ pub fn value_use(
         };
     }
     if use_kind == UseKind::PassAsValue && ARGUMENT_FAMILIES.contains(&file.language()) {
+        let taken = kind == DefKind::Class
+            && file.language() == Language::Python
+            && callee_of(text, at).is_some_and(|callee| {
+                (callee.as_str().rsplit('.').next())
+                    .is_some_and(|last| CLASS_TAKERS.contains(&last))
+            });
+        if taken {
+            return None;
+        }
         return Some((Outcome::Leak(ValuePlace::Argument), Basis::ValuePosition));
     }
     unplaced()
