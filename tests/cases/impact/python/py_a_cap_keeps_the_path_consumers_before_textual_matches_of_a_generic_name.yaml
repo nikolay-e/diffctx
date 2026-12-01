@@ -1,0 +1,86 @@
+name: py_a_cap_keeps_the_path_consumers_before_textual_matches_of_a_generic_name
+mode: impact
+source: fj#342
+issue_state: open
+tags: [python, budget, shedding, named-by-path, textual]
+query:
+  args: ["--budget", "600"]
+repo:
+  initial_files:
+    scripts/sync.py: |
+      def reconcile(items):
+          return len(items)
+    infra/cron/sync.yaml: |
+      kind: CronWorkflow
+      spec:
+        schedule: "0 3 * * *"
+        workflowSpec:
+          templates:
+            - name: sync
+              container:
+                command: [python, scripts/sync.py]
+    .github/workflows/gate.yml: |
+      on:
+        push:
+          branches: [main]
+      jobs:
+        gate:
+          runs-on: ubuntu-latest
+          steps:
+            - run: python scripts/sync.py
+    deploy/app1.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app1
+    deploy/app2.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app2
+    deploy/app3.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app3
+    deploy/app4.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app4
+    deploy/app5.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app5
+    deploy/app6.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app6
+    deploy/app7.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app7
+    deploy/app8.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app8
+    deploy/app9.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app9
+    deploy/app10.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app10
+    deploy/app11.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app11
+    deploy/app12.yaml: |
+      spec:
+        action: reconcile
+        path: deploy/app12
+  changed_files:
+    scripts/sync.py: |
+      def reconcile(items):
+          return len(items) + 1
+  commit_message: Change a script that a cron workflow and a CI gate run and twelve files spell
+expect:
+  named_by: [infra/cron/sync.yaml, .github/workflows/gate.yml]
+  exact: false
