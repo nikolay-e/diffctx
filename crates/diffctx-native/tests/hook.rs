@@ -840,22 +840,26 @@ fn a_commit_that_landed_nothing_is_not_answered_with_another_sessions_commit() {
     assert_eq!(h.stdout, "", "{}", last_log_line(cache.path()));
 }
 
-/// Git's record cannot tell a commit a peer makes in the same checkout while
-/// a line ran from the line's own: a line that only reads is answered with
-/// it, and the answer says it covers what changed during the call.
+/// gh#894: a line that cannot record anything is never answered, whatever
+/// moved in the checkout while it ran; the commit a peer made meanwhile is not
+/// lost, the push that would publish it names it as one this session did not
+/// make.
 #[test]
-fn a_peer_commit_during_a_read_only_line_is_read_as_changed_during_the_call() {
-    let tmp = repo_with_pending_change();
+fn a_peer_commit_during_a_read_only_line_is_no_notice_and_a_push_names_it() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
     let cache = TempDir::new().unwrap();
     let repo = tmp.path();
     let command = "git rev-parse HEAD; jq -r '.commit.timestamp' meta.json";
     let h = hook_pair("b", repo, cache.path(), command, || {
-        commit_all(repo, "vat");
+        commit_all(repo, "held back by a peer");
     });
-    let context = context_of(&h);
-    assert!(context.contains("shop/checkout.py::charge"), "{context}");
-    assert!(context.contains("during this call"), "{context}");
+    assert_eq!(h.stdout, "", "{}", last_log_line(cache.path()));
+    let pushed = line_in("b", repo, cache.path(), &[], "git push -q origin HEAD:main");
+    let context = context_of(&pushed);
+    assert!(context.contains("did not make"), "{context}");
+    assert!(context.contains("held back by a peer"), "{context}");
 }
+
 /// An amend replaces `HEAD` on its parent: what it records is measured from
 /// that parent, the earlier commit's change included, whatever staged it.
 #[test]
