@@ -70,9 +70,12 @@ done
 
 check "npm latest" "$VERSION" "$(npm view diffctx version 2>/dev/null || true)"
 
+# crates.io lists a pre-release as max_version; a stable expectation reads max_stable_version.
+crate_field=max_stable_version
+[[ "$VERSION" == *-* ]] && crate_field=max_version
 crate=$(curl --proto =https --proto-redir =https -fsS -H "User-Agent: diffctx-channel-parity (https://github.com/${REPO})" \
-  https://crates.io/api/v1/crates/diffctx | jq -r '.crate.max_version' || true)
-check "crates.io max_version" "$VERSION" "$crate"
+  https://crates.io/api/v1/crates/diffctx | jq -r ".crate.${crate_field}" || true)
+check "crates.io ${crate_field}" "$VERSION" "$crate"
 
 token=$(curl --proto =https --proto-redir =https -fsS "https://ghcr.io/token?scope=repository:${REPO}:pull" | jq -r '.token' || true)
 index_types='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
