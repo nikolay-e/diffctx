@@ -1245,12 +1245,13 @@ fn everything_else_is_silence_with_exit_zero() {
     assert_eq!(h.stdout, "", "not a repository");
 }
 
-/// What a call did is git's record of the repository it started in and of
-/// that repository's linked work trees. A line that points git at another
-/// repository (`cd`, `-C`, a variable) says so: that repository was not read
-/// (fj#127). A git hidden in a quoted script names no place, and stays silent.
+/// What a call did is git's record of every repository its line names with a
+/// recording verb (`cd`, `-C`, a variable set on the line) beside the one it
+/// started in (gh#1049). A directory only the shell could name (a loop's
+/// variable) says so in one line (fj#127). A git hidden in a quoted script
+/// names no place, and stays silent.
 #[test]
-fn a_repository_the_call_does_not_start_in_is_reported_unreviewed() {
+fn a_repository_the_call_does_not_start_in_is_reviewed_where_it_is_named() {
     for template in [
         "git -C '{dir}' commit -qam vat",
         "L='{dir}'; cd \"$L\" && git commit -qam vat",
@@ -1277,8 +1278,10 @@ fn a_repository_the_call_does_not_start_in_is_reported_unreviewed() {
         assert_eq!(h.code, Some(0), "{command}");
         if template.starts_with("sh -c") {
             assert_eq!(h.stdout, "", "{command}");
-        } else {
-            let context = context_of(&h);
+            continue;
+        }
+        let context = context_of(&h);
+        if template.starts_with("for d") {
             assert!(
                 context.contains("did not analyse this command"),
                 "{command}: {context}"
@@ -1287,6 +1290,12 @@ fn a_repository_the_call_does_not_start_in_is_reported_unreviewed() {
                 !context.contains("diffctx reviewed"),
                 "{command}: {context}"
             );
+        } else {
+            assert!(
+                context.contains("shop/checkout.py::charge"),
+                "{command}: {context}"
+            );
+            assert!(!context.contains("did not analyse"), "{command}: {context}");
         }
     }
 }
@@ -2294,10 +2303,10 @@ fn a_push_from_a_work_tree_the_line_removes_is_reviewed() {
     assert!(context.contains("shop/invoice.py::bill"), "{context}");
 }
 
-/// A line that commits in two repositories is read in the one the call
-/// started in; the other is no place its text can send the hook to (fj#127).
+/// A line that commits in two repositories is reviewed in both, under one
+/// budget: the first in full, the other as the line naming it (#741, gh#1049).
 #[test]
-fn a_line_in_two_repositories_is_reviewed_in_the_one_the_call_started_in() {
+fn a_line_in_two_repositories_is_reviewed_in_both_under_one_budget() {
     let a = repo_with_pending_change();
     let b = repo_with_pending_change();
     git(b.path(), &["checkout", "-q", "--", "shop/pricing.py"]);
@@ -2311,24 +2320,10 @@ fn a_line_in_two_repositories_is_reviewed_in_the_one_the_call_started_in() {
     assert!(context.contains("shop/checkout.py::charge"), "{context}");
     assert!(!context.contains("shop/shelf.py::refill"), "{context}");
     assert!(
-        context.contains("did not analyse this command"),
+        context.contains("also reviewed 1 other range(s)"),
         "{context}"
     );
-}
-
-/// A read in another repository leaves nothing there unreviewed: it gets no
-/// note that it was not analysed, the hook's most frequent answer before.
-#[test]
-fn a_read_only_git_line_in_another_repository_gets_no_note() {
-    let a = repo_with_pending_change();
-    let b = repo_with_pending_change();
-    let cache = TempDir::new().unwrap();
-    let command = format!(
-        "git -C '{0}' log -1 --oneline && cd '{0}' && git rev-parse HEAD",
-        b.path().display()
-    );
-    let h = run_line(a.path(), cache.path(), &command);
-    assert!(!h.stdout.contains("did not analyse"), "{}", h.stdout);
+    assert!(!context.contains("did not analyse"), "{context}");
 }
 
 /// #608: one commit pushed to two remotes moved one range: one review, and
@@ -2430,11 +2425,11 @@ fn another_checkouts_push_during_a_commit_is_not_this_lines() {
     assert!(!context.contains("shop/checkout.py::charge"), "{context}");
 }
 
-/// #556: a commit made in another repository is not read from the line; what
-/// moved in the cwd's repository during the call is, and the answer says it
-/// covers the call, not the line's own commit.
+/// #556: what moved in the cwd's repository during the call is reviewed and
+/// says it covers the call, not the line's own commit; the commit the line
+/// made in the repository it names is reviewed beside it (gh#1049).
 #[test]
-fn a_commit_in_another_repository_is_not_reviewed_but_the_cwds_changes_are() {
+fn a_commit_in_another_repository_is_reviewed_beside_the_cwds_changes() {
     let cwd = repo_with_pending_change();
     let there = repo_with_pending_change();
     git(there.path(), &["checkout", "-q", "--", "shop/pricing.py"]);
@@ -2450,9 +2445,10 @@ fn a_commit_in_another_repository_is_not_reviewed_but_the_cwds_changes_are() {
     assert!(context.contains("during this call"), "{context}");
     assert!(!context.contains("shop/shelf.py::refill"), "{context}");
     assert!(
-        context.contains("did not analyse this command"),
+        context.contains("also reviewed 1 other range(s)"),
         "{context}"
     );
+    assert!(!context.contains("did not analyse"), "{context}");
 }
 
 /// R1: a word match is listed as text and never asks for a check; a resolved
@@ -4007,10 +4003,10 @@ fn an_empty_commit_is_said_to_change_no_file() {
 }
 
 /// #508: a repository named by `--git-dir` and `--work-tree`, or by `GIT_DIR`
-/// and `GIT_WORK_TREE`, is the call's own when the call starts in it; from
-/// another directory the line names no place the hook looks.
+/// and `GIT_WORK_TREE`, is reviewed from the directory the call starts in or
+/// from another one (gh#1049).
 #[test]
-fn a_commit_through_git_dir_is_the_calls_own_only_from_its_repository() {
+fn a_commit_through_git_dir_is_reviewed_from_any_directory() {
     let tmp = repo_with_pending_change();
     let repo = tmp.path();
     let elsewhere = TempDir::new().unwrap();
@@ -4027,7 +4023,7 @@ fn a_commit_through_git_dir_is_the_calls_own_only_from_its_repository() {
         format!("git --git-dir='{dir}/.git' --work-tree='{dir}' commit -q --allow-empty -m n");
     let h = line_in("s3", elsewhere.path(), cache.path(), &[], &from_elsewhere);
     assert!(
-        h.stdout.contains("did not analyse this command"),
+        context_of(&h).contains("changes no file"),
         "{from_elsewhere}: {}",
         h.stdout
     );
