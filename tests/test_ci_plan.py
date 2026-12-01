@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -290,3 +291,43 @@ def test_the_checks_main_requires_keep_their_names_and_run_on_a_full_run():
     for key in ("lint-type-check", "architecture-checks", "complexity-checks", "rust-diffctx-test"):
         assert re.search(r"needs\.plan\.outputs\.(python|rust) == 'true'", jobs[key]["if"]), key
     assert "if" not in jobs["pre-commit"]
+
+
+def _plan_step() -> dict:
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/plan.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["plan"]["steps"]
+    return next(step for step in steps if step.get("id") == "plan")
+
+
+def test_the_plan_checks_out_the_commit_the_workflow_runs_from():
+    """A pull request's head may predate the script; the merge commit carries the base's copy."""
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/plan.yml").read_text(encoding="utf-8"))
+    checkout = next(s for s in workflow["jobs"]["plan"]["steps"] if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert checkout["with"]["fetch-depth"] == 0
+    assert _plan_step()["env"]["HEAD"] == "${{ github.event.pull_request.head.sha || github.sha }}"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the step is a bash script")
+def test_a_plan_that_cannot_run_falls_back_to_the_full_set_without_the_script(tmp_path):
+    """Run from a directory with no script: the step must still print what the script prints for a full run."""
+    script = _plan_step()["run"]
+    assert script.count("python3 ") == 1
+    output = tmp_path / "github_output"
+    output.touch()
+    env = {
+        "PATH": os.environ["PATH"],
+        "EVENT": "push",
+        "REF": "refs/heads/x",
+        "FULL_INPUT": "false",
+        "GITHUB_OUTPUT": str(output),
+    }
+    subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env, capture_output=True, check=True)
+    full = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "--event", "workflow_dispatch", "--full-input", "true"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"CI_PLAN_BODY": "", "PATH": ""},
+    ).stdout
+    assert output.read_text(encoding="utf-8") == full
