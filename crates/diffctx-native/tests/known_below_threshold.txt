@@ -170,5 +170,3 @@ impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open  # `retu
 impact/python/py_package_attribute_alias_called_by_an_importer_stays_open  # `x()` through the alias `x = hit` is settled as a use of `hit` and listed under `x` only
 impact/python/py_metaclass_call_that_builds_through_super_keeps_init_open  # `Config()` runs the metaclass `__call__` before `__init__`: the sites of `Config()` are called the whole route
 impact/typescript/ts_class_registered_then_built_through_the_value_stays_open  # fj#355: `register(Foo)` then `new made()`: the class handed to a callee leaks nothing against its constructions
-# A construction is no use of `constructor`: the class's users are not its constructor's.
-impact/typescript/ts_class_tests_only_construct_reach_the_constructor_and_its_helper  # `Box.constructor` has guard `file_only` and `fill` no test link although the test constructs `Box`

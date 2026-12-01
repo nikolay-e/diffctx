@@ -11,7 +11,7 @@ use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 
 use super::super::cells::{cell_anchor, is_module_block_binding};
 use super::super::changes::{moved_verbatim, rel, without_decorators};
-use super::super::dispatch::{base_symbol, enclosing_class, indent_of};
+use super::super::dispatch::{base_symbol, enclosing_class, indent_of, is_constructor};
 use super::super::symbol::parse_symbol_query;
 use super::super::unanalysed::{UntracedNamers, left_words, literal_base, spelled_word};
 use super::context::{Findings, Impact};
@@ -154,8 +154,7 @@ pub(super) fn read<'a>(
                 let constructor = c
                     .symbol_name
                     .as_deref()
-                    .map(base_symbol)
-                    .is_some_and(|s| matches!(s, "__init__" | "constructor"));
+                    .is_some_and(|s| is_constructor(c.path(), s));
                 let class = constructor
                     .then(|| enclosing_class(c, file_of(c)))
                     .flatten();
