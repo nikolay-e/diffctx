@@ -496,6 +496,7 @@ fn a_read_in_another_repository_gets_no_block() {
         format!("git -C '{other}' status --short"),
         format!("git -C '{other}' diff"),
         format!("git -C '{other}' show HEAD"),
+        format!("git -C '{other}' status --porcelain; git -C '{other}' rev-parse --short HEAD"),
         format!("git -C '{other}' log -1 --oneline"),
         format!("cd '{other}' && git log -1 --oneline && git rev-parse HEAD"),
         format!("cd '{other}' && git status"),
