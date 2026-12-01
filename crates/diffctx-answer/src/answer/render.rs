@@ -167,6 +167,21 @@ fn list(out: &mut String, heading: &str, lines: &[String], shown: usize, omitted
     }
 }
 
+/// A named-by section: one the cap emptied of rows keeps no heading while a caller
+/// is listed, its count is in the trailer (fj#342).
+fn named_listed<T>(
+    out: &mut String,
+    a: &Answer,
+    heading: &str,
+    listing: &Listing<T>,
+    shown: usize,
+    line: impl Fn(&T) -> String,
+) {
+    if a.tally.named_dropped == 0 || !listing.items.is_empty() {
+        listed(out, heading, listing, shown, line);
+    }
+}
+
 /// The lines of a listing, formatted, with what it omits.
 fn listed<T>(
     out: &mut String,
@@ -662,8 +677,9 @@ pub fn tail(out: &mut String, a: &Answer) {
     );
     let heading = "Not read, so a use of a changed definition there is not seen:";
     list(out, heading, &unread, MAX_TEXTUAL_SHOWN, 0);
-    listed(
+    named_listed(
         out,
+        a,
         "Named by path outside the diff (a command line, a config, another runtime):",
         &doc.named.by_path,
         usize::MAX,
@@ -677,8 +693,9 @@ pub fn tail(out: &mut String, a: &Answer) {
             )
         },
     );
-    listed(
+    named_listed(
         out,
+        a,
         &format!("Named by a changed key or value outside the diff ({TEXTUAL_MATCH}):"),
         &doc.named.by_key,
         usize::MAX,
@@ -762,11 +779,17 @@ pub fn tail(out: &mut String, a: &Answer) {
         },
     );
     // The omitted entry says how many callers it carries and its own budget.
-    if a.tally.shed_from_listed > 0 {
+    let (weaker, apart) = (a.tally.shed_from_listed, a.tally.named_dropped);
+    if weaker + apart > 0 {
+        let omitted = match (weaker, apart) {
+            (w, 0) => format!("{w} weaker caller(s) omitted"),
+            (0, n) => format!("{n} named only textually, not listed"),
+            (w, n) => format!("{w} weaker caller(s) omitted, {n} named only textually not listed"),
+        };
         let _ = writeln!(
             out,
-            "({} weaker caller(s) omitted to stay under {} tokens; a larger budget (--budget, budget_tokens) lists them)",
-            a.tally.shed_from_listed, doc.fit.cap
+            "({omitted} to stay under {} tokens; a larger budget (--budget, budget_tokens) lists them)",
+            doc.fit.cap
         );
     }
     if doc
