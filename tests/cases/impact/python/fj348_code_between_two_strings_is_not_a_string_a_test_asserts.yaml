@@ -1,0 +1,44 @@
+name: fj348_code_between_two_strings_is_not_a_string_a_test_asserts
+mode: impact
+source: fj#348
+issue_state: open
+tags:
+- python
+- tests-reach
+- asserted-literal
+- decoy
+repo:
+  initial_files:
+    catalog/pyproject.toml: |
+      [project]
+      name = "catalog"
+      dependencies = ["flask"]
+    catalog/src/hooks.py: |
+      def register_hooks(app):
+          @app.before_request
+          def stamp_request():
+              g.request_id = "unset"
+              return "a" + request_id + "b"
+
+          @app.after_request
+          def log_request(response):
+              return response
+    catalog/tests/test_banner.py: |
+      def test_the_banner_is_built(request_id):
+          banner = "ok" + request_id + "!!"
+          assert banner.endswith("!!")
+  changed_files:
+    catalog/src/hooks.py: |
+      def register_hooks(app):
+          @app.before_request
+          def stamp_request():
+              g.request_id = fetch_request_id() or "unset"
+              return "a" + request_id + "b"
+
+          @app.after_request
+          def log_request(response):
+              return response
+  commit_message: Read the request id from the header
+expect:
+  entry_not_tested:
+  - stamp_request
