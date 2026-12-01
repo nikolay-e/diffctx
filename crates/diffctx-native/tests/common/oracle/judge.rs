@@ -694,7 +694,8 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
 const NAMED_BY_PATH_HEADING: &str = "Named by path outside the diff";
 
 /// The consumers named by path that the text counts without listing: the
-/// heading's "N not listed", or the closing "and N more" of its rows.
+/// heading's "N not listed", the closing "and N more" of its rows, or, where the
+/// cap left the heading none, the trailer's "N that name a changed path".
 fn named_by_path_not_listed(markdown: &str) -> usize {
     let mut lines = markdown
         .lines()
@@ -710,6 +711,15 @@ fn named_by_path_not_listed(markdown: &str) -> usize {
             .find_map(|line| {
                 line.strip_prefix("  - and ")?
                     .strip_suffix(" more")?
+                    .parse()
+                    .ok()
+            })
+            .or_else(|| {
+                let (before, _) = markdown.split_once(" that name a changed path not listed")?;
+                before
+                    .rsplit(' ')
+                    .next()?
+                    .trim_start_matches('(')
                     .parse()
                     .ok()
             })

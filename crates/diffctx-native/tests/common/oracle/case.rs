@@ -180,7 +180,8 @@ pub(crate) struct Expect {
     #[serde(default)]
     pub not_named_by: Vec<String>,
     /// How many consumers named by path the text counts without listing them
-    /// ("N not listed", "and N more"): a shed section carries its count.
+    /// ("N not listed", "and N more", the trailer's "N that name a changed path"):
+    /// a shed section carries its count.
     #[serde(default)]
     pub not_listed: Option<usize>,
     /// How many definitions the cap shed that the answer counts in its omitted
