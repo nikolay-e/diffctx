@@ -40,8 +40,10 @@ repo:
           queue.append(item)
           return queue
   commit_message: "queue: append inserts at the front"
-# A project class among the bases may stand where `super()` lands: the override is a listed
-# caller of `Queue.append`, not a builtin call the answer may drop.
+# `Trail(list, Queue)` has the order Trail, list, Queue, object: `list` defines `append`, so the
+# `super().append(item)` of `Trail.append` runs `list.append` and calls no `Queue.append`. The
+# override of `Queue.append` stays a listed relation (a `Queue` receiver may run `Trail.append`),
+# and `fill` is the one caller; a call from `Trail.append` would be an extra relation.
 expect:
   changed: [pkg/queue.py::Queue.append]
   relations:
