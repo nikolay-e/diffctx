@@ -126,14 +126,14 @@ fn extract_type_refs(content: &str) -> FxHashSet<String> {
         .collect()
 }
 
-fn extract_member_uses(content: &str) -> FxHashSet<String> {
+pub(super) fn extract_member_uses(content: &str) -> FxHashSet<String> {
     MEMBER_USE_RE
         .captures_iter(content)
         .map(|c| c[1].to_lowercase())
         .collect()
 }
 
-fn is_member_def(f: &Fragment) -> bool {
+pub(super) fn is_member_def(f: &Fragment) -> bool {
     matches!(f.kind, FragmentKind::Function | FragmentKind::Property)
 }
 
