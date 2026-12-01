@@ -460,6 +460,8 @@ pub struct Caller {
     pub symbol: Option<String>,
     pub lines: String,
     pub weight: f64,
+    /// The row sits in a test file.
+    pub in_test_file: bool,
     /// The tests that reach this caller at the fewest hops: the ones the change
     /// touches, then path then name order.
     pub tests: Vec<TestLink>,
@@ -522,6 +524,7 @@ impl Caller {
         site: u32,
     ) -> Self {
         Self {
+            in_test_file: diffctx_base::testfiles::is_test_path(std::path::Path::new(&path)),
             path,
             symbol,
             lines,

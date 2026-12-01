@@ -384,6 +384,9 @@ impl<'a> Impact<'a> {
         let tested = tests.tested_by(frag, state, by_id, &link);
         let registered_by = tested.is_empty().then(|| registration(frag)).flatten();
         Caller {
+            in_test_file: diffctx_base::testfiles::is_test_path(Path::new(
+                self.rel_cow(frag.path()).as_ref(),
+            )),
             file_tested: tested.is_empty()
                 && registered_by.is_none()
                 && tests.file_tested(frag, &reaches_file),
