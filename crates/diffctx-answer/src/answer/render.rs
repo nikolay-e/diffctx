@@ -640,21 +640,16 @@ pub fn tail(out: &mut String, a: &Answer) {
     untested_unlisted(out, a);
     listed(
         out,
-        "Still naming a deleted or renamed path:",
+        "Still naming a deleted or renamed path, or spelling a word the change took out:",
         &doc.stale,
         usize::MAX,
         |r| {
-            let kind = match (r.how, &r.to) {
-                (How::Renamed, Some(to)) => format!("renamed to {to}"),
-                _ => "deleted".to_string(),
+            let named = match (r.how, &r.to) {
+                (How::Renamed, Some(to)) => format!("names {} (renamed to {to})", r.target),
+                (How::Removed, Some(word)) => format!("spells {word} (removed from {})", r.target),
+                _ => format!("names {} (deleted)", r.target),
             };
-            format!(
-                "{}:{} names {} ({kind}) [{}]",
-                r.path,
-                r.line,
-                r.target,
-                r.class.name()
-            )
+            format!("{}:{} {named} [{}]", r.path, r.line, r.class.name())
         },
     );
     let (textual, unread) = textual_rows(doc);
@@ -712,9 +707,17 @@ pub fn tail(out: &mut String, a: &Answer) {
         );
     }
     for search in &doc.named.key_searches {
+        // A line the stale section lists is not listed twice.
         let lines: Vec<String> = search
             .kept_apart
             .iter()
+            .filter(|r| {
+                !doc.stale.items.iter().any(|s| {
+                    s.how == How::Removed
+                        && (s.path.as_str(), s.line, s.to.as_deref())
+                            == (r.path.as_str(), r.line, r.key.as_deref())
+                })
+            })
             .map(|r| {
                 format!(
                     "{}:{} spells {} [{}]",

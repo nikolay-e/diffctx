@@ -16,7 +16,7 @@ use super::mentions::{class_of, commented, is_config_file};
 use super::MentionClass;
 use super::callers::is_document;
 use super::changes::{changed_rels, head_of, is_schema_file, rel};
-use super::output::{CollectionRead, KeySearch, PathReference, UnanalysedFile};
+use super::output::{CollectionRead, KeySearch, PathReference, StaleReference, UnanalysedFile};
 use super::removed::{MAX_NAMED_BY, MAX_NAMED_BY_PER_TARGET, read_or_note};
 use super::unanalysed::{MAX_UNTRACED_NAMERS, Nameless, enclosing_names};
 
@@ -50,16 +50,21 @@ fn operation_ids(state: &ScoredState, path: &str) -> Vec<String> {
 /// (`maxPoolSize`, `DATABASE_URL`, `max-connections`, `synchronization`,
 /// never `replicas`) and values (`up{job="demo"}`, `ghcr.io/acme/web:1.2`).
 /// Only a structured config has keys and values; a template's or a
-/// stylesheet's words are prose and selectors.
-fn changed_keys(state: &ScoredState, path: &str, nameless: &[Nameless]) -> Vec<String> {
+/// stylesheet's words are prose and selectors. The second list is the keys the
+/// change took out: what still spells one of them is stale.
+fn changed_keys(
+    state: &ScoredState,
+    path: &str,
+    nameless: &[Nameless],
+) -> (Vec<String>, Vec<String>) {
     if let Some(n) = nameless.iter().find(|n| n.path == path) {
-        return n.terms.clone();
+        return (n.terms.clone(), Vec::new());
     }
     if is_schema_file(path) {
-        return operation_ids(state, path);
+        return (operation_ids(state, path), Vec::new());
     }
     if !is_config_file(path) {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let mut keys: Vec<String> = state
         .hunk_texts
@@ -88,15 +93,15 @@ fn changed_keys(state: &ScoredState, path: &str, nameless: &[Nameless]) -> Vec<S
         .iter()
         .filter(|f| rel(state, f.path()) == path)
         .flat_map(|f| f.content.lines());
-    keys.extend(super::keys::dropped_words(
-        removed.into_iter(),
-        added.into_iter().chain(kept),
-    ));
-    keys.extend(super::keys::dropped_definitions(state, path));
+    let mut dropped =
+        super::keys::dropped_words(removed.into_iter(), added.into_iter().chain(kept));
+    dropped.extend(super::keys::dropped_definitions(state, path));
+    keys.extend(dropped.iter().cloned());
     // A term the file also spells on a line the change left alone was read from
     // it before: a file spelling it elsewhere is no reader of the change (#309).
     let untouched = super::keys::untouched_terms(state, path);
     keys.retain(|k| !untouched.contains(k));
+    dropped.retain(|k| !untouched.contains(k));
     // The names of the definitions the change sits in are untouched lines, and the
     // names a reader spells.
     if let Some(text) = state
@@ -114,7 +119,7 @@ fn changed_keys(state: &ScoredState, path: &str, nameless: &[Nameless]) -> Vec<S
     }
     keys.sort();
     keys.dedup();
-    keys
+    (keys, dropped)
 }
 
 /// The readers the typed key table finds for what the change rewrote in the
@@ -190,9 +195,10 @@ pub(super) fn key_references(
     Vec<KeySearch>,
     usize,
     Vec<UnanalysedFile>,
+    Vec<StaleReference>,
 ) {
     if !state.run.check() {
-        return (Vec::new(), 0, Vec::new(), 0, Vec::new());
+        return (Vec::new(), 0, Vec::new(), 0, Vec::new(), Vec::new());
     }
     let typed = typed_readers(state, untraced);
     // A record a change adds to a directory of records is read by what reads
@@ -207,6 +213,7 @@ pub(super) fn key_references(
         read_or_note(state, state.run.source().list_paths(&state.root_dir))
     });
     let mut schema: FxHashSet<(String, String)> = FxHashSet::default();
+    let mut removed: FxHashMap<&String, Vec<String>> = FxHashMap::default();
     let mut candidates: Vec<(usize, &String, Vec<String>, Vec<String>)> = untraced
         .iter()
         .enumerate()
@@ -216,7 +223,8 @@ pub(super) fn key_references(
                 .filter(|(target, ..)| target == path)
                 .map(|(_, key, ..)| key.clone())
                 .collect();
-            let mut words = changed_keys(state, path, nameless);
+            let (mut words, dropped) = changed_keys(state, path, nameless);
+            removed.insert(path, dropped);
             if added.contains(path.as_str()) {
                 for key in super::keys::schema_keys(state, path, &tree) {
                     if !words.contains(&key) {
@@ -263,7 +271,14 @@ pub(super) fn key_references(
     let mut needles: Vec<String> = searched.into_iter().collect();
     needles.sort();
     if keys.is_empty() {
-        return (Vec::new(), 0, Vec::new(), unsearched, Vec::new());
+        return (
+            Vec::new(),
+            0,
+            Vec::new(),
+            unsearched,
+            Vec::new(),
+            Vec::new(),
+        );
     }
     let spelled = cells.spelled_lines(state, &needles).unwrap_or_else(|e| {
         tracing::warn!(
@@ -338,6 +353,7 @@ pub(super) fn key_references(
     }
     let mut refs: Vec<PathReference> = Vec::new();
     let mut searches: Vec<KeySearch> = Vec::new();
+    let mut stale: Vec<StaleReference> = Vec::new();
     let mut omitted = 0;
     let mut claimed: FxHashSet<&str> = FxHashSet::default();
     // A sibling record spells its collection's keys as a peer, not a reader.
@@ -399,6 +415,17 @@ pub(super) fn key_references(
                     kept_apart_omitted += 1;
                     continue;
                 }
+                // What the change took out and a document or a comment still
+                // spells is stale, though it reads nothing.
+                if removed.get(target).is_some_and(|gone| gone.contains(*key)) {
+                    stale.push(StaleReference {
+                        path: path.clone(),
+                        line: *line,
+                        target: target.clone(),
+                        kind: format!("removed {key}"),
+                        class: *class,
+                    });
+                }
                 kept_apart.push(PathReference {
                     path: path.clone(),
                     line: *line,
@@ -416,7 +443,7 @@ pub(super) fn key_references(
             kept_apart,
         });
     }
-    (refs, omitted, searches, unsearched, unread)
+    (refs, omitted, searches, unsearched, unread, stale)
 }
 
 /// Astro's content API: a page reads the entries of a collection by its
