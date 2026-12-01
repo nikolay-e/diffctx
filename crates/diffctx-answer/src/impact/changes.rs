@@ -316,6 +316,96 @@ pub(super) fn is_public_by_convention(
     }
 }
 
+/// A literal a default holds: a boolean, a number or a string.
+#[derive(PartialEq, Debug)]
+enum Literal {
+    Bool(bool),
+    Number(f64),
+    Text(String),
+}
+
+fn literal(value: &str) -> Option<Literal> {
+    let value = value.trim();
+    match value {
+        "true" | "True" => return Some(Literal::Bool(true)),
+        "false" | "False" => return Some(Literal::Bool(false)),
+        _ => {}
+    }
+    let number = Some(value)
+        .filter(|v| v.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')))
+        .and_then(|v| v.replace('_', "").parse::<f64>().ok());
+    if let Some(number) = number {
+        return Some(Literal::Number(number));
+    }
+    let quote = value
+        .chars()
+        .next()
+        .filter(|q| matches!(q, '"' | '\'' | '`'))?;
+    let inner = value.strip_prefix(quote)?.strip_suffix(quote)?;
+    (!inner.contains(quote) && !inner.contains('\\')).then(|| Literal::Text(inner.to_string()))
+}
+
+/// The `name: literal` and `name = literal` pairs a line spells: keys of an object
+/// or dict, keyword arguments, parameter defaults, annotated or plain assignments.
+fn literal_bindings(line: &str) -> Vec<(&str, Literal)> {
+    let bytes = line.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$';
+    let mut found = Vec::new();
+    for (at, &b) in bytes.iter().enumerate() {
+        let single = match b {
+            b'=' => {
+                at > 0
+                    && !b"=!<>+-*/%&|^:".contains(&bytes[at - 1])
+                    && !matches!(bytes.get(at + 1), Some(b'=' | b'>'))
+            }
+            b':' => bytes.get(at + 1) != Some(&b':') && (at == 0 || bytes[at - 1] != b':'),
+            _ => false,
+        };
+        if !single {
+            continue;
+        }
+        let before = line[..at].trim_end().trim_end_matches(['"', '\'']);
+        let start = before.len()
+            - before
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii() && word(*c as u8))
+                .count();
+        let name = &before[start..];
+        if name.is_empty() {
+            continue;
+        }
+        let rest = line[at + 1..].trim_start();
+        let end = if rest.starts_with(['"', '\'', '`']) {
+            let quote = &rest[..1];
+            rest[1..].find(quote).map_or(rest.len(), |i| i + 2)
+        } else {
+            rest.find([',', ';', ')', '}', ']', '#'])
+                .unwrap_or(rest.len())
+        };
+        let value = rest[..end].split("//").next().unwrap_or("");
+        if let Some(literal) = literal(value) {
+            found.push((name, literal));
+        }
+    }
+    found
+}
+
+/// Whether a run of the hunks changed a literal bound to a name: the same name
+/// holds a different boolean, number or string after the edit.
+pub(super) fn literal_default_flipped(hunks: &[&diffctx_base::changed_lines::HunkText]) -> bool {
+    hunks.iter().any(|h| {
+        let after: Vec<_> = h.added.iter().flat_map(|l| literal_bindings(l)).collect();
+        h.removed
+            .iter()
+            .flat_map(|l| literal_bindings(l))
+            .any(|(name, old)| {
+                after.iter().any(|(n, new)| *n == name && *new != old)
+                    && !after.iter().any(|(n, new)| *n == name && *new == old)
+            })
+    })
+}
+
 /// An added run whose lines, blank ones aside, are a run removed elsewhere in
 /// the same file: the definition moved, its text and indentation did not.
 pub(super) fn moved_verbatim(
