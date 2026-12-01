@@ -10,6 +10,8 @@ Run it through `scripts/release-gate.sh`.
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import hashlib
 import json
 import os
 import subprocess
@@ -29,6 +31,8 @@ RESERVED = {"evidence", "rows_of", "budgets", "required", "repo", "branch"}
 OPERATORS = {**{suffix: COMPARE[name] for suffix, name in SUFFIX_OPERATORS.items()}, "_is": lambda value, limit: value == limit}
 OPERATOR_TEXT = {"_max": "<=", "_min": ">=", "_below": "<", "_is": "=="}
 PROTECTION_SEAM = "RELEASE_GATE_PROTECTION_FILE"
+GH_SEAM = "RELEASE_GATE_GH"
+STATUS_CONTEXT = "release-gate"
 ORACLE_PASS = "pass"
 
 
@@ -39,6 +43,7 @@ class Row:
     value: object
     limit: str
     verdict: str
+    source: str = ""
 
 
 class ConfigError(Exception):
@@ -52,6 +57,11 @@ def git_env() -> dict[str, str]:
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False, env=git_env())
+
+
+def gh_api(*args: str) -> subprocess.CompletedProcess[str]:
+    """The one place the script talks to GitHub: `gh api <args>`, the executable replaceable through RELEASE_GATE_GH."""
+    return subprocess.run([os.environ.get(GH_SEAM, "gh"), "api", *args], capture_output=True, text=True, check=False)
 
 
 def comparable(value: object, limit: object) -> bool:
@@ -124,27 +134,29 @@ def d5_rows(table: dict, repo: Path, sha: str, gates: dict) -> list[Row]:
 
 
 def oracle_rows(table: dict, evidence: Path, sha: str) -> list[Row]:
-    rows: list[Row] = []
-    for budget in table["budgets"]:
-        gate = f"scip_oracle[{budget}]"
-        directory = evidence / f"oracle-{budget}"
-        stamp, report = directory / "sha", directory / "report.json"
-        if not stamp.is_file() or not report.is_file():
-            rows.append(Row(gate, "evidence", "n/a", f"oracle-{budget}/sha and report.json at {sha[:12]}", UNMEASURED))
-            continue
-        _, refused = stamped(gate, f"oracle-{budget}", None, stamp.read_text("utf-8").strip(), sha)
-        if refused:
-            rows.append(refused)
-            continue
-        try:
-            lines = json.loads(report.read_text("utf-8"))["verdict"]
-        except (ValueError, KeyError) as error:
-            rows.append(Row(gate, "report.json", f"unreadable: {error!r}", "a verdict list", RED))
-            continue
-        rows += [oracle_row(gate, name, [line for line in lines if line["gate"] == name]) for name in table["required"]]
-        failing = sorted({line["gate"] for line in lines if line["status"] == "fail" and line["gate"] not in table["required"]})
-        rows.append(Row(gate, "other gates", ", ".join(failing) or "none fail", "no line fails", RED if failing else GREEN))
-    return rows
+    return [
+        row
+        for budget in table["budgets"]
+        for row in labelled(oracle_budget_rows(table, evidence, sha, budget), f"oracle-{budget}/report.json")
+    ]
+
+
+def oracle_budget_rows(table: dict, evidence: Path, sha: str, budget: str) -> list[Row]:
+    gate = f"scip_oracle[{budget}]"
+    directory = evidence / f"oracle-{budget}"
+    stamp, report = directory / "sha", directory / "report.json"
+    if not stamp.is_file() or not report.is_file():
+        return [Row(gate, "evidence", "n/a", f"oracle-{budget}/sha and report.json at {sha[:12]}", UNMEASURED)]
+    _, refused = stamped(gate, f"oracle-{budget}", None, stamp.read_text("utf-8").strip(), sha)
+    if refused:
+        return [refused]
+    try:
+        lines = json.loads(report.read_text("utf-8"))["verdict"]
+    except (ValueError, KeyError) as error:
+        return [Row(gate, "report.json", f"unreadable: {error!r}", "a verdict list", RED)]
+    rows = [oracle_row(gate, name, [line for line in lines if line["gate"] == name]) for name in table["required"]]
+    failing = sorted({line["gate"] for line in lines if line["status"] == "fail" and line["gate"] not in table["required"]})
+    return [*rows, Row(gate, "other gates", ", ".join(failing) or "none fail", "no line fails", RED if failing else GREEN)]
 
 
 def oracle_row(gate: str, name: str, lines: list[dict]) -> Row:
@@ -196,7 +208,7 @@ def protection_text(table: dict) -> tuple[str | None, str]:
     if seam:
         return Path(seam).read_text(encoding="utf-8"), f"read from {seam}"
     endpoint = f"repos/{table['repo']}/branches/{table['branch']}/protection"
-    done = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True, check=False)
+    done = gh_api(endpoint)
     return (
         (done.stdout, endpoint)
         if done.returncode == 0
@@ -219,25 +231,38 @@ def protection_rows(table: dict, gates: dict) -> tuple[list[Row], list[str]]:
     return judge_table(gate, table, {"enforce_admins": enforced}, gates), required
 
 
+def labelled(rows: list[Row], source: str) -> list[Row]:
+    return [dataclasses.replace(row, source=row.source or source) for row in rows]
+
+
 def collect(table: dict, repo: Path, evidence: Path, sha: str, binary: Path | None) -> tuple[list[Row], list[str]]:
     gates = load_gates()
     rows: list[Row] = []
     for gate, spec in table.items():
         if gate == "d5_lists":
-            rows += d5_rows(spec, repo, sha, gates)
+            rows += labelled(d5_rows(spec, repo, sha, gates), "files at the sha")
         elif gate == "scip_oracle":
             rows += oracle_rows(spec, evidence, sha)
         elif gate == "branch_protection":
             continue
         else:
-            rows += gate_rows(gate, spec, evidence, sha, gates)
-    rows += binary_rows(binary, sha)
+            rows += labelled(gate_rows(gate, spec, evidence, sha, gates), spec["evidence"])
+    rows += labelled(binary_rows(binary, sha), "--binary")
     protection, required = protection_rows(table["branch_protection"], gates)
-    return rows + protection, required
+    return rows + labelled(protection, "gh api branch protection"), required
 
 
 def cell(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def gate_verdicts(rows: list[Row]) -> dict[str, bool]:
+    """Each gate (the table name, without a `[budget]`) green only when every one of its rows is."""
+    verdicts: dict[str, bool] = {}
+    for row in rows:
+        name = row.gate.split("[")[0]
+        verdicts[name] = verdicts.get(name, True) and row.verdict == GREEN
+    return verdicts
 
 
 def render(sha: str, rows: list[Row], required: list[str]) -> str:
@@ -252,12 +277,57 @@ def render(sha: str, rows: list[Row], required: list[str]) -> str:
         "",
         summary,
         "",
-        "| Gate | Check | Value | Limit | Verdict |",
-        "| --- | --- | --- | --- | --- |",
+        "| Gate | Check | Source | Value | Limit | Verdict |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
-    lines += [f"| {cell(r.gate)} | {cell(r.check)} | {cell(r.value)} | {cell(r.limit)} | {r.verdict} |" for r in rows]
+    lines += [
+        f"| {cell(r.gate)} | {cell(r.check)} | {cell(r.source)} | {cell(r.value)} | {cell(r.limit)} | {r.verdict} |" for r in rows
+    ]
     lines += ["", f"Required checks on the protected branch: {', '.join(required) if required else 'none listed'}.", ""]
     return "\n".join(lines)
+
+
+def status_description(rows: list[Row], evidence_file: Path) -> str:
+    """What the commit status says: how many gates are green and the evidence file's digest; no value, name or path."""
+    gates = gate_verdicts(rows)
+    digest = hashlib.sha256(evidence_file.read_bytes()).hexdigest()
+    return f"{sum(gates.values())}/{len(gates)} gates green; evidence sha256 {digest}"
+
+
+def publish_status(table: dict, sha: str, rows: list[Row], evidence_file: Path) -> bool:
+    """Set `release-gate` on the commit: success when every row is green, failure otherwise (a stale success is replaced)."""
+    green = bool(rows) and all(row.verdict == GREEN for row in rows)
+    done = gh_api(
+        f"repos/{table['branch_protection']['repo']}/statuses/{sha}",
+        "-f",
+        f"state={'success' if green else 'failure'}",
+        "-f",
+        f"context={STATUS_CONTEXT}",
+        "-f",
+        f"description={status_description(rows, evidence_file)}",
+    )
+    if done.returncode:
+        print(f"release-gate: the status was not set: {done.stderr.strip()}", file=sys.stderr)
+    return done.returncode == 0
+
+
+def require_status(table: dict, sha: str) -> int:
+    """0 only when the commit carries `release-gate` = success; 1 when it does not, 2 when GitHub cannot be asked."""
+    done = gh_api(f"repos/{table['branch_protection']['repo']}/commits/{sha}/status")
+    if done.returncode:
+        print(f"release-gate: cannot read the commit status of {sha}: {done.stderr.strip()}", file=sys.stderr)
+        return 2
+    try:
+        found = [s for s in json.loads(done.stdout)["statuses"] if s["context"] == STATUS_CONTEXT]
+    except (ValueError, KeyError, TypeError):
+        print("release-gate: the commit status answer is not a status list", file=sys.stderr)
+        return 2
+    if not found or found[0]["state"] != "success":
+        state = found[0]["state"] if found else "absent"
+        print(f"release-gate: {STATUS_CONTEXT} is {state} on {sha}: a stable release needs it success", file=sys.stderr)
+        return 1
+    print(f"release-gate: {STATUS_CONTEXT} success on {sha}: {found[0].get('description', '')}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -267,12 +337,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--binary", type=Path, help="the diffctx binary under test; its provenance.engine.build must be --sha")
     parser.add_argument("--repo", type=Path, default=ROOT, help="the repository the sha belongs to")
     parser.add_argument("--out", type=Path, help="where EVIDENCE_<sha>.md goes (default: the evidence directory)")
+    parser.add_argument(
+        "--publish-status", action="store_true", help="set the commit status `release-gate` from this run's verdict"
+    )
+    parser.add_argument(
+        "--require-status", action="store_true", help="judge nothing: exit 0 only when --sha carries `release-gate` success"
+    )
     options = parser.parse_args(argv)
     resolved = git(options.repo, "rev-parse", "--verify", "--quiet", f"{options.sha}^{{commit}}")
     if resolved.returncode:
         print(f"release-gate: {options.sha} is no commit of {options.repo}", file=sys.stderr)
         return 2
     sha = resolved.stdout.strip()
+    if options.require_status:
+        return require_status(tomllib.loads(RELEASE_TABLE.read_text(encoding="utf-8")), sha)
     evidence = options.evidence or Path("gate-evidence") / sha
     try:
         table = tomllib.loads(RELEASE_TABLE.read_text(encoding="utf-8"))
@@ -283,9 +361,13 @@ def main(argv: list[str] | None = None) -> int:
     report = render(sha, rows, required)
     out = options.out or evidence
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"EVIDENCE_{sha}.md").write_text(report, encoding="utf-8")
+    evidence_file = out / f"EVIDENCE_{sha}.md"
+    evidence_file.write_text(report, encoding="utf-8")
     print(report)
-    return 0 if rows and all(row.verdict == GREEN for row in rows) else 1
+    green = bool(rows) and all(row.verdict == GREEN for row in rows)
+    if options.publish_status and not publish_status(table, sha, rows, evidence_file):
+        return 2
+    return 0 if green else 1
 
 
 if __name__ == "__main__":
