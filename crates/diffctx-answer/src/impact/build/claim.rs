@@ -14,7 +14,7 @@ use super::super::coverage::{absence, search_coverage};
 use super::super::dispatch::enclosing_class;
 use super::super::output::{Caller, ChangedSymbol, UnanalysedFile, Unknown};
 use super::super::unanalysed::{
-    MAX_UNTRACED_NAMERS, callable_by_name, left_words, searched_as_text, spelled_name,
+    MAX_UNTRACED_NAMERS, callable_by_name, left_words, role_stem, searched_as_text, spelled_name,
     unaccounted_rows,
 };
 
