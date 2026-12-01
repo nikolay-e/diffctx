@@ -178,7 +178,7 @@ pub(super) fn within(line: u32, (start, end): (u32, u32)) -> bool {
     start <= line && line <= end
 }
 
-fn root_scope(scope: &Scope) -> &Scope {
+pub(crate) fn root_scope(scope: &Scope) -> &Scope {
     match scope {
         Scope::Callback { parent, .. } => root_scope(parent),
         other => other,

@@ -115,11 +115,7 @@ pub(super) fn scoped_by_the_resolver<'a>(
     frag: &'a Fragment,
     u: &decide::verdict::Use,
 ) -> &'a Fragment {
-    let mut scope = &u.scope;
-    while let diffctx_facts::facts::Scope::Callback { parent, .. } = scope {
-        scope = parent;
-    }
-    let diffctx_facts::facts::Scope::Def(local) = scope else {
+    let diffctx_facts::facts::Scope::Def(local) = decide::cell::root_scope(&u.scope) else {
         return frag;
     };
     let own = frag.symbol_name.as_deref().map(base_symbol);
