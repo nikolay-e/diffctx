@@ -64,6 +64,28 @@ pub(super) fn unread(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             ));
         }
     }
+    // A core of a queried run that no cell defined and no loss explains: its callers are
+    // only the files the ranking graph links, so the answer says so instead of a zero.
+    let asked = query.map_or("", |q| q.rsplit(':').next().unwrap_or(q));
+    let mut unmodelled = t.cell_unmodelled.clone();
+    unmodelled.sort_by(|a, b| (a.path(), a.start_line()).cmp(&(b.path(), b.start_line())));
+    unmodelled.dedup_by(|a, b| a.path() == b.path() && a.start_line() == b.start_line());
+    for core in unmodelled {
+        let language = diffctx_base::languages::get_language_for_file(core.path())
+            .filter(|l| !l.is_empty())
+            .unwrap_or("this language");
+        let name = core.symbol_name.as_deref().map_or(asked, base_symbol);
+        found.changed.push(ChangedSymbol {
+            unresolved: Some(Unknown::NotModelled { language }),
+            ..ChangedSymbol::bare(
+                rel(state, core.path()),
+                Some(name.to_string()),
+                lines_of(&core.id),
+                format!("{:?}", core.kind).to_lowercase(),
+                decide::coverage::Coverages::partial(decide::gap::Gap::NotTraced),
+            )
+        });
+    }
     for &(core, reason) in cell_unread {
         found.changed.push(uncovered_symbol(
             rel(state, core.path()),
