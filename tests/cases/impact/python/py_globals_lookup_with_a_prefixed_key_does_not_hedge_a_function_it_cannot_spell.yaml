@@ -1,0 +1,35 @@
+name: py_globals_lookup_with_a_prefixed_key_does_not_hedge_a_function_it_cannot_spell
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, globals, dynamic-name, coverage, decoy]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      def __getattr__(name):
+          if name == "old":
+              return globals()[f"_{name}"]
+          raise AttributeError(name)
+    pkg/calc.py: |
+      def total(items):
+          return sum(items)
+
+
+      def report(items):
+          return total(items)
+  changed_files:
+    pkg/calc.py: |
+      def total(items):
+          return sum(items) + 1
+
+
+      def report(items):
+          return total(items)
+  commit_message: "calc: total adds one"
+# `globals()[f"_{name}"]` can only reach a global whose name starts with an underscore, as
+# `getattr(handler, "on_" + event)` only reaches a member starting with `on_`: `total` is
+# spelled by no name the lookup builds, so its one caller is the whole answer.
+expect:
+  changed: [pkg/calc.py::total]
+  relations:
+    - {from: "pkg/calc.py::report", to: "pkg/calc.py::total", kind: calls, resolution: resolved, site: 6}
