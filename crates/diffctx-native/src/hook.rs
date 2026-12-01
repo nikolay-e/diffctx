@@ -30,6 +30,7 @@
 #![deny(clippy::disallowed_methods)]
 
 mod intent;
+mod scope;
 
 use std::io::Write as _;
 
@@ -1689,20 +1690,24 @@ fn record_before(
         return Err("not-git");
     }
     let home = match snap::open(&cwd) {
-        Ok(repo) => repo,
-        Err(snap::SnapshotError::NotARepo(_)) => return Err("not-git"),
+        Ok(repo) => Some(repo),
+        Err(snap::SnapshotError::NotARepo(_)) => None,
         Err(_) => return Err("error:git"),
     };
     // The stat listing is one git call of its own: it runs beside the refs.
-    let repos = std::thread::scope(|scope| {
-        let stamped = scope.spawn(diffctx_base::profile::carry(|| {
-            bracket_before(payload, &home.work_tree);
-        }));
-        let repos = repos_before(&home);
-        let _ = stamped.join();
-        repos
-    })?;
-    trace.root = Some(home.work_tree.clone());
+    let mut repos = match &home {
+        Some(home) => std::thread::scope(|scope| {
+            let stamped = scope.spawn(diffctx_base::profile::carry(|| {
+                bracket_before(payload, &home.work_tree);
+            }));
+            let repos = repos_before(home);
+            let _ = stamped.join();
+            repos
+        })?,
+        None => Vec::new(),
+    };
+    repos.extend(scope::named_before(&cwd, command, &repos));
+    trace.root = Some(repos.first().ok_or("not-git")?.root.clone());
     let record = Record {
         repos,
         at: now_secs(),
@@ -1748,14 +1753,16 @@ fn landed_in(
     let mut ranges = Vec::new();
     let mut unreadable = None;
     for (i, before) in record.repos.iter().enumerate() {
-        // The first repository of a record is the one the call started in.
+        // The tracking refs are shared by a repository's work trees: its
+        // first entry reads the pushes and names the other work trees.
         let others: Vec<PathBuf> = record
             .repos
             .iter()
-            .filter(|b| b.root != before.root)
+            .filter(|b| b.common == before.common && b.root != before.root)
             .map(|b| b.root.clone())
             .collect();
-        let pushes = (i == 0).then_some(others.as_slice());
+        let first_of_repo = record.repos.iter().position(|b| b.common == before.common) == Some(i);
+        let pushes = first_of_repo.then_some(others.as_slice());
         let landings = match landed(before, output, trace.session.as_deref(), pushes) {
             Ok(landings) => landings,
             Err(why) => {
@@ -3768,7 +3775,7 @@ fn decide(
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(stdin_json) else {
         return answer;
     };
-    let Some(note) = names_other_repositories(&payload) else {
+    let Some(note) = scope::unread_note(&payload) else {
         return answer;
     };
     match answer {
@@ -3778,45 +3785,6 @@ fn decide(
             Ok(hook_json(event, &note, false))
         }
     }
-}
-
-/// The line points git at a repository other than the call's own and its
-/// work trees (`cd`, `-C`, `--git-dir`, a variable): git's record of those
-/// was not read, and the line's text is not evidence of what it did there.
-/// Said, so that silence does not read as a clean review.
-fn names_other_repositories(payload: &serde_json::Value) -> Option<String> {
-    let command = payload["tool_input"]["command"].as_str()?;
-    let places = intent::places(command);
-    if places.is_empty() || searched(payload).is_some() {
-        return None;
-    }
-    let cwd = payload_cwd(payload)?;
-    let mut own: Vec<PathBuf> = Vec::new();
-    if let Ok(home) = snap::open(&cwd) {
-        own.push(canonical(&home.work_tree));
-        if let Ok(trees) = work_trees(&home) {
-            own.extend(trees.into_iter().map(|(work_tree, _)| work_tree));
-        }
-    }
-    let elsewhere = places.iter().any(|place| match place {
-        intent::Place::Unknown => true,
-        intent::Place::Dir(dir) => {
-            let dir = resolve_dir(&cwd, Some(dir));
-            // A directory that is gone (a work tree the line removed) holds
-            // nothing to have missed.
-            dir.exists()
-                && match snap::find_toplevel(&dir) {
-                    Ok(Some(top)) => !own.contains(&canonical(&top)),
-                    // No work tree, or git could not say: the notice that the
-                    // call's own repository was the only one read stands.
-                    Ok(None) | Err(_) => true,
-                }
-        }
-    });
-    elsewhere.then(|| {
-        "diffctx did not analyse this command in the repository it names with `cd`, `-C` or `--git-dir`: git's record was read only for the repository the call started in and its work trees. Run `diffctx <repo> --diff --mode impact` in the other repository before going on."
-            .to_string()
-    })
 }
 
 fn review(

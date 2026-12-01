@@ -369,9 +369,10 @@ fn short_flags(args: &[String]) -> String {
 
 const SEARCH_TOOLS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag", "ack"];
 
-/// Git verbs that neither land a change nor show a pending one: pointed at
-/// another repository, they leave nothing there unreviewed.
-const READ_ONLY_VERBS: &str = "log rev-parse rev-list ls-files ls-tree ls-remote cat-file for-each-ref show-ref describe blame shortlog reflog merge-base name-rev remote config fetch branch worktree symbolic-ref check-ignore count-objects version help";
+/// Git verbs that record no commit, merge or push: pointed at another
+/// repository they leave nothing there to review, so they name no place
+/// (gh#894). Any other verb, an alias included, may record.
+const NON_RECORDING_VERBS: &str = "log rev-parse rev-list ls-files ls-tree ls-remote cat-file for-each-ref show-ref describe blame shortlog reflog merge-base name-rev remote config fetch branch worktree symbolic-ref check-ignore count-objects version help status diff show grep stash checkout switch reset clean tag apply";
 
 /// Search flags whose next word is a value, not the pattern or a path.
 const SEARCH_VALUE_FLAGS: &str = "-f --file -A -B -C --context --after-context --before-context -m --max-count -g --glob --iglob -t --type -T --type-not -j --threads -M --max-columns -d --max-depth";
@@ -783,7 +784,7 @@ fn statements(command: &str) -> Vec<Statement> {
 pub(super) fn places(command: &str) -> Vec<Place> {
     statements(command)
         .into_iter()
-        .filter(|st| st.git && !READ_ONLY_VERBS.split(' ').any(|v| v == st.verb))
+        .filter(|st| st.git && !NON_RECORDING_VERBS.split(' ').any(|v| v == st.verb))
         .flat_map(|st| st.named)
         .collect()
 }
@@ -1294,6 +1295,7 @@ mod tests {
         assert!(places("cd /r && ls").is_empty());
         assert!(places("gh pr create --fill").is_empty());
         assert!(places("git -C /r log -1 && cd /r && git rev-parse HEAD").is_empty());
+        assert!(places("git -C /r status && cd /r && git diff && git show HEAD").is_empty());
         assert_eq!(places("cd /r && git commit -m x"), [dir("/r")]);
         assert_eq!(places("git -C /r commit -m x"), [dir("/r")]);
         assert_eq!(
