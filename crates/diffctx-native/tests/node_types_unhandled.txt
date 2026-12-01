@@ -1899,7 +1899,6 @@ python escape_interpolation
 python false
 python float
 python format_expression
-python format_specifier
 python generator_expression
 python if_clause
 python integer
