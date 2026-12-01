@@ -1,0 +1,37 @@
+name: py_default_flip_of_a_keyword_default_is_a_contract
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, contract, default-value]
+repo:
+  initial_files:
+    pkg/options.py: |
+      RETRY = dict(limit=2, enforce_rules=False)
+    pkg/request.py: |
+      from pkg.options import RETRY
+
+
+      def retry_delay(computed):
+          if RETRY["enforce_rules"] and computed == 0:
+              return 0
+          return computed
+    pkg/loader.py: |
+      def load(path):
+          retries = 3
+          return open(path).read() * retries
+  changed_files:
+    pkg/options.py: |
+      RETRY = dict(limit=2, enforce_rules=True)
+    pkg/loader.py: |
+      def load(path):
+          retries = 5
+          return open(path).read() * retries
+  commit_message: "options: enforce the retry rules by default"
+# A literal flipped on a keyword default of a public module value changes what
+# every reader of it sees under an unchanged head: the answer lists it among the
+# contracts. A local assigned in a function body is a body edit, and a body edit
+# is no contract.
+expect:
+  exact: false
+  contracts: [pkg/options.py]
+  not_contracts: [pkg/loader.py]
