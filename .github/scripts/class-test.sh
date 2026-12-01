@@ -136,7 +136,7 @@ work=${CLASS_TEST_WORK:-$(mktemp -d)}
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
 base_target=${BASE_TARGET_DIR:-${work}/base-target}
-base_bin="${base_target}/release/diffctx"
+base_bin="${base_target}/debug/diffctx"
 
 trees=()
 add_tree() { # name pattern: the base, with the pull request's files matching pattern laid over it
@@ -161,14 +161,14 @@ trap cleanup EXIT
 
 export DIFFCTX_YAML_IGNORE_BASELINE=1
 # The tree's own cargo target stays the head's; the base keeps one of its own.
-head_cargo() { (cd "$crate" && cargo test --release --locked "$@"); }
+head_cargo() { (cd "$crate" && cargo test --locked "$@"); }
 head_with_lists() { (unset DIFFCTX_YAML_IGNORE_BASELINE && head_cargo "$@"); }
 base_cargo() {
   local dir="${work}/$1"
   shift
-  (cd "${dir}/${crate}" && CARGO_TARGET_DIR="$base_target" cargo test --release --locked "$@")
+  (cd "${dir}/${crate}" && CARGO_TARGET_DIR="$base_target" cargo test --locked "$@")
 }
-head_against_base_binary() { (cd "$crate" && DIFFCTX_BIN="$base_bin" cargo test --release --locked "$@"); }
+head_against_base_binary() { (cd "$crate" && DIFFCTX_BIN="$base_bin" cargo test --locked "$@"); }
 
 selection_cases_changed=$(grep -E "$selection_cases" <<<"$class_cases" || true)
 process_cases_changed=$(grep -Ev "$selection_cases" <<<"$class_cases" || true)
@@ -201,7 +201,7 @@ if [[ -n "$selection_cases_changed" ]] && ! base_cargo base --no-run --test yaml
   exit 2
 fi
 if [[ -n "$process_cases_changed" ]]; then
-  if ! (cd "${work}/base/${crate}" && CARGO_TARGET_DIR="$base_target" cargo build --release --locked --bin diffctx); then
+  if ! (cd "${work}/base/${crate}" && CARGO_TARGET_DIR="$base_target" cargo build --locked --bin diffctx); then
     echo "::error::the base does not build its binary"
     exit 2
   fi

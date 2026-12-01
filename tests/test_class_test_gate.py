@@ -43,7 +43,7 @@ if args[0] == "build":
     if "nobuild" in engine:
         sys.exit(1)
     if "nobinary" not in engine:
-        binary = pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "release" / "diffctx"
+        binary = pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / "diffctx"
         binary.parent.mkdir(parents=True, exist_ok=True)
         binary.write_text(engine)
         binary.chmod(0o755)
