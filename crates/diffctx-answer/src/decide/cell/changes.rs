@@ -1129,8 +1129,9 @@ impl Cell {
         Ok(Some((
             def.kind,
             def.span.lines,
-            held && def.visibility == Visibility::Public
-                && self.head.exports(file.as_str(), &self.ctx.workspace),
+            held && self
+                .head
+                .exports(file.as_str(), def.visibility, &self.ctx.workspace),
         )))
     }
 }
