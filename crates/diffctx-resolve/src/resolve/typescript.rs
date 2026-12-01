@@ -41,6 +41,8 @@ use diffctx_snapshot::snapshot::{
     WorkspaceModel,
 };
 
+mod overrides;
+
 /// A call through an untyped receiver is a candidate for at most this many
 /// members; past it the list says nothing a reader could use.
 const MAX_CANDIDATES: usize = 24;
@@ -3604,46 +3606,6 @@ impl<'a> Engine<'a> {
                     });
                 }
             }
-        }
-    }
-
-    // ---- overrides
-
-    /// A method that replaces one of a class the repository holds and its class
-    /// extends.
-    fn overrides(&self, out: &mut Vec<Binding>) {
-        for (id, rec) in self.ix.defs.iter().enumerate() {
-            if !matches!(rec.def.kind, DefKind::Method | DefKind::Property) || rec.path.len() < 2 {
-                continue;
-            }
-            if self.ix.owner(rec.file, &rec.path) != Some(id) {
-                continue;
-            }
-            let Some(class) = self.ix.owner(rec.file, &rec.path[..rec.path.len() - 1]) else {
-                continue;
-            };
-            if self.ix.defs[class].def.kind != DefKind::Class {
-                continue;
-            }
-            let (found, _) = self.class_members(class, &rec.def.local.name, true);
-            let Some(base) = self.ix.primary(&found, false) else {
-                continue;
-            };
-            if !self.reachable(rec.file, base) {
-                continue;
-            }
-            out.push(Binding {
-                file: self.path_of(rec.file).clone(),
-                site: rec.def.name_span.clone(),
-                from: Scope::Def(rec.def.local.clone()),
-                relation: Relation::Overrides,
-                name: rec.def.local.name.clone(),
-                resolution: Resolution::Resolved {
-                    target: self.ix.defs[base].key.clone(),
-                    evidence: Evidence::new(EvidenceKind::Overridden),
-                },
-                entry_guard: false,
-            });
         }
     }
 }
