@@ -31,6 +31,7 @@
 
 mod intent;
 mod ownership;
+mod prefilter;
 mod scope;
 
 use std::io::Write as _;
@@ -3099,59 +3100,6 @@ fn known_answers(mut output: diffctx_answer::impact::output::ImpactOutput) -> Kn
     }
 }
 
-/// The names among `names` that a file the search looked in defines or
-/// references, when every place it looked is a file whose language the facts
-/// layer reads. A name its matched lines spell only in a comment or a string
-/// has no definition and no caller there: the answer ends `out-of-scope`, and
-/// building it to find out cost seconds a search (#667). `None` when a place
-/// is a directory, the whole repository, a file of a language the facts do not
-/// read or one that did not parse whole: the lookup decides.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a pre-filter: None sends every name to the full lookup, which reads through the snapshot"
-)]
-fn named_in_scope(
-    root: &Path,
-    scope: &Scope,
-    names: &[String],
-) -> Option<rustc_hash::FxHashSet<String>> {
-    use diffctx_facts::facts::Fact;
-    const MAX_READ: u64 = 1024 * 1024;
-    // Past a few files the reading costs what the lookup would.
-    const MAX_PLACES: usize = 20;
-    if scope.0.is_empty() || scope.0.len() > MAX_PLACES {
-        return None;
-    }
-    let registry = diffctx_facts::facts::lang::builtin();
-    let mut spelled: rustc_hash::FxHashSet<String> = rustc_hash::FxHashSet::default();
-    for place in &scope.0 {
-        let path = root.join(place);
-        if place.is_empty() || !path.is_file() || std::fs::metadata(&path).ok()?.len() > MAX_READ {
-            return None;
-        }
-        let language =
-            diffctx_facts::facts::Language::from_path(&snap::RepoPath::new(place).ok()?)?;
-        let bytes = std::fs::read(&path).ok()?;
-        let blob = registry
-            .get(language)?
-            .extract(&bytes, &diffctx_snapshot::snapshot::RunBudget::default());
-        if !blob.losses.is_empty() {
-            return None;
-        }
-        for fact in &blob.facts {
-            let name = match fact {
-                Fact::Definition(def) => def.local.name.as_str(),
-                Fact::Reference(reference) => reference.name.as_str(),
-                _ => continue,
-            };
-            if names.iter().any(|n| n == name) {
-                spelled.insert(name.to_string());
-            }
-        }
-    }
-    Some(spelled)
-}
-
 /// A search answers every name it is a search for (#634): a name the
 /// pending change edits from the impact, which already has its callers
 /// (#337), any other as `--symbol` would. Silence when none has an answer.
@@ -3228,8 +3176,18 @@ fn search_answer(
         );
     }
     let mut silence = "seen";
+    // A pattern that is one identifier, with or without word anchors
+    // (`\b`): no alternation, no regex metacharacter.
+    let bare = search
+        .pattern
+        .trim()
+        .trim_start_matches("\\b")
+        .trim_end_matches("\\b");
+    let lookup = !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_');
     // A name no searched file defines or calls is no lookup worth a build.
-    let spelled = named_in_scope(&root, &scope, &others);
+    let spelled = prefilter::named_in_scope(&root, &scope, &others, |name| {
+        lookup && diffctx_answer::impact::unanalysed::distinctive(name)
+    });
     let others: Vec<String> = match &spelled {
         Some(spelled) => others.into_iter().filter(|n| spelled.contains(n)).collect(),
         None => others,
@@ -3248,14 +3206,6 @@ fn search_answer(
         // build an answer from (gh#667).
         silence = "out-of-scope";
     } else if !others.is_empty() {
-        // A pattern that is one identifier, with or without word anchors
-        // (`\b`): no alternation, no regex metacharacter.
-        let bare = search
-            .pattern
-            .trim()
-            .trim_start_matches("\\b")
-            .trim_end_matches("\\b");
-        let lookup = !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_');
         match symbol_answer(&root, &others, &scope, lookup, started, trace) {
             Ok(text) => answers.push(text),
             Err(why) => silence = why,
