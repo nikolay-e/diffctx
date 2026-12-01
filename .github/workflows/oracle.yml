@@ -7,14 +7,10 @@ name: oracle
 # threshold, a safety row nobody decided, or a repository or language lane below the coverage floor of gates.toml.
 #
 # On pull_request it runs for the label `oracle` (fast subset: one repository per language, ten commits) or
-# `oracle:full` (the whole corpus). A push to relay/arch runs the full set too: GitHub shares a cache only down from a
-# branch to the pull requests into it, and a pull request's own entries are visible to that request alone, so that
-# run is what fills the per-repository index caches every other request then restores.
-# workflow_dispatch and schedule are declared for later: GitHub fires both only for a workflow file on the default
-# branch.
+# `oracle:full` (the whole corpus). workflow_dispatch and schedule are declared for later: GitHub fires both only for
+# a workflow file on the default branch.
 #
-# A push to a pull request cancels that request's run. A push to relay/arch never cancels the run in progress: the
-# pending one is replaced by the newest, so a landing every few minutes cannot keep a three-hour measure from finishing.
+# A push to a pull request cancels that request's run.
 #
 # Every repository's job measures both budgets (default and uncapped) and the report job gates each. The index of a
 # repository lives in one cache entry per change: a job restores the latest entry of its repository whatever recipe
@@ -46,8 +42,6 @@ name: oracle
 'on':
   pull_request:
     types: [labeled, synchronize, reopened]
-  push:
-    branches: [relay/arch]
   workflow_dispatch:
     inputs:
       scope:
