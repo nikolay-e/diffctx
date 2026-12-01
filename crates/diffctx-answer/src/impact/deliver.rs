@@ -205,6 +205,9 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
     if pop_named(output, false) {
         return true;
     }
+    if fold_named_counts(output) {
+        return true;
+    }
     if shed_weakest_caller(output) {
         return true;
     }
@@ -245,6 +248,32 @@ fn pop_named(output: &mut ImpactOutput, keyed: bool) -> bool {
     } else {
         output.named_by_path_omitted += 1;
     }
+    true
+}
+
+/// The count line of a named-by section the cap emptied costs a caller its row
+/// (fj#342): while a definition still lists callers it is paid for only from
+/// budget none of them needs, so it goes before the first caller does and its
+/// count joins the weaker-caller line as word matches shed. With no caller to
+/// give way, the section keeps its count: an answer never says nothing.
+fn fold_named_counts(output: &mut ImpactOutput) -> bool {
+    let count = output.named_by_path_omitted + output.named_by_key_omitted;
+    if count == 0 || !output.named_by.is_empty() {
+        return false;
+    }
+    let Some(sym) = output
+        .changed
+        .iter_mut()
+        .find(|c| !is_omitted(c) && !c.callers.is_empty())
+    else {
+        return false;
+    };
+    sym.shed.name += count;
+    sym.callers_omitted += count;
+    output.truncated += count;
+    output.truncated_textual += count;
+    output.named_by_path_omitted = 0;
+    output.named_by_key_omitted = 0;
     true
 }
 
