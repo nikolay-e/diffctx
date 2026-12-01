@@ -1,0 +1,27 @@
+name: shell_removed_exported_variable_is_removed_api
+mode: impact
+source: fj#311
+issue_state: open
+tags:
+- shell
+- contracts
+- removal
+- variable
+repo:
+  initial_files:
+    bin/launch.sh: |
+      #!/bin/bash
+      export APP_HOME=/opt/app
+      LOCAL_NOTE=hello
+      exec app --note "$LOCAL_NOTE"
+  changed_files:
+    bin/launch.sh: |
+      #!/bin/bash
+      LOCAL_NOTE=hello
+      exec app --note "$LOCAL_NOTE"
+  commit_message: Drop a variable the script exports to its children
+expect:
+  contracts:
+  - bin/launch.sh
+  removed:
+  - APP_HOME
