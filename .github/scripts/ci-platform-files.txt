@@ -61,6 +61,7 @@ tests/test_ignore.py
 tests/test_latency_accounting.py
 tests/test_mcp_path_jail_fuzz.py
 tests/test_mcp.py
+tests/test_output_special_targets.py
 tests/test_pack_consumers.py
 tests/test_plugin_hook.py
 tests/test_publishing_manifests.py
