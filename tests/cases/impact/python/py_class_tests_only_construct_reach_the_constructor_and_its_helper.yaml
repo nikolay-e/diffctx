@@ -1,0 +1,44 @@
+name: py_class_tests_only_construct_reach_the_constructor_and_its_helper
+mode: impact
+source: synthetic
+tags: [python, tests-reach, constructor]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      from .core import *
+    pkg/core.py: |
+      __all__ = ['Box']
+
+
+      class Box:
+          def __init__(self, n):
+              self.n = n
+              self._items = self._fill()
+
+          def _fill(self):
+              return [self.n]
+    tests/test_core.py: |
+      import pkg as mi
+
+
+      def test_box():
+          assert mi.Box(1)._items == [1]
+  changed_files:
+    pkg/core.py: |
+      __all__ = ['Box']
+
+
+      class Box:
+          def __init__(self, n):
+              self.n = n
+              self._items = self._fill()
+
+          def _fill(self):
+              return [self.n, 0]
+  commit_message: "fill adds a zero"
+expect:
+  exact: false
+  changed: [pkg/core.py::_fill]
+  not_untested: [_fill]
+  tested_by:
+    pkg/core.py::__init__: [tests/test_core.py::test_box]
