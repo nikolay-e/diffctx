@@ -42,7 +42,7 @@ repo:
           build()
   commit_message: Render the site
 expect:
-  tested_by:
-    tools/render.py: app/test_render.py
+  entry_tested:
+  - build
   not_untested:
   - build

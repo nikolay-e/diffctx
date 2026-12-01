@@ -83,7 +83,11 @@ pub(super) fn of(
     let entry: Option<String> = if tests.is_test(core) && also_changed.is_empty() {
         Some("test (run by the test runner)".to_string())
     } else if matches!(entered, Some(Entered::Script)) {
-        Some("run as a script (if __name__ == \"__main__\")".to_string())
+        let by = "run as a script (if __name__ == \"__main__\")";
+        Some(match test_link(core) {
+            Some(link) => format!("{by}; {link}"),
+            None => by.to_string(),
+        })
     } else if let Some(by) = registration(core).or_else(|| match &entered {
         Some(Entered::Registered(call)) => Some(call.clone()),
         _ => None,
