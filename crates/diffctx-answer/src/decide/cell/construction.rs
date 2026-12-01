@@ -324,7 +324,10 @@ impl Cell {
     /// base list of a class that lists the changed class by name is a subclass no
     /// binding resolved: it builds through the class's constructor, so it hedges
     /// the constructions, which no use of the type does. A file that cannot be
-    /// read cannot say it is not one.
+    /// read cannot say it is not one. Any other candidate type use stands in
+    /// the reads, as a changed type's other uses do: no seal covers a type-use
+    /// relation, and a hedge outside every seal leaves a spelling the resolver
+    /// could not place out of a count that then stands as complete.
     pub(super) fn relation_of_hedge(
         &self,
         changed: &Changed,
@@ -349,6 +352,8 @@ impl Cell {
             });
         if subclass {
             Relation::Instantiates
+        } else if relation == Relation::TypeUses {
+            Relation::Reads
         } else {
             relation
         }
