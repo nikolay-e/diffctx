@@ -79,6 +79,13 @@ pub(super) fn cell_caller<'a>(frags: &[&'a Fragment], line: u32) -> Option<&'a F
         .min_by_key(|f| (f.symbol_name.is_none(), f.line_count()))
 }
 
+fn in_typescript(file: &str) -> bool {
+    matches!(
+        diffctx_base::languages::get_language_for_file(file),
+        Some("typescript" | "javascript")
+    )
+}
+
 /// A use whose owner is a definition nested in the fragment that holds its line, by
 /// the resolver's own scope. In TypeScript a function-valued constant or member that
 /// leaves its enclosing definition (`got.extend = …` in a factory that returns `got`)
@@ -89,16 +96,14 @@ pub(super) fn owned_by_a_nested_definition(frag: &Fragment, u: &decide::verdict:
     let diffctx_facts::facts::Scope::Def(local) = &u.scope else {
         return false;
     };
-    matches!(
-        diffctx_base::languages::get_language_for_file(&u.file),
-        Some("typescript" | "javascript")
-    ) && frag
-        .symbol_name
-        .as_deref()
-        .map(base_symbol)
-        .is_some_and(|own| {
-            local.name.as_str() != own && local.container.iter().any(|c| c.as_str() == own)
-        })
+    in_typescript(&u.file)
+        && frag
+            .symbol_name
+            .as_deref()
+            .map(base_symbol)
+            .is_some_and(|own| {
+                local.name.as_str() != own && local.container.iter().any(|c| c.as_str() == own)
+            })
 }
 
 /// The fragment that holds the definition the resolver scopes a use to, when the smallest
@@ -114,12 +119,7 @@ pub(super) fn scoped_by_the_resolver<'a>(
         return frag;
     };
     let own = frag.symbol_name.as_deref().map(base_symbol);
-    if own == Some(local.name.as_str())
-        || !matches!(
-            diffctx_base::languages::get_language_for_file(&u.file),
-            Some("typescript" | "javascript")
-        )
-    {
+    if own == Some(local.name.as_str()) || !in_typescript(&u.file) {
         return frag;
     }
     frags
