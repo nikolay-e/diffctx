@@ -1,0 +1,58 @@
+name: config_a_cap_that_cannot_list_the_path_consumers_never_calls_the_answer_empty
+mode: impact
+source: fj#342
+issue_state: open
+tags: [config, budget, shedding, absence-claim, named-by-path]
+query:
+  args: ["--budget", "40"]
+repo:
+  initial_files:
+    docs/security/secrets.md: |
+      # Secrets
+
+      rotate monthly
+    scripts/checks/check-docs.py: |
+      import pathlib
+
+      DOC = pathlib.Path("docs/security/secrets.md")
+
+
+      def check():
+          return DOC.read_text()
+    infra/part1.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part2.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part3.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part4.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part5.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part6.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part7.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part8.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part9.yaml: |
+      resources:
+        - docs/security/secrets.md
+  changed_files:
+    docs/security/secrets.md: |
+      # Secrets
+
+      rotate weekly
+  commit_message: Change the secrets doc that ten files name by path
+expect:
+  never_empty: true
+  no_negative_claims: true
+  exact: false
