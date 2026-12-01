@@ -393,9 +393,11 @@ pub(crate) struct Account {
     pub(crate) entries: Vec<Entry>,
     pub(crate) unread: Vec<Unread>,
     pub(crate) implicit: Vec<Implicit>,
-    /// The definition's kind admits `calls`: only then a leak stands against it
-    /// (a property is read, never called).
+    /// The definition's kind admits `calls` (a property is read, never called).
     pub(crate) admits_calls: bool,
+    /// The relation a leak of the value stands against: the calls of a callable, the
+    /// instantiations of a Python class, which whoever receives it may build.
+    pub(crate) leaks_into: Option<Relation>,
     /// A tool outside the repository consumes the definition by reading it (a
     /// configuration object, not a Dockerfile stage, which is built by name):
     /// `Outside` then stands against its `reads`.
@@ -413,6 +415,7 @@ impl Account {
             unread: Vec::new(),
             implicit: Vec::new(),
             admits_calls: true,
+            leaks_into: Some(Relation::Calls),
             consumed_by_reading: false,
             alias_bound: None,
             too_common: None,
@@ -449,7 +452,7 @@ impl Account {
                 | Outcome::NotOurs { .. }
                 | Outcome::Alias(_) => {}
                 Outcome::Leak(place) => {
-                    if self.relation == Relation::Calls && self.admits_calls {
+                    if Some(self.relation) == self.leaks_into {
                         hedges.push(Hedge::Leak {
                             file: at.file.clone(),
                             line: at.line,

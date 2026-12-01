@@ -189,6 +189,11 @@ impl Shadow<'_> {
             ledger.finish(found.entries.len() - matched);
         }
         let admits_calls = admitted(definition.kind).contains(&Relation::Calls);
+        let leaks_into = if definition.kind == DefKind::Class && self.family == Family::Python {
+            Some(Relation::Instantiates)
+        } else {
+            admits_calls.then_some(Relation::Calls)
+        };
         let consumed_by_reading =
             definition.kind == DefKind::Object && self.family == Family::Config;
         let implicit = match facts_of(self.ctx, side, self.cache, &definition.file) {
@@ -246,6 +251,7 @@ impl Shadow<'_> {
             account.unread.clone_from(&unread);
             account.implicit.clone_from(&implicit);
             account.admits_calls = admits_calls;
+            account.leaks_into = leaks_into;
             account.consumed_by_reading = consumed_by_reading;
             account.alias_bound = alias_bound;
             let verdict = account.verdict();
@@ -381,7 +387,11 @@ impl Shadow<'_> {
                         entry.outcome = outcome;
                         entry.basis = basis;
                         if matches!(entry.outcome, Outcome::Candidate(_)) {
-                            entry.relation = Some(Relation::Calls);
+                            entry.relation = Some(if definition.kind == DefKind::Class {
+                                Relation::Instantiates
+                            } else {
+                                Relation::Calls
+                            });
                         }
                     }
                 }

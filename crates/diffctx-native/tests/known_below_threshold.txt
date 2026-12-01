@@ -165,10 +165,8 @@ impact/python/gh1030_textual_match_in_a_sibling_project_is_not_listed  # gh#1030
 impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference  # fj#339 open: `start_url: chat-shim.yaml` in an unrelated YAML is reported as naming the file by path
 
 # A false absence the external suites find (pycg): the answer says `calls` is complete where the caller is a place no row names.
-impact/python/py_class_in_a_tuple_called_through_a_parameter_stays_open  # a class in a tuple is handed on and called as `kind()`: the class's value uses leak nothing
-impact/python/py_class_in_a_variable_called_through_a_parameter_stays_open  # `kind = Cat; build(kind)`: the argument leak of a class stands against no relation
-impact/python/py_class_defined_in_a_function_and_returned_stays_open  # `return Counter` is a value use of the class that no hedge counts
 impact/python/py_closure_cell_rebound_after_the_inner_def_keeps_the_call_open  # `f()` in `inner` reads the alias `f` of `outer`, which the account takes for another local
 impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open  # `return a` reads the alias `a` of `func`, which the account takes for another local
 impact/python/py_package_attribute_alias_called_by_an_importer_stays_open  # `x()` through the alias `x = hit` is settled as a use of `hit` and listed under `x` only
 impact/python/py_metaclass_call_that_builds_through_super_keeps_init_open  # `Config()` runs the metaclass `__call__` before `__init__`: the sites of `Config()` are called the whole route
+impact/typescript/ts_class_registered_then_built_through_the_value_stays_open  # fj#355: `register(Foo)` then `new made()`: the class handed to a callee leaks nothing against its constructions
