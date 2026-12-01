@@ -1,0 +1,38 @@
+name: py_class_defined_in_a_function_and_returned_stays_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, local-class, passes-as-value, absence-claim]
+# The caller of `make_counter` builds `Counter` from the value it got back: the only
+# row is the function that holds the class, so the construction stays an open route.
+repo:
+  initial_files:
+    main.py: |
+      def make_counter():
+          class Counter:
+              def __init__(self):
+                  self.count = 0
+
+          return Counter
+
+
+      counter_class = make_counter()
+      counter = counter_class()
+  changed_files:
+    main.py: |
+      def make_counter():
+          class Counter:
+              def __init__(self):
+                  self.count = 1
+
+          return Counter
+
+
+      counter_class = make_counter()
+      counter = counter_class()
+  commit_message: "counter: start at one"
+expect:
+  exact: false
+  coverage:
+    main.py::Counter:
+      calls: partial
