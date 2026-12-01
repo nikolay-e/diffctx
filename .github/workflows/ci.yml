@@ -146,8 +146,13 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    # The dev profile, as the Rust test jobs run it: a debug binary writes the identity line the
+    # identity corpus checks, and a release build is the slowest one. No debug info and no
+    # incremental data keep the cached target small; debug assertions stay on.
     env:
       BASE_TARGET_DIR: ${{ github.workspace }}/../class-test-base-target
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -182,14 +187,14 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-rust-${{ runner.os }}-release-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-rust-${{ runner.os }}-release-
+          key: cargo-rust-${{ runner.os }}-debug-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-rust-${{ runner.os }}-debug-
 
       - name: Cache the base build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.BASE_TARGET_DIR }}
-          key: class-test-base-${{ github.event.pull_request.base.sha }}
+          key: class-test-base-dev-${{ github.event.pull_request.base.sha }}
 
       - name: Run the class test on the base and on the head
         env:
