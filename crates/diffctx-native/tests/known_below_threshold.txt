@@ -163,3 +163,8 @@ impact/typescript/ts_namespace_merged_into_a_class_in_another_file_reads_its_mem
 impact/typescript/fj330_files_of_another_project_are_not_listed_as_unread  # fj#330 open: a malformed tsconfig of one project turns another project's readable files into «could not be read» rows
 impact/python/gh1030_textual_match_in_a_sibling_project_is_not_listed  # gh#1030 open: a sibling project's test is listed as a textual namer of a helper that resolved locally
 impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference  # fj#339 open: `start_url: chat-shim.yaml` in an unrelated YAML is reported as naming the file by path
+# A test file over the size cap: the engine reads its uses but keeps one test per hop and gives a function of it no test link.
+impact/python/py_test_file_over_the_size_cap_is_a_test_that_calls_the_function  # the rows of the unread test file say `no static test link found` although each is a test function
+impact/python/py_five_tests_in_a_file_over_the_size_cap_reach_a_caller_all_counted  # the guard of `outer` names test_e alone: the last test of the unread file overwrites the others and `more` stays 0
+# A construction is no use of `__init__`: the class's users are not its constructor's.
+impact/python/py_class_tests_only_construct_reach_the_constructor_and_its_helper  # `Box.__init__` has guard `file_only` and `_fill` no test link although test_box constructs `Box`
