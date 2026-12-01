@@ -102,16 +102,6 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         output.changed_files.truncate(MAX_CHANGED_FILES_LISTED);
         return true;
     }
-    // What names a changed file by path is context: it goes before any
-    // caller, a possible one included, and its count stays: a section the cap
-    // emptied says how many it holds, never nothing (fj#342).
-    if let Some(row) = output.named_by.pop() {
-        match row.key {
-            Some(_) => output.named_by_key_omitted += 1,
-            None => output.named_by_path_omitted += 1,
-        }
-        return true;
-    }
     if output.deleted_modules.pop().is_some() {
         output.deleted_modules_omitted += 1;
         return true;
@@ -140,6 +130,11 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         shed_definition(output, i);
         return true;
     }
+    // What a changed key or value is spelled as in another file is a word match
+    // of its own kind: it goes with the others, counted in its section.
+    if pop_named(output, true) {
+        return true;
+    }
     // A word match is the weakest row there is: it goes before a guess.
     if let Some((i, r)) = last_dealt(&output.changed, |_, row| is_textual(row)) {
         let row = output.changed[i].callers.remove(r);
@@ -147,6 +142,9 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         output.changed[i].callers_omitted += 1;
         output.truncated += 1;
         output.truncated_textual += 1;
+        return true;
+    }
+    if shed_missed_in(output) {
         return true;
     }
     // A possible caller is a guess; a changed contract is a fact (#413).
@@ -202,6 +200,11 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         }
         return true;
     }
+    // A file that runs or names a changed file by its path is no guess and no
+    // word match: it outlasts both, and every resolved caller outlasts it.
+    if pop_named(output, false) {
+        return true;
+    }
     if shed_weakest_caller(output) {
         return true;
     }
@@ -225,6 +228,41 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
     // names go only when nothing else can, and the answer still fits.
     if output.untested_called_in_diff.pop().is_some() || output.untested_unlisted.pop().is_some() {
         return true;
+    }
+    false
+}
+
+/// The last row naming a changed file by a changed key or value (`keyed`) or by
+/// its path, counted in the section it leaves.
+fn pop_named(output: &mut ImpactOutput, keyed: bool) -> bool {
+    let Some(at) = output
+        .named_by
+        .iter()
+        .rposition(|row| row.key.is_some() == keyed)
+    else {
+        return false;
+    };
+    output.named_by.remove(at);
+    if keyed {
+        output.named_by_key_omitted += 1;
+    } else {
+        output.named_by_path_omitted += 1;
+    }
+    true
+}
+
+/// The last textual row of a file the run did not trace that spells a listed
+/// definition's name, counted as a word match shed.
+fn shed_missed_in(output: &mut ImpactOutput) -> bool {
+    for sym in output.changed.iter_mut().rev() {
+        if let Some(at) = sym.missed_in.iter().rposition(|f| !f.lines.is_empty()) {
+            sym.missed_in.remove(at);
+            sym.shed.name += 1;
+            sym.callers_omitted += 1;
+            output.truncated += 1;
+            output.truncated_textual += 1;
+            return true;
+        }
     }
     false
 }
