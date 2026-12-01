@@ -12,7 +12,7 @@ use crate::resolve::{
     KotlinResolver, PhpResolver, PythonResolver, RustResolver, ShellResolver, SqlResolver,
     SwiftResolver, TerraformResolver, TypeScriptResolver,
 };
-use diffctx_facts::facts::{DefKey, FactsCache, Language};
+use diffctx_facts::facts::{DefKey, FactsCache, Language, Visibility};
 use diffctx_snapshot::snapshot::{
     self, Admission, AdmissionPolicy, AnalysisContext, Loss, RangeSpec, RepoPath, RunBudget, Side,
     SideTag, WorkspaceModel,
@@ -343,20 +343,27 @@ impl Resolver {
     /// exports only through modules declared `pub` from a library root, Go through
     /// packages other than `main` and those under `internal/`; a file
     /// outside every crate (no manifest names it) and one the head no longer
-    /// holds are taken to have exported.
-    pub fn exports(&self, file: &str, workspace: &WorkspaceModel) -> bool {
-        match self {
-            Self::Rust(r) => {
-                r.is_public_module(file)
-                    || workspace.rust_module(file).is_none()
-                    || !r.definitions().iter().any(|d| d.file.as_str() == file)
+    /// holds are taken to have exported. A shell name is exported when it is
+    /// `Public` (`export`) or, unexported (`Package`), when a script sources its file.
+    pub fn exports(&self, file: &str, visibility: Visibility, workspace: &WorkspaceModel) -> bool {
+        let reaches = match (self, visibility) {
+            (_, Visibility::Public) => true,
+            (Self::Shell(r), Visibility::Package) => r.is_sourced(file),
+            _ => false,
+        };
+        reaches
+            && match self {
+                Self::Rust(r) => {
+                    r.is_public_module(file)
+                        || workspace.rust_module(file).is_none()
+                        || !r.definitions().iter().any(|d| d.file.as_str() == file)
+                }
+                Self::Go(r) => {
+                    r.is_public_package(file)
+                        || !r.definitions().iter().any(|d| d.file.as_str() == file)
+                }
+                _ => true,
             }
-            Self::Go(r) => {
-                r.is_public_package(file)
-                    || !r.definitions().iter().any(|d| d.file.as_str() == file)
-            }
-            _ => true,
-        }
     }
 
     /// The files the resolver read.

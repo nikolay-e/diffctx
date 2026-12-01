@@ -174,7 +174,7 @@ vocabulary::family::Resolver::Terraform variant Terraform(TerraformResolver)
 vocabulary::family::Resolver::TypeScript variant TypeScript(TypeScriptResolver)
 vocabulary::family::Resolver::bindings fn (&self) -> &[Binding]
 vocabulary::family::Resolver::definitions fn (&self) -> &[Definition]
-vocabulary::family::Resolver::exports fn (&self, file: &str, workspace: &WorkspaceModel) -> bool
+vocabulary::family::Resolver::exports fn (&self, file: &str, visibility: Visibility, workspace: &WorkspaceModel) -> bool
 vocabulary::family::Resolver::external_sources fn (&self) -> usize
 vocabulary::family::Resolver::losses fn (&self) -> &[Loss]
 vocabulary::family::Resolver::modules_named fn (&self, dotted: &str) -> Vec<RepoPath>
