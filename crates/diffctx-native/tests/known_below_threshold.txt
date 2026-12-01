@@ -163,3 +163,4 @@ impact/typescript/ts_namespace_merged_into_a_class_in_another_file_reads_its_mem
 impact/typescript/fj330_files_of_another_project_are_not_listed_as_unread  # fj#330 open: a malformed tsconfig of one project turns another project's readable files into «could not be read» rows
 impact/python/gh1030_textual_match_in_a_sibling_project_is_not_listed  # gh#1030 open: a sibling project's test is listed as a textual namer of a helper that resolved locally
 impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference  # fj#339 open: `start_url: chat-shim.yaml` in an unrelated YAML is reported as naming the file by path
+impact/typescript/ts_decorator_argument_edit_is_a_change_of_the_decorated_method  # fj#359: the decorator list holds names only, so an argument edit changes no definition
