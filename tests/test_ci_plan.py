@@ -16,6 +16,8 @@ PLATFORM_GREP = (
     r"sys\.platform|os\.name|platform\.system|cfg\((not\()?(windows|unix)|cfg\(target_os"
     r"|cfg_attr\((windows|unix|target_os)|target_family|cfg!\((windows|unix|target_os)"
 )
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the planner, plan.yml and the gate run only on Linux runners")
+
 AREAS = ("rust", "python", "docker", "packaging", "site", "action", "platform")
 # The checks branch protection requires of main (gh api .../branches/main/protection/required_status_checks).
 REQUIRED_OF_MAIN = {
