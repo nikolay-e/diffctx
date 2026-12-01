@@ -592,6 +592,21 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             failures.push(format!("`{path}` is listed as naming a changed file"));
         }
     }
+    for path in &expect.key_spelled_in {
+        if !answer.key_spelled_in.contains(path) {
+            failures.push(format!(
+                "`{path}` spells a changed key and the key search does not list it"
+            ));
+        }
+    }
+    if !expect.key_spelled_in.is_empty()
+        && answer
+            .markdown
+            .as_deref()
+            .is_some_and(|md| md.contains("no line outside the diff spells"))
+    {
+        failures.push("the text says no line outside the diff spells the key".to_string());
+    }
     for path in &expect.contracts {
         if !answer.contracts.iter().any(|c| c.path == *path) {
             failures.push(format!("`{path}` is not listed as a changed contract"));

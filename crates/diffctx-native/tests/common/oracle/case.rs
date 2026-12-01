@@ -188,6 +188,10 @@ pub(crate) struct Expect {
     pub contracts: Vec<String>,
     #[serde(default)]
     pub not_contracts: Vec<String>,
+    /// Documents and comments that spell a changed key: the key search lists them
+    /// apart from its readers, and the text never says no line spells the key.
+    #[serde(default)]
+    pub key_spelled_in: Vec<String>,
     /// Present and empty: the change removes no definition.
     #[serde(default)]
     pub removed: Option<Vec<String>>,

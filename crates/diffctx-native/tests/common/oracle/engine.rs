@@ -44,6 +44,8 @@ pub(crate) struct Answer {
     pub gapped: Vec<Node>,
     pub stale: Vec<String>,
     pub named_by: Vec<String>,
+    /// The documents and comments the key search lists as spelling a changed key.
+    pub key_spelled_in: Vec<String>,
     /// (path, class) of every row of `stale_references` and `named_by`.
     pub mention_classes: Vec<(String, String)>,
     pub contracts: Vec<Node>,
@@ -729,6 +731,13 @@ pub(crate) fn extract(doc: &Value) -> Result<Answer, String> {
                 ));
             }
         }
+    }
+    for search in items(&doc["named"], "key_searches") {
+        answer.key_spelled_in.extend(
+            items(search, "kept_apart")
+                .iter()
+                .map(|row| text(row, "path").unwrap_or("").to_string()),
+        );
     }
     // A name no file defines, spelled in files: the rows are candidates for
     // the queried name itself, which has no path.
