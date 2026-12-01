@@ -57,10 +57,13 @@ jobs:
       test_exclude: ${{ steps.plan.outputs.test_exclude }}
       test_include: ${{ steps.plan.outputs.test_include }}
     steps:
+      # The commit the workflow runs from: for a pull request the merge commit, which carries the
+      # base's scripts and the pull request's edits to them, so a branch cut before a script
+      # existed still plans. The range is still the base and head SHAs, both parents of that merge.
       # The history without file contents: `base...head` needs the merge base, not the blobs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           filter: blob:none
 
