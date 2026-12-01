@@ -3,6 +3,8 @@
 
 use std::cell::{OnceCell, RefCell};
 
+use std::ops::Range;
+
 use std::collections::BTreeSet;
 
 use std::rc::Rc;
@@ -21,7 +23,7 @@ use diffctx_facts::facts::{
 
 use diffctx_occurrence::tokens::occurrence::debug::Written;
 
-use diffctx_occurrence::tokens::occurrence::{Index, Standing};
+use diffctx_occurrence::tokens::occurrence::{Index, Sealed, Standing, account_module};
 
 use diffctx_occurrence::tokens::{Names, TokenIndex};
 
@@ -31,7 +33,7 @@ use diffctx_resolve::vocabulary::family::{Family, Group, Resolver, context_in};
 
 use diffctx_snapshot::resource::LimitReason;
 
-use diffctx_snapshot::snapshot::{AnalysisContext, ChangeKind, Loss, RepoPath, SideTag};
+use diffctx_snapshot::snapshot::{AnalysisContext, Bytes, ChangeKind, Loss, RepoPath, SideTag};
 
 use super::changed::{Changed, How, Hunks};
 use super::gap::{Gap, Reason};
@@ -212,6 +214,8 @@ pub(crate) struct ModuleOf {
     pub file: String,
     pub lines: usize,
     pub importers: Vec<Importer>,
+    /// What the spellings of the module's name in the Python files made of each relation of use.
+    pub account: [Sealed; 6],
 }
 
 pub(crate) struct Importer {
@@ -235,6 +239,30 @@ pub(crate) fn modules_named(
     let cache = FactsCache::user();
     let resolver = Resolver::open(Family::Python, &ctx, SideTag::Head, &cache)?;
     let modules = resolver.modules_named(name);
+    let files: Vec<(RepoPath, Option<(FileFacts, Bytes)>)> = (resolver.read_paths().iter())
+        .map(|path| {
+            let read = match (
+                facts_of(&ctx, SideTag::Head, &cache, path),
+                ctx.head.read(path),
+            ) {
+                (Ok(Some(facts)), Ok(Some(text))) => Some((facts, text)),
+                _ => None,
+            };
+            (path.clone(), read)
+        })
+        .collect();
+    let spelled = name.rsplit('.').next().unwrap_or(name);
+    let imports: Vec<(RepoPath, Range<u32>, RepoPath)> = (resolver.bindings().iter())
+        .filter(|b| {
+            b.relation == Relation::Imports && b.name.as_str().rsplit('.').next() == Some(spelled)
+        })
+        .filter_map(|b| match &b.resolution {
+            Resolution::Module { file, .. } => {
+                Some((b.file.clone(), b.site.bytes.clone(), file.clone()))
+            }
+            _ => None,
+        })
+        .collect();
     modules
         .iter()
         .map(|module| {
@@ -261,6 +289,7 @@ pub(crate) fn modules_named(
                         },
                     })
                     .collect(),
+                account: account_module(module, spelled, &files, &imports),
             })
         })
         .collect()

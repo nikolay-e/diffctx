@@ -257,7 +257,7 @@ pub fn symbol_module_output(
                 None,
                 format!("1-{}", module.lines),
                 "module",
-                decide::coverage::Coverages::unowned(Vec::new()),
+                decide::coverage::Coverages::local(&module.account, &[]),
             )
         })
         .collect();
