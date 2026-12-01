@@ -37,6 +37,22 @@ concurrency:
 
 jobs:
   # ============================================================================
+  # What this run needs (.github/scripts/ci-plan.py, read through plan.yml). A full
+  # run (a push to main, a pull request into main or carrying `CI: full` in its
+  # body, a tag, the nightly, a dispatch, cd.yml) runs every job on every platform.
+  # A working run (a pull request into any other branch, a push to a probe) runs the
+  # areas the change touches on Linux and one interpreter, and the macOS and Windows
+  # jobs only when a file that branches on the platform changed. Pre-commit, the
+  # release-tag check and the class test never wait for it.
+  # ============================================================================
+  plan:
+    uses: ./.github/workflows/plan.yml
+    with:
+      full: ${{ inputs.full || false }}
+    permissions:
+      contents: read
+
+  # ============================================================================
   # Pre-commit checks (fast feedback)
   # ============================================================================
   pre-commit:
@@ -182,6 +198,8 @@ jobs:
   # ============================================================================
   cargo-audit:
     name: Rust dependency advisories
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -208,6 +226,8 @@ jobs:
   # ============================================================================
   cargo-deny:
     name: Rust licenses, sources and layer bans
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -249,6 +269,8 @@ jobs:
   # ============================================================================
   cargo-feature-sets:
     name: Rust builds without default features
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -284,12 +306,13 @@ jobs:
   # shipped. The manifest excludes tests/** yet declares a yaml_cases test
   # target; a stray include!() of an excluded file, or a readme path that does
   # not survive packaging, fails only at publish time without this. The delivery
-  # jobs (this one, docker-build, docs-pwa) run on a PR into main, on pushes,
-  # nightly and on dispatch, never on a stream check (a PR into any other branch).
+  # jobs (this one, docker-build, docs-pwa) run on a full run, and on a working run
+  # only when the change touches what they read.
   # ============================================================================
   cargo-publish-dry-run:
     name: Crate packages for crates.io
-    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    needs: plan
+    if: needs.plan.outputs.packaging == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -332,8 +355,9 @@ jobs:
     runs-on: ubuntu-latest
     # The base images come from dhi.io, which needs a login, and a fork's or Dependabot's PR gets no
     # secrets: its image is built by the push to main after the merge, as the release's is.
+    needs: plan
     if: >-
-      !(github.event_name == 'pull_request' && github.base_ref != 'main') &&
+      needs.plan.outputs.docker == 'true' &&
       (github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'))
@@ -389,6 +413,8 @@ jobs:
   # ============================================================================
   lint-type-check:
     name: Lint & Type Check
+    needs: plan
+    if: needs.plan.outputs.python == 'true' || needs.plan.outputs.docs_only == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -436,6 +462,8 @@ jobs:
   # examples build.
   rust-diffctx-test:
     name: Rust diffctx tests${{ matrix.label }}
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -504,9 +532,9 @@ jobs:
   # process spawning differ. A run of the binary costs it two to five times
   # what it costs Linux, so the corpus runs in its own parts: the YAML corpus,
   # and the class corpus (`corpus:1/2`, the heavier suite) split by case.
-  # A stream check (a PR into any branch but main) runs
-  # Linux only: the account runs 20 jobs at once (5 macOS), and six streams of
-  # ~27 jobs queued for hours.
+  # A working run (a PR into any branch but main) runs it only when a file that
+  # branches on the platform changed: the account runs 20 jobs at once (5 macOS),
+  # and six streams of ~27 jobs queued for hours.
   rust-diffctx-test-cross:
     name: Rust diffctx tests (${{ matrix.os }}, ${{ matrix.label }})
     strategy:
@@ -522,7 +550,8 @@ jobs:
           - {os: windows-latest, part: "corpus:1/2", class_shard: "2/4", label: "class corpus 2/4", cache: release}
           - {os: windows-latest, part: "corpus:1/2", class_shard: "3/4", label: "class corpus 3/4", cache: release}
           - {os: windows-latest, part: "corpus:1/2", class_shard: "4/4", label: "class corpus 4/4", cache: release}
-    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    needs: plan
+    if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     # The hang guard of #510, no longer the margin of a whole run.
     timeout-minutes: 90
@@ -566,8 +595,9 @@ jobs:
 
   # macOS has five runner slots for the whole account, and GitHub Pro does not
   # raise them. A push (main, a probe) runs the suites whose subject is the
-  # operating system and builds the Intel-Mac binary; a PR into main, the nightly
-  # and a dispatch with full add the two corpora. The suites that test only logic (impact, metamorphic, the
+  # operating system and builds the Intel-Mac binary, as does a working run that
+  # changed a platform file; a PR into main, the nightly and a dispatch with full
+  # add the two corpora. The suites that test only logic (impact, metamorphic, the
   # resolvers) run on Linux and Windows. Four macOS Python versions run on the
   # same occasions as the corpora.
   rust-diffctx-test-macos:
@@ -577,13 +607,15 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON((github.event_name == 'push'
-            || github.event_name == 'workflow_dispatch' && !inputs.full)
+            || github.event_name == 'workflow_dispatch' && !inputs.full
+            || needs.plan.outputs.full != 'true')
             && '[{"part":"platform","label":"platform","cache":"platform-intel","save":true}]'
             || '[{"part":"platform","label":"platform","cache":"platform-intel","save":true},
                  {"part":"corpus:2/2","label":"YAML corpus","cache":"release","save":true},
                  {"part":"corpus:1/2","class_shard":"1/2","label":"class corpus 1/2","cache":"release"},
                  {"part":"corpus:1/2","class_shard":"2/2","label":"class corpus 2/2","cache":"release"}]') }}
-    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    needs: plan
+    if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
@@ -639,7 +671,13 @@ jobs:
   # Cross-platform Python Testing (diffctx core)
   # ============================================================================
   test:
-    needs: [lint-type-check]
+    needs: [plan, lint-type-check]
+    # A change to Rust reaches Python through the extension and the door contract, so
+    # either area runs it. Lint skipped is not lint failed.
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && needs.lint-type-check.result != 'failure'
+      && (needs.plan.outputs.python == 'true' || needs.plan.outputs.rust == 'true')
     # The repository is public, so hosted macOS/Windows minutes cost nothing;
     # release-time smoke in cd.yml alone let platform bugs land on main first.
     strategy:
@@ -647,27 +685,15 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ['3.11', '3.12', '3.13', '3.14']
-        # A stream check (a PR into any branch but main)
-        # runs one Linux interpreter; exclude never drops an include-only
-        # cell, so the ARM legs are an expression too. macOS has five slots:
-        # a push or a dispatch without full runs one interpreter there; a PR into
-        # main and the nightly run the four.
-        exclude: >-
-          ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main')
-            && '[{"os":"macos-latest"},{"os":"windows-latest"},
-                 {"python-version":"3.11"},{"python-version":"3.12"},{"python-version":"3.14"}]'
-            || (github.event_name == 'push'
-                || github.event_name == 'workflow_dispatch' && !inputs.full)
-            && '[{"os":"macos-latest","python-version":"3.11"},
-                 {"os":"macos-latest","python-version":"3.12"},
-                 {"os":"macos-latest","python-version":"3.14"}]'
-            || '[]') }}
-        # The ARM legs of the release matrix. Windows on ARM has native
-        # CPython only from 3.11, so one current interpreter each.
-        include: >-
-          ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main') && '[]'
-            || '[{"os":"ubuntu-22.04-arm","python-version":"3.13"},
-                 {"os":"windows-11-arm","python-version":"3.13"}]') }}
+        # The plan picks the cells (.github/scripts/ci-plan.py, tested by
+        # tests/test_ci_plan.py). A working run runs 3.12 on Linux, and on the other two
+        # systems too when a platform file changed; macOS has five slots, so a push or a
+        # dispatch without full runs one interpreter there; a PR into main and the
+        # nightly run the four. `exclude` never drops an include-only cell, so the ARM
+        # legs of the release matrix (native CPython only from 3.11 on Windows) are
+        # an expression too.
+        exclude: ${{ fromJSON(needs.plan.outputs.test_exclude) }}
+        include: ${{ fromJSON(needs.plan.outputs.test_include) }}
 
     runs-on: ${{ matrix.os }}
     # The suite's hang guard (#529): no test carries a per-test timeout, whose
@@ -786,7 +812,8 @@ jobs:
   # ============================================================================
   docs-pwa:
     name: Landing page installs and opens offline
-    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    needs: plan
+    if: needs.plan.outputs.site == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -820,6 +847,8 @@ jobs:
   # ============================================================================
   complexity-checks:
     name: Complexity & Maintainability Analysis
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -860,6 +889,8 @@ jobs:
   # ============================================================================
   architecture-checks:
     name: Architecture & Import Contracts
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
