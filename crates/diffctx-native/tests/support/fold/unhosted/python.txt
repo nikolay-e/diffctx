@@ -1,0 +1,2 @@
+# Node kinds the fold sweep does not edit (see mod.rs). Written by DIFFCTX_FOLD_REWRITE=1.
+pending-rewrite

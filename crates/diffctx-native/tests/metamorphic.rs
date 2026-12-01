@@ -13,6 +13,9 @@
 //   rename_in_range, rename_prior, move_helper    a move is not a deletion
 //   order_and_repeat                    traversal order, repeats, threads
 //   budget_growth                       a larger budget never loses a claim
+//   fold_edit_is_code                   a one-token edit inside any node kind of a
+//                                       definition is code, never folded away
+//                                       (support/fold: hosts, grammar-read edits)
 //
 // The seventh transformation of the plan, a failing git read, is the sweep in
 // git_faults.rs, which fails each git call of a run in turn.
@@ -53,6 +56,8 @@ use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRu
 use serde_json::Value;
 use tempfile::TempDir;
 
+#[path = "support/fold/mod.rs"]
+mod fold;
 mod support;
 use support::answer::{
     changed_rows, difference, disclosure, relations, removed_rows, section_sizes,
@@ -641,8 +646,44 @@ every_language!(rename_prior, rename_prior);
 every_language!(move_helper, move_helper);
 every_language!(order_and_repeat, order_and_repeat);
 every_language!(budget_growth, budget_growth);
+every_language!(fold_edit_is_code, fold_edit_is_code);
 // Rust has no string interpolation of a call.
 property_tests!(reformat_interpolation, reformat_interpolation: python => Python, typescript => TypeScript, kotlin => Kotlin);
+
+// An edit inside a definition, one for each node kind its grammar places there, is
+// an edit of code: the definition is listed, no caller is folded away as no code
+// change, and a head edit folds no re-export. Cells the product still gets wrong
+// are in support/fold/known_red.txt, which this reads both ways.
+fn fold_edit_is_code(lang: Lang, id: &str) {
+    let report = fold::run(lang);
+    eprintln!("{id}: {}", report.inventory);
+    let known = fold::known_red();
+    let unexpected: Vec<String> = report
+        .red
+        .iter()
+        .filter(|(cell, _)| !known.iter().any(|(listed, _)| listed == *cell))
+        .map(|(cell, why)| format!("  {cell}: {why}"))
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "{id}: {} of {} cells read an edit of code as no code or hid its callers:\n{}",
+        unexpected.len(),
+        report.red.len() + report.green.len(),
+        unexpected.join("\n")
+    );
+    let stale: Vec<&str> = known
+        .iter()
+        .filter(|(cell, _)| report.green.contains(cell))
+        .map(|(cell, _)| cell.as_str())
+        .collect();
+    assert!(
+        !settings().default || stale.is_empty(),
+        "{id}: listed as known red in support/fold/known_red.txt but passing: {stale:?}"
+    );
+    if let Some(disagreement) = report.accounting {
+        panic!("{id}: {disagreement}");
+    }
+}
 
 // The known-red entries name properties that exist.
 #[test]
@@ -660,6 +701,7 @@ fn known_red_names_a_property_and_an_issue() {
         "move_helper",
         "order_and_repeat",
         "budget_growth",
+        "fold_edit_is_code",
     ];
     let languages = ["python", "typescript", "rust", "kotlin"];
     for (id, issue) in KNOWN_RED {
