@@ -494,7 +494,7 @@ fn dynamic_heads(name: &str) -> impl Iterator<Item = &str> {
 }
 
 /// `[start, end)` of the quoted strings of a line, quotes excluded.
-fn quoted_spans(text: &str) -> Vec<(usize, usize)> {
+pub(super) fn quoted_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut open: Option<(char, usize)> = None;
     let mut escaped = false;
