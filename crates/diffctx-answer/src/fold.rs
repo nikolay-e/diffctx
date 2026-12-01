@@ -104,16 +104,14 @@ pub(crate) fn rule(
     let imports = relation == Relation::Reexports;
     match basis.kind {
         Function | Method | Constructor => {
+            // A re-export names the definition, not its body: a moved signature is
+            // what the package exports, so it never folds there.
             if basis.decorators {
-                imports.then_some(Rule::ImportsABody)
+                (imports && !basis.signature).then_some(Rule::ImportsABody)
             } else if basis.signature {
-                if basis.compatible.is_some()
-                    && matches!(relation, Relation::Calls | Relation::Instantiates)
-                {
-                    Some(Rule::CheckTheDefault)
-                } else {
-                    imports.then_some(Rule::ImportsABody)
-                }
+                (basis.compatible.is_some()
+                    && matches!(relation, Relation::Calls | Relation::Instantiates))
+                .then_some(Rule::CheckTheDefault)
             } else if basis.body {
                 match relation {
                     Relation::Overrides => Some(Rule::OverrideNotRun),
