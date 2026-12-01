@@ -1,0 +1,47 @@
+name: py_type_alias_a_class_annotated_with_no_import_binds_is_a_gap
+mode: impact
+source: fj#313
+issue_state: open
+tags: [python, type-alias, class, annotation, unbound-name, absence-claim]
+repo:
+  initial_files:
+    aliases.py: |
+      class Base:
+          pass
+
+
+      class Mixin:
+          pass
+
+
+      class Handler(Base):
+          pass
+    boxed.py: |
+      class Box:
+          h: Handler
+    plain.py: |
+      def run(h: Handler) -> int:
+          return 1
+  changed_files:
+    aliases.py: |
+      class Base:
+          pass
+
+
+      class Mixin:
+          pass
+
+
+      class Handler(Base, Mixin):
+          pass
+  commit_message: "aliases: a handler is also a mixin"
+# A class, used as the annotation in two files that import nothing: no binding
+# reaches the annotations, and a module may be star-imported or injected into
+# them at run time. The annotations are type uses the binding
+# model cannot place, never an exact count that leaves them out.
+expect:
+  changed: [aliases.py::Handler]
+  partial:
+    aliases.py::Handler:
+      reads: unlanded
+  never_empty: true
