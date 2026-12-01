@@ -626,8 +626,9 @@ impl<'a> Reading<'a> {
         }
     }
 
-    /// A head definition of the class the candidates were read from, left out of them and
-    /// no override of one, is not called; any other subject may be.
+    /// The declaration a `Declared` call names is called; a head definition of the class the
+    /// candidates were read from, left out of them and no override of one, is not; any other
+    /// subject may be.
     fn candidate(
         &self,
         targets: &[DefKey],
@@ -635,6 +636,9 @@ impl<'a> Reading<'a> {
         relation: Option<Relation>,
     ) -> Claim {
         let subject = &self.subject.key;
+        if reason == CandidateReason::Declared && targets.first() == Some(subject) {
+            return Claim::new(relation, Outcome::Ours, Basis::Resolved);
+        }
         let class = |a: &DefKey, b: &DefKey| {
             a.project == b.project && a.module == b.module && a.local.container == b.local.container
         };

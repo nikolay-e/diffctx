@@ -978,7 +978,7 @@ fn a_call_through_a_supertype_is_a_candidate_on_its_implementations() {
     )]);
     assert_eq!(
         fx.lands_at("d/Disp.java", "find", 21),
-        "candidate(Dispatch) d/Disp.java::Mem.find, d/Disp.java::Repo.find, d/Disp.java::Sql.find"
+        "candidate(Declared) d/Disp.java::Mem.find, d/Disp.java::Repo.find, d/Disp.java::Sql.find"
     );
     assert_eq!(
         fx.lands_at("d/Disp.java", "find", 25),

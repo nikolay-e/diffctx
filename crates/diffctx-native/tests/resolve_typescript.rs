@@ -1328,7 +1328,7 @@ fn interface_dispatch_is_a_candidate_on_every_implementation() {
     ]);
     assert_eq!(
         fx.lands_at("src/use.ts", "setQueue", 4),
-        "candidate(UntypedReceiver) src/engine.ts::Engine.setQueue, \
+        "candidate(Declared) src/engine.ts::Engine.setQueue, \
          src/engine.ts::NativeEngine.setQueue, src/engine.ts::WebEngine.setQueue"
     );
     assert_eq!(
@@ -1361,7 +1361,7 @@ fn self_super_abstract_members_and_overrides_follow_the_bases() {
     );
     assert_eq!(
         fx.lands_at("src/shapes.ts", "area", 10),
-        "candidate(UntypedReceiver) src/shapes.ts::Base.area, src/shapes.ts::Child.area"
+        "candidate(Declared) src/shapes.ts::Base.area, src/shapes.ts::Child.area"
     );
     assert_eq!(
         fx.lands_at("src/shapes.ts", "helper", 11),

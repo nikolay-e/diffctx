@@ -185,9 +185,15 @@ fn root_scope(scope: &Scope) -> &Scope {
     }
 }
 
-fn standing_of(resolution: &Resolution) -> Option<Standing> {
+/// How firmly the resolution lands on `subject`: a `Declared` call stands resolved on the
+/// declaration it names and is only possible on the overrides beside it.
+fn standing_of(resolution: &Resolution, subject: Option<&DefKey>) -> Option<Standing> {
     match resolution {
         Resolution::Resolved { .. } => Some(Standing::Resolved),
+        Resolution::Candidate {
+            reason: CandidateReason::Declared,
+            ..
+        } if subject.is_some() && landing(resolution) == subject => Some(Standing::Resolved),
         Resolution::Candidate { reason, .. } => Some(Standing::Candidate(match reason {
             CandidateReason::UntypedReceiver | CandidateReason::AnyReceiver => UNTYPED_RECEIVER,
             CandidateReason::AmbiguousModule => AMBIGUOUS_MODULE,
@@ -195,7 +201,7 @@ fn standing_of(resolution: &Resolution) -> Option<Standing> {
             CandidateReason::ImportGlob => IMPORT_GLOB,
             CandidateReason::Global => GLOBAL,
             CandidateReason::Overloaded => OVERLOADED,
-            CandidateReason::Dispatch => DISPATCH,
+            CandidateReason::Dispatch | CandidateReason::Declared => DISPATCH,
             CandidateReason::Macro => MACRO,
             CandidateReason::Adl => ADL,
             CandidateReason::AnyNamespace => ANY_NAMESPACE,
@@ -206,6 +212,19 @@ fn standing_of(resolution: &Resolution) -> Option<Standing> {
             CandidateReason::SearchPath => SEARCH_PATH,
         })),
         Resolution::Module { .. } | Resolution::Unresolved { .. } => None,
+    }
+}
+
+/// The definition a resolution lands on for certain: the target, or the declaration a
+/// `Declared` call names.
+fn landing(resolution: &Resolution) -> Option<&DefKey> {
+    match resolution {
+        Resolution::Resolved { target, .. } => Some(target),
+        Resolution::Candidate {
+            targets,
+            reason: CandidateReason::Declared,
+        } => targets.first(),
+        _ => None,
     }
 }
 
@@ -519,7 +538,7 @@ impl Cell {
             let line = b.site.lines.0;
             // A Rust or TypeScript test reaches a type through the function that
             // names it in a signature or a type argument (`size_of::<T>()`).
-            if let Resolution::Resolved { target, .. } = &b.resolution {
+            if let Some(target) = landing(&b.resolution) {
                 if b.relation.uses()
                     || (matches!(self.family, Family::Rust | Family::TypeScript)
                         && b.relation == Relation::TypeUses)
@@ -813,8 +832,8 @@ impl Cell {
         }
     }
 
-    fn use_of(&self, b: &Binding) -> Option<Use> {
-        let standing = standing_of(&b.resolution)?;
+    fn use_of(&self, b: &Binding, subject: &DefKey) -> Option<Use> {
+        let standing = standing_of(&b.resolution, Some(subject))?;
         let file = b.file.as_str().to_string();
         let line = b.site.lines.0;
         Some(Use {

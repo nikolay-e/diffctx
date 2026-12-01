@@ -267,6 +267,6 @@ fn a_call_through_a_protocol_may_run_in_a_conforming_type() {
     )]);
     assert_eq!(
         fx.lands("Sources/A/Sink.swift", "drain", 10),
-        "candidate(Dispatch) Sources/A/Sink.swift::File.drain, Sources/A/Sink.swift::Sink.drain"
+        "candidate(Declared) Sources/A/Sink.swift::File.drain, Sources/A/Sink.swift::Sink.drain"
     );
 }

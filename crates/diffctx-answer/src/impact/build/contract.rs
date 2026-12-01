@@ -35,7 +35,8 @@ pub(super) fn note_public_api(
     // declaration text for the rest. A literal flipped in a public value (a
     // defaults object, a keyword default) moves what every reader sees under
     // an unchanged head: a contract of its own kind, never a body edit's. A
-    // definition added only by convention has no reader that can break.
+    // definition added only by convention has no reader that can break. A Java
+    // interface's member states no `public`, and its cell says it is.
     let kind = match py
         .filter(|c| diffctx_base::languages::get_language_for_file(&c.file) == Some("kotlin"))
     {
@@ -71,9 +72,12 @@ pub(super) fn note_public_api(
                 ),
                 None => matches!(core.kind, FragmentKind::Variable | FragmentKind::Property),
             };
-            if !public {
+            let cell_public = py.is_some_and(|def| {
+                def.api && diffctx_base::languages::get_language_for_file(&def.file) == Some("java")
+            });
+            if !public && !cell_public {
                 None
-            } else if moved() {
+            } else if cell_public || moved() {
                 Some("public_api")
             } else if holds_value && literal_default_flipped(&cx.hunks_in(core)) {
                 Some("default_changed")

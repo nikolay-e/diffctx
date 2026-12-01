@@ -936,7 +936,7 @@ enum Lookup {
     },
     /// The member is declared by an interface or as abstract: the definitions
     /// that may be the one run.
-    Dispatch(Vec<usize>),
+    Dispatch(Vec<usize>, CandidateReason),
     Absent(UnresolvedReason),
     /// The receiver says nothing about what it is.
     Untyped,
@@ -1833,7 +1833,7 @@ impl<'a> Engine<'a> {
                         ));
                     }
                 }
-                Lookup::Dispatch(ids) => {
+                Lookup::Dispatch(ids, _) => {
                     let targets: Vec<DefKey> = ids
                         .iter()
                         .filter(|id| holds(**id) && self.reachable(f, **id))
@@ -1875,7 +1875,7 @@ impl<'a> Engine<'a> {
             Lookup::Absent(UnresolvedReason::Builtin) => Entity::Builtin,
             Lookup::Absent(UnresolvedReason::OutsideProject) => Entity::Outside,
             Lookup::Any => Entity::Dynamic,
-            Lookup::Absent(_) | Lookup::Untyped | Lookup::Dispatch(_) => Entity::Unknown,
+            Lookup::Absent(_) | Lookup::Untyped | Lookup::Dispatch(..) => Entity::Unknown,
         }
     }
 
@@ -2383,7 +2383,7 @@ impl<'a> Engine<'a> {
                     ids.extend(self.own_members(sub, name));
                 }
                 if ids.len() > 1 {
-                    Lookup::Dispatch(ids)
+                    Lookup::Dispatch(ids, CandidateReason::UntypedReceiver)
                 } else {
                     own
                 }
@@ -2417,7 +2417,7 @@ impl<'a> Engine<'a> {
                 if augmenting.is_empty() {
                     Lookup::Absent(UnresolvedReason::Builtin)
                 } else {
-                    Lookup::Dispatch(augmenting)
+                    Lookup::Dispatch(augmenting, CandidateReason::UntypedReceiver)
                 }
             }
             Entity::Outside => Lookup::Absent(UnresolvedReason::OutsideProject),
@@ -2431,7 +2431,7 @@ impl<'a> Engine<'a> {
             Some(id) => {
                 if instance && !bases_only {
                     if let Some(ids) = self.dispatch(class, name, id) {
-                        return Lookup::Dispatch(ids);
+                        return Lookup::Dispatch(ids, CandidateReason::Declared);
                     }
                 }
                 let found = &self.ix.defs[id];
@@ -3095,10 +3095,7 @@ impl<'a> Engine<'a> {
                     evidence: Evidence::through(kind, self.paths(&through)),
                 }
             }
-            Lookup::Dispatch(ids) => Outcome::Candidates {
-                ids,
-                reason: CandidateReason::UntypedReceiver,
-            },
+            Lookup::Dispatch(ids, reason) => Outcome::Candidates { ids, reason },
             Lookup::Absent(reason) => Outcome::Unresolved(reason),
             Lookup::Untyped if r.use_kind == UseKind::Read && self.holds_object_literal(&base) => {
                 Outcome::Unresolved(UnresolvedReason::Builtin)
@@ -3337,8 +3334,8 @@ impl<'a> Engine<'a> {
                     (
                         relation,
                         Resolution::Candidate {
+                            reason: twins::stand_in(reason, &keys, &self.ix.defs[ids[0]].key),
                             targets: keys,
-                            reason,
                         },
                     )
                 }

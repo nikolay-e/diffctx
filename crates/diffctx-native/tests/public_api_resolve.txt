@@ -32,6 +32,7 @@ resolve::CandidateReason::AmbiguousModule variant AmbiguousModule
 resolve::CandidateReason::AnyNamespace variant AnyNamespace
 resolve::CandidateReason::AnyReceiver variant AnyReceiver
 resolve::CandidateReason::CaseFold variant CaseFold
+resolve::CandidateReason::Declared variant Declared
 resolve::CandidateReason::Dispatch variant Dispatch
 resolve::CandidateReason::Global variant Global
 resolve::CandidateReason::ImportGlob variant ImportGlob

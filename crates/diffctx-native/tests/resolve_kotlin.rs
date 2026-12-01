@@ -968,7 +968,7 @@ fn a_call_through_a_supertype_is_a_candidate_on_its_overrides() {
     )]);
     assert_eq!(
         fx.lands_at("d/Disp.kt", "find", 7),
-        "candidate(Dispatch) d/Disp.kt::Mem.find, d/Disp.kt::Repo.find, d/Disp.kt::Sql.find"
+        "candidate(Declared) d/Disp.kt::Mem.find, d/Disp.kt::Repo.find, d/Disp.kt::Sql.find"
     );
     assert_eq!(fx.lands_at("d/Disp.kt", "find", 8), "d/Disp.kt::Sql.find");
 }

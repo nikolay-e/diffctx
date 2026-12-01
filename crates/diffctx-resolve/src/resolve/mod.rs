@@ -259,6 +259,10 @@ pub enum CandidateReason {
     /// A call through a supertype of a type that overrides the member: it may
     /// run in the override.
     Dispatch,
+    /// A call through a supertype that names its declaration: the first target is
+    /// the member the call names, the rest are the overrides that may run in its
+    /// place.
+    Declared,
     /// A name a macro of the project defines: what the call or the use is, once
     /// the preprocessor has run, is not read.
     Macro,
