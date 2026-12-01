@@ -33,16 +33,21 @@ pub(super) struct Targets<'a> {
 
 /// A hunk inside a function body seeds a nested fragment — a `let`, an
 /// inner block — that nobody calls; the symbol a reader knows, and the one
-/// the callers link to, is the named container around it.
+/// the callers link to, is the named container around it. A queried run chose its cores
+/// itself: one no named container encloses (the stand-in for a definition in a language cut
+/// as text) is kept, never dropped.
 pub(super) fn named_cores<'a>(
     state: &'a ScoredState,
     by_id: &FxHashMap<&FragmentId, &'a Fragment>,
+    symbol_mode: bool,
 ) -> Vec<&'a Fragment> {
     let mut cores: Vec<&Fragment> = state
         .core_ids
         .iter()
         .filter_map(|id| by_id.get(id).copied())
-        .filter_map(|f| named_container_of(f, &state.all_fragments))
+        .filter_map(|f| {
+            named_container_of(f, &state.all_fragments).or_else(|| symbol_mode.then_some(f))
+        })
         .collect();
     cores.sort_by(|a, b| a.id.cmp(&b.id));
     cores.dedup_by(|a, b| a.id == b.id);
