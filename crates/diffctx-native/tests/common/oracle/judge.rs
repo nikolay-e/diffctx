@@ -599,6 +599,14 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
+    for path in &expect.not_folded {
+        if let Some((row, rule)) = answer.folded.iter().find(|(r, _)| r.from.path == *path) {
+            failures.push(format!(
+                "the answer folds {} as not affected ({rule})",
+                row.show()
+            ));
+        }
+    }
     if !expect.key_spelled_in.is_empty()
         && answer
             .markdown

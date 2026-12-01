@@ -192,6 +192,10 @@ pub(crate) struct Expect {
     /// apart from its readers, and the text never says no line spells the key.
     #[serde(default)]
     pub key_spelled_in: Vec<String>,
+    /// Files the answer must list as reaching a changed definition, never fold as
+    /// not affected: a folded row otherwise stands for the relation it folds.
+    #[serde(default)]
+    pub not_folded: Vec<String>,
     /// Present and empty: the change removes no definition.
     #[serde(default)]
     pub removed: Option<Vec<String>>,
