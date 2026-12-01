@@ -47,6 +47,7 @@ const SCOPES: &[(&str, Option<&[&str]>)] = &[
     ("facts/lang/walker.rs", None),
     ("facts/lang/python.rs", Some(&["python"])),
     ("facts/lang/python/mutations.rs", Some(&["python"])),
+    ("facts/lang/python/namespace.rs", Some(&["python"])),
     ("overlay/python.rs", Some(&["python"])),
     ("parsers/keyword_calls.rs", Some(&["python"])),
     ("parsers/python_decls.rs", Some(&["python"])),
