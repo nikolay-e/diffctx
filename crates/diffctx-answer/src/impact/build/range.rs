@@ -86,7 +86,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         (Vec::new(), 0)
     };
     let (deleted_modules, changed) = if query.is_none() {
-        dead_modules(state, cells, changed, &stale)
+        dead_modules(state, cells, changed, &stale, &contracts)
     } else {
         (Vec::new(), changed)
     };
