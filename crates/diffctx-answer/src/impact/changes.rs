@@ -324,6 +324,10 @@ enum Literal {
     Text(String),
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a text that is no number is a literal of another kind, not a failed read"
+)]
 fn literal(value: &str) -> Option<Literal> {
     let value = value.trim();
     match value {
