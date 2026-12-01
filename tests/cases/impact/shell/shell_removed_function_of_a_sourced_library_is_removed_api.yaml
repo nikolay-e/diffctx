@@ -1,0 +1,32 @@
+name: shell_removed_function_of_a_sourced_library_is_removed_api
+mode: impact
+source: fj#311
+issue_state: open
+tags:
+- shell
+- contracts
+- removal
+repo:
+  initial_files:
+    lib.sh: |
+      keep() {
+        echo keep
+      }
+      gone() {
+        echo gone
+      }
+    run.sh: |
+      #!/bin/sh
+      . "$(dirname "$0")/lib.sh"
+      keep
+  changed_files:
+    lib.sh: |
+      keep() {
+        echo keep
+      }
+  commit_message: Drop a function of a library other scripts source
+expect:
+  contracts:
+  - lib.sh
+  removed:
+  - gone

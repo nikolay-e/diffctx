@@ -1,0 +1,31 @@
+name: shell_removed_local_variable_is_no_contract
+mode: impact
+source: fj#311
+issue_state: open
+tags:
+- shell
+- contracts
+- removal
+- variable
+repo:
+  initial_files:
+    bin/sync.sh: |
+      #!/bin/bash
+      sync() {
+        local upstream="origin"
+        local ahead=3
+        echo "$upstream $ahead"
+      }
+      sync
+  changed_files:
+    bin/sync.sh: |
+      #!/bin/bash
+      sync() {
+        local upstream="origin"
+        echo "$upstream"
+      }
+      sync
+  commit_message: Drop a local variable of a shell function
+expect:
+  not_contracts:
+  - bin/sync.sh
