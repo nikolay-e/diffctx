@@ -28,7 +28,7 @@ use diffctx_facts::facts::EntryKind;
 
 use super::cells::{cell_caller, lifted_caller};
 use super::changes::{rel, runtime_tag, spelling_files};
-use super::dispatch::{base_symbol, enclosing_class};
+use super::dispatch::{base_symbol, enclosing_class, is_constructor};
 use super::output::TestLink;
 use super::removed::read_or_note;
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
@@ -37,10 +37,6 @@ use super::{Cells, Fragment, FragmentId, FragmentKind, Link, MAX_TEST_HOPS, Scor
 use diffctx_base::testfiles::{DeclaredTests, naming_links};
 use diffctx_occurrence::tokens::Names;
 use diffctx_resolve::vocabulary::family::Group;
-
-/// The method each language builds its classes by, as (language, name): no test
-/// spells it, a test spells the class, so a use of the class is a use of the method.
-const CONSTRUCTORS: &[(&str, &str)] = &[("python", "__init__")];
 
 /// What a use of a definition leads to one hop up: the fragments that hold it,
 /// and the tests of a file whose own code does with no fragment to name them
@@ -472,11 +468,9 @@ impl<'a> TestsReach<'a> {
     /// The definition whose users are the users of `f`: the class, for the
     /// constructor its language builds classes by; else `f`.
     fn stood_for(&self, f: &'a Fragment, shown: &str) -> &'a Fragment {
-        let language = diffctx_base::languages::get_language_for_file(shown).unwrap_or("");
-        let name = f.symbol_name.as_deref().map_or("", base_symbol);
-        CONSTRUCTORS
-            .iter()
-            .any(|&(of, constructor)| of == language && constructor == name)
+        f.symbol_name
+            .as_deref()
+            .is_some_and(|name| is_constructor(shown, name))
             .then(|| {
                 self.by_rel
                     .get(shown)
