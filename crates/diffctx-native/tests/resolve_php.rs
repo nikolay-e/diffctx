@@ -942,7 +942,7 @@ fn dispatch_and_untyped_receivers_are_candidates() {
     ]);
     assert_eq!(
         fx.lands_at("src/D.php", "handle", 7),
-        "candidate(Dispatch) src/A.php::A.handle, src/Handler.php::Handler.handle"
+        "candidate(Declared) src/A.php::A.handle, src/Handler.php::Handler.handle"
     );
     assert_eq!(
         fx.lands_at("src/D.php", "handle", 6),

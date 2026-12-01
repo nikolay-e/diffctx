@@ -162,11 +162,10 @@ macro_rules! reachable_by_project {
     };
 }
 
-/// The Java and Kotlin engines' common methods.
-macro_rules! jvm_engine_methods {
+/// What a call through `class` to `member` lands on: the member it names, and the
+/// overrides below `class` that may run in its place.
+macro_rules! through_declaration {
     () => {
-        /// What a call through `class` to `member` lands on: the member it names, and the
-        /// overrides below `class` that may run in its place.
         fn through_declaration(
             &self,
             class: usize,
@@ -181,6 +180,13 @@ macro_rules! jvm_engine_methods {
                 self.candidates(&all, CandidateReason::Declared)
             }
         }
+    };
+}
+
+/// The Java and Kotlin engines' common methods.
+macro_rules! jvm_engine_methods {
+    () => {
+        through_declaration!();
 
         fn run(&self, ctx: &AnalysisContext) -> (Vec<Definition>, Vec<Binding>, bool) {
             let mut bindings = Vec::new();
