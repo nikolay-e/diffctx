@@ -20,6 +20,8 @@ pub(super) struct Role {
     pub(super) route: Option<String>,
     pub(super) entry: Option<String>,
     pub(super) linkless_role: bool,
+    /// Run as a script by its own guard: entered by path, never by a name.
+    pub(super) script: bool,
     pub(super) unresolved: Option<Unknown>,
 }
 
@@ -195,6 +197,7 @@ pub(super) fn of(
         route,
         entry,
         linkless_role,
+        script: matches!(entered, Some(Entered::Script)),
         unresolved,
     }
 }

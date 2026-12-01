@@ -423,8 +423,11 @@ pub fn distinctive(word: &str) -> bool {
 }
 
 fn uncommon(word: &str) -> bool {
-    !diffctx_config::stopwords::CODE_STOPWORDS.contains(&word.to_lowercase())
-        && !ROLE_STEMS.split(' ').any(|r| r == word)
+    !diffctx_config::stopwords::CODE_STOPWORDS.contains(&word.to_lowercase()) && !role_stem(word)
+}
+
+pub(super) fn role_stem(word: &str) -> bool {
+    ROLE_STEMS.split(' ').any(|r| r == word)
 }
 
 /// A name whose spelling in text is searched: one only code would spell, or a plain
