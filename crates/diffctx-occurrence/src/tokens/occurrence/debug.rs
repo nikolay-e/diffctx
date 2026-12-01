@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
+use super::alias::alias_use;
 use super::{
     Account, Accounted, Alias, AliasScope, Basis, Class, Entry, Implicit, Known, Occurrence,
     Outcome, Reason, Unread, ValuePlace, Verdict, View, Witness, admitted, callee_of,
@@ -308,7 +309,8 @@ impl Shadow<'_> {
     /// Accounts the occurrences of one name, a reference name of the definition
     /// (`scope` is `None`) or an alias found before, and returns the aliases they
     /// make. A use of an alias is a use of the definition: it is read as a value
-    /// position or an alias again, and else stays `ours`.
+    /// position or an alias again; a call through it is a candidate no row settles
+    /// until one lists its site, and else it stays `ours`.
     fn account_name(
         &self,
         found: &mut Found,
@@ -364,13 +366,8 @@ impl Shadow<'_> {
                     };
                     entry.basis = Basis::Witnessed;
                 }
-                let through = scope.is_some()
-                    && matches!(
-                        entry.outcome,
-                        Outcome::NotOurs {
-                            witness: Witness::OtherDefinition(_),
-                        }
-                    );
+                let through = scope
+                    .is_some_and(|scope| alias_use(self.files, facts, &text, name, scope, &entry));
                 if through {
                     entry.outcome = Outcome::Ours;
                     entry.basis = Basis::Resolved;
@@ -393,6 +390,16 @@ impl Shadow<'_> {
                                 Relation::Calls
                             });
                         }
+                    } else if through
+                        && matches!(
+                            entry.relation,
+                            Some(Relation::Calls | Relation::Instantiates)
+                        )
+                    {
+                        // The row of this use goes to the alias's own variable, never to the
+                        // definition: unsettled until a resolved use lists its site.
+                        entry.outcome = Outcome::Candidate(Reason::Unexplained);
+                        entry.basis = Basis::Unproven;
                     }
                 }
                 if let Outcome::Alias(alias) = &entry.outcome {
