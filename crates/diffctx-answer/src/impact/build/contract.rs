@@ -9,6 +9,7 @@ use super::super::changes::{
 };
 use super::super::dispatch::enclosing_class;
 use super::super::output::{Caller, Contract};
+use crate::decide::{self};
 
 use super::context::{Findings, Impact};
 use super::definition::Core;
@@ -33,7 +34,8 @@ pub(super) fn note_public_api(
     // its languages (Kotlin's cell also says which are public), the
     // declaration text for the rest. A literal flipped in a public value (a
     // defaults object, a keyword default) moves what every reader sees under
-    // an unchanged head: a contract of its own kind, never a body edit's.
+    // an unchanged head: a contract of its own kind, never a body edit's. A
+    // definition added only by convention has no reader that can break.
     let kind = match py
         .filter(|c| diffctx_base::languages::get_language_for_file(&c.file) == Some("kotlin"))
     {
@@ -46,18 +48,19 @@ pub(super) fn note_public_api(
         None => {
             let text = without_decorators(&core.content);
             let public = (is_public(core.path(), symbol, text)
-                || (!py.is_some_and(|def| def.local) && {
-                    let owner = enclosing_class(core, cx.file_of(core))
-                        .map(|class| without_decorators(&class.content));
-                    let reexported = callers.iter().any(|c| c.relation == "reexports");
-                    is_public_by_convention(
-                        &rel(state, core.path()),
-                        symbol,
-                        text,
-                        owner,
-                        reexported,
-                    )
-                }))
+                || (!py.is_some_and(|def| def.local || def.how == decide::changed::How::Added)
+                    && {
+                        let owner = enclosing_class(core, cx.file_of(core))
+                            .map(|class| without_decorators(&class.content));
+                        let reexported = callers.iter().any(|c| c.relation == "reexports");
+                        is_public_by_convention(
+                            &rel(state, core.path()),
+                            symbol,
+                            text,
+                            owner,
+                            reexported,
+                        )
+                    }))
                 && super::super::rust::module_is_public(&state.run.source(), core.path());
             let moved =
                 || py.map_or_else(|| signature_changed(state, base_texts, core), |def| def.api);
