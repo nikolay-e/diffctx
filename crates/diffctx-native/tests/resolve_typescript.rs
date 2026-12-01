@@ -438,6 +438,11 @@ fn untouched(fixture: &Fixture, node: &Node, changed: &Changed) -> bool {
 fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     for named in definitions_of(fixture, node) {
+        // Like the answer: a `Declared` call is resolved on its declaration if that is changed.
+        let declared = std::ptr::eq(named.resolver, &fixture.head)
+            && changed
+                .0
+                .contains(&(named.file.clone(), dotted(&named.key.local)));
         for binding in named.resolver.references_to(&named.key) {
             // A type use is its own relation, never a read of the type it names.
             let relation = binding.relation;
@@ -449,14 +454,12 @@ fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
             {
                 continue;
             }
-            // A `Declared` call stands resolved on the declaration it names, first among
-            // its targets, and is a candidate on the overrides beside it.
             let resolution = match &binding.resolution {
                 Resolution::Resolved { .. } => "resolved",
                 Resolution::Candidate {
                     targets,
                     reason: CandidateReason::Declared,
-                } if targets.first() == Some(&named.key) => "resolved",
+                } if declared && targets.first() == Some(&named.key) => "resolved",
                 Resolution::Candidate { .. } => "candidate",
                 _ => continue,
             };
