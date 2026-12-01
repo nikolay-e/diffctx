@@ -1,7 +1,7 @@
 name: py_super_call_in_a_class_of_builtin_bases_is_no_caller_of_a_project_method
 mode: impact
 source: synthetic
-issue_state: open
+issue_state: closed
 tags: [python, super, builtin-base, coverage, decoy]
 repo:
   initial_files:

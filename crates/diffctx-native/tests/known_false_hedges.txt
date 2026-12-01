@@ -11,4 +11,3 @@
 # mechanism. An honest hedge is declared under `partial:` in the case, with the reader
 # or the gap it stands for written beside it; it is listed here only while the engine
 # fails to name it.
-impact/python/py_super_call_in_a_class_of_builtin_bases_is_no_caller_of_a_project_method  # fj#351 super() over builtin bases, NoMember candidate
