@@ -156,3 +156,10 @@ impact/shell/sh_function_run_through_an_echo_function_of_the_script_is_a_caller 
 impact/shell/sh_function_run_through_an_xargs_function_of_the_script_is_a_caller  # the script defines `xargs`: the word after it is a possible call, said so (partial), but no resolved caller is named
 impact/typescript/ts_global_augmentation_of_a_builtin_type_is_called_through_it  # the call on a `string` receiver is a candidate of the member the global augmentation declares (possibly called), not a resolved caller: a builtin receiver carries no type to pick `String` by
 impact/typescript/ts_namespace_merged_into_a_class_in_another_file_reads_its_member_bare  # `defaults` read bare in another file's body of a namespace merged into the class `Foo` is a hedged read, not a resolved caller: the file's scope does not hold the other file's member
+
+# Project-boundary cases written ahead of their engine fix (the workspace model's `may_reference`
+# is not yet asked by the unread-subtree rows, the textual rows, or the bare-basename path read);
+# each leaves this file in the commit that fixes it.
+impact/typescript/fj330_files_of_another_project_are_not_listed_as_unread  # fj#330 open: a malformed tsconfig of one project turns another project's readable files into «could not be read» rows
+impact/python/gh1030_textual_match_in_a_sibling_project_is_not_listed  # gh#1030 open: a sibling project's test is listed as a textual namer of a helper that resolved locally
+impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference  # fj#339 open: `start_url: chat-shim.yaml` in an unrelated YAML is reported as naming the file by path
