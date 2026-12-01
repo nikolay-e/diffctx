@@ -90,6 +90,25 @@ jobs:
           fi
           args=(--event "$EVENT" --ref "$REF" --base-ref "$BASE_REF" --base "$BASE" --head "$HEAD"
             --full-input "$FULL_INPUT")
-          python3 .github/scripts/ci-plan.py "${args[@]}" > plan.out \
-            || python3 .github/scripts/ci-plan.py --event workflow_dispatch --full-input true > plan.out
+          if ! python3 .github/scripts/ci-plan.py "${args[@]}" > plan.out; then
+            echo "::warning::the plan script failed; running the full set"
+            # The same lines the script prints for a dispatch asking for the full set
+            # (tests/test_ci_plan.py holds them equal), written without a second script call.
+            arm='{"os": "ubuntu-22.04-arm", "python-version": "3.13"}'
+            arm+=', {"os": "windows-11-arm", "python-version": "3.13"}'
+            cat > plan.out <<FULL
+          full=true
+          rust=true
+          python=true
+          docker=true
+          packaging=true
+          site=true
+          action=true
+          platform=true
+          docs_only=false
+          os=["ubuntu-latest", "macos-latest", "windows-latest"]
+          test_exclude=[]
+          test_include=[$arm]
+          FULL
+          fi
           cat plan.out >> "$GITHUB_OUTPUT"
