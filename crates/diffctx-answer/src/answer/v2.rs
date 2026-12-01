@@ -846,7 +846,7 @@ impl Definition {
 
     /// Its search is whole, or open only on candidate uses, each named, inside users the
     /// range changes too.
-    pub fn open_only_inside(&self) -> bool {
+    pub(crate) fn open_only_inside(&self) -> bool {
         let inside = |s: &decide::gap::Site| {
             (self.possibly_also_changed.iter()).any(|d| d.holds(&s.path, s.line))
         };
@@ -904,15 +904,18 @@ pub struct Omitted {
 pub enum How {
     Deleted,
     Renamed,
+    Removed,
 }
 
-/// A line that still names a path the change deleted or renamed.
+/// A line that still names a path the change deleted or renamed, or a word it
+/// took out of a changed file.
 #[derive(Serialize, JsonSchema, Clone, Debug)]
 pub struct StaleRef {
     pub path: String,
     pub line: u32,
     pub target: String,
     pub how: How,
+    /// The new path of a renamed `target`, or the word a removal took out of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
     /// The kind of place the line sits in: a script names the path as a command, a
@@ -923,16 +926,19 @@ pub struct StaleRef {
 impl From<&StaleReference> for StaleRef {
     fn from(r: &StaleReference) -> Self {
         let renamed = r.kind.strip_prefix("renamed to ");
+        let removed = r.kind.strip_prefix("removed ");
         Self {
             path: r.path.clone(),
             line: r.line,
             target: r.target.clone(),
             how: if renamed.is_some() {
                 How::Renamed
+            } else if removed.is_some() {
+                How::Removed
             } else {
                 How::Deleted
             },
-            to: renamed.map(str::to_string),
+            to: renamed.or(removed).map(str::to_string),
             class: r.class,
         }
     }

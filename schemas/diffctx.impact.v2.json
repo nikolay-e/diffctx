@@ -1659,7 +1659,7 @@
       ]
     },
     "StaleRef": {
-      "description": "A line that still names a path the change deleted or renamed.",
+      "description": "A line that still names a path the change deleted or renamed, or a word it\ntook out of a changed file.",
       "type": "object",
       "properties": {
         "path": {
@@ -1677,6 +1677,7 @@
           "$ref": "#/$defs/How"
         },
         "to": {
+          "description": "The new path of a renamed `target`, or the word a removal took out of it.",
           "type": [
             "string",
             "null"
@@ -1699,7 +1700,8 @@
       "type": "string",
       "enum": [
         "deleted",
-        "renamed"
+        "renamed",
+        "removed"
       ]
     },
     "Class2": {

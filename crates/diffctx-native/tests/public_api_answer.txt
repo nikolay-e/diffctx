@@ -122,7 +122,6 @@ answer::v2::Definition.symbol field Option<String>
 answer::v2::Definition::complete fn (&self) -> bool
 answer::v2::Definition::limit fn (&self) -> Option<&Gap>
 answer::v2::Definition::only_in_the_diff fn (&self) -> bool
-answer::v2::Definition::open_only_inside fn (&self) -> bool
 answer::v2::Definition::removed fn (&self) -> bool
 answer::v2::Definition::word fn (&self) -> &str
 answer::v2::Delta impl From<diffctx_facts::facts::Delta> for Delta
@@ -198,6 +197,7 @@ answer::v2::GuardTest.test field String
 answer::v2::GuardTest.via field Option<String>
 answer::v2::How enum derive(Clone, Copy, Debug, Eq, JsonSchema, PartialEq, Serialize)
 answer::v2::How::Deleted variant Deleted
+answer::v2::How::Removed variant Removed
 answer::v2::How::Renamed variant Renamed
 answer::v2::IMPACT_SCHEMA_V2 const &str
 answer::v2::ImpactV2 struct derive(Clone, Debug, JsonSchema, Serialize)

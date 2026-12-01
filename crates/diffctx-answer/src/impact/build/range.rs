@@ -16,7 +16,7 @@ use super::super::changes::{changed_rels, is_schema_file, layout_files, rel, unr
 use super::super::deliver::proves_empty;
 use super::super::key_search::{key_references, read_by_collection};
 use super::super::output::{Contract, ImpactOutput, UnanalysedFile};
-use super::super::removed::dead_modules;
+use super::super::removed::{MAX_STALE_REFERENCES, dead_modules};
 use super::super::symbol::directory_name;
 use super::super::unanalysed::{
     MAX_OUTSIDE_RUNS, OUTSIDE_DEFINITIONS, nameless_changes, outside_definitions, unanalysed_files,
@@ -79,7 +79,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         .iter()
         .map(|p| rel(state, &p.to_string_lossy()))
         .collect();
-    let (stale, stale_omitted) = if query.is_none() {
+    let (mut stale, mut stale_omitted) = if query.is_none() {
         let _stale = diffctx_base::profile::phase("impact.stale_paths");
         stale_references(state, cells, analysed)
     } else {
@@ -221,9 +221,14 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
             .chain(nameless.iter().map(|n| n.path.clone()))
             .chain(changed_files.iter().filter(|p| is_schema_file(p)).cloned())
             .collect();
-        let (refs, omitted, searches, unsearched, unread) =
+        let (refs, omitted, searches, unsearched, unread, removed) =
             key_references(state, cells, &untraced, &nameless);
         unanalysed.extend(unread);
+        if query.is_none() {
+            let room = MAX_STALE_REFERENCES.saturating_sub(stale.len());
+            stale_omitted += removed.len().saturating_sub(room);
+            stale.extend(removed.into_iter().take(room));
+        }
         // A search of the names a nameless change touches is no trace of it.
         unanalysed.retain(|f| {
             lost_configs.contains(&f.path)
