@@ -175,3 +175,5 @@ impact/python/py_test_file_over_the_size_cap_is_a_test_that_calls_the_function  
 impact/python/py_five_tests_in_a_file_over_the_size_cap_reach_a_caller_all_counted  # the guard of `outer` names test_e alone: the last test of the unread file overwrites the others and `more` stays 0
 # A construction is no use of `__init__`: the class's users are not its constructor's.
 impact/python/py_class_tests_only_construct_reach_the_constructor_and_its_helper  # `Box.__init__` has guard `file_only` and `_fill` no test link although test_box constructs `Box`
+# A construction is no use of `constructor`: the class's users are not its constructor's.
+impact/typescript/ts_class_tests_only_construct_reach_the_constructor_and_its_helper  # `Box.constructor` has guard `file_only` and `fill` no test link although the test constructs `Box`

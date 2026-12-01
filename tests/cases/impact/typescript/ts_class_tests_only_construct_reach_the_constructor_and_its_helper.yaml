@@ -1,0 +1,46 @@
+name: ts_class_tests_only_construct_reach_the_constructor_and_its_helper
+mode: impact
+source: synthetic
+tags: [typescript, tests-reach, constructor]
+repo:
+  initial_files:
+    package.json: |
+      {"name":"site","devDependencies":{"jest":"29.7.0"}}
+    src/core.ts: |
+      export class Box {
+        items: number[];
+
+        constructor(public n: number) {
+          this.items = this.fill();
+        }
+
+        private fill(): number[] {
+          return [this.n];
+        }
+      }
+    tests/box.test.ts: |
+      import { Box } from "../src/core";
+
+      test("box holds one item", () => {
+        expect(new Box(1).items).toEqual([1]);
+      });
+  changed_files:
+    src/core.ts: |
+      export class Box {
+        items: number[];
+
+        constructor(public n: number) {
+          this.items = this.fill();
+        }
+
+        private fill(): number[] {
+          return [this.n, 0];
+        }
+      }
+  commit_message: "fill adds a zero"
+expect:
+  exact: false
+  changed: [src/core.ts::fill]
+  not_untested: [fill]
+  tested_by:
+    src/core.ts::constructor: [tests/box.test.ts]
