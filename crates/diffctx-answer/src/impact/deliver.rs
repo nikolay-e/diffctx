@@ -223,12 +223,9 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         output.stale_references_omitted += 1;
         return true;
     }
-    // Last, what the counts already say: the header counts the definitions no
-    // test reaches, the omitted entry its definitions and callers, so their
-    // names go only when nothing else can, and the answer still fits.
-    if output.untested_called_in_diff.pop().is_some() || output.untested_unlisted.pop().is_some() {
-        return true;
-    }
+    // The untested names stay: they are capped at MAX_UNTESTED_NAMED and a shed
+    // of them has no count to carry it, so a cap too small for them is answered
+    // with the budget note, never with their silence.
     false
 }
 
