@@ -1,0 +1,54 @@
+name: ts_default_flip_is_read_through_a_typed_chain
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, reader, default-value]
+repo:
+  initial_files:
+    src/options.ts: |
+      export interface RetryOptions {
+        limit: number;
+        enforceRetryRules: boolean;
+      }
+
+      export const defaultRetry: RetryOptions = {
+        limit: 2,
+        enforceRetryRules: false,
+      };
+
+      export class Options {
+        retry: RetryOptions = { ...defaultRetry };
+      }
+    src/request.ts: |
+      import { Options } from "./options";
+
+      export function retryDelay(options: Options, computed: number): number {
+        const retryOptions = options.retry;
+        if (retryOptions.enforceRetryRules && computed === 0) {
+          return 0;
+        }
+        return computed;
+      }
+  changed_files:
+    src/options.ts: |
+      export interface RetryOptions {
+        limit: number;
+        enforceRetryRules: boolean;
+      }
+
+      export const defaultRetry: RetryOptions = {
+        limit: 2,
+        enforceRetryRules: true,
+      };
+
+      export class Options {
+        retry: RetryOptions = { ...defaultRetry };
+      }
+  commit_message: "options: enforce the retry rules by default"
+# Flipping a key of a defaults object changes what every reader of that typed
+# member sees; `retryDelay` reads it through a local bound to `options.retry`.
+# The answer must name the reader and must not call the reads complete without it.
+expect:
+  exact: false
+  relations:
+    - {from: "src/request.ts::retryDelay", to: "src/options.ts::defaultRetry", kind: reads, site: 5}

@@ -1,0 +1,41 @@
+name: ts_manifest_listing_a_package_no_code_requires_any_more_is_stale
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, stale, manifest, dependency]
+repo:
+  initial_files:
+    package.json: |
+      {
+        "name": "demo",
+        "version": "1.0.0",
+        "dependencies": {
+          "depd": "~1.1.1",
+          "mime": "^2.0.0"
+        }
+      }
+    lib/response.js: |
+      const deprecate = require('depd')('demo');
+      const mime = require('mime');
+
+      exports.redirect = function redirect(url, status) {
+        if (typeof url === 'number') {
+          deprecate('redirect(status, url): use redirect(url, status)');
+          return redirect(status, url);
+        }
+        return mime.getType(url) + status;
+      };
+  changed_files:
+    lib/response.js: |
+      const mime = require('mime');
+
+      exports.redirect = function redirect(url, status) {
+        return mime.getType(url) + status;
+      };
+  commit_message: "response: drop the deprecated argument order"
+# The change took out the last `require('depd')`; the manifest still lists the
+# package. What a manifest names that no file imports is stale, and the answer
+# says it.
+expect:
+  exact: false
+  stale: [package.json]
