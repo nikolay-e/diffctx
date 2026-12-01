@@ -86,6 +86,7 @@ expect:
   mention_class: {Dockerfile: command}  # the place a path is named from: code, config, command, prose, data, ignore_list
   not_named_by: [notes/transcript.md]
   key_spelled_in: [README.md]  # a document or a comment the key search lists as spelling a changed key
+  not_folded: [pkg/__init__.py]  # listed as affected, never folded as not affected
   contracts: [api/schema.py]
   not_contracts: [tests/test_api.py]
   removed: [legacy]
@@ -185,6 +186,8 @@ Everything is optional; an absent field asserts nothing.
 - `key_spelled_in` reads the documents and comments the key search lists
   apart from its readers (`named.key_searches[].kept_apart`); the text must then
   not say that no line outside the diff spells the key.
+- `not_folded` names files whose rows the answer must list: a row folded as
+  not affected fails it, though a folded row stands for the relation it folds.
 - `mention_class` reads the `class` of the row of `stale_references` or `named_by`
   that names the path; `named_by` lists `code`, `config` and `command` only.
 - `tests_open` reads the caller rows whose guard is `not_established`, or `linked`
