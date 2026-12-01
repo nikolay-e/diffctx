@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import stat
 import sys
 import tempfile
 from collections.abc import Callable
@@ -351,21 +352,28 @@ def _write_to_stdout_with_wrapper(writer: Callable[[TextIO], None]) -> bool:
         return False
 
 
-def _write_to_file_path(output_file: Path, writer: Callable[[TextIO], None]) -> None:
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-
-    if output_file.is_dir():
-        logger.error("Cannot write to '%s': is a directory", output_file)
-        raise IsADirectoryError(f"Is a directory: {output_file}")
-
+def _replaces_atomically(output_file: Path) -> bool:
+    """A temp file beside the target and a rename only fits a regular file (or none yet) in a directory the
+    caller may create files in; a device, a FIFO or a file in a read-only directory is written where it is."""
     try:
-        fd_int, tmp_path = tempfile.mkstemp(dir=output_file.parent, suffix=".tmp")
-    except PermissionError:
-        logger.exception("Unable to write to file '%s': permission denied", output_file)
-        raise
+        is_regular = stat.S_ISREG(os.stat(output_file).st_mode)
+    except FileNotFoundError:
+        is_regular = True
     except OSError:
-        logger.exception("Unable to write to file '%s'", output_file)
-        raise
+        return False
+    return is_regular and os.access(output_file.parent, os.W_OK | os.X_OK)
+
+
+def _write_in_place(output_file: Path, writer: Callable[[TextIO], None]) -> None:
+    with open(output_file, "w", encoding="utf-8", errors="backslashreplace", newline="") as f:
+        writer(f)
+        f.flush()
+        if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            os.fsync(f.fileno())
+
+
+def _write_atomically(output_file: Path, writer: Callable[[TextIO], None]) -> None:
+    fd_int, tmp_path = tempfile.mkstemp(dir=output_file.parent, suffix=".tmp")
     try:
         # mkstemp creates 0600; the artifact replacing the target must carry
         # the mode the caller's umask would give a new file, or `-o out.md`
@@ -386,16 +394,24 @@ def _write_to_file_path(output_file: Path, writer: Callable[[TextIO], None]) -> 
             if hasattr(os, "fchmod"):
                 os.fchmod(f.fileno(), 0o666 & ~umask)
         os.replace(tmp_path, output_file)
-    except PermissionError:
-        Path(tmp_path).unlink(missing_ok=True)
-        logger.exception("Unable to write to file '%s': permission denied", output_file)
-        raise
-    except OSError:
-        Path(tmp_path).unlink(missing_ok=True)
-        logger.exception("Unable to write to file '%s'", output_file)
-        raise
     except BaseException:
         Path(tmp_path).unlink(missing_ok=True)
+        raise
+
+
+def _write_to_file_path(output_file: Path, writer: Callable[[TextIO], None]) -> None:
+    if output_file.is_dir():
+        logger.error("Cannot write to '%s': is a directory", output_file)
+        raise IsADirectoryError(f"Is a directory: {output_file}")
+
+    try:
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        if _replaces_atomically(output_file):
+            _write_atomically(output_file, writer)
+        else:
+            _write_in_place(output_file, writer)
+    except OSError as exc:
+        logger.error("Unable to write to file '%s': %s", output_file, exc.strerror or exc)
         raise
 
 
