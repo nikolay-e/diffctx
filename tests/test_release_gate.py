@@ -5,14 +5,17 @@ table the script prints. The one seam is the branch-protection answer, a file na
 the `gh` call; the diffctx binary under test is a stand-in executable that prints the provenance a real one would.
 """
 
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the gate is a POSIX bash script")
@@ -22,6 +25,8 @@ RESERVED = {"evidence", "rows_of", "budgets", "required", "repo", "branch"}
 EVIDENCE_GATES = [name for name, spec in TABLE.items() if "evidence" in spec]
 OTHER = "d" * 40
 RELEASE_SEAM = "RELEASE_GATE_PROTECTION_FILE"
+GH_SEAM = "RELEASE_GATE_GH"
+CD = yaml.safe_load((ROOT / ".github" / "workflows" / "cd.yml").read_text(encoding="utf-8"))
 SUFFIXES = ("_max", "_min", "_below", "_is")
 
 GREEN_EVIDENCE = {
@@ -95,7 +100,16 @@ class Setup:
             self.write(name, fields)
         for budget in TABLE["scip_oracle"]["budgets"]:
             self.write_oracle(budget, verdict_lines())
-        self.environment = {"RELEASE_GATE_PYTHON": sys.executable, RELEASE_SEAM: str(self.protection)}
+        self.gh_log = root / "gh.log"
+        self.gh_status = root / "gh-status.json"
+        self.gh = self.stand_in_gh(root)
+        self.environment = {
+            "RELEASE_GATE_PYTHON": sys.executable,
+            RELEASE_SEAM: str(self.protection),
+            GH_SEAM: str(self.gh),
+            "GH_LOG": str(self.gh_log),
+            "GH_STATUS": str(self.gh_status),
+        }
 
     def write(self, gate: str, fields: dict, sha: str | None = None) -> None:
         path = self.evidence / TABLE[gate]["evidence"]
@@ -114,12 +128,30 @@ class Setup:
         path.chmod(0o755)
         return path
 
+    def stand_in_gh(self, root: Path) -> Path:
+        """A `gh` that logs each call (one argument per line, `---` after) and answers a status read from a file."""
+        path = root / "gh"
+        path.write_text(
+            '#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a" >> "$GH_LOG"; done\necho --- >> "$GH_LOG"\n'
+            'case "$2" in */status) cat "$GH_STATUS" || exit 1 ;; esac\n',
+            encoding="utf-8",
+        )
+        path.chmod(0o755)
+        return path
+
+    def gh_calls(self) -> list[list[str]]:
+        if not self.gh_log.is_file():
+            return []
+        blocks = self.gh_log.read_text(encoding="utf-8").split("---\n")
+        return [block.splitlines() for block in blocks if block]
+
     def run(
-        self, sha: str | None = None, binary: Path | None = None, with_binary: bool = True
+        self, sha: str | None = None, binary: Path | None = None, with_binary: bool = True, extra: tuple[str, ...] = ()
     ) -> tuple[int, str, list[tuple[str, ...]]]:
         command = [str(SCRIPT), "--sha", sha or self.sha, "--evidence", str(self.evidence), "--repo", str(self.repo)]
         if with_binary:
             command += ["--binary", str(binary or self.binary)]
+        command += extra
         done = subprocess.run(command, capture_output=True, text=True, check=False, env={**os.environ, **self.environment})
         lines = [line for line in done.stdout.splitlines() if line.startswith("| ")]
         return done.returncode, done.stdout, [tuple(c.strip() for c in line.strip("| ").split(" | ")) for line in lines[2:]]
@@ -131,14 +163,14 @@ def gate(tmp_path: Path) -> Setup:
 
 
 def verdicts(rows: list[tuple[str, ...]], gate: str) -> set[str]:
-    return {row[4] for row in rows if row[0] == gate or row[0].startswith(f"{gate}[")}
+    return {row[5] for row in rows if row[0] == gate or row[0].startswith(f"{gate}[")}
 
 
 def assert_red(result: tuple[int, str, list[tuple[str, ...]]], gate: str, check: str | None = None) -> None:
     code, out, rows = result
     assert code == 1, out
     assert any(
-        (row[0] == gate or row[0].startswith(f"{gate}[")) and row[4] == "RED" and (check is None or row[1] == check)
+        (row[0] == gate or row[0].startswith(f"{gate}[")) and row[5] == "RED" and (check is None or row[1] == check)
         for row in rows
     ), out
 
@@ -146,7 +178,7 @@ def assert_red(result: tuple[int, str, list[tuple[str, ...]]], gate: str, check:
 def test_all_green_input_passes_and_writes_the_evidence_file(gate: Setup) -> None:
     code, out, rows = gate.run()
     assert code == 0, out
-    assert {row[4] for row in rows} == {"GREEN"}
+    assert {row[5] for row in rows} == {"GREEN"}
     assert "Lint & Type Check" in out and "Rust diffctx tests" in out
     assert (gate.evidence / f"EVIDENCE_{gate.sha}.md").read_text(encoding="utf-8").startswith(f"# Release gates for {gate.sha}")
 
@@ -263,7 +295,7 @@ def test_a_field_the_evidence_lacks_is_not_measured_not_a_pass(gate: Setup, name
     gate.write(name, fields)
     code, out, rows = gate.run()
     assert code == 1, out
-    assert any(row[0] == name and row[1] == field and row[4] == "NOT MEASURED" for row in rows), out
+    assert any(row[0] == name and row[1] == field and row[5] == "NOT MEASURED" for row in rows), out
 
 
 def test_a_vacuous_run_with_no_probes_is_not_a_pass(gate: Setup) -> None:
@@ -287,3 +319,128 @@ def test_a_row_in_a_d5_list_at_the_sha_is_red(gate: Setup, name: str) -> None:
         gate.write_oracle(budget, verdict_lines(), sha=sha)
     gate.binary = gate.stand_in_binary(gate.evidence.parent, sha)
     assert_red(gate.run(sha=sha), "d5_lists", name)
+
+
+def test_every_row_names_where_its_value_was_read(gate: Setup) -> None:
+    _, out, rows = gate.run()
+    assert rows and all(row[2] for row in rows), out
+    assert {row[2] for row in rows if row[0] == "ac5"} == {TABLE["ac5"]["evidence"]}
+    assert {row[2] for row in rows if row[0].startswith("scip_oracle[")} == {
+        f"oracle-{budget}/report.json" for budget in TABLE["scip_oracle"]["budgets"]
+    }
+
+
+def test_the_evidence_file_holds_the_rows_the_script_prints(gate: Setup) -> None:
+    _, out, _ = gate.run()
+    printed = [line for line in out.splitlines() if line.startswith("| ")]
+    written = (gate.evidence / f"EVIDENCE_{gate.sha}.md").read_text(encoding="utf-8").splitlines()
+    assert printed and all(line in written for line in printed)
+
+
+def status_call(gate: Setup) -> dict[str, str]:
+    (call,) = gate.gh_calls()
+    assert call[:2] == ["api", f"repos/{TABLE['branch_protection']['repo']}/statuses/{gate.sha}"], call
+    return dict(arg.split("=", 1) for arg in call[2:] if "=" in arg)
+
+
+def test_no_status_is_set_unless_asked(gate: Setup) -> None:
+    gate.run()
+    assert gate.gh_calls() == []
+
+
+def test_all_green_sets_the_status_success_with_a_count_and_the_evidence_digest(gate: Setup) -> None:
+    code, out, _ = gate.run(extra=("--publish-status",))
+    assert code == 0, out
+    fields = status_call(gate)
+    digest = hashlib.sha256((gate.evidence / f"EVIDENCE_{gate.sha}.md").read_bytes()).hexdigest()
+    assert fields["state"] == "success" and fields["context"] == "release-gate"
+    assert re.fullmatch(rf"(\d+)/\1 gates green; evidence sha256 {digest}", fields["description"]), fields
+    assert len(fields["description"]) <= 140
+
+
+def test_a_red_run_sets_the_status_failure_and_leaks_no_value(gate: Setup) -> None:
+    gate.write("ac5", {"found": 33, "noise_share": 0.5})
+    code, out, _ = gate.run(extra=("--publish-status",))
+    assert code == 1, out
+    fields = status_call(gate)
+    assert fields["state"] == "failure"
+    assert re.fullmatch(r"\d+/\d+ gates green; evidence sha256 [0-9a-f]{64}", fields["description"]), fields
+    assert not re.match(r"(\d+)/\1 ", fields["description"])
+
+
+def test_a_gate_not_measured_never_sets_success(gate: Setup) -> None:
+    (gate.evidence / TABLE["verifier"]["evidence"]).unlink()
+    code, out, _ = gate.run(extra=("--publish-status",))
+    assert code == 1, out
+    assert status_call(gate)["state"] == "failure"
+
+
+def test_a_failed_status_call_fails_the_run_even_when_green(gate: Setup) -> None:
+    gate.gh.write_text("#!/bin/sh\necho denied >&2\nexit 1\n", encoding="utf-8")
+    code, _, _ = gate.run(extra=("--publish-status",))
+    assert code == 2
+
+
+def require_status(gate: Setup) -> subprocess.CompletedProcess[str]:
+    command = [str(SCRIPT), "--sha", gate.sha, "--repo", str(gate.repo), "--require-status"]
+    return subprocess.run(command, capture_output=True, text=True, check=False, env={**os.environ, **gate.environment})
+
+
+def ask_status(gate: Setup, statuses: list[dict]) -> tuple[int, str]:
+    gate.gh_status.write_text(json.dumps({"statuses": statuses}), encoding="utf-8")
+    done = require_status(gate)
+    (call,) = gate.gh_calls()
+    assert call == ["api", f"repos/{TABLE['branch_protection']['repo']}/commits/{gate.sha}/status"], call
+    return done.returncode, done.stdout + done.stderr
+
+
+def test_the_status_check_passes_only_on_release_gate_success(gate: Setup) -> None:
+    code, out = ask_status(gate, [{"context": "ci", "state": "failure"}, {"context": "release-gate", "state": "success"}])
+    assert code == 0, out
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        [],
+        [{"context": "ci", "state": "success"}],
+        [{"context": "release-gate", "state": "pending"}],
+        [{"context": "release-gate", "state": "failure"}],
+        [{"context": "release-gate", "state": "error"}],
+    ],
+)
+def test_the_status_check_refuses_an_absent_or_unsuccessful_gate(gate: Setup, statuses: list[dict]) -> None:
+    code, out = ask_status(gate, statuses)
+    assert code == 1 and "release-gate" in out, out
+
+
+def test_the_status_check_refuses_when_github_cannot_be_asked(gate: Setup) -> None:
+    gate.gh.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    assert require_status(gate).returncode == 2
+
+
+def steps_of(job: str) -> list[dict]:
+    return CD["jobs"][job]["steps"]
+
+
+def test_the_stable_path_of_cd_requires_the_status_on_the_sha_it_builds_and_a_candidate_skips_it() -> None:
+    (step,) = [s for s in steps_of("prepare-version") if "--require-status" in s.get("run", "")]
+    assert "scripts/release-gate.sh" in step["run"] and "$RELEASE_SHA" in step["run"]
+    assert step["env"]["RELEASE_SHA"] == "${{ github.sha }}"
+    assert step["if"] == "steps.kind.outputs.prerelease != 'true' && !inputs.build_only"
+    names = [s.get("name") for s in steps_of("prepare-version")]
+    assert names.index(step["name"]) > names.index("Classify the version")
+    assert names.index(step["name"]) < names.index("Set version in version.py and pyproject.toml")
+
+
+def needs(job: str) -> set[str]:
+    declared = CD["jobs"][job].get("needs", [])
+    return {declared} if isinstance(declared, str) else set(declared)
+
+
+def test_every_job_that_builds_or_publishes_runs_behind_the_gated_job() -> None:
+    def behind(job: str, seen: frozenset[str] = frozenset()) -> bool:
+        return "prepare-version" in needs(job) or any(behind(n, seen | {job}) for n in needs(job) - seen)
+
+    ungated = [job for job in CD["jobs"] if job not in {"check-credentials", "ci", "prepare-version"} and not behind(job)]
+    assert ungated == []
