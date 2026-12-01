@@ -5255,7 +5255,7 @@ fn a_range_of_prose_or_withheld_files_is_answered_without_the_engine() {
 /// one caller's name is lengthened a few characters at a time to walk that
 /// stop across the whole range, and at no length may the heading stand over
 /// an overflow line alone. Some length must leave every item shed and the
-/// count on the heading's own line, or the walk proved nothing.
+/// count in the trailer, a caller listed (fj#342), or the walk proved nothing.
 #[test]
 fn a_heading_whose_items_the_cap_shed_carries_its_count() {
     let mut counted = 0;
@@ -5309,11 +5309,11 @@ fn a_heading_whose_items_the_cap_shed_carries_its_count() {
             !context.contains(":\n  - and "),
             "pad {pad}: a heading over an overflow line alone\n{context}"
         );
-        if context.contains("another runtime): 14 not listed\n") {
+        if context.contains("14 named only textually, not listed to stay under") {
             counted += 1;
         }
     }
-    assert!(counted > 0, "no length left the count alone on its heading");
+    assert!(counted > 0, "no length left the count in the trailer");
 }
 
 /// The hook's one wall-clock ceiling is set by the test, never by the clock:
