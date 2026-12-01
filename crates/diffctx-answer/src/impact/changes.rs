@@ -274,6 +274,48 @@ pub(super) fn is_public(path: &str, symbol: Option<&str>, content: &str) -> bool
         || head.starts_with("exports.")
 }
 
+/// Visibility a language states by convention instead of a keyword. `path` is
+/// repository-relative; `owner` is the head of the class holding the definition.
+/// - Python: no part of the module path and no part of the qualified name starts with
+///   `_` (a dunder is public), or the definition is re-exported by a package, which
+///   lifts the module's underscore only.
+/// - TypeScript and JavaScript: a member of an exported class that is not
+///   `private`, `protected` or `#`-named.
+pub(super) fn is_public_by_convention(
+    path: &str,
+    symbol: Option<&str>,
+    content: &str,
+    owner: Option<&str>,
+    reexported: bool,
+) -> bool {
+    let ext = Path::new(path).extension().and_then(|e| e.to_str());
+    match ext {
+        Some("py" | "pyi") => {
+            let private = |part: &str| {
+                part.starts_with('_')
+                    && !(part.len() > 4 && part.starts_with("__") && part.ends_with("__"))
+            };
+            let module = Path::new(path).with_extension("");
+            let module_public = !module
+                .components()
+                .any(|c| c.as_os_str().to_str().is_some_and(private));
+            symbol.is_some_and(|s| !base_symbol(s).split('.').any(private))
+                && (module_public || reexported)
+        }
+        Some("ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs") => {
+            let member = content.trim_start();
+            owner.is_some_and(|head| {
+                let head = head.trim_start();
+                head.starts_with("export ")
+                    && head.lines().next().is_some_and(|l| l.contains("class "))
+            }) && !(member.starts_with("private ")
+                || member.starts_with("protected ")
+                || member.starts_with('#'))
+        }
+        _ => false,
+    }
+}
+
 /// An added run whose lines, blank ones aside, are a run removed elsewhere in
 /// the same file: the definition moved, its text and indentation did not.
 pub(super) fn moved_verbatim(
