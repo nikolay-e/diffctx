@@ -833,6 +833,10 @@ const RED: &[(&str, &str)] = &[
          left as a read through a receiver the binding model cannot type, a hedge not a binding",
     ),
     (
+        "impact/typescript/ts_default_flip_is_read_through_a_typed_chain",
+        "the read through a typed chain (OBJKEY) is not built",
+    ),
+    (
         "impact/typescript/au_ts_plain_name_as_an_index_key_is_named_not_empty",
         "the index-key call `obj[\"total\"](items)` on an `any` receiver binds to nothing, so `go` \
          has no candidate relation to `total` or `run`; the engine fix is pending",
