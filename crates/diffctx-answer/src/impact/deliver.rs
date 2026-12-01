@@ -103,17 +103,13 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         return true;
     }
     // What names a changed file by path is context: it goes before any
-    // caller, a possible one included, and its count line goes with it.
+    // caller, a possible one included, and its count stays: a section the cap
+    // emptied says how many it holds, never nothing (fj#342).
     if let Some(row) = output.named_by.pop() {
         match row.key {
             Some(_) => output.named_by_key_omitted += 1,
             None => output.named_by_path_omitted += 1,
         }
-        return true;
-    }
-    if output.named_by_path_omitted + output.named_by_key_omitted > 0 {
-        output.named_by_path_omitted = 0;
-        output.named_by_key_omitted = 0;
         return true;
     }
     if output.deleted_modules.pop().is_some() {
