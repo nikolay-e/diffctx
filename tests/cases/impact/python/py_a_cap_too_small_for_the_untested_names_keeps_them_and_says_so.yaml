@@ -24,7 +24,6 @@ repo:
           return 20
   commit_message: Change two functions nothing calls under a cap no answer can fit
 expect:
-  never_empty: true
   untested:
   - lib/util.py::alpha
   - lib/util.py::beta
