@@ -1,0 +1,48 @@
+name: script_run_by_its_path_from_another_project_has_a_test_link
+mode: impact
+source: synthetic
+issue_state: open
+tags:
+- python
+- project-boundary
+- script-path
+- tests-reach
+- monorepo
+repo:
+  initial_files:
+    tools/pyproject.toml: |
+      [project]
+      name = "tools"
+      version = "0.1.0"
+    tools/render.py: |
+      def build():
+          return "page"
+
+
+      if __name__ == "__main__":
+          build()
+    app/pyproject.toml: |
+      [project]
+      name = "app"
+      version = "0.1.0"
+      dependencies = ["pytest"]
+    app/test_render.py: |
+      import subprocess
+
+
+      def test_the_page_renders():
+          subprocess.run(["python", "../tools/render.py"], check=True)
+  changed_files:
+    tools/render.py: |
+      def build():
+          return "site"
+
+
+      if __name__ == "__main__":
+          build()
+  commit_message: Render the site
+expect:
+  tested_by:
+    tools/render.py: app/test_render.py
+  not_untested:
+  - build
