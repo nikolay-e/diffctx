@@ -577,32 +577,26 @@ fn a_range_whose_ends_hold_the_same_files_changes_nothing_and_exits_zero() {
 }
 
 /// A run killed before it could remove its scratch directory leaves it in the temp dir. The next
-/// run sweeps the directories of dead pids that are over a minute old, and nothing else: not a
-/// live run's, not a fresh one's (fj#212, gh#963).
+/// run sweeps the ones untouched for hours, and nothing else: not a recent run's, not another
+/// name (fj#212, gh#963).
 #[test]
 fn a_run_sweeps_the_scratch_directories_of_dead_runs() {
     let fx = fixture();
     let temp = fx.tmp.path().join("temp");
     std::fs::create_dir_all(&temp).unwrap();
-    let mut gone = Command::new("true").spawn().expect("spawn true");
-    let dead = gone.id();
-    gone.wait().unwrap();
-    let make = |name: String, old: bool| {
+    let make = |name: &str, age_hours: u64| {
         let dir = temp.join(name);
         std::fs::create_dir_all(dir.join("inner")).unwrap();
-        if old {
-            let aged = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-            std::fs::File::open(&dir)
-                .unwrap()
-                .set_modified(aged)
-                .unwrap();
-        }
+        let aged = std::time::SystemTime::now() - std::time::Duration::from_secs(age_hours * 3600);
+        std::fs::File::open(&dir)
+            .unwrap()
+            .set_modified(aged)
+            .unwrap();
         dir
     };
-    let stale = make(format!("diffctx-snapshot-{dead}-0"), true);
-    let fresh = make(format!("diffctx-snapshot-{dead}-1"), false);
-    let live = make(format!("diffctx-snapshot-{}-0", std::process::id()), true);
-    let other = make("unrelated-0".to_string(), true);
+    let stale = make("diffctx-snapshot-1-0", 48);
+    let recent = make("diffctx-snapshot-1-1", 1);
+    let other = make("unrelated-0", 48);
     let out = fx.impact_with("none", "none", &[("TMPDIR", temp.to_str().unwrap())]);
     assert!(
         out.status.success(),
@@ -610,7 +604,7 @@ fn a_run_sweeps_the_scratch_directories_of_dead_runs() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(!stale.exists(), "a dead run's directory stayed");
-    for kept in [&fresh, &live, &other] {
+    for kept in [&recent, &other] {
         assert!(kept.exists(), "{} was removed", kept.display());
     }
 }

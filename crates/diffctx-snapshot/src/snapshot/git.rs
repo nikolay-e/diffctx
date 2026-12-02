@@ -977,11 +977,8 @@ impl Scratch {
     pub(crate) fn new() -> Result<Self> {
         use std::sync::atomic::AtomicU64;
         static SEQ: AtomicU64 = AtomicU64::new(0);
-        #[cfg(unix)]
-        {
-            static SWEPT: std::sync::Once = std::sync::Once::new();
-            SWEPT.call_once(sweep_dead_scratch);
-        }
+        static SWEPT: std::sync::Once = std::sync::Once::new();
+        SWEPT.call_once(sweep_dead_scratch);
         for _ in 0..16 {
             let dir = std::env::temp_dir().join(format!(
                 "diffctx-snapshot-{}-{}",
@@ -1011,33 +1008,25 @@ impl Drop for Scratch {
 }
 
 /// A run killed before `Drop` (SIGKILL, abort) leaves its directory behind
-/// (fj#212). The first scratch of a run removes those whose pid is gone, once
-/// they are over a minute old.
-#[cfg(unix)]
-#[allow(unsafe_code)]
+/// (fj#212). The first scratch of a run removes the ones untouched for hours:
+/// no run lives that long, so such a directory is a dead run's.
 fn sweep_dead_scratch() {
+    const DEAD_AFTER: Duration = Duration::from_secs(6 * 3600);
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
     };
     for entry in entries.flatten() {
-        let pid = entry
+        let ours = entry
             .file_name()
             .to_str()
-            .and_then(|name| name.strip_prefix("diffctx-snapshot-"))
-            .and_then(|rest| rest.split('-').next()?.parse::<libc::pid_t>().ok());
-        let old = entry
+            .is_some_and(|name| name.starts_with("diffctx-snapshot-"));
+        let idle = entry
             .metadata()
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|stamp| stamp.elapsed().ok())
-            .is_some_and(|age| age > Duration::from_secs(60));
-        let Some(pid) = pid.filter(|pid| *pid > 0 && old) else {
-            continue;
-        };
-        // SAFETY: signal 0 only checks that the pid names a process.
-        let gone = unsafe { libc::kill(pid, 0) } == -1
-            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
-        if gone && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            .is_some_and(|age| age > DEAD_AFTER);
+        if ours && idle && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
