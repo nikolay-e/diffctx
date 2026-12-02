@@ -90,6 +90,8 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
             gone.unresolved = gone.unresolved or SHED
             gone.callers_omitted += _shed_total(item.get("shed", {}))
     unlisted = data.get("unlisted", {})
+    # Every listing of definitions counts its whole total and names the first items: the rest is counted, named nowhere.
+    unnamed += sum(max(0, int(listing["total"]) - len(listing["items"])) for listing in unlisted.values() if listing)
     # A definition the answer files under a role or a layout-only change says what it does not trace: it claims no
     # absence of callers.
     for entered in unlisted.get("entered_by", {}).get("items", []):

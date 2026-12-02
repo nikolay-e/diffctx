@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from answer import V2
 from compare import compare, make_resolver, missing_definition, parse_answer, silent_loss, unlisted_named
 from model import MODULE, Definition, Relation
 
@@ -622,6 +623,39 @@ def test_a_definition_the_answer_files_in_an_unlisted_list_is_named_and_one_it_n
     assert [missing_definition(d, answered, named) for d in filed] == [None, None, None]
     assert missing_definition(lost, answered, named)["target"] == f"{tests}::PARAM_KINDS"
     assert silent_loss([missing_definition(lost, answered, named)], answered)["silent"] == 1
+
+
+def _layout_only_answer(total):
+    kept = {"path": "shop/report.py", "lines": "1-4"}
+    return {"schema": V2, "unlisted": {"layout_only": {"total": total, "items": [kept]}}}
+
+
+def test_a_layout_only_list_a_cap_trimmed_counts_its_remainder_as_named_nowhere_not_as_silent():
+    resolve = make_resolver(lambda path: DEFS.get(path, []))
+    nothing = parse_answer({"schema": V2}, resolve)
+    lost = [missing_definition(d, nothing) for d in (TARGET, *DEFS["shop/checkout.py"])][:2]
+    assert all(lost)
+
+    trimmed = parse_answer(_layout_only_answer(3), resolve)
+    whole = parse_answer(_layout_only_answer(1), resolve)
+
+    assert (trimmed.unnamed_omitted, silent_loss(lost, trimmed)["silent"]) == (2, 0)
+    assert (whole.unnamed_omitted, silent_loss(lost, whole)["silent"]) == (0, 2)
+
+
+def test_every_unlisted_definition_list_adds_its_remainder_to_the_omitted_one():
+    resolve = make_resolver(lambda path: DEFS.get(path, []))
+    data = {
+        "schema": V2,
+        "omitted": {"definitions": {"total": 2, "items": []}},
+        "unlisted": {
+            "no_caller": {"total": 3, "items": [{"path": "shop/pricing.py", "symbol": "total", "lines": "1-3"}]},
+            "layout_only": {"total": 2, "items": []},
+        },
+    }
+
+    assert parse_answer(data, resolve).unnamed_omitted == 2 + 2 + 2
+    assert parse_answer({"changed": [], "layout_only_omitted": 4}, resolve).unnamed_omitted == 4
 
 
 def test_every_unlisted_list_names_its_items_whether_a_reference_or_one_under_def():
