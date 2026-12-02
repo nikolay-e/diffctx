@@ -6,6 +6,8 @@ use std::sync::{Mutex, PoisonError};
 
 use diffctx_snapshot::snapshot as snap;
 
+use super::Silence;
+
 const MAX_NAMES: usize = 12;
 
 /// The engine's thread hands up a static reason; the words wait here.
@@ -18,6 +20,12 @@ pub(super) fn keep(error: &anyhow::Error) {
         .and_then(snap::SnapshotError::git_status)
         .map_or_else(String::new, |code| format!(" (git exit {code})"));
     *FAILED.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!("{error:#}{status}"));
+}
+
+/// A read git refused: `error:git`, with the failure kept for the answer.
+pub(super) fn git(error: impl Into<anyhow::Error>) -> Silence {
+    keep(&error.into());
+    "error:git"
 }
 
 /// `: what failed` once, for the failure kept last; nothing when none was.

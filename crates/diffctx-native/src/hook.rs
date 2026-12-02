@@ -188,7 +188,7 @@ pub struct Owned {
 fn git_checked(root: &Path, args: &[&str]) -> Result<Option<String>, Silence> {
     match snap::run_git_or_none(root, args, 1) {
         Ok(out) => Ok(out.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
-        Err(_) => Err("error:git"),
+        Err(e) => Err(unanswered::git(e)),
     }
 }
 
@@ -206,7 +206,7 @@ fn first_reachable(root: &Path, revs: &[&str]) -> Result<Option<String>, Silence
 /// copy: `write-tree` on the real index takes its lock from under a
 /// concurrent `git add`.
 fn staged_range(root: &Path, base: Option<&str>) -> Result<String, Silence> {
-    let staged = snap::capture_planned(root, &[]).map_err(|_| "error:git")?;
+    let staged = snap::capture_planned(root, &[]).map_err(unanswered::git)?;
     Ok(format!("{}..{}", base.unwrap_or(&staged.base), staged.tree))
 }
 
@@ -224,7 +224,7 @@ fn own_range(root: &Path, staged: bool, files: &[String]) -> Result<String, Sile
         plan.push(step(&["add", "-A", "--"], "literal"));
     }
     plan.push(step(&["reset", "-q", "--", ":/"], "exclude,literal"));
-    let snapshot = snap::capture_planned(root, &plan).map_err(|_| "error:git")?;
+    let snapshot = snap::capture_planned(root, &plan).map_err(unanswered::git)?;
     Ok(format!("{}..{}", snapshot.base, snapshot.tree))
 }
 
@@ -336,7 +336,7 @@ impl Before {
                 work_tree: work_tree.to_path_buf(),
                 common_dir: common_dir.clone(),
             }),
-            None => snap::open(work_tree).map_err(|_| "error:git"),
+            None => snap::open(work_tree).map_err(unanswered::git),
         }
     }
 
@@ -380,7 +380,7 @@ fn log_len(path: &Path) -> Result<u64, Silence> {
     match std::fs::metadata(path) {
         Ok(meta) => Ok(meta.len()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
-        Err(_) => Err("error:git"),
+        Err(e) => Err(unanswered::git(e)),
     }
 }
 
@@ -428,7 +428,7 @@ fn head_log(work_tree: &Path) -> Result<PathBuf, Silence> {
 /// commit from a checkout from a push had run. Read through the snapshot
 /// layer, so a failed git call is a named failure and never an empty ref list.
 fn refs_of(repo: &snap::RepoRoot) -> Result<Before, Silence> {
-    let refs = snap::refs(repo).map_err(|_| "error:git")?;
+    let refs = snap::refs(repo).map_err(unanswered::git)?;
     let tracking = refs
         .tracking
         .iter()
@@ -477,7 +477,7 @@ fn head_moves(before: &Before, repo: &snap::RepoRoot) -> Result<Vec<snap::Reflog
         &snap::Cursor(before.head_cursor),
     )
     .map(|(entries, _)| entries)
-    .map_err(|_| "error:git")
+    .map_err(unanswered::git)
 }
 
 /// The record one line leaves for its own `PostToolUse`: per tool call, so
@@ -529,10 +529,9 @@ fn is_rebase_step(action: &str) -> bool {
 }
 
 fn ancestor_of(repo: &snap::RepoRoot, older: &str, newer: &str) -> Result<bool, Silence> {
-    let (Ok(older), Ok(newer)) = (snap::Oid::parse(older), snap::Oid::parse(newer)) else {
-        return Err("error:git");
-    };
-    snap::is_ancestor(repo, older, newer).map_err(|_| "error:git")
+    let older = snap::Oid::parse(older).map_err(unanswered::git)?;
+    let newer = snap::Oid::parse(newer).map_err(unanswered::git)?;
+    snap::is_ancestor(repo, older, newer).map_err(unanswered::git)
 }
 
 /// What happened in `before.root` while the line ran, by git's own reflog:
@@ -691,7 +690,7 @@ fn landed(
             };
             start = Some(match parent {
                 Some(parent) => parent,
-                None => snap::empty_tree_id(root).map_err(|_| "error:git")?,
+                None => snap::empty_tree_id(root).map_err(unanswered::git)?,
             });
         }
         ours.push(new.clone());
@@ -772,7 +771,7 @@ fn identity_of(root: &Path, range: &str) -> Result<Identity, Silence> {
     let mut entries = changed_blobs(root, &base, head.as_deref())?;
     let mut unread = Vec::new();
     if head.is_none() {
-        let untracked = snap::untracked(root, &[]).map_err(|_| "error:git")?;
+        let untracked = snap::untracked(root, &[]).map_err(unanswered::git)?;
         entries.extend(
             untracked
                 .names
@@ -800,7 +799,7 @@ fn identity_of(root: &Path, range: &str) -> Result<Identity, Silence> {
     // absolute path the hook resolves are one repository. A path with no work
     // tree is its own.
     let checkout = snap::find_toplevel(root)
-        .map_err(|_| "error:git")?
+        .map_err(unanswered::git)?
         .unwrap_or_else(|| root.to_path_buf());
     let base =
         git_checked(root, &["rev-parse", "--verify", "--quiet", &base])?.ok_or("error:git")?;
@@ -831,7 +830,7 @@ fn changed_blobs(
     let mut args = vec!["diff", "--raw", "-z", "--no-abbrev", "--no-renames", base];
     args.extend(head);
     args.push("--");
-    let raw = snap::run_git_z(root, &args).map_err(|_| "error:git")?;
+    let raw = snap::run_git_z(root, &args).map_err(unanswered::git)?;
     Ok(raw
         .chunks(2)
         .filter_map(|pair| {
@@ -1183,7 +1182,7 @@ fn repo_root_checked(
     let Some(dir) = root_dir(payload, dir) else {
         return Ok(None);
     };
-    snap::find_toplevel(&dir).map_err(|_| "error:git")
+    snap::find_toplevel(&dir).map_err(unanswered::git)
 }
 
 fn prepare(
@@ -1646,7 +1645,7 @@ fn changed_paths(
             snap::name_working_tree_changes(root, paths)
         })
     };
-    changed.map_err(|_| "error:git")
+    changed.map_err(unanswered::git)
 }
 
 /// What a session wrote, by its transcripts and by the calls the hook
@@ -2521,7 +2520,7 @@ fn edited_definitions(
         if e.is_interruption() {
             "timeout"
         } else {
-            "error:git"
+            unanswered::git(e)
         }
     };
     let analysis =
@@ -2535,7 +2534,7 @@ fn edited_definitions(
         &run.source(),
         None,
     )
-    .map_err(|_| "error:git")?;
+    .map_err(unanswered::git)?;
     if let Some(files) = within {
         let top = canonical(root);
         let files: rustc_hash::FxHashSet<PathBuf> = files.iter().map(|f| top.join(f)).collect();
@@ -2658,9 +2657,9 @@ fn search_answer(
     // A revision other than HEAD is a tree the answer would not be about: a
     // subagent's `git grep x origin/main` got 17 answers from a checkout 36
     // commits behind it.
-    let head = snap::rev_oid(&root, "HEAD").map_err(|_| "error:git")?;
+    let head = snap::rev_oid(&root, "HEAD").map_err(unanswered::git)?;
     for revision in &search.revisions {
-        if snap::rev_oid(&root, revision).map_err(|_| "error:git")? != head {
+        if snap::rev_oid(&root, revision).map_err(unanswered::git)? != head {
             return Err("other-tree");
         }
     }
@@ -2909,7 +2908,7 @@ fn symbol_answer(
 ) -> Result<String, Silence> {
     // An unborn branch has no head: its key is its own.
     let head = snap::rev_oid(root, "HEAD")
-        .map_err(|_| "error:git")?
+        .map_err(unanswered::git)?
         .unwrap_or_else(|| "unborn".to_string());
     let session = trace.session.clone();
     let key = |name: &str| session_key(&format!("sym-{head}-{name}"), session.as_deref());

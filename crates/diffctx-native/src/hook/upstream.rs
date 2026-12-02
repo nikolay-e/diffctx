@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::{Silence, Tracked, commit_move, git_checked, refs_of, snap};
+use super::{Silence, Tracked, commit_move, git_checked, refs_of, snap, unanswered};
 
 /// The tips of everything upstream held that this call did not publish.
 #[derive(Default)]
@@ -33,7 +33,7 @@ impl Upstream {
             }
             let name = snap::RefName(now.name);
             let (moves, _) =
-                snap::reflog_since(repo, &name, &snap::Cursor(from)).map_err(|_| "error:git")?;
+                snap::reflog_since(repo, &name, &snap::Cursor(from)).map_err(unanswered::git)?;
             let taken = moves
                 .iter()
                 .filter(|m| !m.action.starts_with("update by push") && !m.new.is_zero());

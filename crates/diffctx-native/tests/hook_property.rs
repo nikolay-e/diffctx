@@ -1382,6 +1382,34 @@ fn a_failed_git_call_of_the_review_is_named() {
     assert!(named, "no failed git call of the review was named");
 }
 
+/// gh#949: a git call that fails before the engine runs (the hook's own reads
+/// of refs, reflogs and the index, in either event) is named as well: no
+/// answer says git refused a read without saying which and why.
+#[test]
+fn a_git_read_refused_before_the_review_is_named_too() {
+    const REFUSALS: [&str; 2] = [
+        "git refused a read the review needs (exit 3 on the command line)",
+        "git refused a read of the repository (its refs, reflogs or changed files)",
+    ];
+    let (_, calls) = scenario_under(Scenario::Commit, None);
+    let mut refused = 0;
+    for event in [PRE, POST] {
+        for n in 0..calls[event] {
+            let (printed, _) = scenario_under(Scenario::Commit, Some((event, n)));
+            for refusal in REFUSALS {
+                if let Some((_, after)) = printed.split_once(refusal) {
+                    refused += 1;
+                    assert!(
+                        after.starts_with(": "),
+                        "git call {n} of event {event} was refused with no cause named: {printed}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(refused > 0, "no refused git call was answered at all");
+}
+
 /// fj#367: what a search the hook cannot help leaves in a world with a
 /// pending change: what the agent was shown, the git calls the hook made and
 /// the last row of its log. The search runs for real, as Claude Code hands

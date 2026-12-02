@@ -10,7 +10,7 @@ use super::intent::Records;
 use super::{
     Before, Fnv, Record, Silence, Trace, before_key, bracket_before, canonical, git_dir_of,
     head_log, head_moves, intent, is_seen, log_len, mark_seen_with, now_secs, payload_cwd, refs_of,
-    resolve_dir, searched, session_key, snap,
+    resolve_dir, searched, session_key, snap, unanswered,
 };
 
 /// A repository one of the line's recording statements points git at.
@@ -161,7 +161,7 @@ pub(super) fn record_before(
     let home = match snap::open(&cwd) {
         Ok(repo) => Some(repo),
         Err(snap::SnapshotError::NotARepo(_)) => None,
-        Err(_) => return Err("error:git"),
+        Err(e) => return Err(unanswered::git(e)),
     };
     // The stat listing is one git call of its own: it runs beside the refs.
     let mut repos = match &home {
@@ -260,7 +260,7 @@ fn repos_before(home: &snap::RepoRoot) -> Result<Vec<Before>, Silence> {
 /// entry has no work tree and is left out.
 fn work_trees(home: &snap::RepoRoot) -> Result<Vec<(PathBuf, String)>, Silence> {
     let listing = snap::run_git_z(&home.work_tree, &["worktree", "list", "--porcelain", "-z"])
-        .map_err(|_| "error:git")?;
+        .map_err(unanswered::git)?;
     let mut trees: Vec<(PathBuf, String, bool)> = Vec::new();
     for line in &listing {
         if let Some(path) = line.strip_prefix("worktree ") {

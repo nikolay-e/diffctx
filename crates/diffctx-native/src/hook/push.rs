@@ -9,7 +9,7 @@ use rustc_hash::FxHashSet;
 use super::ownership::{claim_made, made_by};
 use super::{
     Before, Silence, Trace, Tracked, ancestor_of, commit_move, file_safe, git_checked,
-    in_background, intent, is_rebase_step, is_seen, mark_seen, session_key,
+    in_background, intent, is_rebase_step, is_seen, mark_seen, session_key, unanswered,
 };
 
 /// The commits of `range` that this call did not commit (its reflog entries
@@ -144,15 +144,13 @@ fn sent(
     new: &str,
 ) -> Result<Option<(String, snap::RangeSpec)>, Silence> {
     let root = repo.work_tree.as_path();
-    let Ok(tip) = snap::Oid::parse(new) else {
-        return Err("error:git");
-    };
+    let tip = snap::Oid::parse(new).map_err(unanswered::git)?;
     let rev = |spec: String| git_checked(root, &["rev-parse", "--verify", "--quiet", &spec]);
     let parents = |rev: &str| git_checked(root, &["rev-parse", &format!("{rev}^@")]);
     if let Some(old) = old {
         if !ancestor_of(repo, old, new)? && parents(old)? == parents(new)? {
             let tree = rev(format!("{new}^{{tree}}"))?.ok_or("error:git")?;
-            let from = snap::Oid::parse(old).map_err(|_| "error:git")?;
+            let from = snap::Oid::parse(old).map_err(unanswered::git)?;
             let spec = snap::RangeSpec::Rewritten {
                 old: from,
                 new: tip,
@@ -193,15 +191,15 @@ fn sent(
     below.dedup();
     // A root commit has no parent to descend from: it starts from the empty tree.
     let (base, spec) = if below.is_empty() {
-        let tree = snap::empty_tree_id(root).map_err(|_| "error:git")?;
-        let base = snap::Oid::parse(&tree).map_err(|_| "error:git")?;
+        let tree = snap::empty_tree_id(root).map_err(unanswered::git)?;
+        let base = snap::Oid::parse(&tree).map_err(unanswered::git)?;
         (tree, snap::RangeSpec::Review { base, head: tip })
     } else {
         let mut args = vec!["merge-base", "--independent"];
         args.extend(&below);
         let nearest = git_checked(root, &args)?.ok_or("error:git")?;
         let base = nearest.lines().next().unwrap_or(below[0]).to_string();
-        let from = snap::Oid::parse(&base).map_err(|_| "error:git")?;
+        let from = snap::Oid::parse(&base).map_err(unanswered::git)?;
         (
             base,
             snap::RangeSpec::Pushed {
@@ -233,7 +231,7 @@ fn pushed_over(
     if let Some((old, new)) = printed {
         // A tip this clone does not hold names no range to review; a read git
         // could not answer is the hook's error.
-        let held = |rev: &str| snap::rev_oid(&repo.work_tree, rev).map_err(|_| "error:git");
+        let held = |rev: &str| snap::rev_oid(&repo.work_tree, rev).map_err(unanswered::git);
         return Ok(held(old)?
             .zip(held(new)?)
             .map(|(old, new)| (Some(old), new)));
@@ -248,7 +246,7 @@ fn pushed_over(
         &snap::RefName(moved.name.clone()),
         &snap::Cursor(from),
     )
-    .map_err(|_| "error:git")?;
+    .map_err(unanswered::git)?;
     Ok(entries
         .iter()
         .find(|e| e.action.starts_with("update by push"))
