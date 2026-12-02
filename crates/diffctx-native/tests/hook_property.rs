@@ -631,6 +631,24 @@ fn a_parents_commit_is_not_delivered_into_a_scouts_unrelated_calls() {
     }
 }
 
+/// The commit `git cherry-pick --continue` makes after a conflict is the
+/// call's own: its range ends at the head the call left (fj#385).
+#[test]
+fn a_commit_cherry_pick_continue_makes_is_in_the_calls_range() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    world.git(&work, &["checkout", "-q", "-b", "conflict", "main~1"]);
+    std::fs::write(work.join("other.py"), "RATE = 3  # A\n").expect("HARNESS: write");
+    std::fs::write(work.join("fresh.py"), "def fresh():\n    return 1\n").expect("HARNESS: write");
+    world.git(&work, &["add", "-A"]);
+    world.git(&work, &["commit", "-q", "-m", "conflicting pick"]);
+    world.git(&work, &["checkout", "-q", "main"]);
+    let command = "git cherry-pick conflict || { git checkout --ours other.py && git add -A && git cherry-pick --continue; }";
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, command));
+    let head = world.git(&work, &["rev-parse", "HEAD"]);
+    assert!(printed.contains(&head), "{printed}");
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,

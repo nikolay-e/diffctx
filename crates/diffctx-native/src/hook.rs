@@ -539,7 +539,7 @@ fn commit_move(action: &str) -> Option<&'static str> {
     Some(match action {
         "commit" | "commit (initial)" | "commit (amend)" | "commit (merge)" | "am" => "commit",
         "git-mux" => "commit", // what `git mux commit` records (gh#1029)
-        "cherry-pick" => "cherry-pick",
+        "cherry-pick" | "commit (cherry-pick)" => "cherry-pick", // `--continue` records the latter (fj#385)
         "revert" => "revert",
         a if a.starts_with("merge ") => "merge",
         _ => return None,
