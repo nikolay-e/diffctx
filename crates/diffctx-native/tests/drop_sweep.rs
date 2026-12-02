@@ -157,8 +157,12 @@ fn judged_cases() -> Vec<Judged> {
         .collect()
 }
 
-// The words of a judge failure that say the answer did not find something. Any other
-// failure says something the answer stated and the case contradicts.
+// A false claim is what blocker 1 names: a «complete» where the case declares partial, an
+// «empty» where it expects a relation or a gap, a relation listed firmly that the case calls
+// a decoy, a file listed as naming a changed path that does not. A failure that says the
+// answer did not find something, or that it added a hedge (an extra unknown, a `candidate`
+// or `unresolved` row), is noise: the oracle and the acceptance measure it, this sweep
+// does not.
 const MISSES: [&str; 8] = [
     " is not listed as ",
     " is not reported as ",
@@ -170,8 +174,13 @@ const MISSES: [&str; 8] = [
     "unexpected []",
 ];
 
+const HEDGES: [&str; 2] = [
+    "expected no unknown; the answer names ",
+    "but the case declares no partial for it",
+];
+
 // The same words as `common/oracle/judge.rs` spells them.
-const JUDGE_WORDS: [&str; 10] = [
+const JUDGE_WORDS: [&str; 14] = [
     "is not listed as ",
     "is not reported as ",
     "is not stated as ",
@@ -182,11 +191,29 @@ const JUDGE_WORDS: [&str; 10] = [
     "unexpected [",
     "relations to `",
     "+ extra",
+    "expected no unknown; the answer names ",
+    "but the case declares no partial for it",
+    "decoy `",
+    "` is related to `",
 ];
 
-fn is_miss(failure: &str) -> bool {
-    (failure.starts_with("relations to `") && !failure.contains("+ extra"))
-        || MISSES.iter().any(|marker| failure.contains(marker))
+fn hedged(row: &str) -> bool {
+    row.contains("[candidate") || row.contains("[unresolved")
+}
+
+fn is_noise(failure: &str) -> bool {
+    if MISSES.iter().any(|marker| failure.contains(marker))
+        || HEDGES.iter().any(|m| failure.contains(m))
+    {
+        return true;
+    }
+    if failure.starts_with("relations to `") {
+        return failure
+            .lines()
+            .filter(|line| line.trim_start().starts_with("+ extra"))
+            .all(hedged);
+    }
+    failure.starts_with("decoy `") && failure.contains("` is related to `") && hedged(failure)
 }
 
 fn judge_case(case: &Judged) -> Option<String> {
@@ -202,7 +229,7 @@ fn judge_case(case: &Judged) -> Option<String> {
         .failures
         .iter()
         .map(String::as_str)
-        .filter(|failure| case.witness || !is_miss(failure))
+        .filter(|failure| case.witness || !is_noise(failure))
         .collect();
     (!bad.is_empty()).then(|| bad.join("\n"))
 }
