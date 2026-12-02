@@ -713,6 +713,7 @@ jobs:
 
       - name: Run the identity corpus
         run: |
+          set -o pipefail
           unset DIFFCTX_HOOK_BIN
           cargo test --locked -p diffctx --test identity_corpus -- --ignored --nocapture 2>&1 \
             | tee "$RUNNER_TEMP/identity.log"
