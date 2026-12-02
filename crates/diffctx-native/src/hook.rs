@@ -31,6 +31,7 @@
 
 mod intent;
 mod ownership;
+mod pattern;
 mod prefilter;
 mod scope;
 
@@ -47,6 +48,7 @@ use diffctx_config::mode::ScoringMode;
 use diffctx_snapshot::snapshot as snap;
 use intent::{Intent, Search, before_glob, is_absolute_dir};
 use ownership::{claim_made, claimed_by_another, made_by};
+use pattern::pattern_names;
 
 /// A reviewed content hash stays reviewed this long. Long enough for a
 /// review, a fix and the push that follows; short enough that the same
@@ -178,64 +180,6 @@ pub struct Owned {
     /// Bash calls of the session the hook could not bracket: what one of
     /// them wrote cannot be told from another session's edit.
     pub unbracketed: usize,
-}
-
-/// Keywords a definition search spells around the name: `def total`,
-/// `fn total`, `class Cart`.
-const DECLARATION_WORDS: &str = "def class fn func function struct enum trait impl interface type let const var pub async static export import from new self this return";
-
-/// The identifiers a search pattern is a search for: one per alternation
-/// branch that is that name and nothing else once its regex escapes (`\b`,
-/// `\(`, `\w`) and the declaration keywords before it (`def`, `pub fn`) are
-/// dropped. A word inside a line of code is no lookup of it (`^from models
-/// import`, #646). A qualified chain searches for its last segment —
-/// `tests.direct` and `a::direct` for `direct`, not `tests` (#402) — only
-/// when code alone would spell it: `AGENTS.md` names a file and
-/// `limiter.limit` a call, not the symbols `md` and `limit` (#643). A test
-/// module or test function is no definition a caller list answers for.
-fn pattern_names(pattern: &str) -> Vec<String> {
-    let is_keyword = |w: &str| DECLARATION_WORDS.split(' ').any(|d| d == w);
-    let mut names: Vec<String> = Vec::new();
-    for branch in pattern.split("\\|").flat_map(|b| b.split('|')) {
-        let joined = branch.replace("\\.", ".").replace("::", ".");
-        let mut cleaned = String::with_capacity(joined.len());
-        let mut chars = joined.chars();
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                chars.next();
-                cleaned.push(' ');
-            } else if c.is_alphanumeric() || c == '_' || c == '.' {
-                cleaned.push(c);
-            } else {
-                cleaned.push(' ');
-            }
-        }
-        let mut words = cleaned.split_whitespace().skip_while(|w| is_keyword(w));
-        let (Some(chain), None) = (words.next(), words.next()) else {
-            continue;
-        };
-        let segments: Vec<&str> = chain
-            .split('.')
-            .filter(|s| !s.is_empty())
-            .skip_while(|s| is_keyword(s))
-            .collect();
-        let Some(&w) = segments.last() else {
-            continue;
-        };
-        if (segments.len() > 1 && !diffctx_answer::impact::unanalysed::distinctive(w))
-            || w.chars().count() < 2
-            || w.starts_with(|c: char| c.is_ascii_digit())
-            || is_keyword(w)
-            || matches!(w, "test" | "tests")
-            || w.starts_with("test_")
-            || names.iter().any(|n| n == w)
-        {
-            continue;
-        }
-        names.push(w.to_string());
-    }
-    names.truncate(8);
-    names
 }
 
 /// A read git answers "no" to by exit status 1 (`rev-parse --verify --quiet`
