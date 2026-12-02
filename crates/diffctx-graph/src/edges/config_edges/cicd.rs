@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -8,7 +8,9 @@ use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::CICD;
 
 use super::super::EdgeDict;
-use super::super::base::{self, EdgeBuilder, FragmentIndex, add_edge, link_by_name};
+use super::super::base::{
+    self, EdgeBuilder, FragmentIndex, add_edge, discover_by_refs, link_by_name,
+};
 
 static GHA_RUN_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?m)^\s{0,20}-?\s{0,5}run:\s{0,5}[|>]?\s{0,5}([^\n]{1,500})").unwrap()
@@ -278,26 +280,15 @@ impl EdgeBuilder for CICDEdgeBuilder {
         edges
     }
 
-    fn discover_related_files(
-        &self,
-        changed: &[PathBuf],
-        candidates: &[PathBuf],
-        repo_root: Option<&Path>,
-        file_cache: Option<&FxHashMap<PathBuf, String>>,
-    ) -> Vec<PathBuf> {
-        base::discover_by_extracted_path_refs(
-            changed,
-            candidates,
-            repo_root,
-            file_cache,
-            |p| is_ci_file(p),
-            |p, c| {
-                extract_refs_for_content(p, c)
-                    .into_iter()
-                    .chain(package_json_ref(c))
-            },
-        )
-    }
+    discover_by_refs!(
+        discover_by_extracted_path_refs,
+        |p| is_ci_file(p),
+        |p, c| {
+            extract_refs_for_content(p, c)
+                .into_iter()
+                .chain(package_json_ref(c))
+        }
+    );
 }
 
 #[cfg(test)]
