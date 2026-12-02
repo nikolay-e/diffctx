@@ -361,6 +361,10 @@ struct Record {
     repos: Vec<Before>,
     #[serde(default)]
     at: u64,
+    /// The directories the line spells out, as the filesystem resolves them,
+    /// there or not yet: the linked work trees it names are its own (gh#926).
+    #[serde(default)]
+    named: Vec<PathBuf>,
 }
 
 mod upstream;
@@ -1588,6 +1592,9 @@ fn landed_in(
             .map(|b| b.root.clone())
             .collect();
         let first = record.repos.iter().position(|b| b.common == before.common);
+        if first != Some(i) && !record.named.contains(&before.root) {
+            continue;
+        }
         let pushes = (first == Some(i)).then_some(others.as_slice());
         let started = first.map_or(&before.tracking, |f| &record.repos[f].tracking);
         let landings = match landed(before, started, output, trace.session.as_deref(), pushes) {

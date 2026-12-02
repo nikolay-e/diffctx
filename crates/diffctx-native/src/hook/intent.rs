@@ -789,6 +789,14 @@ pub(super) fn places(command: &str) -> Vec<Place> {
         .collect()
 }
 
+/// The words of the line that spell a path, as the line writes them.
+pub(super) fn path_words(command: &str) -> Vec<String> {
+    words(command)
+        .into_iter()
+        .filter(|w| w.contains('/'))
+        .collect()
+}
+
 impl Statement {
     /// A git statement whose verb can commit, merge or push.
     fn records(&self) -> bool {

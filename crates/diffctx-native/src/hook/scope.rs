@@ -43,6 +43,20 @@ fn named(cwd: &Path, command: &str) -> Vec<Named> {
     found
 }
 
+/// Every directory the line spells out, as the filesystem resolves it: a place
+/// a statement names, or a word that is a path (a script's argument).
+fn spelled(cwd: &Path, command: &str) -> Vec<PathBuf> {
+    let places = intent::places(command)
+        .into_iter()
+        .filter_map(|place| match place {
+            intent::Place::Dir(dir) => Some(dir),
+            intent::Place::Unknown => None,
+        });
+    let dirs = places.chain(intent::path_words(command));
+    dirs.map(|dir| canonical(&resolve_dir(cwd, Some(&dir))))
+        .collect()
+}
+
 /// Where each repository the line names, and its linked work trees, stand
 /// before the call, beyond those `have` already holds.
 fn named_before(cwd: &Path, command: &str, have: &[Before]) -> Vec<Before> {
@@ -142,6 +156,7 @@ pub(super) fn record_before(
     let record = Record {
         repos,
         at: now_secs(),
+        named: spelled(&cwd, command),
     };
     let json = serde_json::to_string(&record).map_err(|_| "error:record")?;
     mark_seen_with(

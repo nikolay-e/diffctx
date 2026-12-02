@@ -676,6 +676,38 @@ fn what_a_call_pulls_in_is_not_its_own_change() {
     assert_eq!(printed, "", "a fast-forward onto fetched commits");
 }
 
+/// Another work tree's move during the call is not the call's unless the line
+/// names that work tree (gh#926).
+#[test]
+fn another_work_trees_move_in_the_window_is_not_the_calls() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let peer_tree = world.root().join("peer-tree");
+    let peer_tree_arg = peer_tree.to_string_lossy();
+    world.git(
+        &work,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "peer-pick",
+            &peer_tree_arg,
+            "main",
+        ],
+    );
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    let commit = Call::new("t1", &work, "git commit -q -am bump");
+    session.pre(&commit);
+    world.git(&peer_tree, &["cherry-pick", "topic"]);
+    let picked = world.git(&peer_tree, &["rev-parse", "HEAD"]);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let printed = session.post(&commit, "");
+    assert!(printed.contains("caller.py::charge"), "{printed}");
+    assert!(!printed.contains(&picked), "{printed}");
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,
