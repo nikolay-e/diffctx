@@ -2855,19 +2855,6 @@ fn searched(payload: &serde_json::Value) -> Option<Searched> {
 struct Scope(Vec<String>, Vec<(String, usize)>);
 
 impl Scope {
-    /// Every place the search looked is a file of prose (`.md`, `.txt`): decided
-    /// from the names alone, before any symbol is built.
-    fn reads_only_prose(&self, root: &Path) -> bool {
-        !self.0.is_empty()
-            && self.0.iter().all(|p| {
-                let path = root.join(p);
-                let ext = file_ext(&path);
-                !p.is_empty()
-                    && path.is_file()
-                    && diffctx_config::config::extensions::DOC_EXTENSIONS.contains(ext.as_str())
-            })
-    }
-
     fn holds(&self, path: &str) -> bool {
         self.0.iter().any(|p| {
             p.is_empty()
@@ -3064,6 +3051,9 @@ fn search_answer(
         }
     }
     let scope = search_scope(payload, search, &root);
+    if prefilter::looked_only_at_inert(&root, &scope) {
+        return Err("out-of-scope");
+    }
     // A pending change git would not read leaves unknown which names it
     // edits: said, never answered as if nothing were edited.
     let (pending, mut unread) = match identity_of(&root, "HEAD") {
@@ -3130,11 +3120,7 @@ fn search_answer(
             Err(why) => silence = why,
         }
     }
-    if !others.is_empty() && scope.reads_only_prose(&root) {
-        // Prose holds no definition and no resolved caller: nothing to
-        // build an answer from (gh#667).
-        silence = "out-of-scope";
-    } else if !others.is_empty() {
+    if !others.is_empty() {
         match symbol_answer(&root, &others, &scope, lookup, started, trace) {
             Ok(text) => answers.push(text),
             Err(why) => silence = why,

@@ -14,6 +14,8 @@ use std::path::Path;
 use rustc_hash::FxHashSet;
 
 use super::Scope;
+use diffctx_base::languages::{file_ext, get_language_for_file};
+use diffctx_config::config::extensions::DOC_EXTENSIONS;
 use diffctx_snapshot::snapshot as snap;
 
 /// Past a few files the reading costs what the lookup would.
@@ -24,6 +26,22 @@ const MAX_SPELLING: usize = 40;
 
 /// Each name is one `git grep`.
 const MAX_NAMES: usize = 6;
+
+/// A file no definition or call comes from: prose, or one in no language the
+/// engine reads (a log, an output dump). A name with no extension may be a
+/// script, so it is not one (gh#860, fj#220).
+fn holds_no_code(place: &str) -> bool {
+    let ext = file_ext(Path::new(place));
+    DOC_EXTENSIONS.contains(ext.as_str())
+        || (!ext.is_empty() && get_language_for_file(place).is_none())
+}
+
+/// Whether every place the search looked is a file holding no code: settled
+/// from the names alone, before git is asked about the pending change.
+pub(super) fn looked_only_at_inert(root: &Path, scope: &Scope) -> bool {
+    let inert = |p: &String| !p.is_empty() && root.join(p).is_file() && holds_no_code(p);
+    !scope.0.is_empty() && scope.0.iter().all(inert)
+}
 
 /// The names among `names` that a file the search looked in defines or
 /// references, when every place it looked is settled: a file whose language
@@ -46,9 +64,6 @@ pub(super) fn named_in_scope(
     names: &[String],
     hinted: impl Fn(&str) -> bool,
 ) -> Option<FxHashSet<String>> {
-    if names.len() > MAX_NAMES {
-        return None;
-    }
     let hinted_names = || names.iter().filter(|n| hinted(n.as_str())).cloned();
     if scope.0.is_empty() {
         return Some(hinted_names().collect());
@@ -65,12 +80,16 @@ pub(super) fn named_in_scope(
             return None;
         }
     }
+    files.retain(|p| !holds_no_code(p));
     if files.len() > MAX_PLACES {
         return None;
     }
     let mut spelled: FxHashSet<String> = FxHashSet::default();
-    read_facts(root, &files, names, &mut spelled, false)?;
+    read_facts(root, &files, names, &mut spelled)?;
     if !dirs.is_empty() {
+        if names.len() > MAX_NAMES {
+            return None;
+        }
         let pathspec: Vec<String> = if dirs.iter().any(String::is_empty) {
             Vec::new()
         } else {
@@ -80,39 +99,33 @@ pub(super) fn named_in_scope(
         for name in names {
             spelling.extend(snap::files_with_word_any_case(root, name, &pathspec).ok()?);
         }
+        spelling.retain(|p| !holds_no_code(p));
         spelling.sort_unstable();
         spelling.dedup();
         if spelling.len() > MAX_SPELLING {
             return None;
         }
-        read_facts(root, &spelling, names, &mut spelled, true)?;
-        spelled.extend(hinted_names());
+        read_facts(root, &spelling, names, &mut spelled)?;
+        if !spelling.is_empty() {
+            spelled.extend(hinted_names());
+        }
     }
     Some(spelled)
 }
 
 /// Adds to `spelled` each of `names` that a definition or a reference in
-/// `files` carries. `None` when a file cannot be read whole as code; prose is
-/// skipped when `skip_prose`, since it holds no definition and no resolved
-/// caller (gh#667).
+/// `files` carries. `None` when a file cannot be read whole as code.
 fn read_facts(
     root: &Path,
     files: &[String],
     names: &[String],
     spelled: &mut FxHashSet<String>,
-    skip_prose: bool,
 ) -> Option<()> {
     use diffctx_facts::facts::Fact;
     const MAX_READ: u64 = 1024 * 1024;
     let registry = diffctx_facts::facts::lang::builtin();
     for place in files {
         let path = root.join(place);
-        if skip_prose
-            && diffctx_config::config::extensions::DOC_EXTENSIONS
-                .contains(diffctx_base::languages::file_ext(&path).as_str())
-        {
-            continue;
-        }
         if place.is_empty() || !path.is_file() || std::fs::metadata(&path).ok()?.len() > MAX_READ {
             return None;
         }

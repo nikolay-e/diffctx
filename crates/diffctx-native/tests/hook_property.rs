@@ -1278,3 +1278,30 @@ fn a_block_after_a_search_adds_only_what_the_search_did_not_print() {
     assert!(printed.is_empty(), "every caller was printed:\n{printed}");
     assert!(log.contains(" empty "), "{log}");
 }
+
+/// A search of a log, or of a tree of prose and logs, builds no lookup: no
+/// file there holds a definition or a call, however many spell the name
+/// (gh#860, fj#220).
+#[test]
+fn a_search_of_logs_and_prose_builds_no_lookup() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    for n in 0..50 {
+        std::fs::write(work.join(format!("notes/p{n}.md")), "charge the cart\n")
+            .expect("HARNESS: write");
+    }
+    world.git(&work, &["add", "notes"]);
+    committed(&world, &work, &[("notes/run.log", "charge failed\n")]);
+    let mut broken = Vec::new();
+    for query in ["grep -n charge notes/run.log", "grep -rhn charge notes"] {
+        let (printed, calls, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() || !log.contains(" out-of-scope ") {
+            broken.push(format!("`{query}` was not out-of-scope: {log}\n{printed}"));
+        }
+        if calls.contains("check-ignore") {
+            broken.push(format!("`{query}` built a snapshot:\n{calls}"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
