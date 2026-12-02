@@ -633,12 +633,10 @@ fn an_unread_manifest_is_named_with_why_it_failed() {
     assert!(md.contains(why), "{md}");
 }
 
-/// One file the run cannot read may hold a caller of any Python name, so each search names it; none
-/// is stopped, and the callers the other files hold are found.
+/// A repository of `a.py` (two functions), their callers and `locked.py`, `a.py` rewritten in the
+/// working tree.
 #[cfg(unix)]
-#[test]
-fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops_none() {
-    use std::os::unix::fs::PermissionsExt;
+fn locked_repo() -> TempDir {
     let tmp = TempDir::new().expect("tempdir");
     support::fill_steps(
         tmp.path(),
@@ -663,24 +661,51 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
         "a.py",
         "def alpha():\n    return 10\n\n\ndef beta():\n    return 20\n",
     );
-    let locked = tmp.path().join("locked.py");
+    tmp
+}
+
+/// The impact answer of the working tree with `locked.py` unreadable, `None` where the run can read
+/// it anyway (root).
+#[cfg(unix)]
+fn impact_with_locked_file(repo: &std::path::Path) -> Option<serde_json::Value> {
+    use std::os::unix::fs::PermissionsExt;
+    let locked = repo.join("locked.py");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
     let readable = std::fs::read(&locked).is_ok();
     let out = diffctx_unclocked()
-        .current_dir(tmp.path())
+        .current_dir(repo)
         .args(["--diff", "--mode", "impact", "-q", "-f", "json"])
         .output()
         .expect("run diffctx");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).expect("chmod");
-    if readable {
+    (!readable).then(|| serde_json::from_slice(&out.stdout).expect("impact JSON"))
+}
+
+#[cfg(unix)]
+fn definition_of<'a>(doc: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    doc["definitions"]
+        .as_array()
+        .and_then(|all| all.iter().find(|d| d["symbol"] == name))
+        .unwrap_or_else(|| panic!("no definition {name}: {doc:#}"))
+}
+
+/// One file outside the change that the run cannot read may hold a caller of any Python name, so
+/// each search names it; none is stopped, and the callers the other files hold are found.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops_none() {
+    let tmp = locked_repo();
+    // git would read an unreadable file to see whether it changed, and call it changed when it
+    // cannot; the file is outside the change, so git is told not to look: only `a.py` changes.
+    support::git(
+        tmp.path(),
+        &["update-index", "--assume-unchanged", "locked.py"],
+    );
+    let Some(doc) = impact_with_locked_file(tmp.path()) else {
         return;
-    }
-    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("impact JSON");
+    };
     for (name, caller) in [("alpha", "ua.py"), ("beta", "ub.py")] {
-        let definition = doc["definitions"]
-            .as_array()
-            .and_then(|all| all.iter().find(|d| d["symbol"] == name))
-            .unwrap_or_else(|| panic!("no definition {name}: {doc:#}"));
+        let definition = definition_of(&doc, name);
         let rows = definition["rows"].as_array().expect("rows");
         assert!(rows.iter().any(|r| r["path"] == caller), "{doc:#}");
         let gaps = definition["gaps"].as_array().expect("gaps");
@@ -693,6 +718,24 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
                 && g["reason"] == "read_failed"
                 && g["detail"] == "locked.py"),
             "{name} does not name locked.py: {doc:#}"
+        );
+    }
+}
+
+/// A changed file the run cannot read is an honest stop of the whole answer: no definition reads
+/// as complete.
+#[cfg(unix)]
+#[test]
+fn a_changed_file_the_run_cannot_read_leaves_no_definition_complete() {
+    let tmp = locked_repo();
+    let Some(doc) = impact_with_locked_file(tmp.path()) else {
+        return;
+    };
+    for name in ["alpha", "beta"] {
+        let definition = definition_of(&doc, name);
+        assert_eq!(
+            definition["coverage"]["calls"]["complete"], false,
+            "{doc:#}"
         );
     }
 }
