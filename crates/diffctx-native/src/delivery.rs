@@ -398,7 +398,7 @@ fn judge(
         notes.push(Note::Warning(
             "the range changes nothing: both ends hold the same files".to_string(),
         ));
-        return 0;
+        return EXIT_EMPTY_DIFF;
     }
     let stopped: Vec<String> = limits
         .iter()
@@ -428,8 +428,8 @@ fn redactions_note(count: Option<usize>) -> Option<Note> {
 }
 
 /// Whether the request names a range (`A..B`, `A...B`) and git sees no file differ between the fork
-/// point and its head: the same tree, or no commit between the ends. Not a clean tree, binary files
-/// or the size cap, which are what exit 4 names.
+/// point and its head: the same tree, or no commit between the ends. Exit 4 stays (a published
+/// contract), but the message does not blame a clean tree, binary files or the size cap.
 fn range_changes_nothing(request: &Request) -> bool {
     request.range.as_deref().is_some_and(|range| {
         let fork = fork_point_form(range);

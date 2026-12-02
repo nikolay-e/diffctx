@@ -555,10 +555,11 @@ fn a_refused_range_read_is_an_error_not_a_range_with_no_history() {
     }
 }
 
-/// A range whose ends hold the same files has no change to read: that is not a clean tree, a
-/// binary-only change or the size cap, which are what exit 4 names (gh#722).
+/// A range whose ends hold the same files has no change to read: it exits 4 (the action's
+/// `fail-on-empty` reads it) but says so, and does not blame a clean tree, a binary-only change or
+/// the size cap (gh#722).
 #[test]
-fn a_range_whose_ends_hold_the_same_files_changes_nothing_and_exits_zero() {
+fn a_range_whose_ends_hold_the_same_files_says_it_changes_nothing_and_exits_four() {
     let fx = fixture();
     git(&fx.repo(), &["branch", "same"]);
     for range in ["same...HEAD", "same..HEAD"] {
@@ -568,11 +569,12 @@ fn a_range_whose_ends_hold_the_same_files_changes_nothing_and_exits_zero() {
             .output()
             .expect("run diffctx");
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(0), "{range}: {stderr}");
+        assert_eq!(out.status.code(), Some(4), "{range}: {stderr}");
         assert!(
-            stderr.contains("the range changes nothing"),
+            stderr.contains("the range changes nothing: both ends hold the same files"),
             "{range}: {stderr}"
         );
+        assert!(!stderr.contains("clean working tree"), "{range}: {stderr}");
     }
 }
 

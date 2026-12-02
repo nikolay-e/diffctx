@@ -157,6 +157,6 @@ class TestDurationWindows:
         (ancient_repo / "ancient.py").write_text("def ancient():\n    return 'older'\n", encoding="utf-8")
         _git(ancient_repo, "commit", "-q", "-am", "older", when=_LONG_AGO)
         result = run_diffctx_subprocess([".", "--diff", "HEAD..HEAD~1", "-f", "yaml"], cwd=ancient_repo)
-        assert result.returncode == 0
+        assert result.returncode == EXIT_EMPTY_DIFF
         assert "widen the window" not in result.stderr
         assert "the range changes nothing" in result.stderr
