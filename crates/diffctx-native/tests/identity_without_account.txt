@@ -63,6 +63,7 @@ impact/config/fj262_a_compact_json_list_names_the_script_spelling_its_old_word p
 impact/config/fj262_a_compact_json_value_followed_by_a_key_names_its_reader proven rollout.json is no Language: no definition
 impact/config/fj262_a_quoted_value_after_a_key_colon_names_the_script_spelling_its_old_word proven alerts.yaml is a query key, no rule: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
 impact/config/fj262_a_single_quoted_assignment_value_names_the_reader_of_its_new_word proven worker.env is no Language: no definition
+impact/config/fj339_a_bare_basename_in_a_manifest_beside_another_file_is_no_reference proven index.html changes in markup only (the title): the page holds no script, so no definition to account
 impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference proven index.html changes in markup only (the title): the page holds no script, so no definition to account
 impact/config/gh412_nix_directory_import_names_its_default_nix proven default.nix is no Language: no definition
 impact/config/gh431_deleted_file_routed_page_leaves_its_links_stale proven the deleted .astro pages have empty frontmatter and markup only: no definition to account
