@@ -666,10 +666,11 @@ fn fold_edit_is_code(lang: Lang, id: &str) {
         .collect();
     assert!(
         unexpected.is_empty(),
-        "{id}: {} of {} cells read an edit of code as no code or hid its callers:\n{}",
+        "{id}: {} of {} cells read an edit of code as no code or hid its callers:\n{}\n{}",
         unexpected.len(),
         report.red.len() + report.green.len(),
-        unexpected.join("\n")
+        unexpected.join("\n"),
+        report.sampled
     );
     let stale: Vec<&str> = known
         .iter()
