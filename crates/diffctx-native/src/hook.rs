@@ -2794,6 +2794,8 @@ struct Searched {
     /// The files its result names, when it names any: the search's own
     /// record of where the pattern is. `Some(empty)` when it found nothing.
     found: Option<Vec<String>>,
+    /// The `file:line` pairs it printed: what the agent has read.
+    printed: Vec<(PathBuf, usize)>,
 }
 
 mod scoped;
@@ -2815,6 +2817,7 @@ fn searched(payload: &serde_json::Value) -> Option<Searched> {
             inverted: false,
             revisions: Vec::new(),
             found,
+            printed: Vec::new(),
         });
     }
     let command = payload["tool_input"]["command"].as_str()?;
@@ -2826,10 +2829,13 @@ fn searched(payload: &serde_json::Value) -> Option<Searched> {
         inverted,
         revisions,
     } = intent::search(command)?;
+    let mut printed = Vec::new();
     let found = response["stdout"].as_str().and_then(|out| {
         let cwd = payload_cwd(payload)?;
         let at = resolve_dir(&cwd, ran_in.as_deref());
-        files_named_in(out, &at)
+        let (found, lines) = scoped::named_in(out, &at);
+        printed = lines;
+        found
     });
     Some(Searched {
         dir,
@@ -2838,35 +2844,15 @@ fn searched(payload: &serde_json::Value) -> Option<Searched> {
         inverted,
         revisions,
         found,
+        printed,
     })
-}
-
-/// The files a search's output names at the head of its lines
-/// (`path:line:text`, `path` alone for `-l`), as paths under `at`. `None`
-/// when no line names one: a single file's matches, a count.
-fn files_named_in(output: &str, at: &Path) -> Option<Vec<String>> {
-    if output.trim().is_empty() {
-        return Some(Vec::new());
-    }
-    let mut files: Vec<String> = output
-        .lines()
-        .take(2000)
-        .filter_map(|line| {
-            let head = line.split(':').next()?.trim();
-            let path = at.join(head.strip_prefix("./").unwrap_or(head));
-            (!head.is_empty() && path.is_file()).then(|| path.to_string_lossy().into_owned())
-        })
-        .collect();
-    files.sort();
-    files.dedup();
-    (!files.is_empty()).then_some(files)
 }
 
 /// Where a search looked, as repo-relative prefixes: the files its result
 /// names, else its paths, else the directory it ran in (#646, fj#95). A
 /// path outside the repository adds none; an empty prefix is the whole
-/// repository.
-struct Scope(Vec<String>);
+/// repository. With the `file:line` pairs its output printed.
+struct Scope(Vec<String>, Vec<(String, usize)>);
 
 impl Scope {
     /// Every place the search looked is a file of prose (`.md`, `.txt`): decided
@@ -2914,7 +2900,7 @@ fn search_scope(payload: &serde_json::Value, search: &Searched, root: &Path) -> 
             Some(rel.to_string_lossy().replace('\\', "/"))
         })
         .collect();
-    Scope(prefixes)
+    Scope(prefixes, scoped::relative(&search.printed, &root))
 }
 
 /// The names of the definitions the pending change edits, in `within` when
@@ -3414,6 +3400,7 @@ fn one_symbol_answer(
         let none_here = is_lookup.then(|| scoped::none_in_scope(scope, name, defined));
         return none_here.flatten().ok_or("out-of-scope");
     }
+    let left_out = scoped::drop_printed(&mut output.changed, &scope.1);
     // The answer adds what grep cannot: the callers it resolved and the
     // tests that reach them. Without one it says nothing, because a caller
     // in a file no model reads (an `.astro` page, a template, a class name
@@ -3435,8 +3422,9 @@ fn one_symbol_answer(
         0 => String::new(),
         n => format!(" where you searched ({n} more definition(s) elsewhere)"),
     };
-    let lead =
-        format!("diffctx on `{name}`{elsewhere}; `diffctx . --symbol {name} -f md` lists all:\n");
+    let lead = format!(
+        "diffctx on `{name}`{elsewhere}{left_out}; `diffctx . --symbol {name} -f md` lists all:\n"
+    );
     let room = SYMBOL_TOKEN_CAP.saturating_sub(diffctx_base::tokenizer::count_tokens(&lead));
     let text = diffctx_answer::impact::deliver::render_automatic(&mut output, room);
     Ok(format!("{lead}{text}"))
