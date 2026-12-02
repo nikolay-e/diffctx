@@ -724,3 +724,32 @@ fn a_symbol_answer_names_its_textual_matches_without_mentioning_a_diff() {
     );
     assert!(!md.contains("outside the diff"), "{md}");
 }
+
+/// `DIFFCTX_DISABLE_BUILDERS` changes what the run selects, so it changes the configuration hash the
+/// answer names; its spelling does not.
+#[test]
+fn a_disabled_builder_is_part_of_the_configuration_hash() {
+    let tmp = repo(
+        &[("a.py", "def f():\n    return 1\n")],
+        &[("a.py", "def f():\n    return 2\n")],
+    );
+    let hash = |disabled: Option<&str>| {
+        let mut cmd = diffctx_unclocked();
+        cmd.current_dir(tmp.path())
+            .args([".", "--diff", "HEAD~1..HEAD", "-q", "-f", "json"]);
+        if let Some(list) = disabled {
+            cmd.env("DIFFCTX_DISABLE_BUILDERS", list);
+        }
+        let out = cmd.output().expect("run diffctx");
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+        doc["provenance"]["effective_config_hash"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{doc:#}"))
+            .to_string()
+    };
+    let plain = hash(None);
+    let python = hash(Some("python"));
+    assert_ne!(plain, python);
+    assert_eq!(python, hash(Some(" Python,, ")));
+    assert_eq!(plain, hash(Some("")));
+}
