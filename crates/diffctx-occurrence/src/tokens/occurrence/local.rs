@@ -5,7 +5,9 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use diffctx_facts::facts::{DefKind, Fact, FileFacts, Local, Name, Span};
+#[cfg(debug_assertions)]
+use diffctx_facts::facts::Name;
+use diffctx_facts::facts::{DefKind, Fact, FileFacts, Local, Span};
 use diffctx_resolve::resolve::{Relation, USES};
 use diffctx_snapshot::snapshot::{Bytes, Loss, RepoPath, SideTag};
 
