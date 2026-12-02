@@ -27,15 +27,9 @@ static EXEC_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\./(\S+)").unwrap());
 
 fn extract_refs(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
-    for cap in SOURCE_RE.captures_iter(content) {
-        refs.insert(cap[1].to_string());
-    }
-    for cap in SCRIPT_CALL_RE.captures_iter(content) {
-        refs.insert(cap[1].to_string());
-    }
-    for cap in EXEC_RE.captures_iter(content) {
-        refs.insert(cap[1].to_string());
-    }
+    refs.extend(base::captures1(&SOURCE_RE, content));
+    refs.extend(base::captures1(&SCRIPT_CALL_RE, content));
+    refs.extend(base::captures1(&EXEC_RE, content));
     refs
 }
 

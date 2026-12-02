@@ -74,9 +74,7 @@ fn extract_locals(content: &str) -> FxHashSet<String> {
 fn extract_qualified_defs(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
 
-    for cap in VARIABLE_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
+    defs.extend(base::captures1(&VARIABLE_RE, content));
     for cap in RESOURCE_RE.captures_iter(content) {
         defs.insert(format!("{}.{}", &cap[1], &cap[2]));
     }
@@ -86,9 +84,7 @@ fn extract_qualified_defs(content: &str) -> FxHashSet<String> {
     for local_key in extract_locals(content) {
         defs.insert(local_key);
     }
-    for cap in MODULE_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
+    defs.extend(base::captures1(&MODULE_RE, content));
 
     defs
 }

@@ -370,9 +370,7 @@ fn extract_inheritance(content: &str, path: &Path) -> FxHashSet<String> {
         match scala_facts(content) {
             Some(facts) => refs.extend(facts.inherits),
             None => {
-                for cap in SCALA_EXTENDS_RE.captures_iter(content) {
-                    refs.insert(cap[1].to_string());
-                }
+                refs.extend(base::captures1(&SCALA_EXTENDS_RE, content));
             }
         }
     }

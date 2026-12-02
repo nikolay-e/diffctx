@@ -56,9 +56,7 @@ fn extract_srcs(content: &str) -> FxHashSet<String> {
             in_srcs = true;
         }
         if in_srcs {
-            for m in SRCS_RE.captures_iter(line) {
-                srcs.insert(m[1].to_string());
-            }
+            srcs.extend(base::captures1(&SRCS_RE, line));
             if stripped.contains(']') {
                 in_srcs = false;
             }
