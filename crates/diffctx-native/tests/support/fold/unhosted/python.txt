@@ -1,2 +1,57 @@
-# Node kinds the fold sweep does not edit (see mod.rs). Written by DIFFCTX_FOLD_REWRITE=1.
-pending-rewrite
+# Node kinds the fold sweep does not edit: one row per kind, `<kind>` for a kind the host
+# holds no node of and `<definition>/<kind>` for a kind no single-token edit can reach
+# without changing the tree's shape. A row is read, then given its reason.
+aliased_import  # unhosted: the host holds no node of this kind
+await  # unhosted: the host holds no node of this kind
+chevron  # unhosted: the host holds no node of this kind
+class_definition  # unhosted: the host holds no node of this kind
+class_pattern  # unhosted: the host holds no node of this kind
+complex_pattern  # unhosted: the host holds no node of this kind
+concatenated_string  # unhosted: the host holds no node of this kind
+constrained_type  # unhosted: the host holds no node of this kind
+delete_statement  # unhosted: the host holds no node of this kind
+dict_pattern  # unhosted: the host holds no node of this kind
+dictionary_splat  # unhosted: the host holds no node of this kind
+dotted_name  # unhosted: the host holds no node of this kind
+ellipsis  # unhosted: the host holds no node of this kind
+exec_statement  # unhosted: the host holds no node of this kind
+expression_list  # unhosted: the host holds no node of this kind
+false  # unhosted: the host holds no node of this kind
+future_import_statement  # unhosted: the host holds no node of this kind
+generic_type  # unhosted: the host holds no node of this kind
+global_statement  # unhosted: the host holds no node of this kind
+import_from_statement  # unhosted: the host holds no node of this kind
+import_prefix  # unhosted: the host holds no node of this kind
+import_statement  # unhosted: the host holds no node of this kind
+keyword_pattern  # unhosted: the host holds no node of this kind
+keyword_separator  # unhosted: the host holds no node of this kind
+line_continuation  # unhosted: the host holds no node of this kind
+list_pattern  # unhosted: the host holds no node of this kind
+member_type  # unhosted: the host holds no node of this kind
+module  # unhosted: the host holds no node of this kind
+nonlocal_statement  # unhosted: the host holds no node of this kind
+parenthesized_list_splat  # unhosted: the host holds no node of this kind
+positional_separator  # unhosted: the host holds no node of this kind
+print_statement  # unhosted: the host holds no node of this kind
+relative_import  # unhosted: the host holds no node of this kind
+scaled/string_end  # unmutable: no single-token edit keeps the tree's shape
+scaled/string_start  # unmutable: no single-token edit keeps the tree's shape
+set  # unhosted: the host holds no node of this kind
+splat_pattern  # unhosted: the host holds no node of this kind
+splat_type  # unhosted: the host holds no node of this kind
+total/break_statement  # unmutable: no single-token edit keeps the tree's shape
+total/continue_statement  # unmutable: no single-token edit keeps the tree's shape
+total/else_clause  # unmutable: no single-token edit keeps the tree's shape
+total/escape_interpolation  # unmutable: no single-token edit keeps the tree's shape
+total/escape_sequence  # unmutable: no single-token edit keeps the tree's shape
+total/pass_statement  # unmutable: no single-token edit keeps the tree's shape
+total/string_end  # unmutable: no single-token edit keeps the tree's shape
+total/string_start  # unmutable: no single-token edit keeps the tree's shape
+true  # unhosted: the host holds no node of this kind
+tuple_pattern  # unhosted: the host holds no node of this kind
+type_alias_statement  # unhosted: the host holds no node of this kind
+type_parameter  # unhosted: the host holds no node of this kind
+typed_parameter  # unhosted: the host holds no node of this kind
+union_type  # unhosted: the host holds no node of this kind
+wildcard_import  # unhosted: the host holds no node of this kind
+yield  # unhosted: the host holds no node of this kind
