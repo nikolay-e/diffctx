@@ -3196,7 +3196,6 @@ fn range_changes(
 /// fj#194).
 fn changes_no_code(changes: &snap::ChangeSet) -> bool {
     (!changes.changes.is_empty() || changes.withheld > 0)
-        && changes.gitignored.is_empty()
         && changes.changes.iter().all(|c| {
             matches!(c.kind, snap::ChangeKind::Added | snap::ChangeKind::Modified)
                 && diffctx_config::config::extensions::DOC_EXTENSIONS
@@ -3234,9 +3233,12 @@ fn range_paths(root: &Path, range: &str, spec: Option<&snap::RangeSpec>) -> Opti
         });
     }
     let changes = range_changes(root, spec).ok()?;
+    // `named()` also lists paths only `.gitignore` excludes, which no header counts (gh#928).
+    let mut named = changes.named();
+    named.named.truncate(changes.changes.len());
     Some(RangeFiles {
         no_code: changes_no_code(&changes),
-        named: changes.named(),
+        named,
     })
 }
 
