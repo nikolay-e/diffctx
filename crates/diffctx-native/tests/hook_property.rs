@@ -559,6 +559,40 @@ fn a_push_report_a_read_prints_is_no_push() {
     assert!(printed.contains("diffctx reviewed"), "{printed}");
 }
 
+/// What a line without `git push` in its text prints counts when a remote ref
+/// moved in the call to the tip it names: a script that pushes is reviewed
+/// (fj#373), and a peer's push under a line that printed something else is
+/// not this line's (Forgejo #121).
+#[test]
+fn a_wrapper_that_pushes_is_reviewed_and_a_peers_push_is_not_its_own() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let old = world.git(&work, &["rev-parse", "--short", "origin/main"]);
+    let new = world.git(&work, &["rev-parse", "--short", "HEAD"]);
+    let script = world.root().join("push.sh");
+    std::fs::write(&script, "git push -q origin main\n").expect("HARNESS: write");
+    let wrapper = format!("sh '{}'", script.display());
+    let push = Call::new("t1", &work, &wrapper);
+    session.pre(&push);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    let report = format!("   {old}..{new}  main -> main\n");
+    let printed = session.post(&push, &report);
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+
+    for (step, printed) in ["done\n", report.as_str()].into_iter().enumerate() {
+        pending_edit(&world, Repo::A, step + 2);
+        world.git(&work, &["commit", "-q", "-am", "bump again"]);
+        let id = format!("t{}", step + 2);
+        let read = Call::new(&id, &work, "jq -r .name \"$(echo f.json)\"");
+        session.pre(&read);
+        world.git(&work, &["push", "-q", "origin", "main"]);
+        assert_eq!(session.post(&read, printed), "", "{printed}");
+    }
+}
+
 #[test]
 fn a_background_search_is_not_closed_as_a_push_of_a_peers_commits() {
     let world = hook::world::World::new();
