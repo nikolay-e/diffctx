@@ -38,7 +38,8 @@ pub(super) fn render(output: &ImpactOutput, compact: bool) -> String {
         label: output.range_name.clone(),
         compact,
     };
-    let answer = Answer::of(&doc, &ctx);
+    let mut answer = Answer::of(&doc, &ctx);
+    answer.tally.named_short = output.named_counts_short;
     let mut out = String::new();
     write_answer(&mut out, &answer);
     if let Some(needed) = doc.fit.least {
