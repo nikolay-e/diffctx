@@ -293,11 +293,9 @@ repos:
       - id: cargo-clippy
         name: cargo clippy (Rust linting)
         language: system
-        # pipefail: without it `| tail` swallows clippy's exit code and the hook
-        # can never fail. --all-targets: --lib alone left the standalone binary
-        # and the integration tests unlinted.
-        entry: >-
-          bash -c 'set -o pipefail; cargo clippy --release --workspace --all-targets 2>&1 | tail -5'
+        # pipefail and --all-targets are explained in the script, which also
+        # prints a failing run's `error` blocks whole.
+        entry: scripts/cargo-clippy.sh
         pass_filenames: false
         files: ^(Cargo\.(toml|lock)|crates/)
         types: [file]
