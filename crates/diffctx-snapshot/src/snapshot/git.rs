@@ -977,6 +977,11 @@ impl Scratch {
     pub(crate) fn new() -> Result<Self> {
         use std::sync::atomic::AtomicU64;
         static SEQ: AtomicU64 = AtomicU64::new(0);
+        #[cfg(unix)]
+        {
+            static SWEPT: std::sync::Once = std::sync::Once::new();
+            SWEPT.call_once(sweep_dead_scratch);
+        }
         for _ in 0..16 {
             let dir = std::env::temp_dir().join(format!(
                 "diffctx-snapshot-{}-{}",
@@ -1002,6 +1007,39 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A run killed before `Drop` (SIGKILL, abort) leaves its directory behind
+/// (fj#212). The first scratch of a run removes those whose pid is gone, once
+/// they are over a minute old.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn sweep_dead_scratch() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let pid = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.strip_prefix("diffctx-snapshot-"))
+            .and_then(|rest| rest.split('-').next()?.parse::<libc::pid_t>().ok());
+        let old = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|stamp| stamp.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(60));
+        let Some(pid) = pid.filter(|pid| *pid > 0 && old) else {
+            continue;
+        };
+        // SAFETY: signal 0 only checks that the pid names a process.
+        let gone = unsafe { libc::kill(pid, 0) } == -1
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        if gone && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 
