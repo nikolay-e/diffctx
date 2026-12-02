@@ -33,6 +33,7 @@ symbol/other/csharp_symbol_makes_no_absence_claim proven C# (.cs) has no family 
 symbol/other/erlang_symbol_module_qualified_call_is_a_caller proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/erlang_symbol_type_alias_is_a_definition proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/ruby_symbol_makes_no_absence_claim proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/config/config_a_cap_that_cannot_list_the_path_consumers_never_calls_the_answer_empty proven secrets.md is Markdown, no Language: no definition, and the answer claims no absence
 impact/config/config_bare_basename_built_into_a_path_is_no_reference_to_the_changed_file proven Info.plist is no Language: no definition
 impact/config/config_bare_filename_resolves_to_the_file_beside_it proven the deleted NOTES.md files is no Language: no definition
 impact/config/config_basename_in_prose_data_and_foreign_paths_is_no_reference proven README.md is no Language: no definition
@@ -41,6 +42,7 @@ impact/config/config_compose_extends_names_the_file_it_pulls_a_service_from prov
 impact/config/config_gitignore_whitelist_entry_is_no_path_reference proven GUIDE.md is no Language: no definition
 impact/config/config_glob_now_selects_an_added_path proven the added __init__.py holds only a docstring: no definition
 impact/config/config_ini_key_is_read_and_set_by_code proven alembic.ini is no Language: no definition
+impact/config/config_key_spelled_only_in_a_readme_and_a_comment_is_not_an_absence proven settings.yaml has no apiVersion/kind/name object, rule or values key: facts/lang/config.rs states no definition here; the changed key is searched as text and named, never owned
 impact/config/config_kustomize_entry_of_a_renamed_manifest_is_stale proven every file is a byte-for-byte rename (R100): cell/changes.rs drops the pure moves, so no definition is changed and none accounted; stale readers are the file-level channel's
 impact/config/config_lock_bump_names_the_moved_package_and_its_importers proven uv.lock is no Language: no definition
 impact/config/config_nginx_include_glob_names_the_snippet_of_its_own_app proven cache.conf is no Language: no definition
@@ -61,6 +63,7 @@ impact/config/fj262_a_compact_json_list_names_the_script_spelling_its_old_word p
 impact/config/fj262_a_compact_json_value_followed_by_a_key_names_its_reader proven rollout.json is no Language: no definition
 impact/config/fj262_a_quoted_value_after_a_key_colon_names_the_script_spelling_its_old_word proven alerts.yaml is a query key, no rule: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
 impact/config/fj262_a_single_quoted_assignment_value_names_the_reader_of_its_new_word proven worker.env is no Language: no definition
+impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference proven index.html changes in markup only (the title): the page holds no script, so no definition to account
 impact/config/gh412_nix_directory_import_names_its_default_nix proven default.nix is no Language: no definition
 impact/config/gh431_deleted_file_routed_page_leaves_its_links_stale proven the deleted .astro pages have empty frontmatter and markup only: no definition to account
 impact/config/gh620_lock_bump_is_not_an_exact_zero_callers proven uv.lock is no Language: no definition
