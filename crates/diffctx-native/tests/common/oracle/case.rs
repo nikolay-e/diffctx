@@ -183,6 +183,10 @@ pub(crate) struct Expect {
     /// ("N not listed", "and N more"): a shed section carries its count.
     #[serde(default)]
     pub not_listed: Option<usize>,
+    /// How many definitions the cap shed that the answer counts in its omitted
+    /// entry without a name.
+    #[serde(default)]
+    pub omitted_unnamed: Option<usize>,
     /// The kind of place (`code`, `config`, `command`, `prose`, `data`,
     /// `ignore_list`) each listed path names the change from, in `stale_references`
     /// or `named_by`.
