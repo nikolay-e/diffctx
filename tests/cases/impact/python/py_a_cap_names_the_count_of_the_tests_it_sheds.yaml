@@ -1,0 +1,61 @@
+name: py_a_cap_names_the_count_of_the_tests_it_sheds
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, budget, shedding, entry]
+query:
+  args: ["--budget", "1"]
+repo:
+  initial_files:
+    pkg/lib.py: |
+      def plain(x):
+          return x + 1
+    app/use_1.py: |
+      from pkg.lib import plain
+
+
+      def use_1(x):
+          return plain(x)
+    tests/test_lib.py: |
+      def test_alpha():
+          assert True
+
+
+      def test_beta():
+          assert True
+
+
+      def test_gamma():
+          assert True
+
+
+      def test_delta():
+          assert True
+  changed_files:
+    pkg/lib.py: |
+      def plain(x):
+          return x + 2
+    tests/test_lib.py: |
+      def test_alpha():
+          assert 1 == 1
+
+
+      def test_beta():
+          assert 1 == 1
+
+
+      def test_gamma():
+          assert 1 == 1
+
+
+      def test_delta():
+          assert 1 == 1
+  commit_message: Change a function a module calls and the four tests a runner enters
+# No cap fits the answer. The four tests change no next step, so they are shed first,
+# and a shed definition is a counted one: the answer states how many it left out without
+# a name, never lets a changed definition vanish. The caller row of `plain` stays.
+expect:
+  exact: false
+  omitted_unnamed: 4
+  relations:
+    - {from: app/use_1.py::use_1, to: pkg/lib.py::plain, kind: calls}

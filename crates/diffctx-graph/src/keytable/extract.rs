@@ -1905,7 +1905,7 @@ fn proto_uses(lang: CodeLang, text: &str, lines: &Lines, out: &mut Vec<RawRecord
     match lang {
         // The module a generated name comes from is the .proto file's stem:
         // `orders_pb2.Order` names Order of orders.proto and no other.
-        CodeLang::Python => {
+        CodeLang::Python if text.contains("_pb2") => {
             for cap in PY_PB.captures_iter(text) {
                 let (Some(module), Some(name)) = (cap.get(1), cap.get(2)) else {
                     continue;
@@ -1937,7 +1937,7 @@ fn proto_uses(lang: CodeLang, text: &str, lines: &Lines, out: &mut Vec<RawRecord
                 }
             }
         }
-        CodeLang::Jvm => {
+        CodeLang::Jvm if text.contains("Grpc") => {
             for cap in JAVA_PB.captures_iter(text) {
                 if let Some(m) = cap.get(1) {
                     out.push(proto_record(

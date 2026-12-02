@@ -11,13 +11,12 @@
 
 use tree_sitter::Node;
 
-use super::parse_tree;
 use crate::facts::kotlin::{
     Binding, Declaration, Import, InitCall, KotlinFacts, Receiver, Use, UseKind, Visibility, child,
     line_of, name_text, push_use, squash, string_text, text, walk,
 };
 use crate::facts::lang::kotlin::{Dialect, blob_of};
-use crate::facts::{BlobFacts, Extractor, Language, expired};
+use crate::facts::{BlobFacts, Extractor, Language};
 use diffctx_snapshot::snapshot::RunBudget;
 
 pub struct SwiftExtractor;
@@ -28,18 +27,7 @@ impl Extractor for SwiftExtractor {
     }
 
     fn extract(&self, text: &[u8], budget: &RunBudget) -> BlobFacts {
-        let mut blob = BlobFacts::new(Language::Swift);
-        let Some(tree) = parse_tree(Language::Swift, text, budget) else {
-            if expired(budget) {
-                blob.deadline();
-            } else {
-                blob.unsupported();
-            }
-            return blob;
-        };
-        let root = tree.root_node();
-        let read = extract(root, text);
-        blob_of(Language::Swift, Dialect::Swift, text, root, &read, budget)
+        blob_of(Language::Swift, Dialect::Swift, text, budget, extract)
     }
 }
 
@@ -702,6 +690,7 @@ fn unwraps(postfix: Node) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::facts::lang::parse_tree;
 
     const SOURCE: &str = "import Foundation\n\
 @testable import Rec\n\

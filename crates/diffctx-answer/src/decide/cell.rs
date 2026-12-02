@@ -3,6 +3,8 @@
 
 use std::cell::{OnceCell, RefCell};
 
+use std::ops::Range;
+
 use std::collections::BTreeSet;
 
 use std::rc::Rc;
@@ -21,7 +23,7 @@ use diffctx_facts::facts::{
 
 use diffctx_occurrence::tokens::occurrence::debug::Written;
 
-use diffctx_occurrence::tokens::occurrence::{Index, Standing};
+use diffctx_occurrence::tokens::occurrence::{Index, Sealed, Standing, account_module};
 
 use diffctx_occurrence::tokens::{Names, TokenIndex};
 
@@ -31,7 +33,7 @@ use diffctx_resolve::vocabulary::family::{Family, Group, Resolver, context_in};
 
 use diffctx_snapshot::resource::LimitReason;
 
-use diffctx_snapshot::snapshot::{AnalysisContext, ChangeKind, Loss, RepoPath, SideTag};
+use diffctx_snapshot::snapshot::{AnalysisContext, Bytes, ChangeKind, Loss, RepoPath, SideTag};
 
 use super::changed::{Changed, How, Hunks};
 use super::gap::{Gap, Reason};
@@ -176,16 +178,22 @@ pub(super) fn within(line: u32, (start, end): (u32, u32)) -> bool {
     start <= line && line <= end
 }
 
-fn root_scope(scope: &Scope) -> &Scope {
+pub(crate) fn root_scope(scope: &Scope) -> &Scope {
     match scope {
         Scope::Callback { parent, .. } => root_scope(parent),
         other => other,
     }
 }
 
-fn standing_of(resolution: &Resolution) -> Option<Standing> {
+/// How firmly the resolution lands on `subject`: a `Declared` call stands resolved on the
+/// declaration it names and is only possible on the overrides beside it.
+fn standing_of(resolution: &Resolution, subject: Option<&DefKey>) -> Option<Standing> {
     match resolution {
         Resolution::Resolved { .. } => Some(Standing::Resolved),
+        Resolution::Candidate {
+            reason: CandidateReason::Declared,
+            ..
+        } if subject.is_some() && landing(resolution) == subject => Some(Standing::Resolved),
         Resolution::Candidate { reason, .. } => Some(Standing::Candidate(match reason {
             CandidateReason::UntypedReceiver | CandidateReason::AnyReceiver => UNTYPED_RECEIVER,
             CandidateReason::AmbiguousModule => AMBIGUOUS_MODULE,
@@ -193,7 +201,7 @@ fn standing_of(resolution: &Resolution) -> Option<Standing> {
             CandidateReason::ImportGlob => IMPORT_GLOB,
             CandidateReason::Global => GLOBAL,
             CandidateReason::Overloaded => OVERLOADED,
-            CandidateReason::Dispatch => DISPATCH,
+            CandidateReason::Dispatch | CandidateReason::Declared => DISPATCH,
             CandidateReason::Macro => MACRO,
             CandidateReason::Adl => ADL,
             CandidateReason::AnyNamespace => ANY_NAMESPACE,
@@ -207,11 +215,26 @@ fn standing_of(resolution: &Resolution) -> Option<Standing> {
     }
 }
 
+/// The definition a resolution lands on for certain: the target, or the declaration a
+/// `Declared` call names.
+fn landing(resolution: &Resolution) -> Option<&DefKey> {
+    match resolution {
+        Resolution::Resolved { target, .. } => Some(target),
+        Resolution::Candidate {
+            targets,
+            reason: CandidateReason::Declared,
+        } => targets.first(),
+        _ => None,
+    }
+}
+
 /// A module a `--symbol` name names and the imports that land on it.
 pub(crate) struct ModuleOf {
     pub file: String,
     pub lines: usize,
     pub importers: Vec<Importer>,
+    /// What the spellings of the module's name in the Python files made of each relation of use.
+    pub account: [Sealed; 6],
 }
 
 pub(crate) struct Importer {
@@ -235,6 +258,30 @@ pub(crate) fn modules_named(
     let cache = FactsCache::user();
     let resolver = Resolver::open(Family::Python, &ctx, SideTag::Head, &cache)?;
     let modules = resolver.modules_named(name);
+    let files: Vec<(RepoPath, Option<(FileFacts, Bytes)>)> = (resolver.read_paths().iter())
+        .map(|path| {
+            let read = match (
+                facts_of(&ctx, SideTag::Head, &cache, path),
+                ctx.head.read(path),
+            ) {
+                (Ok(Some(facts)), Ok(Some(text))) => Some((facts, text)),
+                _ => None,
+            };
+            (path.clone(), read)
+        })
+        .collect();
+    let spelled = name.rsplit('.').next().unwrap_or(name);
+    let imports: Vec<(RepoPath, Range<u32>, RepoPath)> = (resolver.bindings().iter())
+        .filter(|b| {
+            b.relation == Relation::Imports && b.name.as_str().rsplit('.').next() == Some(spelled)
+        })
+        .filter_map(|b| match &b.resolution {
+            Resolution::Module { file, .. } => {
+                Some((b.file.clone(), b.site.bytes.clone(), file.clone()))
+            }
+            _ => None,
+        })
+        .collect();
     modules
         .iter()
         .map(|module| {
@@ -261,6 +308,7 @@ pub(crate) fn modules_named(
                         },
                     })
                     .collect(),
+                account: account_module(module, spelled, &files, &imports),
             })
         })
         .collect()
@@ -490,7 +538,7 @@ impl Cell {
             let line = b.site.lines.0;
             // A Rust or TypeScript test reaches a type through the function that
             // names it in a signature or a type argument (`size_of::<T>()`).
-            if let Resolution::Resolved { target, .. } = &b.resolution {
+            if let Some(target) = landing(&b.resolution) {
                 if b.relation.uses()
                     || (matches!(self.family, Family::Rust | Family::TypeScript)
                         && b.relation == Relation::TypeUses)
@@ -784,8 +832,8 @@ impl Cell {
         }
     }
 
-    fn use_of(&self, b: &Binding) -> Option<Use> {
-        let standing = standing_of(&b.resolution)?;
+    fn use_of(&self, b: &Binding, subject: &DefKey) -> Option<Use> {
+        let standing = standing_of(&b.resolution, Some(subject))?;
         let file = b.file.as_str().to_string();
         let line = b.site.lines.0;
         Some(Use {

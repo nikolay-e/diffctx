@@ -53,7 +53,7 @@ pub fn build_impact(
         Cells::open(state, analysed, query.is_some())
     };
     let by_id = context::fragments_by_id(state);
-    let named = targets::named_cores(state, &by_id);
+    let named = targets::named_cores(state, &by_id, query.is_some());
     let later = later_needles(state, &named);
     let tests = {
         let _t = diffctx_base::profile::detail("impact.setup.tests", "");

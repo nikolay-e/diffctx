@@ -29,6 +29,7 @@ pub(super) fn search_coverage(
     let named_outside = (outside > 0).then_some(decide::gap::Gap::Unaccounted {
         reason: decide::gap::Reason::OtherLanguage,
         files: outside,
+        detail: None,
     });
     match verdict {
         Some(verdict) => decide::coverage::Coverages::of_verdict(verdict)
@@ -121,7 +122,11 @@ pub(super) fn uncovered_symbol(
     kind: String,
     reason: decide::gap::Reason,
 ) -> ChangedSymbol {
-    let gap = decide::gap::Gap::Unaccounted { reason, files: 1 };
+    let gap = decide::gap::Gap::Unaccounted {
+        reason,
+        files: 1,
+        detail: None,
+    };
     ChangedSymbol {
         unresolved: Some(Unknown::Uncovered {
             why: gap.to_string(),

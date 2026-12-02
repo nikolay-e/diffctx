@@ -423,8 +423,11 @@ pub fn distinctive(word: &str) -> bool {
 }
 
 fn uncommon(word: &str) -> bool {
-    !diffctx_config::stopwords::CODE_STOPWORDS.contains(&word.to_lowercase())
-        && !ROLE_STEMS.split(' ').any(|r| r == word)
+    !diffctx_config::stopwords::CODE_STOPWORDS.contains(&word.to_lowercase()) && !role_stem(word)
+}
+
+pub(super) fn role_stem(word: &str) -> bool {
+    ROLE_STEMS.split(' ').any(|r| r == word)
 }
 
 /// A name whose spelling in text is searched: one only code would spell, or a plain
@@ -747,6 +750,7 @@ impl UntracedNamers {
                 .with(Some(decide::gap::Gap::Unaccounted {
                     reason: decide::gap::Reason::OtherLanguage,
                     files: spelled.len(),
+                    detail: None,
                 }));
             sym.shed.name += spelled.len().saturating_sub(MAX_UNTRACED_NAMERS);
             sym.missed_in

@@ -729,3 +729,36 @@ def test_a_removed_method_is_not_read_as_the_lone_head_method_of_its_name_that_s
     assert (
         resolve("cli.rs", "from_arg_matches", "40-41") == "cli.rs::Exec.from_arg_matches"
     )  # no snapshot holds it: the lone name
+
+
+def _v2(definitions=(), omitted=None):
+    answered = {"schema": V2_DOCUMENT, "definitions": list(definitions), "empty": False, "summary": {"shed": 0}}
+    return {**answered, "omitted": omitted} if omitted else answered
+
+
+def test_a_function_the_answer_names_at_the_path_it_moved_to_is_named_not_lost():
+    """echo bc37a3a792: `proxyHTTP` left proxy.go for the build-tagged proxy_1_11.go (edited) and proxy_1_11_n.go (added)."""
+    gone = Definition("middleware/proxy.go", "function", "proxyHTTP", (), 190, 215, 189, 5, "()", "h", "s")
+    arrived = [Definition(path, "function", "proxyHTTP", (), 12, 24, 11, 5, "()", "h", "s") for path in ("middleware/proxy_1_11.go", "middleware/proxy_1_11_n.go")]  # fmt: skip
+    defs = {"middleware/proxy.go": [gone], **{d.path: [d] for d in arrived}}
+    resolve = make_resolver(lambda path: defs.get(path, []))
+    moved = {"path": "middleware/proxy_1_11.go", "symbol": "proxyHTTP", "lines": "12-24", "change": {"kind": "edited", "origin": "moved"}}  # fmt: skip
+    added = {"path": "middleware/proxy_1_11_n.go", "symbol": "proxyHTTP", "lines": "11-13", "change": {"kind": "added"}}
+
+    assert missing_definition(gone, parse_answer(_v2([moved, added]), resolve)) is None
+    # Another file's same-named definition the answer does not say moved is no sign this one was kept in view.
+    elsewhere = missing_definition(gone, parse_answer(_v2([added]), resolve))
+    assert elsewhere is not None and elsewhere["entries_named_alike"] == ["middleware/proxy_1_11_n.go::proxyHTTP"]
+
+
+def test_a_backtick_named_kotlin_definition_the_answer_names_without_backticks_is_the_same_definition():
+    """kotlinpoet 17c2011001: the test `extension MemberName imported if name clash`, listed shed (default) and whole (uncapped)."""
+    path = "kotlinpoet/src/test/java/com/squareup/kotlinpoet/MemberNameTest.kt"
+    named = Definition(path, "method", "`extension MemberName imported if name clash`", ("MemberNameTest",), 566, 611, 565, 8, "()", "h", "s")  # fmt: skip
+    resolve = make_resolver(lambda file: [named] if file == path else [])
+    ref = {"path": path, "symbol": "extension MemberName imported if name clash", "lines": "566-611"}
+    shed = _v2(omitted={"definitions": {"total": 1, "items": [{"def": ref, "shed": {}, "incomplete": True}]}})
+    whole = _v2([{**ref, "change": {"kind": "edited"}}])
+
+    assert resolve(path, ref["symbol"], ref["lines"]) == named.key
+    assert [missing_definition(named, parse_answer(data, resolve)) for data in (shed, whole)] == [None, None]

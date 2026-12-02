@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -10,7 +10,7 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
 use super::super::base::{
-    self, EdgeBuilder, FragmentIndex, add_edge, add_edges_from_ids, link_by_name,
+    self, EdgeBuilder, FragmentIndex, add_edge, add_edges_from_ids, discover_by_refs, link_by_name,
 };
 
 /// Same ambiguity bar as `CFamilySemanticWeights::max_files_per_name`: a name
@@ -73,14 +73,10 @@ static DOTNET_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
 fn extract_usings(content: &str, path: &Path) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
     if is_cs_file(path) {
-        for cap in CS_USING_RE.captures_iter(content) {
-            refs.insert(cap[1].to_string());
-        }
+        refs.extend(base::captures1(&CS_USING_RE, content));
     }
     if is_fs_file(path) {
-        for cap in FS_OPEN_RE.captures_iter(content) {
-            refs.insert(cap[1].to_string());
-        }
+        refs.extend(base::captures1(&FS_OPEN_RE, content));
     }
     refs
 }
@@ -91,9 +87,7 @@ fn extract_namespaces(content: &str) -> FxHashSet<String> {
 
 fn extract_defines(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
-    for cap in TYPE_DEF_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
+    defs.extend(base::captures1(&TYPE_DEF_RE, content));
     defs
 }
 
@@ -126,14 +120,14 @@ fn extract_type_refs(content: &str) -> FxHashSet<String> {
         .collect()
 }
 
-fn extract_member_uses(content: &str) -> FxHashSet<String> {
+pub(super) fn extract_member_uses(content: &str) -> FxHashSet<String> {
     MEMBER_USE_RE
         .captures_iter(content)
         .map(|c| c[1].to_lowercase())
         .collect()
 }
 
-fn is_member_def(f: &Fragment) -> bool {
+pub(super) fn is_member_def(f: &Fragment) -> bool {
     matches!(f.kind, FragmentKind::Function | FragmentKind::Property)
 }
 
@@ -424,25 +418,14 @@ impl EdgeBuilder for DotNetEdgeBuilder {
         edges
     }
 
-    fn discover_related_files(
-        &self,
-        changed: &[PathBuf],
-        candidates: &[PathBuf],
-        repo_root: Option<&Path>,
-        file_cache: Option<&FxHashMap<PathBuf, String>>,
-    ) -> Vec<PathBuf> {
-        base::discover_by_extracted_path_refs(
-            changed,
-            candidates,
-            repo_root,
-            file_cache,
-            |p| is_dotnet_file(p),
-            |p, c| {
-                extract_usings(c, p)
-                    .into_iter()
-                    .chain(extract_namespaces(c))
-                    .chain(extract_base_types(c))
-            },
-        )
-    }
+    discover_by_refs!(
+        discover_by_extracted_path_refs,
+        |p| is_dotnet_file(p),
+        |p, c| {
+            extract_usings(c, p)
+                .into_iter()
+                .chain(extract_namespaces(c))
+                .chain(extract_base_types(c))
+        }
+    );
 }

@@ -72,11 +72,7 @@ fn extract_imports(content: &str) -> FxHashSet<String> {
             }
         }
     }
-    refs.extend(
-        FROM_IMPORT_RE
-            .captures_iter(content)
-            .map(|c| c[1].to_string()),
-    );
+    refs.extend(base::captures1(&FROM_IMPORT_RE, content));
     refs.extend(INCLUDE_RE.captures_iter(content).map(|c| c[1].to_string()));
     refs.retain(|r| !r.is_empty() && !r.starts_with("std/") && !r.starts_with("pkg/"));
     refs
@@ -86,11 +82,7 @@ const NIM_SUFFIXES: &[&str] = &[".nim"];
 
 fn extract_defs(content: &str) -> FxHashSet<String> {
     let mut defs: FxHashSet<String> = base::captures1(&PROC_RE, content).collect();
-    defs.extend(
-        TYPE_SINGLE_RE
-            .captures_iter(content)
-            .map(|c| c[1].to_string()),
-    );
+    defs.extend(base::captures1(&TYPE_SINGLE_RE, content));
     defs
 }
 

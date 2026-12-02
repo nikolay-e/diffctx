@@ -1,0 +1,54 @@
+name: py_derived_dockerfile_stage_places_the_pythonpath_of_its_base
+mode: impact
+source: fj#374
+issue_state: closed
+tags: [python, manifests, workspace, absence-claim]
+repo:
+  initial_files:
+    libs/core/pyproject.toml: |
+      [project]
+      name = "core"
+      version = "0.1.0"
+      dependencies = []
+    libs/core/core_lib/__init__.py: |2+
+
+    libs/core/core_lib/money.py: |
+      def total(x):
+          return x
+    apps/web/pyproject.toml: |
+      [project]
+      name = "web"
+      version = "0.1.0"
+      dependencies = []
+    apps/web/web/__init__.py: |2+
+
+    apps/web/web/views.py: |
+      from core_lib.money import total
+
+
+      def show(x):
+          return total(x)
+    Dockerfile: |
+      FROM python:3.12 AS dirs
+      RUN mkdir -p /out/app
+
+      FROM python:3.12 AS base
+      WORKDIR /app
+      COPY --from=dirs /out/app /app
+      ENV PYTHONPATH=/app/libs/core:/app/apps/web
+
+      FROM base AS api
+      COPY . .
+      CMD ["python", "-m", "web.views"]
+  changed_files:
+    libs/core/core_lib/money.py: |
+      def total(x):
+          return x + 0
+  commit_message: change
+expect:
+  changed: ['libs/core/core_lib/money.py::total']
+  relations:
+  - {from: 'apps/web/web/views.py::show', to: 'libs/core/core_lib/money.py::total', kind: calls, resolution: resolved}
+  exact: false
+  never_empty: true
+  no_negative_claims: true

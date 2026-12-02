@@ -31,7 +31,7 @@ static TEMPLATE_SRC_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?m)^\s*src\s*:\s*["']?([^\s"']{1,300}\.j(?:2|inja2?))["']?"#).unwrap()
 });
 static ROLES_LIST_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*-\s+(?:role:\s*)?([a-zA-Z_][\w.\-]{0,200})\s*$").unwrap());
+    Lazy::new(|| Regex::new(r"(?m)^\s*-\s+(?:role:\s*)?([a-zA-Z_][\w.\-]*)\s*$").unwrap());
 static VARS_FILES_LIST_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?m)^\s*-\s+["']([^"']{1,300}\.ya?ml)["']"#).unwrap());
 
@@ -59,18 +59,10 @@ fn ref_to_filename(r: &str) -> String {
 
 fn extract_refs(content: &str, file_path: &Path) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
-    for m in INCLUDE_VARS_RE.captures_iter(content) {
-        refs.insert(m[1].to_string());
-    }
-    for m in INCLUDE_TASKS_RE.captures_iter(content) {
-        refs.insert(m[1].to_string());
-    }
-    for m in TEMPLATE_SRC_RE.captures_iter(content) {
-        refs.insert(m[1].to_string());
-    }
-    for m in VARS_FILES_LIST_RE.captures_iter(content) {
-        refs.insert(m[1].to_string());
-    }
+    refs.extend(base::captures1(&INCLUDE_VARS_RE, content));
+    refs.extend(base::captures1(&INCLUDE_TASKS_RE, content));
+    refs.extend(base::captures1(&TEMPLATE_SRC_RE, content));
+    refs.extend(base::captures1(&VARS_FILES_LIST_RE, content));
 
     if let Some(role) = get_role_name(file_path) {
         let path_str = file_path.to_string_lossy();

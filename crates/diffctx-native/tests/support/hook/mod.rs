@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+pub(crate) mod calls;
 pub(crate) mod drive;
 pub(crate) mod judge;
 pub(crate) mod line;

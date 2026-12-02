@@ -79,6 +79,13 @@ pub(super) fn cell_caller<'a>(frags: &[&'a Fragment], line: u32) -> Option<&'a F
         .min_by_key(|f| (f.symbol_name.is_none(), f.line_count()))
 }
 
+pub(super) fn in_typescript(file: &str) -> bool {
+    matches!(
+        diffctx_base::languages::get_language_for_file(file),
+        Some("typescript" | "javascript")
+    )
+}
+
 /// A use whose owner is a definition nested in the fragment that holds its line, by
 /// the resolver's own scope. In TypeScript a function-valued constant or member that
 /// leaves its enclosing definition (`got.extend = …` in a factory that returns `got`)
@@ -89,16 +96,46 @@ pub(super) fn owned_by_a_nested_definition(frag: &Fragment, u: &decide::verdict:
     let diffctx_facts::facts::Scope::Def(local) = &u.scope else {
         return false;
     };
-    matches!(
-        diffctx_base::languages::get_language_for_file(&u.file),
-        Some("typescript" | "javascript")
-    ) && frag
-        .symbol_name
-        .as_deref()
-        .map(base_symbol)
-        .is_some_and(|own| {
-            local.name.as_str() != own && local.container.iter().any(|c| c.as_str() == own)
+    in_typescript(&u.file)
+        && frag
+            .symbol_name
+            .as_deref()
+            .map(base_symbol)
+            .is_some_and(|own| {
+                local.name.as_str() != own && local.container.iter().any(|c| c.as_str() == own)
+            })
+}
+
+/// The fragment that holds the definition the resolver scopes a use to, when the smallest
+/// fragment around the line is a piece of it. In TypeScript an object-literal member of a
+/// method (`set: (…) => …` in `new Proxy(…, { … })`) is a fragment and no definition: the
+/// resolver owns its uses by the method, so the row names the method's fragment.
+pub(super) fn scoped_by_the_resolver<'a>(
+    frags: &[&'a Fragment],
+    frag: &'a Fragment,
+    u: &decide::verdict::Use,
+) -> &'a Fragment {
+    let diffctx_facts::facts::Scope::Def(local) = decide::cell::root_scope(&u.scope) else {
+        return frag;
+    };
+    let own = frag.symbol_name.as_deref().map(base_symbol);
+    if own == Some(local.name.as_str()) || !in_typescript(&u.file) {
+        return frag;
+    }
+    frags
+        .iter()
+        .copied()
+        .filter(|f| {
+            f.symbol_name.as_deref().map(base_symbol) == Some(local.name.as_str())
+                && f.kind != FragmentKind::Chunk
+                && f.kind != FragmentKind::Excerpt
+                && !f.kind.is_signature()
+                && f.line_count() > frag.line_count()
+                && f.start_line() <= frag.start_line()
+                && frag.end_line() <= f.end_line()
         })
+        .min_by_key(|f| f.line_count())
+        .unwrap_or(frag)
 }
 
 /// The definition a fragment that owns a line of use is a piece of: the function

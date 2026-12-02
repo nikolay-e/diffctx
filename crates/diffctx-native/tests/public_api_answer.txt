@@ -122,7 +122,6 @@ answer::v2::Definition.symbol field Option<String>
 answer::v2::Definition::complete fn (&self) -> bool
 answer::v2::Definition::limit fn (&self) -> Option<&Gap>
 answer::v2::Definition::only_in_the_diff fn (&self) -> bool
-answer::v2::Definition::open_only_inside fn (&self) -> bool
 answer::v2::Definition::removed fn (&self) -> bool
 answer::v2::Definition::word fn (&self) -> &str
 answer::v2::Delta impl From<diffctx_facts::facts::Delta> for Delta
@@ -164,7 +163,7 @@ answer::v2::Gap::PassedAsValue variant PassedAsValue { #[serde(default, skip_ser
 answer::v2::Gap::SourceFlag variant SourceFlag { files: usize, }
 answer::v2::Gap::Stopped variant Stopped { reasons: Vec<LimitReason>, }
 answer::v2::Gap::Templated variant Templated { files: usize, }
-answer::v2::Gap::Unaccounted variant Unaccounted { reason: decide::gap::Reason, files: usize, }
+answer::v2::Gap::Unaccounted variant Unaccounted { reason: decide::gap::Reason, files: usize, #[serde(default, skip_serializing_if = "Option::is_none")] detail: Option<String>, }
 answer::v2::Gap::Unlanded variant Unlanded { name: String, uses: usize, /// The first of them; the rest are counted in `uses`. #[serde(default, skip_serializing_if = "Vec::is_empty")] sites: Vec<decide::gap::Site>, }
 answer::v2::Gap::Unpaired variant Unpaired { name: String, }
 answer::v2::Gap::UnreadDirectories variant UnreadDirectories { directories: Vec<String>, total: usize, }
@@ -198,6 +197,7 @@ answer::v2::GuardTest.test field String
 answer::v2::GuardTest.via field Option<String>
 answer::v2::How enum derive(Clone, Copy, Debug, Eq, JsonSchema, PartialEq, Serialize)
 answer::v2::How::Deleted variant Deleted
+answer::v2::How::Removed variant Removed
 answer::v2::How::Renamed variant Renamed
 answer::v2::IMPACT_SCHEMA_V2 const &str
 answer::v2::ImpactV2 struct derive(Clone, Debug, JsonSchema, Serialize)
@@ -400,7 +400,7 @@ decide::gap::Gap::PassedAsValue variant PassedAsValue { to: Vec<String> }
 decide::gap::Gap::SourceFlag variant SourceFlag { files: usize }
 decide::gap::Gap::Stopped variant Stopped { reasons: Vec<LimitReason> }
 decide::gap::Gap::Templated variant Templated { files: usize }
-decide::gap::Gap::Unaccounted variant Unaccounted { reason: Reason, files: usize }
+decide::gap::Gap::Unaccounted variant Unaccounted { reason: Reason, files: usize, detail: Option<String>, }
 decide::gap::Gap::Unpaired variant Unpaired
 decide::gap::Gap::UnreadDirectories variant UnreadDirectories { directories: Vec<String>, total: usize, }
 decide::gap::Gap::Untracked variant Untracked { files: usize }

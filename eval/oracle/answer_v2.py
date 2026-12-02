@@ -106,11 +106,14 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
     spans: dict[str, list[tuple[int, int, bool]]] = {}
     listed: set[str] = set()
     renamed: dict[str, int] = {}
+    moved: set[str] = set()
     for definition in data.get("definitions", []):
         removed = (definition.get("change") or {}).get("kind") == "removed"
         _note_span(spans, definition, removed)
         if (definition.get("change") or {}).get("origin") == "renamed":
             renamed[definition["path"]] = renamed.get(definition["path"], 0) + 1
+        if (definition.get("change") or {}).get("origin") == "moved":
+            moved.add(_ref_key(definition, resolve))
         for ref in (*definition.get("also_changed", []), *definition.get("possibly_also_changed", [])):
             _note_span(spans, ref, False)
             if ref.get("symbol"):
@@ -132,4 +135,5 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
         also_changed_named=listed,
         named_spans=spans,
         renamed=renamed,
+        moved=moved,
     )

@@ -1,0 +1,345 @@
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+PROJECT_ROOT = Path(__file__).parent.parent
+SCRIPT = PROJECT_ROOT / ".github/scripts/ci-plan.py"
+PLATFORM_FILES = PROJECT_ROOT / ".github/scripts/ci-platform-files.txt"
+PLATFORM_GREP = (
+    r"sys\.platform|os\.name|platform\.system|cfg\((not\()?(windows|unix)|cfg\(target_os"
+    r"|cfg_attr\((windows|unix|target_os)|target_family|cfg!\((windows|unix|target_os)"
+)
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the planner, plan.yml and the gate run only on Linux runners")
+
+AREAS = ("rust", "python", "docker", "packaging", "site", "action", "platform")
+# The checks branch protection requires of main (gh api .../branches/main/protection/required_status_checks).
+REQUIRED_OF_MAIN = {
+    "Lint & Type Check",
+    "Pre-commit hooks",
+    "Rust diffctx tests",
+    "Architecture & Import Contracts",
+    "Complexity & Maintainability Analysis",
+}
+
+
+def plan(paths: list[str], event: str = "pull_request", base_ref: str = "next", body: str = "", **flags: str) -> dict:
+    args = [sys.executable, "-I", str(SCRIPT), "--event", event, "--base-ref", base_ref, "--stdin"]
+    for flag, value in flags.items():
+        args += [f"--{flag.replace('_', '-')}", value]
+    run = subprocess.run(
+        args, input="\n".join(paths), capture_output=True, text=True, check=True, env={"CI_PLAN_BODY": body, "PATH": ""}
+    )
+    return dict(line.split("=", 1) for line in run.stdout.splitlines())
+
+
+def areas(out: dict) -> set[str]:
+    return {a for a in (*AREAS, "docs_only") if out[a] == "true"}
+
+
+def cells(out: dict) -> set[tuple[str, str]]:
+    """The (os, python) cells of ci.yml's `test` matrix the plan leaves."""
+    exclude = json.loads(out["test_exclude"])
+    include = json.loads(out["test_include"])
+    product = {
+        (o, v)
+        for o in ("ubuntu-latest", "macos-latest", "windows-latest")
+        for v in ("3.11", "3.12", "3.13", "3.14")
+        if not any(all({"os": o, "python-version": v}[k] == x for k, x in e.items()) for e in exclude)
+    }
+    return product | {(i["os"], i["python-version"]) for i in include}
+
+
+def test_a_rust_only_change_runs_the_rust_jobs_and_the_extension_tests_on_linux():
+    out = plan(["crates/diffctx-select/src/lib.rs", "tests/cases/impact/rust/x.yaml"])
+    assert out["full"] == "false"
+    assert areas(out) == {"rust", "packaging"}
+    assert cells(out) == {("ubuntu-latest", "3.12")}
+    assert json.loads(out["os"]) == ["ubuntu-latest"]
+
+
+def test_a_python_only_change_skips_the_rust_jobs():
+    out = plan(["src/diffctx/cli.py", "tests/test_cli.py"])
+    assert areas(out) == {"python", "action"}
+    assert cells(out) == {("ubuntu-latest", "3.12")}
+
+
+def test_a_docs_only_change_runs_no_area():
+    out = plan(["docs/architecture/repository-layout.md", "CONTRIBUTING.md", ".github/PULL_REQUEST_TEMPLATE.md"])
+    assert areas(out) == {"docs_only"}
+
+
+def test_a_doc_a_test_reads_is_not_docs_only():
+    out = plan(["README.md"])
+    assert {"python", "docker", "packaging"} <= areas(out)
+    assert {"python", "site"} <= areas(plan(["docs/product/cli.md"]))
+    assert "docs_only" not in areas(out)
+    assert {"python"} <= areas(plan(["AGENTS.md"]))
+
+
+def test_a_platform_file_runs_every_system_with_one_interpreter():
+    out = plan(["src/diffctx/clipboard.py"])
+    assert "platform" in areas(out)
+    assert cells(out) == {(o, "3.12") for o in ("ubuntu-latest", "macos-latest", "windows-latest")}
+    assert json.loads(out["os"]) == ["ubuntu-latest", "macos-latest", "windows-latest"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/ci.yml",
+        ".github/workflows/action-smoke.yml",
+        ".github/scripts/ci-plan.py",
+        ".github/scripts/class-test.sh",
+        "scripts/cargo-test-suites.sh",
+    ],
+)
+def test_a_change_to_the_ci_itself_runs_every_area(path):
+    out = plan([path])
+    assert areas(out) == set(AREAS)
+    assert out["full"] == "false"
+
+
+def test_another_workflow_is_read_by_the_python_tests_and_nothing_else():
+    assert areas(plan([".github/workflows/cd.yml"])) == {"python"}
+
+
+def test_a_file_no_table_names_runs_the_python_jobs():
+    assert "python" in areas(plan(["some/new/place/file.txt"]))
+
+
+def test_a_range_that_cannot_be_read_runs_everything():
+    run = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "--event", "pull_request", "--base-ref", "next", "--head", "deadbeef"],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=PROJECT_ROOT,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    out = dict(line.split("=", 1) for line in run.stdout.splitlines())
+    assert areas(out) == set(AREAS)
+
+
+@pytest.mark.parametrize(
+    ("event", "kwargs"),
+    [
+        ("pull_request", {"base_ref": "main"}),
+        ("pull_request", {"base_ref": "next", "body": "Class test: x\n\nCI: full\n"}),
+        ("pull_request", {"base_ref": "next", "body": "ci:  Full"}),
+        ("push", {"ref": "refs/heads/main"}),
+        ("push", {"ref": "refs/tags/v2.0.0"}),
+        ("schedule", {}),
+        ("workflow_dispatch", {}),
+    ],
+)
+def test_the_full_set_runs_every_job_on_every_system(event, kwargs):
+    out = plan(["docs/architecture/repository-layout.md"], event=event, **kwargs)
+    assert out["full"] == "true"
+    assert areas(out) == set(AREAS)
+    assert json.loads(out["os"]) == ["ubuntu-latest", "macos-latest", "windows-latest"]
+
+
+@pytest.mark.parametrize(
+    ("event", "kwargs"),
+    [
+        ("pull_request", {"base_ref": "next"}),
+        ("pull_request", {"base_ref": "next", "body": "Run CI: fully later"}),
+        ("pull_request", {"base_ref": "ci/other"}),
+        ("push", {"ref": "refs/heads/probe/x"}),
+    ],
+)
+def test_a_working_run_is_everything_else(event, kwargs):
+    assert plan(["docs/architecture/repository-layout.md"], event=event, **kwargs)["full"] == "false"
+
+
+def test_the_full_matrix_of_a_pull_request_into_main_is_twelve_cells_and_two_arm_legs():
+    out = plan(["src/diffctx/cli.py"], base_ref="main")
+    assert len(cells(out)) == 14
+    assert ("windows-11-arm", "3.13") in cells(out)
+
+
+def test_a_push_or_a_plain_dispatch_runs_one_interpreter_on_macos():
+    for event, extra in (("push", {"ref": "refs/heads/main"}), ("workflow_dispatch", {})):
+        macos = {v for o, v in cells(plan([], event=event, **extra)) if o == "macos-latest"}
+        assert macos == {"3.13"}, event
+    macos = {v for o, v in cells(plan([], event="workflow_dispatch", full_input="true")) if o == "macos-latest"}
+    assert macos == {"3.11", "3.12", "3.13", "3.14"}
+
+
+def test_an_empty_change_runs_everything():
+    assert areas(plan([])) == set(AREAS)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="reads a real git history")
+def test_the_range_is_what_the_head_changes_since_the_merge_base(tmp_path):
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / "README.md").write_text("x\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    fork = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", fork)
+    git("switch", "-q", "-c", "work")
+    (tmp_path / "crates").mkdir()
+    (tmp_path / "crates/x.rs").write_text("fn main() {}\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "rust")
+    head = git("rev-parse", "HEAD")
+    git("switch", "-q", "main")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/later.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "main moves on")
+    moved = git("rev-parse", "HEAD")
+
+    def run(*args: str) -> dict:
+        out = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), *args], cwd=tmp_path, capture_output=True, text=True, check=True
+        ).stdout
+        return dict(line.split("=", 1) for line in out.splitlines())
+
+    # base...head leaves what main did meanwhile out of the count.
+    out = run("--event", "pull_request", "--base-ref", "next", "--base", moved, "--head", head)
+    assert areas(out) == {"rust", "packaging"}
+    # a push that opens a branch (an all-zero `before`) is read against main.
+    out = run("--event", "push", "--ref", "refs/heads/probe/x", "--base", "0" * 40, "--head", head)
+    assert areas(out) == {"rust", "packaging"}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="reads the tree")
+def test_every_file_that_branches_on_the_platform_is_in_the_table():
+    """A new `sys.platform` or `cfg(windows)` outside the table would run no system but Linux."""
+    probe = subprocess.run(["git", "rev-parse", "--git-dir"], cwd=PROJECT_ROOT, capture_output=True, check=False)
+    if probe.returncode != 0:
+        pytest.skip("not a git checkout")
+    hits = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-l",
+            "-E",
+            PLATFORM_GREP,
+            "--",
+            ".",
+            ":!tests/cases",
+            ":!datasets",
+            ":!*.md",
+            ":!*.lock",
+            ":!tests/test_ci_plan.py",
+            f":!{PLATFORM_FILES.relative_to(PROJECT_ROOT)}",
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.split()
+    assert hits
+    table = [
+        line.strip()
+        for line in PLATFORM_FILES.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    spec = importlib_script()
+    missing = sorted(h for h in hits if not spec.matches(h, table))
+    assert not missing, f"add to {PLATFORM_FILES.name}: {missing}"
+    stale = sorted(t for t in table if "*" not in t and not (PROJECT_ROOT / t).exists())
+    assert not stale, f"named in {PLATFORM_FILES.name} but gone: {stale}"
+
+
+def importlib_script():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("ci_plan", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _ci() -> dict:
+    return yaml.safe_load((PROJECT_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+
+
+def test_every_ci_job_waits_for_the_plan_or_runs_whatever_the_change():
+    """A job added without a gate would run on every working run again."""
+    always = {"plan", "pre-commit", "release-tags", "class-test"}
+    ungated = {name for name, job in _ci().items() if name not in always and "plan" not in _needs(job)}
+    assert not ungated, sorted(ungated)
+
+
+def _needs(job: dict) -> list[str]:
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else needs
+
+
+def test_the_checks_main_requires_keep_their_names_and_run_on_a_full_run():
+    jobs = _ci()
+    names = {job.get("name", "") for job in jobs.values()}
+    assert REQUIRED_OF_MAIN <= {n.replace("${{ matrix.label }}", "") for n in names}
+    for key in ("lint-type-check", "architecture-checks", "complexity-checks", "rust-diffctx-test"):
+        assert re.search(r"needs\.plan\.outputs\.(python|rust) == 'true'", jobs[key]["if"]), key
+    assert "if" not in jobs["pre-commit"]
+
+
+def _plan_step() -> dict:
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/plan.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["plan"]["steps"]
+    return next(step for step in steps if step.get("id") == "plan")
+
+
+def test_the_plan_checks_out_the_commit_the_workflow_runs_from():
+    """A pull request's head may predate the script; the merge commit carries the base's copy."""
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/plan.yml").read_text(encoding="utf-8"))
+    checkout = next(s for s in workflow["jobs"]["plan"]["steps"] if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert checkout["with"]["fetch-depth"] == 0
+    assert _plan_step()["env"]["HEAD"] == "${{ github.event.pull_request.head.sha || github.sha }}"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the step is a bash script")
+def test_a_plan_that_cannot_run_falls_back_to_the_full_set_without_the_script(tmp_path):
+    """Run from a directory with no script: the step must still print what the script prints for a full run."""
+    script = _plan_step()["run"]
+    assert script.count("python3 ") == 1
+    output = tmp_path / "github_output"
+    output.touch()
+    env = {
+        "PATH": os.environ["PATH"],
+        "EVENT": "push",
+        "REF": "refs/heads/x",
+        "FULL_INPUT": "false",
+        "GITHUB_OUTPUT": str(output),
+    }
+    subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env, capture_output=True, check=True)
+    full = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "--event", "workflow_dispatch", "--full-input", "true"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"CI_PLAN_BODY": "", "PATH": ""},
+    ).stdout
+    assert output.read_text(encoding="utf-8") == full
+
+
+def test_the_class_test_judges_the_head_by_the_gate_of_the_merge_commit():
+    job = _ci()["class-test"]
+    checkout = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
+    runs = [s["run"] for s in job["steps"] if "run" in s]
+    assert any('git show "$GITHUB_SHA:.github/scripts/class-test.sh"' in run for run in runs)
+    gate = [run for run in runs if "class-test.sh" in run and "git show" not in run]
+    assert gate == ['bash "$RUNNER_TEMP/class-test.sh"']

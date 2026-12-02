@@ -37,11 +37,7 @@ fn extract_defs(content: &str) -> FxHashSet<String> {
         let leaf = name.split(&['.', ':'][..]).last().unwrap_or(name);
         defs.insert(leaf.to_string());
     }
-    defs.extend(
-        LOCAL_FUNC_RE
-            .captures_iter(content)
-            .map(|c| c[1].to_string()),
-    );
+    defs.extend(base::captures1(&LOCAL_FUNC_RE, content));
     defs
 }
 

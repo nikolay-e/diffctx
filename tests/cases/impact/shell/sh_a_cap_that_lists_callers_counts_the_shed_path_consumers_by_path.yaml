@@ -1,0 +1,276 @@
+name: sh_a_cap_that_lists_callers_counts_the_shed_path_consumers_by_path
+mode: impact
+source: fj#342
+issue_state: open
+tags: [shell, budget, shedding, named-by-path]
+query:
+  args: ["--budget", "520"]
+repo:
+  initial_files:
+    pkg/m00.py: |
+      def f00(x):
+          return x + 1
+    app/use00.py: |
+      from pkg.m00 import f00
+
+
+      def run00(x):
+          return f00(x)
+    pkg/m01.py: |
+      def f01(x):
+          return x + 1
+    app/use01.py: |
+      from pkg.m01 import f01
+
+
+      def run01(x):
+          return f01(x)
+    pkg/m02.py: |
+      def f02(x):
+          return x + 1
+    app/use02.py: |
+      from pkg.m02 import f02
+
+
+      def run02(x):
+          return f02(x)
+    pkg/m03.py: |
+      def f03(x):
+          return x + 1
+    app/use03.py: |
+      from pkg.m03 import f03
+
+
+      def run03(x):
+          return f03(x)
+    pkg/m04.py: |
+      def f04(x):
+          return x + 1
+    app/use04.py: |
+      from pkg.m04 import f04
+
+
+      def run04(x):
+          return f04(x)
+    pkg/m05.py: |
+      def f05(x):
+          return x + 1
+    app/use05.py: |
+      from pkg.m05 import f05
+
+
+      def run05(x):
+          return f05(x)
+    pkg/m06.py: |
+      def f06(x):
+          return x + 1
+    app/use06.py: |
+      from pkg.m06 import f06
+
+
+      def run06(x):
+          return f06(x)
+    pkg/m07.py: |
+      def f07(x):
+          return x + 1
+    app/use07.py: |
+      from pkg.m07 import f07
+
+
+      def run07(x):
+          return f07(x)
+    pkg/m08.py: |
+      def f08(x):
+          return x + 1
+    app/use08.py: |
+      from pkg.m08 import f08
+
+
+      def run08(x):
+          return f08(x)
+    pkg/m09.py: |
+      def f09(x):
+          return x + 1
+    app/use09.py: |
+      from pkg.m09 import f09
+
+
+      def run09(x):
+          return f09(x)
+    pkg/m10.py: |
+      def f10(x):
+          return x + 1
+    app/use10.py: |
+      from pkg.m10 import f10
+
+
+      def run10(x):
+          return f10(x)
+    pkg/m11.py: |
+      def f11(x):
+          return x + 1
+    app/use11.py: |
+      from pkg.m11 import f11
+
+
+      def run11(x):
+          return f11(x)
+    scripts/deploy.sh: |
+      #!/bin/sh
+      echo deploy 1
+    .github/workflows/w00.yml: |
+      name: w00
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w01.yml: |
+      name: w01
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w02.yml: |
+      name: w02
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w03.yml: |
+      name: w03
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w04.yml: |
+      name: w04
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w05.yml: |
+      name: w05
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w06.yml: |
+      name: w06
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w07.yml: |
+      name: w07
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w08.yml: |
+      name: w08
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w09.yml: |
+      name: w09
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w10.yml: |
+      name: w10
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w11.yml: |
+      name: w11
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w12.yml: |
+      name: w12
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+    .github/workflows/w13.yml: |
+      name: w13
+      on: push
+      jobs:
+        j:
+          runs-on: x
+          steps:
+            - run: sh scripts/deploy.sh
+  changed_files:
+    pkg/m00.py: |
+      def f00(x):
+          return x + 2
+    pkg/m01.py: |
+      def f01(x):
+          return x + 2
+    pkg/m02.py: |
+      def f02(x):
+          return x + 2
+    pkg/m03.py: |
+      def f03(x):
+          return x + 2
+    pkg/m04.py: |
+      def f04(x):
+          return x + 2
+    pkg/m05.py: |
+      def f05(x):
+          return x + 2
+    pkg/m06.py: |
+      def f06(x):
+          return x + 2
+    pkg/m07.py: |
+      def f07(x):
+          return x + 2
+    pkg/m08.py: |
+      def f08(x):
+          return x + 2
+    pkg/m09.py: |
+      def f09(x):
+          return x + 2
+    pkg/m10.py: |
+      def f10(x):
+          return x + 2
+    pkg/m11.py: |
+      def f11(x):
+          return x + 2
+    scripts/deploy.sh: |
+      #!/bin/sh
+      echo deploy 2
+  commit_message: Change a script that fourteen workflows run and twelve functions that callers use
+expect:
+  not_listed: 14
+  exact: false

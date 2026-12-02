@@ -257,7 +257,7 @@ pub fn symbol_module_output(
                 None,
                 format!("1-{}", module.lines),
                 "module",
-                decide::coverage::Coverages::unowned(Vec::new()),
+                decide::coverage::Coverages::local(&module.account, &[]),
             )
         })
         .collect();
@@ -282,11 +282,7 @@ pub fn account_of_local(
     hidden: &[(Range<u32>, Span)],
     beyond: &[Range<u32>],
 ) -> [Sealed; 6] {
-    let mut home = &local.enclosing;
-    while let Scope::Callback { parent, .. } = home {
-        home = parent;
-    }
-    let body = match home {
+    let body = match decide::cell::root_scope(&local.enclosing) {
         Scope::Def(key) => file
             .blob
             .defs()

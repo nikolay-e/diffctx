@@ -41,6 +41,8 @@ use diffctx_snapshot::snapshot::{
     WorkspaceModel,
 };
 
+mod overrides;
+
 /// A call through an untyped receiver is a candidate for at most this many
 /// members; past it the list says nothing a reader could use.
 const MAX_CANDIDATES: usize = 24;
@@ -934,7 +936,7 @@ enum Lookup {
     },
     /// The member is declared by an interface or as abstract: the definitions
     /// that may be the one run.
-    Dispatch(Vec<usize>),
+    Dispatch(Vec<usize>, CandidateReason),
     Absent(UnresolvedReason),
     /// The receiver says nothing about what it is.
     Untyped,
@@ -1831,7 +1833,7 @@ impl<'a> Engine<'a> {
                         ));
                     }
                 }
-                Lookup::Dispatch(ids) => {
+                Lookup::Dispatch(ids, _) => {
                     let targets: Vec<DefKey> = ids
                         .iter()
                         .filter(|id| holds(**id) && self.reachable(f, **id))
@@ -1873,7 +1875,7 @@ impl<'a> Engine<'a> {
             Lookup::Absent(UnresolvedReason::Builtin) => Entity::Builtin,
             Lookup::Absent(UnresolvedReason::OutsideProject) => Entity::Outside,
             Lookup::Any => Entity::Dynamic,
-            Lookup::Absent(_) | Lookup::Untyped | Lookup::Dispatch(_) => Entity::Unknown,
+            Lookup::Absent(_) | Lookup::Untyped | Lookup::Dispatch(..) => Entity::Unknown,
         }
     }
 
@@ -2381,7 +2383,7 @@ impl<'a> Engine<'a> {
                     ids.extend(self.own_members(sub, name));
                 }
                 if ids.len() > 1 {
-                    Lookup::Dispatch(ids)
+                    Lookup::Dispatch(ids, CandidateReason::UntypedReceiver)
                 } else {
                     own
                 }
@@ -2415,7 +2417,7 @@ impl<'a> Engine<'a> {
                 if augmenting.is_empty() {
                     Lookup::Absent(UnresolvedReason::Builtin)
                 } else {
-                    Lookup::Dispatch(augmenting)
+                    Lookup::Dispatch(augmenting, CandidateReason::UntypedReceiver)
                 }
             }
             Entity::Outside => Lookup::Absent(UnresolvedReason::OutsideProject),
@@ -2429,7 +2431,7 @@ impl<'a> Engine<'a> {
             Some(id) => {
                 if instance && !bases_only {
                     if let Some(ids) = self.dispatch(class, name, id) {
-                        return Lookup::Dispatch(ids);
+                        return Lookup::Dispatch(ids, CandidateReason::Declared);
                     }
                 }
                 let found = &self.ix.defs[id];
@@ -3093,10 +3095,7 @@ impl<'a> Engine<'a> {
                     evidence: Evidence::through(kind, self.paths(&through)),
                 }
             }
-            Lookup::Dispatch(ids) => Outcome::Candidates {
-                ids,
-                reason: CandidateReason::UntypedReceiver,
-            },
+            Lookup::Dispatch(ids, reason) => Outcome::Candidates { ids, reason },
             Lookup::Absent(reason) => Outcome::Unresolved(reason),
             Lookup::Untyped if r.use_kind == UseKind::Read && self.holds_object_literal(&base) => {
                 Outcome::Unresolved(UnresolvedReason::Builtin)
@@ -3335,8 +3334,8 @@ impl<'a> Engine<'a> {
                     (
                         relation,
                         Resolution::Candidate {
+                            reason: twins::stand_in(reason, &keys, &self.ix.defs[ids[0]].key),
                             targets: keys,
-                            reason,
                         },
                     )
                 }
@@ -3604,46 +3603,6 @@ impl<'a> Engine<'a> {
                     });
                 }
             }
-        }
-    }
-
-    // ---- overrides
-
-    /// A method that replaces one of a class the repository holds and its class
-    /// extends.
-    fn overrides(&self, out: &mut Vec<Binding>) {
-        for (id, rec) in self.ix.defs.iter().enumerate() {
-            if !matches!(rec.def.kind, DefKind::Method | DefKind::Property) || rec.path.len() < 2 {
-                continue;
-            }
-            if self.ix.owner(rec.file, &rec.path) != Some(id) {
-                continue;
-            }
-            let Some(class) = self.ix.owner(rec.file, &rec.path[..rec.path.len() - 1]) else {
-                continue;
-            };
-            if self.ix.defs[class].def.kind != DefKind::Class {
-                continue;
-            }
-            let (found, _) = self.class_members(class, &rec.def.local.name, true);
-            let Some(base) = self.ix.primary(&found, false) else {
-                continue;
-            };
-            if !self.reachable(rec.file, base) {
-                continue;
-            }
-            out.push(Binding {
-                file: self.path_of(rec.file).clone(),
-                site: rec.def.name_span.clone(),
-                from: Scope::Def(rec.def.local.clone()),
-                relation: Relation::Overrides,
-                name: rec.def.local.name.clone(),
-                resolution: Resolution::Resolved {
-                    target: self.ix.defs[base].key.clone(),
-                    evidence: Evidence::new(EvidenceKind::Overridden),
-                },
-                entry_guard: false,
-            });
         }
     }
 }

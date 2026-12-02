@@ -1,0 +1,40 @@
+name: py_globals_lookup_with_a_prefixed_key_still_hedges_a_name_it_can_spell
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, globals, dynamic-name, coverage]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      def __getattr__(name):
+          if name == "old":
+              return globals()[f"_{name}"]
+          raise AttributeError(name)
+    pkg/calc.py: |
+      def _legacy_total(items):
+          return sum(items)
+
+
+      def report(items):
+          return _legacy_total(items)
+  changed_files:
+    pkg/calc.py: |
+      def _legacy_total(items):
+          return sum(items) + 1
+
+
+      def report(items):
+          return _legacy_total(items)
+  commit_message: "calc: legacy total adds one"
+# The same lookup can build `_legacy_total`, whose name starts with the literal it spells:
+# the route no model traces stays named, however few names it can reach.
+expect:
+  changed: [pkg/calc.py::_legacy_total]
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: "pkg/calc.py::report", to: "pkg/calc.py::_legacy_total", kind: calls, resolution: resolved, site: 6}
+  partial:
+    pkg/calc.py::_legacy_total:
+      calls: not_traced
+      reads: not_traced

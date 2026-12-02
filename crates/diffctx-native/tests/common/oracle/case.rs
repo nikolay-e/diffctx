@@ -179,6 +179,15 @@ pub(crate) struct Expect {
     pub named_by: Vec<String>,
     #[serde(default)]
     pub not_named_by: Vec<String>,
+    /// How many consumers named by path the text counts without listing them
+    /// ("N not listed", "and N more", the trailer's "N that name a changed path"):
+    /// a shed section carries its count.
+    #[serde(default)]
+    pub not_listed: Option<usize>,
+    /// How many definitions the cap shed that the answer counts in its omitted
+    /// entry without a name.
+    #[serde(default)]
+    pub omitted_unnamed: Option<usize>,
     /// The kind of place (`code`, `config`, `command`, `prose`, `data`,
     /// `ignore_list`) each listed path names the change from, in `stale_references`
     /// or `named_by`.
@@ -188,6 +197,14 @@ pub(crate) struct Expect {
     pub contracts: Vec<String>,
     #[serde(default)]
     pub not_contracts: Vec<String>,
+    /// Documents and comments that spell a changed key: the key search lists them
+    /// apart from its readers, and the text never says no line spells the key.
+    #[serde(default)]
+    pub key_spelled_in: Vec<String>,
+    /// Files the answer must list as reaching a changed definition, never fold as
+    /// not affected: a folded row otherwise stands for the relation it folds.
+    #[serde(default)]
+    pub not_folded: Vec<String>,
     /// Present and empty: the change removes no definition.
     #[serde(default)]
     pub removed: Option<Vec<String>>,

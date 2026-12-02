@@ -44,6 +44,8 @@ pub(crate) struct Answer {
     pub gapped: Vec<Node>,
     pub stale: Vec<String>,
     pub named_by: Vec<String>,
+    /// The documents and comments the key search lists as spelling a changed key.
+    pub key_spelled_in: Vec<String>,
     /// (path, class) of every row of `stale_references` and `named_by`.
     pub mention_classes: Vec<(String, String)>,
     pub contracts: Vec<Node>,
@@ -60,6 +62,8 @@ pub(crate) struct Answer {
     /// counts too: what a fold stands for, and the call sites a change that only
     /// added defaulted fields leaves working.
     pub counted_not_listed: u64,
+    /// Definitions the cap shed that the omitted entry counts and does not name.
+    pub omitted_unnamed: usize,
     /// A limit, an unanalysed or withheld file, or a name no file defines.
     pub run_disclosure: bool,
     /// The runs `(path, first, last)` of changed code no tracked definition holds.
@@ -674,6 +678,10 @@ pub(crate) fn extract(doc: &Value) -> Result<Answer, String> {
             "changed definitions omitted: the answer cap".to_string(),
         ));
         answer.gapped.push(shed);
+        let listing = &doc["omitted"]["definitions"];
+        answer.omitted_unnamed = usize::try_from(count(listing, "total"))
+            .unwrap_or(usize::MAX)
+            .saturating_sub(items(listing, "items").len());
     }
 
     let unlisted = &doc["unlisted"];
@@ -729,6 +737,13 @@ pub(crate) fn extract(doc: &Value) -> Result<Answer, String> {
                 ));
             }
         }
+    }
+    for search in items(&doc["named"], "key_searches") {
+        answer.key_spelled_in.extend(
+            items(search, "kept_apart")
+                .iter()
+                .map(|row| text(row, "path").unwrap_or("").to_string()),
+        );
     }
     // A name no file defines, spelled in files: the rows are candidates for
     // the queried name itself, which has no path.

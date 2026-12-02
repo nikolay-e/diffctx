@@ -1435,14 +1435,10 @@ impl<'w> Engine<'w> {
         if statics || !is_callable(self.ix.defs[member].def.kind) {
             return (relation, self.resolved(member, how));
         }
-        let implementations = self.implementations(class, member);
-        if implementations.is_empty() {
-            return (relation, self.resolved(member, how));
-        }
-        let mut all = vec![member];
-        all.extend(implementations);
-        (relation, self.candidates(&all, CandidateReason::Dispatch))
+        (relation, self.through_declaration(class, member, how))
     }
+
+    through_declaration!();
 
     /// The methods of the member's name in a type below the one the call is made
     /// through: each may run in its place. A `private`, `static` or `final` member

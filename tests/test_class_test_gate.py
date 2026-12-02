@@ -6,7 +6,12 @@ the engine is outside this test's reach, so a stand-in answers the way cargo
 would for a tree whose engine is fixed (`src/lib.rs` holds `v2`) or not
 (`v1`): a case or suite that reads `needs_fix` fails on a tree that is not, and
 a case that reads `awaits_engine` fails on every tree. Like the corpus harness,
-it honours the tree's two lists unless DIFFCTX_YAML_IGNORE_BASELINE is set.
+it honours the tree's two lists unless DIFFCTX_YAML_IGNORE_BASELINE is set. The
+identity corpus runs only with `--ignored` and fails on a `tests/cases/identity`
+case that reads `needs_fix` while the tree's engine is not fixed and its
+identity_without_account.txt does not list the case. A pytest witness is not
+stubbed: the script runs the real pytest on a scratch tree, and the test files
+read the engine source of the tree they run in.
 """
 
 import os
@@ -38,7 +43,7 @@ if args[0] == "build":
     if "nobuild" in engine:
         sys.exit(1)
     if "nobinary" not in engine:
-        binary = pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "release" / "diffctx"
+        binary = pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / "diffctx"
         binary.parent.mkdir(parents=True, exist_ok=True)
         binary.write_text(engine)
         binary.chmod(0o755)
@@ -84,6 +89,16 @@ if "--exact" in args:
     sys.exit(0)
 suite = args[args.index("--test") + 1]
 text = (crate / "tests" / f"{{suite}}.rs").read_text()
+if suite == "identity_corpus":
+    if "--ignored" not in args:
+        sys.exit(0)
+    rows = crate / "tests" / "identity_without_account.txt"
+    listed = {{line.split("#", 1)[0].strip() for line in rows.read_text().splitlines()}} if rows.exists() else set()
+    for path in sorted((root / "tests" / "cases" / "identity").glob("*.yaml")):
+        if "needs_fix" in path.read_text() and "v2" not in engine and f"identity/{{path.stem}}" not in listed:
+            print("test result: FAILED. 0 passed; 1 failed")
+            sys.exit(101)
+    sys.exit(0)
 if "crash" in text:
     print("process aborted")
     sys.exit(134)
@@ -130,6 +145,7 @@ def _run_gate(
     body: str = "",
     base_engine: str = "v1\n",
     base_files: dict[str, str] | None = None,
+    extension: bool = True,
 ) -> subprocess.CompletedProcess:
     env = _env(tmp_path)
     repo = tmp_path / "repo"
@@ -146,6 +162,8 @@ def _run_gate(
             "tests/cases/impact/python/existing.yaml": "always_green\n",
             "tests/cases/diff/algorithm/legacy.yaml": "always_green\n",
             "docs/notes.md": "notes\n",
+            f"{CRATE}/tests/identity_corpus.rs": "// the identity corpus\n",
+            "src/diffctx/__init__.py": "",
             **(base_files or {}),
         },
     )
@@ -153,6 +171,8 @@ def _run_gate(
     head = base
     for subject, files in commits:
         head = _commit(repo, env, subject, files)
+    if extension:
+        (repo / "src" / "diffctx" / "_diffctx.abi3.so").write_bytes(b"")
     stub = tmp_path / "bin"
     stub.mkdir()
     cargo = stub / "cargo"
@@ -164,6 +184,7 @@ def _run_gate(
         HEAD_SHA=head,
         PR_BODY=body,
         CLASS_TEST_WORK=str(tmp_path / "work"),
+        CLASS_TEST_PYTHON=sys.executable,
     )
     return subprocess.run(["bash", str(SCRIPT)], cwd=repo, capture_output=True, text=True, env=env, check=False)
 
@@ -300,6 +321,154 @@ class TestARowTheRangeTakesOff:
         result = _run_gate(tmp_path, [("fix: stop the false clean", {ENGINE: "v2\n", BASELINE: ""})], base_files=base)
         assert result.returncode == 1
         assert "no class test is red on the base" in result.stdout + result.stderr
+
+
+IDENTITY_LIST = f"{CRATE}/tests/identity_without_account.txt"
+IDENTITY_CASE = {"tests/cases/identity/accountless.yaml": "needs_fix\n"}
+IDENTITY_ROW = {**IDENTITY_CASE, IDENTITY_LIST: "identity/accountless  # no account yet\nidentity/other\n"}
+
+
+class TestAnIdentityRowTheRangeTakesOff:
+    """The case gained an account: the identity corpus is red on the base without the row, green on the head."""
+
+    def test_it_is_red_on_the_base_and_green_on_the_head(self, tmp_path):
+        commit = {ENGINE: "v2\n", IDENTITY_LIST: "identity/other\n"}
+        result = _run_gate(tmp_path, [("fix: give the case an account", commit)], base_files=IDENTITY_ROW)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "suite identity_corpus is red on the base" in result.stdout
+        assert "suite identity_corpus is green on the head" in result.stdout
+
+    def test_a_row_taken_off_while_the_head_is_still_red_is_refused(self, tmp_path):
+        commit = {ENGINE: "v1 again\n", IDENTITY_LIST: "identity/other\n"}
+        result = _run_gate(tmp_path, [("fix: a fix that fixes nothing", commit)], base_files=IDENTITY_ROW)
+        assert result.returncode == 1
+        assert "suite identity_corpus is red on the base" in result.stdout
+        assert "suite identity_corpus: expected green on the head" in result.stdout + result.stderr
+
+    def test_a_row_whose_case_the_head_does_not_have_is_no_witness(self, tmp_path):
+        commit = {ENGINE: "v2\n", IDENTITY_LIST: "identity/other\n", "tests/cases/identity/accountless.yaml": None}
+        result = _run_gate(tmp_path, [("fix: give the case an account", commit)], base_files=IDENTITY_ROW)
+        assert result.returncode == 1
+        assert "no class test was added or changed" in result.stdout + result.stderr
+
+    def test_a_row_the_head_keeps_is_no_witness(self, tmp_path):
+        result = _run_gate(tmp_path, [FIX], base_files=IDENTITY_ROW)
+        assert result.returncode == 1
+        assert "no class test was added or changed" in result.stdout + result.stderr
+
+
+PYTEST_NODE = "tests/test_witness.py::test_the_engine_is_fixed"
+PYTEST_RED_ON_BASE = {
+    "tests/test_witness.py": (
+        "from pathlib import Path\n\n\n"
+        "def test_the_engine_is_fixed():\n"
+        f"    assert 'v2' in (Path(__file__).parent.parent / '{ENGINE}').read_text()\n"
+    )
+}
+PYTEST_GREEN_ON_BASE = {"tests/test_witness.py": "def test_the_engine_is_fixed():\n    assert True\n"}
+
+
+class TestAPytestNodeTheBodyNames:
+    def test_a_node_red_on_the_base_and_green_on_the_head_passes(self, tmp_path):
+        result = _run_gate(
+            tmp_path,
+            [("fix: stop the false clean", {ENGINE: "v2\n", **PYTEST_RED_ON_BASE})],
+            body=f"Summary\n\nClass test: {PYTEST_NODE}\n",
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"pytest {PYTEST_NODE} is red on the base" in result.stdout
+        assert f"pytest {PYTEST_NODE} is green on the head" in result.stdout
+
+    def test_a_node_green_on_the_base_is_no_class_test(self, tmp_path):
+        result = _run_gate(
+            tmp_path,
+            [("fix: stop the false clean", {ENGINE: "v2\n", **PYTEST_GREEN_ON_BASE})],
+            body=f"Class test: {PYTEST_NODE}\n",
+        )
+        assert result.returncode == 1
+        assert f"pytest {PYTEST_NODE} is green on the base" in result.stdout
+        assert "no class test is red on the base" in result.stdout + result.stderr
+
+    def test_a_node_the_fix_does_not_turn_green_is_refused(self, tmp_path):
+        result = _run_gate(
+            tmp_path,
+            [("fix: a fix that fixes nothing", {ENGINE: "v1 again\n", **PYTEST_RED_ON_BASE})],
+            body=f"Class test: {PYTEST_NODE}\n",
+        )
+        assert result.returncode == 1
+        assert f"pytest {PYTEST_NODE}: expected green on the head" in result.stdout + result.stderr
+
+    def test_a_node_beside_a_case_red_on_the_base_may_be_a_guard(self, tmp_path):
+        files = {ENGINE: "v2\n", **RED_CASE, **PYTEST_GREEN_ON_BASE}
+        result = _run_gate(tmp_path, [("fix: stop the false clean", files)], body=f"Class test: {PYTEST_NODE}\n")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"pytest {PYTEST_NODE} is green on the base" in result.stdout
+
+    def test_a_node_named_outside_the_class_test_field_is_not_a_witness(self, tmp_path):
+        result = _run_gate(
+            tmp_path,
+            [("fix: stop the false clean", {ENGINE: "v2\n", **PYTEST_RED_ON_BASE})],
+            body=f"See {PYTEST_NODE} for the regression.\n",
+        )
+        assert result.returncode == 1
+        assert "no class test was added or changed" in result.stdout + result.stderr
+
+    def test_a_node_of_a_file_the_head_does_not_have_is_refused(self, tmp_path):
+        result = _run_gate(tmp_path, [("fix: stop the false clean", {ENGINE: "v2\n"})], body=f"Class test: {PYTEST_NODE}\n")
+        assert result.returncode == 1
+        assert "names a test file the head does not have" in result.stdout + result.stderr
+
+    def test_a_node_that_does_not_exist_is_a_gate_error_not_a_red_test(self, tmp_path):
+        result = _run_gate(
+            tmp_path,
+            [("fix: stop the false clean", {ENGINE: "v2\n", **PYTEST_GREEN_ON_BASE})],
+            body="Class test: tests/test_witness.py::test_no_such_node\n",
+        )
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "without a failed assertion" in result.stdout + result.stderr
+        assert "is red on the base" not in result.stdout
+
+    def test_a_file_that_does_not_collect_is_a_gate_error_not_a_red_test(self, tmp_path):
+        broken = {"tests/test_witness.py": "import no_such_module_anywhere\n\n\ndef test_the_engine_is_fixed():\n    pass\n"}
+        result = _run_gate(
+            tmp_path, [("fix: stop the false clean", {ENGINE: "v2\n", **broken})], body=f"Class test: {PYTEST_NODE}\n"
+        )
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "without a failed assertion" in result.stdout + result.stderr
+        assert "is red on the base" not in result.stdout
+
+    def test_a_head_without_the_built_extension_is_a_gate_error(self, tmp_path):
+        result = _run_gate(
+            tmp_path,
+            [("fix: stop the false clean", {ENGINE: "v2\n", **PYTEST_RED_ON_BASE})],
+            body=f"Class test: {PYTEST_NODE}\n",
+            extension=False,
+        )
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "no built extension" in result.stdout + result.stderr
+
+
+class TestTheDeliveryException:
+    def test_it_passes_though_the_identity_row_it_took_off_is_still_red(self, tmp_path):
+        commit = {ENGINE: "v1 again\n", IDENTITY_LIST: "identity/other\n"}
+        result = _run_gate(
+            tmp_path,
+            [("fix: a delivery fix", commit)],
+            body="Class test: none — delivery gh#1053\n",
+            base_files=IDENTITY_ROW,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "reviewed" in result.stdout
+        assert "suite identity_corpus" not in result.stdout
+
+    def test_it_passes_though_the_node_the_body_also_names_is_green_on_the_base(self, tmp_path):
+        result = _run_gate(
+            tmp_path,
+            [("fix: a delivery fix", {ENGINE: "v2\n", **PYTEST_GREEN_ON_BASE})],
+            body=f"Class test: {PYTEST_NODE}\nClass test: none — delivery gh#1053\n",
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "reviewed" in result.stdout
 
 
 class TestWhereEachKindOfTestRuns:

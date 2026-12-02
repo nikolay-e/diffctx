@@ -2,7 +2,7 @@
 //! in their indexes, not in how they read a candidate list or a reach, or in what a name lands on.
 
 use super::{CandidateReason, Evidence, EvidenceKind, UnresolvedReason};
-use diffctx_facts::facts::{Ref, Span};
+use diffctx_facts::facts::{DefKey, Ref, Span};
 
 /// A type a value has, for the engines that follow a value to its type's methods.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,6 +45,21 @@ pub(super) enum Outcome {
     Found(usize, EvidenceKind),
     Candidates(Vec<usize>, CandidateReason),
     Unresolved(UnresolvedReason),
+}
+
+/// A `Declared` candidate keeps its reason only while its declaration is among the `kept`
+/// targets with a stand-in beside it: alone, or with the declaration out of reach, it is
+/// a call through an untyped receiver.
+pub(super) fn stand_in(
+    reason: CandidateReason,
+    kept: &[DefKey],
+    declaration: &DefKey,
+) -> CandidateReason {
+    if reason == CandidateReason::Declared && (kept.len() < 2 || kept[0] != *declaration) {
+        CandidateReason::UntypedReceiver
+    } else {
+        reason
+    }
 }
 
 /// What a name lands on, before it is a binding, for the engines whose finds are entities:
@@ -147,9 +162,32 @@ macro_rules! reachable_by_project {
     };
 }
 
+/// What a call through `class` to `member` lands on: the member it names, and the
+/// overrides below `class` that may run in its place.
+macro_rules! through_declaration {
+    () => {
+        fn through_declaration(
+            &self,
+            class: usize,
+            member: usize,
+            how: EvidenceKind,
+        ) -> Resolution {
+            let mut all = vec![member];
+            all.extend(self.implementations(class, member));
+            if all.len() == 1 {
+                self.resolved(member, how)
+            } else {
+                self.candidates(&all, CandidateReason::Declared)
+            }
+        }
+    };
+}
+
 /// The Java and Kotlin engines' common methods.
 macro_rules! jvm_engine_methods {
     () => {
+        through_declaration!();
+
         fn run(&self, ctx: &AnalysisContext) -> (Vec<Definition>, Vec<Binding>, bool) {
             let mut bindings = Vec::new();
             let mut stopped = false;

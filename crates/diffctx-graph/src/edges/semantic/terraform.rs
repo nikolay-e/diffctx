@@ -74,9 +74,7 @@ fn extract_locals(content: &str) -> FxHashSet<String> {
 fn extract_qualified_defs(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
 
-    for cap in VARIABLE_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
+    defs.extend(base::captures1(&VARIABLE_RE, content));
     for cap in RESOURCE_RE.captures_iter(content) {
         defs.insert(format!("{}.{}", &cap[1], &cap[2]));
     }
@@ -86,9 +84,7 @@ fn extract_qualified_defs(content: &str) -> FxHashSet<String> {
     for local_key in extract_locals(content) {
         defs.insert(local_key);
     }
-    for cap in MODULE_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
+    defs.extend(base::captures1(&MODULE_RE, content));
 
     defs
 }
@@ -274,70 +270,50 @@ fn build_index(tf_frags: &[&Fragment]) -> TFIndex {
     idx
 }
 
+fn link_defs(
+    f: &Fragment,
+    defs: &FxHashMap<String, Vec<FragmentId>>,
+    name: &str,
+    edges: &mut EdgeDict,
+) {
+    if let Some(def_ids) = defs.get(name) {
+        add_edges_from_ids(
+            edges,
+            &f.id,
+            def_ids,
+            TERRAFORM_SEMANTIC.weight,
+            TERRAFORM_SEMANTIC.reverse_factor,
+        );
+    }
+}
+
 fn add_var_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
     for cap in VAR_REF_RE.captures_iter(&f.content) {
-        if let Some(def_ids) = idx.var_defs.get(&cap[1].to_string()) {
-            add_edges_from_ids(
-                edges,
-                &f.id,
-                def_ids,
-                TERRAFORM_SEMANTIC.weight,
-                TERRAFORM_SEMANTIC.reverse_factor,
-            );
-        }
+        link_defs(f, &idx.var_defs, &cap[1], edges);
     }
 }
 
 fn add_local_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
     for cap in LOCAL_REF_RE.captures_iter(&f.content) {
-        if let Some(def_ids) = idx.local_defs.get(&cap[1].to_string()) {
-            add_edges_from_ids(
-                edges,
-                &f.id,
-                def_ids,
-                TERRAFORM_SEMANTIC.weight,
-                TERRAFORM_SEMANTIC.reverse_factor,
-            );
-        }
+        link_defs(f, &idx.local_defs, &cap[1], edges);
     }
 }
 
 fn add_data_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
     for cap in DATA_REF_RE.captures_iter(&f.content) {
-        let full = format!("{}.{}", &cap[1], &cap[2]);
-        let name = cap[2].to_string();
-        if let Some(def_ids) = idx.data_defs.get(&full) {
-            add_edges_from_ids(
-                edges,
-                &f.id,
-                def_ids,
-                TERRAFORM_SEMANTIC.weight,
-                TERRAFORM_SEMANTIC.reverse_factor,
-            );
-        }
-        if let Some(def_ids) = idx.data_defs.get(&name) {
-            add_edges_from_ids(
-                edges,
-                &f.id,
-                def_ids,
-                TERRAFORM_SEMANTIC.weight,
-                TERRAFORM_SEMANTIC.reverse_factor,
-            );
-        }
+        link_defs(
+            f,
+            &idx.data_defs,
+            &format!("{}.{}", &cap[1], &cap[2]),
+            edges,
+        );
+        link_defs(f, &idx.data_defs, &cap[2], edges);
     }
 }
 
 fn add_module_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
     for cap in MODULE_REF_RE.captures_iter(&f.content) {
-        if let Some(def_ids) = idx.module_defs.get(&cap[1].to_string()) {
-            add_edges_from_ids(
-                edges,
-                &f.id,
-                def_ids,
-                TERRAFORM_SEMANTIC.weight,
-                TERRAFORM_SEMANTIC.reverse_factor,
-            );
-        }
+        link_defs(f, &idx.module_defs, &cap[1], edges);
     }
 }
 
@@ -348,25 +324,13 @@ fn add_resource_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
             continue;
         }
         let res_name = &cap[2];
-        let full = format!("{}.{}", res_type, res_name);
-        if let Some(def_ids) = idx.resource_defs.get(&full) {
-            add_edges_from_ids(
-                edges,
-                &f.id,
-                def_ids,
-                TERRAFORM_SEMANTIC.weight,
-                TERRAFORM_SEMANTIC.reverse_factor,
-            );
-        }
-        if let Some(def_ids) = idx.resource_defs.get(&res_name.to_string()) {
-            add_edges_from_ids(
-                edges,
-                &f.id,
-                def_ids,
-                TERRAFORM_SEMANTIC.weight,
-                TERRAFORM_SEMANTIC.reverse_factor,
-            );
-        }
+        link_defs(
+            f,
+            &idx.resource_defs,
+            &format!("{res_type}.{res_name}"),
+            edges,
+        );
+        link_defs(f, &idx.resource_defs, res_name, edges);
     }
 }
 

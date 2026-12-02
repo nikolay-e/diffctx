@@ -436,6 +436,11 @@ fn untouched(fixture: &Fixture, node: &Node, changed: &Changed) -> bool {
 fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     for named in definitions_of(fixture, node) {
+        // Like the answer: a `Declared` call is resolved on its declaration if that is changed.
+        let declared = std::ptr::eq(named.resolver, &fixture.head)
+            && changed
+                .0
+                .contains(&(named.file.clone(), dotted(&named.key.local)));
         for binding in named.resolver.references_to(&named.key) {
             // A type use is its own relation, never a read of the type it names.
             let relation = binding.relation;
@@ -447,8 +452,12 @@ fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
             {
                 continue;
             }
-            let resolution = match binding.resolution {
+            let resolution = match &binding.resolution {
                 Resolution::Resolved { .. } => "resolved",
+                Resolution::Candidate {
+                    targets,
+                    reason: CandidateReason::Declared,
+                } if declared && targets.first() == Some(&named.key) => "resolved",
                 Resolution::Candidate { .. } => "candidate",
                 _ => continue,
             };
@@ -969,7 +978,7 @@ fn a_call_through_a_supertype_is_a_candidate_on_its_implementations() {
     )]);
     assert_eq!(
         fx.lands_at("d/Disp.java", "find", 21),
-        "candidate(Dispatch) d/Disp.java::Mem.find, d/Disp.java::Repo.find, d/Disp.java::Sql.find"
+        "candidate(Declared) d/Disp.java::Mem.find, d/Disp.java::Repo.find, d/Disp.java::Sql.find"
     );
     assert_eq!(
         fx.lands_at("d/Disp.java", "find", 25),

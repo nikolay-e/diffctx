@@ -166,6 +166,12 @@ pub struct ImpactOutput {
     /// the tokens that least takes, which a budget of that size delivers. The
     /// answer cuts nothing more than that least.
     pub budget_needed: Option<u32>,
+    /// The named-by counts the fit left out while it shed callers: the callers
+    /// are fitted without them, then they come back (fj#342).
+    pub(crate) named_aside: (usize, usize),
+    /// Set when the cap cannot fit the trailer's words for those counts: the text
+    /// prints them in the short form.
+    pub(crate) named_counts_short: bool,
 }
 
 impl ImpactOutput {
@@ -460,6 +466,8 @@ pub struct Caller {
     pub symbol: Option<String>,
     pub lines: String,
     pub weight: f64,
+    /// The row sits in a test file.
+    pub(crate) in_test_file: bool,
     /// The tests that reach this caller at the fewest hops: the ones the change
     /// touches, then path then name order.
     pub tests: Vec<TestLink>,
@@ -522,6 +530,7 @@ impl Caller {
         site: u32,
     ) -> Self {
         Self {
+            in_test_file: diffctx_base::testfiles::is_test_path(std::path::Path::new(&path)),
             path,
             symbol,
             lines,
@@ -612,6 +621,12 @@ pub struct KeySearch {
     pub keys: Vec<String>,
     /// The lines outside the diff naming any of them.
     pub named: usize,
+    /// Documents, comments and tables that spell one of them: no reader, and not an absence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) kept_apart: Vec<PathReference>,
+    /// Lines of that kind beyond those listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) kept_apart_omitted: Option<usize>,
 }
 
 #[derive(Debug, Serialize, JsonSchema, Clone)]

@@ -3,7 +3,7 @@
 //! Run on real git repositories through the binary.
 
 mod support;
-use support::{commit_all, diffctx_unclocked, init_repo, repo, write};
+use support::{claims, commit_all, diffctx_unclocked, init_repo, repo, write};
 use tempfile::TempDir;
 
 const HANDLERS: &str = "def on_event(e):\n    return e\n";
@@ -553,4 +553,83 @@ fn a_removed_method_names_a_base_read_that_failed_on_its_own_row() {
         file_named,
         "no struck base read left a lost file on the row of `run`"
     );
+}
+
+const PRICING: &str = "def normalize_total(amount):\n    return round(amount, 2)\n";
+const PRICING_EDITED: &str = "def normalize_total(amount):\n    return round(amount, 4)\n";
+const REPORT: &str = "from shop.pricing import normalize_total\n\n\ndef main():\n    print(normalize_total(3.14159))\n\n\nif __name__ == \"__main__\":\n    main()\n";
+
+fn transcript_over_the_size_cap() -> String {
+    let mut text = String::from("{\"text\": \"ran normalize_total on the nightly batch\"}\n");
+    let line = format!("{{\"pad\": \"{}\"}}\n", "a".repeat(100));
+    while text.len() < 5_100_000 {
+        text.push_str(&line);
+    }
+    text
+}
+
+/// A file over the size cap that spells a changed name is listed, not read (fj#205): the
+/// run used to take that for a failed read and answer `partial: read_failed` for a
+/// one-file commit, with no path to act on.
+#[test]
+fn a_namer_over_the_size_cap_is_no_failed_read() {
+    let transcript = transcript_over_the_size_cap();
+    let tmp = repo(
+        &[
+            ("shop/pricing.py", PRICING),
+            ("shop/report.py", REPORT),
+            ("logs/session.jsonl", &transcript),
+        ],
+        &[("shop/pricing.py", PRICING_EDITED)],
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+    assert_eq!(
+        claims(&doc),
+        ["normalize_total <- shop/report.py"],
+        "{doc:#}"
+    );
+    assert!(!doc.to_string().contains("read_failed"), "{doc:#}");
+    assert_eq!(
+        doc["definitions"][0]["coverage"]["calls"]["complete"], true,
+        "{doc:#}"
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("impact text");
+    assert!(!md.contains("read_failed"), "{md}");
+}
+
+#[test]
+fn an_unread_manifest_is_named_with_why_it_failed() {
+    let project = |name: &str| format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    let (core, web) = (project("core"), project("web"));
+    let money = "def total(x):\n    return x\n";
+    let views = "from core_lib.money import total\n\n\ndef show(x):\n    return total(x)\n";
+    let tmp = repo(
+        &[
+            ("libs/core/pyproject.toml", core.as_str()),
+            ("libs/core/core_lib/__init__.py", ""),
+            ("libs/core/core_lib/money.py", money),
+            ("apps/web/pyproject.toml", web.as_str()),
+            ("apps/web/web/__init__.py", ""),
+            ("apps/web/web/views.py", views),
+            (
+                "Dockerfile",
+                "FROM python:3.12\nENV PYTHONPATH=/srv/shared\n",
+            ),
+        ],
+        &[(
+            "libs/core/core_lib/money.py",
+            "def total(x):\n    return x + 0\n",
+        )],
+    );
+    let why = "Dockerfile: PYTHONPATH names /srv/shared, which no COPY places from the repository";
+    let gaps = gaps_of(tmp.path(), "total");
+    let manifest = gaps.iter().find(|gap| gap["reason"] == "manifest");
+    assert_eq!(
+        manifest.map(|gap| gap["detail"].as_str()),
+        Some(Some(why)),
+        "{gaps:?}"
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("impact text");
+    assert!(md.contains(why), "{md}");
 }

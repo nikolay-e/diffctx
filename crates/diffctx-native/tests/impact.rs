@@ -8469,3 +8469,28 @@ fn a_stage_name_on_the_first_line_of_the_file_is_read_without_looking_before_it(
     let doc = impact(tmp.path(), "HEAD~1..HEAD");
     assert_eq!(doc["definitions"], serde_json::json!([]), "{doc:#}");
 }
+
+/// A use inside an object-literal arrow of a changed method is listed under `also_changed`
+/// by the method the resolver scopes it to, never by the arrow (`set`) the fragmenter cuts:
+/// the arrow has no changed line and the method has.
+#[test]
+fn a_use_in_an_object_literal_arrow_of_a_changed_method_is_named_by_the_method() {
+    let file = |bound: &str, read: &str| {
+        format!(
+            "function assertValid(name: string): void {{\n\tif (name.startsWith('{bound}')) {{\n\t\tthrow new TypeError('x');\n\t}}\n}}\n\nexport class Options {{\n\tcreate(): object {{\n\t\treturn new Proxy({{}}, {{\n\t\t\tget(target, property) {{\n\t\t\t\treturn Reflect.get(target, property){read};\n\t\t\t}},\n\t\t\tset: (target, property, value): boolean => {{\n\t\t\t\tassertValid(String(property));\n\t\t\t\treturn true;\n\t\t\t}},\n\t\t}});\n\t}}\n}}\n"
+        )
+    };
+    let tmp = repo(
+        &[("a.ts", &file(":", ""))],
+        &[("a.ts", &file("::", " ?? 1"))],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    let assert_valid = row(&doc, "assertValid");
+    let named: Vec<String> = assert_valid["also_changed"]
+        .as_array()
+        .expect("also_changed")
+        .iter()
+        .filter_map(|r| r["symbol"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(named, ["create"], "{doc:#}");
+}

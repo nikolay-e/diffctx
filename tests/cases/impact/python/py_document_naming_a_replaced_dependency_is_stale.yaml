@@ -1,0 +1,40 @@
+name: py_document_naming_a_replaced_dependency_is_stale
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, stale, document, dependency]
+repo:
+  initial_files:
+    pyproject.toml: |
+      [project]
+      name = "demo"
+      version = "0.1"
+      dependencies = ["fastjson", "httpx"]
+    docs/quickstart.md: |
+      Compressed responses are decoded when `fastjson` is installed.
+    demo/codec.py: |
+      import fastjson
+
+
+      def decode(data):
+          return fastjson.loads(data)
+  changed_files:
+    pyproject.toml: |
+      [project]
+      name = "demo"
+      version = "0.1"
+      dependencies = ["fastjson2", "httpx"]
+    demo/codec.py: |
+      import fastjson2
+
+
+      def decode(data):
+          return fastjson2.loads(data)
+  commit_message: "codec: use fastjson2"
+# A document is read by people, and the old package name it still gives is what
+# the change made stale. The answer searches documents for the names it took
+# out, and says so when it does not.
+expect:
+  exact: false
+  stale: [docs/quickstart.md]
+  mention_class: {docs/quickstart.md: prose}

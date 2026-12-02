@@ -32,6 +32,7 @@ resolve::CandidateReason::AmbiguousModule variant AmbiguousModule
 resolve::CandidateReason::AnyNamespace variant AnyNamespace
 resolve::CandidateReason::AnyReceiver variant AnyReceiver
 resolve::CandidateReason::CaseFold variant CaseFold
+resolve::CandidateReason::Declared variant Declared
 resolve::CandidateReason::Dispatch variant Dispatch
 resolve::CandidateReason::Global variant Global
 resolve::CandidateReason::ImportGlob variant ImportGlob
@@ -101,7 +102,6 @@ resolve::UnresolvedReason::Opaque variant Opaque
 resolve::UnresolvedReason::OutsideProject variant OutsideProject
 resolve::UnresolvedReason::TooManyCandidates variant TooManyCandidates
 resolve::UnresolvedReason::UntypedRead variant UntypedRead
-resolve::UnresolvedReason::is_ours fn (self) -> bool
 resolve::UnresolvedReason::is_unknown fn (self) -> bool
 vocabulary mod
 vocabulary::Absence enum derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)
@@ -174,7 +174,7 @@ vocabulary::family::Resolver::Terraform variant Terraform(TerraformResolver)
 vocabulary::family::Resolver::TypeScript variant TypeScript(TypeScriptResolver)
 vocabulary::family::Resolver::bindings fn (&self) -> &[Binding]
 vocabulary::family::Resolver::definitions fn (&self) -> &[Definition]
-vocabulary::family::Resolver::exports fn (&self, file: &str, workspace: &WorkspaceModel) -> bool
+vocabulary::family::Resolver::exports fn (&self, file: &str, visibility: Visibility, workspace: &WorkspaceModel) -> bool
 vocabulary::family::Resolver::external_sources fn (&self) -> usize
 vocabulary::family::Resolver::losses fn (&self) -> &[Loss]
 vocabulary::family::Resolver::modules_named fn (&self, dotted: &str) -> Vec<RepoPath>

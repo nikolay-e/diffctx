@@ -32,11 +32,7 @@ fn extract_opens(content: &str) -> FxHashSet<String> {
 
 fn extract_defs(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
-    defs.extend(
-        MODULE_DEF_RE
-            .captures_iter(content)
-            .map(|c| c[1].to_string()),
-    );
+    defs.extend(base::captures1(&MODULE_DEF_RE, content));
     defs.extend(base::captures1(&LET_RE, content));
     defs.extend(base::captures1(&VAL_RE, content));
     defs.extend(base::captures1(&TYPE_DEF_RE, content));

@@ -346,6 +346,29 @@ fn a_shorthand_of_an_object_pattern_in_a_function_names_the_member_in_that_funct
             DefKind::Method,
             None
         ),
-        alias("f", inside(&file, "run"), Basis::Assignment)
+        alias("f", AliasScope::File(file.path.clone()), Basis::Assignment)
+    );
+}
+
+#[test]
+fn a_local_a_function_is_written_to_holds_it_in_its_own_file_only() {
+    let source = "function f() {}\nexport function run(on) {\n  var g;\n  if (on) {\n    g = f;\n  }\n  return g;\n}\n";
+    let file = read(&TypeScript, source);
+    assert_eq!(
+        uses(&file, source, "f", DefKind::Function),
+        vec![(
+            5,
+            alias("g", AliasScope::File(file.path.clone()), Basis::Assignment)
+        )]
+    );
+}
+
+#[test]
+fn a_write_to_an_undeclared_name_makes_a_global_that_keeps_its_scope() {
+    let source = "function f() {}\nexport function run() {\n  g = f;\n}\n";
+    let file = read(&TypeScript, source);
+    assert_eq!(
+        uses(&file, source, "f", DefKind::Function),
+        vec![(3, alias("g", inside(&file, "run"), Basis::Assignment))]
     );
 }

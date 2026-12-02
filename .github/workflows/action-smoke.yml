@@ -3,9 +3,6 @@ name: Action smoke
 
 'on':
   pull_request:
-    # Relay stream checks (ci.yml, rust-diffctx-test-cross) target relay/arch:
-    # the action is smoked on main.
-    branches-ignore: ['relay/arch']
   push:
     branches:
       - main
@@ -15,6 +12,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A working run (a pull request into any branch but main) builds the wheel and runs
+  # the legs only when the change reaches what they read, on Linux unless a platform
+  # file changed; a full run is every leg on every system (.github/scripts/ci-plan.py).
+  plan:
+    uses: ./.github/workflows/plan.yml
+    permissions:
+      contents: read
+
   # The composite installs `diffctx==<default>` from PyPI, so `uses: ./` alone
   # exercised this branch's action.yml around the RELEASED wheel: a PR renaming
   # --tau or moving diffctx.tokens.count_tokens passed every leg and broke on
@@ -25,13 +30,15 @@ jobs:
   # Known-bad: rename --tau on a branch — the tuned-inputs legs must go red.
   build-pr-wheel:
     name: Build this branch's wheel (${{ matrix.os }})
+    needs: plan
+    if: needs.plan.outputs.action == 'true'
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -70,14 +77,14 @@ jobs:
     name: >-
       Composite action (${{ matrix.label }}, ${{ matrix.os }}${{
       matrix.source == 'pypi' && ', published wheel' || '' }})
-    needs: build-pr-wheel
+    needs: [plan, build-pr-wheel]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
         label: [md-ego, json-bm25, yaml-full, tuned-inputs]
         include:
           - label: md-ego

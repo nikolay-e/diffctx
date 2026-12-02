@@ -1,0 +1,45 @@
+name: py_super_call_in_a_class_of_builtin_bases_is_no_caller_of_a_project_method
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, super, builtin-base, coverage, decoy]
+repo:
+  initial_files:
+    pkg/queue.py: |
+      class Queue:
+          def __init__(self):
+              self.items = []
+
+          def append(self, item):
+              self.items.append(item)
+
+
+      def fill(item):
+          queue = Queue()
+          queue.append(item)
+          return queue
+    pkg/trail.py: |
+      class Trail(list):
+          def append(self, item):
+              super().append(item)
+  changed_files:
+    pkg/queue.py: |
+      class Queue:
+          def __init__(self):
+              self.items = []
+
+          def append(self, item):
+              self.items.insert(0, item)
+
+
+      def fill(item):
+          queue = Queue()
+          queue.append(item)
+          return queue
+  commit_message: "queue: append inserts at the front"
+# `Trail` derives from `list` alone, so its `super().append(item)` runs `list.append`: no
+# class of the project can stand there, and the one caller of `Queue.append` is the whole answer.
+expect:
+  changed: [pkg/queue.py::Queue.append]
+  relations:
+    - {from: "pkg/queue.py::fill", to: "pkg/queue.py::Queue.append", kind: calls, resolution: resolved, site: 11}

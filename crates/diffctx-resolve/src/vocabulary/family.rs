@@ -9,10 +9,10 @@ use anyhow::Result;
 
 use crate::resolve::{
     Binding, CResolver, ConfigResolver, Definition, DockerfileResolver, GoResolver, JavaResolver,
-    KotlinResolver, PhpResolver, PythonResolver, RustResolver, ShellResolver, SqlResolver,
+    KotlinResolver, PhpResolver, PythonResolver, RustResolver, ShellResolver, Solved, SqlResolver,
     SwiftResolver, TerraformResolver, TypeScriptResolver,
 };
-use diffctx_facts::facts::{DefKey, FactsCache, Language};
+use diffctx_facts::facts::{DefKey, FactsCache, Language, Visibility};
 use diffctx_snapshot::snapshot::{
     self, Admission, AdmissionPolicy, AnalysisContext, Loss, RangeSpec, RepoPath, RunBudget, Side,
     SideTag, WorkspaceModel,
@@ -252,23 +252,27 @@ impl Resolver {
         })
     }
 
-    pub fn bindings(&self) -> &[Binding] {
+    fn solved(&self) -> &Solved {
         match self {
-            Self::Python(r) => r.bindings(),
-            Self::TypeScript(r) => r.bindings(),
-            Self::Rust(r) => r.bindings(),
-            Self::Kotlin(r) => r.bindings(),
-            Self::Java(r) => r.bindings(),
-            Self::Go(r) => r.bindings(),
-            Self::Php(r) => r.bindings(),
-            Self::C(r) => r.bindings(),
-            Self::Config(r) => r.bindings(),
-            Self::Terraform(r) => r.bindings(),
-            Self::Dockerfile(r) => r.bindings(),
-            Self::Shell(r) => r.bindings(),
-            Self::Sql(r) => r.bindings(),
-            Self::Swift(r) => r.bindings(),
+            Self::Python(r) => r,
+            Self::TypeScript(r) => r,
+            Self::Rust(r) => r,
+            Self::Kotlin(r) => r,
+            Self::Java(r) => r,
+            Self::Go(r) => r,
+            Self::Php(r) => r,
+            Self::C(r) => r,
+            Self::Config(r) => r,
+            Self::Terraform(r) => r,
+            Self::Dockerfile(r) => r,
+            Self::Shell(r) => r,
+            Self::Sql(r) => r,
+            Self::Swift(r) => r,
         }
+    }
+
+    pub fn bindings(&self) -> &[Binding] {
+        self.solved().bindings()
     }
 
     /// The modules a name names, for the families that import modules by name.
@@ -302,100 +306,47 @@ impl Resolver {
     }
 
     pub fn definitions(&self) -> &[Definition] {
-        match self {
-            Self::Python(r) => r.definitions(),
-            Self::TypeScript(r) => r.definitions(),
-            Self::Rust(r) => r.definitions(),
-            Self::Kotlin(r) => r.definitions(),
-            Self::Java(r) => r.definitions(),
-            Self::Go(r) => r.definitions(),
-            Self::Php(r) => r.definitions(),
-            Self::C(r) => r.definitions(),
-            Self::Config(r) => r.definitions(),
-            Self::Terraform(r) => r.definitions(),
-            Self::Dockerfile(r) => r.definitions(),
-            Self::Shell(r) => r.definitions(),
-            Self::Sql(r) => r.definitions(),
-            Self::Swift(r) => r.definitions(),
-        }
+        self.solved().definitions()
     }
 
     pub fn references_to(&self, key: &DefKey) -> Vec<&Binding> {
-        match self {
-            Self::Python(r) => r.references_to(key),
-            Self::TypeScript(r) => r.references_to(key),
-            Self::Rust(r) => r.references_to(key),
-            Self::Kotlin(r) => r.references_to(key),
-            Self::Java(r) => r.references_to(key),
-            Self::Go(r) => r.references_to(key),
-            Self::Php(r) => r.references_to(key),
-            Self::C(r) => r.references_to(key),
-            Self::Config(r) => r.references_to(key),
-            Self::Terraform(r) => r.references_to(key),
-            Self::Dockerfile(r) => r.references_to(key),
-            Self::Shell(r) => r.references_to(key),
-            Self::Sql(r) => r.references_to(key),
-            Self::Swift(r) => r.references_to(key),
-        }
+        self.solved().references_to(key)
     }
 
     /// Whether a removal in `file` is a change of what the project exports. Rust
     /// exports only through modules declared `pub` from a library root, Go through
     /// packages other than `main` and those under `internal/`; a file
     /// outside every crate (no manifest names it) and one the head no longer
-    /// holds are taken to have exported.
-    pub fn exports(&self, file: &str, workspace: &WorkspaceModel) -> bool {
-        match self {
-            Self::Rust(r) => {
-                r.is_public_module(file)
-                    || workspace.rust_module(file).is_none()
-                    || !r.definitions().iter().any(|d| d.file.as_str() == file)
+    /// holds are taken to have exported. A shell name is exported when it is
+    /// `Public` (`export`) or, unexported (`Package`), when a script sources its file.
+    pub fn exports(&self, file: &str, visibility: Visibility, workspace: &WorkspaceModel) -> bool {
+        let reaches = match (self, visibility) {
+            (_, Visibility::Public) => true,
+            (Self::Shell(r), Visibility::Package) => r.is_sourced(file),
+            _ => false,
+        };
+        reaches
+            && match self {
+                Self::Rust(r) => {
+                    r.is_public_module(file)
+                        || workspace.rust_module(file).is_none()
+                        || !r.definitions().iter().any(|d| d.file.as_str() == file)
+                }
+                Self::Go(r) => {
+                    r.is_public_package(file)
+                        || !r.definitions().iter().any(|d| d.file.as_str() == file)
+                }
+                _ => true,
             }
-            Self::Go(r) => {
-                r.is_public_package(file)
-                    || !r.definitions().iter().any(|d| d.file.as_str() == file)
-            }
-            _ => true,
-        }
     }
 
     /// The files the resolver read.
     pub fn read_paths(&self) -> &[RepoPath] {
-        match self {
-            Self::Python(r) => r.read_paths(),
-            Self::TypeScript(r) => r.read_paths(),
-            Self::Rust(r) => r.read_paths(),
-            Self::Kotlin(r) => r.read_paths(),
-            Self::Java(r) => r.read_paths(),
-            Self::Go(r) => r.read_paths(),
-            Self::Php(r) => r.read_paths(),
-            Self::C(r) => r.read_paths(),
-            Self::Config(r) => r.read_paths(),
-            Self::Terraform(r) => r.read_paths(),
-            Self::Dockerfile(r) => r.read_paths(),
-            Self::Shell(r) => r.read_paths(),
-            Self::Sql(r) => r.read_paths(),
-            Self::Swift(r) => r.read_paths(),
-        }
+        self.solved().read_paths()
     }
 
     pub fn losses(&self) -> &[Loss] {
-        match self {
-            Self::Python(r) => r.losses(),
-            Self::TypeScript(r) => r.losses(),
-            Self::Rust(r) => r.losses(),
-            Self::Kotlin(r) => r.losses(),
-            Self::Java(r) => r.losses(),
-            Self::Go(r) => r.losses(),
-            Self::Php(r) => r.losses(),
-            Self::C(r) => r.losses(),
-            Self::Config(r) => r.losses(),
-            Self::Terraform(r) => r.losses(),
-            Self::Dockerfile(r) => r.losses(),
-            Self::Shell(r) => r.losses(),
-            Self::Sql(r) => r.losses(),
-            Self::Swift(r) => r.losses(),
-        }
+        self.solved().losses()
     }
 
     /// The module calls that name a source outside the repository.

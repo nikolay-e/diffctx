@@ -431,7 +431,8 @@ pub(super) const MAX_NAMED_BY_PER_TARGET: usize = 3;
 /// can reach it uses it: a resolved caller, or a candidate in an importer. A name
 /// that other files merely spell is no way to reach a module nothing imports,
 /// unless the family's names are global: a shell function runs from wherever its
-/// file was loaded, so any candidate keeps it.
+/// file was loaded, so any candidate keeps it, and so does a definition no contract
+/// names (an unsourced script's function): the module's line holds no name.
 /// Only a module of a cell language is read this way: its imports are the facts'.
 /// A computed import may reach a module nothing imports, so that claim says "none
 /// found" whenever the facts cannot rule one out (`Cells::computed_imports_possible`).
@@ -440,6 +441,7 @@ pub(super) fn dead_modules(
     cells: &Cells,
     changed: Vec<ChangedSymbol>,
     stale: &[StaleReference],
+    contracts: &[Contract],
 ) -> (Vec<DeletedModule>, Vec<ChangedSymbol>) {
     let renamed: FxHashMap<&str, &str> = state
         .renamed_files
@@ -477,10 +479,17 @@ pub(super) fn dead_modules(
         // A definition whose name a file outside what reads it spells, or that was
         // never searched as text, keeps its row: the module's line has no room for it.
         let global = cell.names_are_global();
+        let unnamed = |c: &ChangedSymbol| {
+            global
+                && !contracts
+                    .iter()
+                    .any(|k| k.path == c.path && k.symbol == c.symbol)
+        };
         let keeps_row = |c: &ChangedSymbol| {
-            c.callers
-                .iter()
-                .any(|k| k.evidence != "candidate" || global || importers.contains(&k.path))
+            unnamed(c)
+                || c.callers
+                    .iter()
+                    .any(|k| k.evidence != "candidate" || global || importers.contains(&k.path))
                 || !c.missed_in.is_empty()
                 || c.coverage.all().gaps().iter().any(|gap| {
                     *gap == decide::gap::Gap::NameUnsearched

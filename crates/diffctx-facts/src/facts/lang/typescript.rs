@@ -720,9 +720,10 @@ fn doc_hash(raw: &str) -> Option<u64> {
     )
 }
 
-fn decorator_name(src: &str, node: Node<'_>) -> Option<Name> {
-    let target = first_named(node)?;
-    path_of(src, target).pop()
+fn decorator_text(src: &str, node: Node<'_>) -> Option<Name> {
+    let mut parts = Vec::new();
+    leaves(src, node, &mut parts);
+    Some(Name::from(parts.get(1..)?.concat().as_str()))
 }
 
 struct Leading {
@@ -744,11 +745,8 @@ fn leading(src: &str, outer: Node<'_>, node: Node<'_>) -> Leading {
         vec![outer, node]
     };
     for owner in owners {
-        for child in kids(owner) {
-            if child.kind() == "decorator" {
-                own.extend(decorator_name(src, child));
-            }
-        }
+        let decorators = kids(owner).into_iter().filter(|c| c.kind() == "decorator");
+        own.extend(decorators.filter_map(|c| decorator_text(src, c)));
     }
     let mut before: Vec<Name> = Vec::new();
     let mut doc = None;
@@ -757,7 +755,7 @@ fn leading(src: &str, outer: Node<'_>, node: Node<'_>) -> Leading {
     while let Some(sibling) = current {
         match sibling.kind() {
             "decorator" => {
-                before.extend(decorator_name(src, sibling));
+                before.extend(decorator_text(src, sibling));
                 start_byte = sibling.start_byte();
                 start_row = sibling.start_position().row;
                 next_row = start_row;

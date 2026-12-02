@@ -30,6 +30,10 @@
 #![deny(clippy::disallowed_methods)]
 
 mod intent;
+mod ownership;
+mod pattern;
+mod prefilter;
+mod scope;
 
 use std::io::Write as _;
 
@@ -43,6 +47,8 @@ use diffctx_config::config::limits::{DEFAULT_PPR_ALPHA, DEFAULT_SCORING};
 use diffctx_config::mode::ScoringMode;
 use diffctx_snapshot::snapshot as snap;
 use intent::{Intent, Search, before_glob, is_absolute_dir};
+use ownership::{claim_made, claimed_by_another, made_by};
+use pattern::pattern_names;
 
 /// A reviewed content hash stays reviewed this long. Long enough for a
 /// review, a fix and the push that follows; short enough that the same
@@ -174,64 +180,6 @@ pub struct Owned {
     /// Bash calls of the session the hook could not bracket: what one of
     /// them wrote cannot be told from another session's edit.
     pub unbracketed: usize,
-}
-
-/// Keywords a definition search spells around the name: `def total`,
-/// `fn total`, `class Cart`.
-const DECLARATION_WORDS: &str = "def class fn func function struct enum trait impl interface type let const var pub async static export import from new self this return";
-
-/// The identifiers a search pattern is a search for: one per alternation
-/// branch that is that name and nothing else once its regex escapes (`\b`,
-/// `\(`, `\w`) and the declaration keywords before it (`def`, `pub fn`) are
-/// dropped. A word inside a line of code is no lookup of it (`^from models
-/// import`, #646). A qualified chain searches for its last segment —
-/// `tests.direct` and `a::direct` for `direct`, not `tests` (#402) — only
-/// when code alone would spell it: `AGENTS.md` names a file and
-/// `limiter.limit` a call, not the symbols `md` and `limit` (#643). A test
-/// module or test function is no definition a caller list answers for.
-fn pattern_names(pattern: &str) -> Vec<String> {
-    let is_keyword = |w: &str| DECLARATION_WORDS.split(' ').any(|d| d == w);
-    let mut names: Vec<String> = Vec::new();
-    for branch in pattern.split("\\|").flat_map(|b| b.split('|')) {
-        let joined = branch.replace("\\.", ".").replace("::", ".");
-        let mut cleaned = String::with_capacity(joined.len());
-        let mut chars = joined.chars();
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                chars.next();
-                cleaned.push(' ');
-            } else if c.is_alphanumeric() || c == '_' || c == '.' {
-                cleaned.push(c);
-            } else {
-                cleaned.push(' ');
-            }
-        }
-        let mut words = cleaned.split_whitespace().skip_while(|w| is_keyword(w));
-        let (Some(chain), None) = (words.next(), words.next()) else {
-            continue;
-        };
-        let segments: Vec<&str> = chain
-            .split('.')
-            .filter(|s| !s.is_empty())
-            .skip_while(|s| is_keyword(s))
-            .collect();
-        let Some(&w) = segments.last() else {
-            continue;
-        };
-        if (segments.len() > 1 && !diffctx_answer::impact::unanalysed::distinctive(w))
-            || w.chars().count() < 2
-            || w.starts_with(|c: char| c.is_ascii_digit())
-            || is_keyword(w)
-            || matches!(w, "test" | "tests")
-            || w.starts_with("test_")
-            || names.iter().any(|n| n == w)
-        {
-            continue;
-        }
-        names.push(w.to_string());
-    }
-    names.truncate(8);
-    names
 }
 
 /// A read git answers "no" to by exit status 1 (`rev-parse --verify --quiet`
@@ -660,7 +608,7 @@ fn landed(
         let rank = |names: &[String]| {
             names
                 .iter()
-                .filter_map(|n| output.named.iter().position(|m| m == n))
+                .filter_map(|n| output.named.iter().flatten().position(|m| m == n))
                 .min()
                 .unwrap_or(usize::MAX)
         };
@@ -778,9 +726,7 @@ fn landed(
     let (Some((end, verb)), Some(start)) = (last, start) else {
         return Ok(found);
     };
-    for oid in &ours[1..] {
-        claim(oid, session);
-    }
+    claim_made(root, &ours[1..], session);
     // A push of the commit the line made reviews it already.
     if let Some(tip) = &published {
         if ancestor_of(&repo, &end, tip)? {
@@ -796,27 +742,6 @@ fn landed(
         unmade: Vec::new(),
     });
     Ok(found)
-}
-
-/// A commit a session's hook took as its line's is no other session's: the
-/// marker names the session, so a background line of another one that could
-/// have written it does not claim it again (Forgejo #97).
-fn claim(oid: &str, session: Option<&str>) {
-    let session = file_safe(session);
-    if !session.is_empty() {
-        mark_seen_with(&format!("claim-{oid}"), &session);
-    }
-}
-
-fn claimed_by_another(oid: &str, session: Option<&str>) -> bool {
-    let session = file_safe(session);
-    !session.is_empty()
-        && seen_headline(&format!("claim-{oid}"), SEEN_TTL)
-            .is_some_and(|by| !by.is_empty() && by != session)
-}
-
-fn claimed_by(oid: &str, session: &str) -> bool {
-    seen_headline(&format!("claim-{oid}"), SEEN_TTL).is_some_and(|by| by == session)
 }
 
 /// The commits of `range` that this call did not commit (its reflog entries
@@ -836,14 +761,12 @@ fn unmade_commits(
     if session.is_empty() {
         return Ok(Vec::new());
     }
-    let made: rustc_hash::FxHashSet<String> = entries
+    let made: Vec<String> = entries
         .iter()
         .filter(|e| commit_move(&e.action).is_some() || is_rebase_step(&e.action))
         .map(|e| e.new.to_string())
         .collect();
-    for oid in &made {
-        claim(oid, Some(session.as_str()));
-    }
+    claim_made(root, &made, Some(session.as_str()));
     let Some(listing) = git_checked(
         root,
         &["log", "-n", "500", "--format=%H %h %s", range, "--"],
@@ -851,15 +774,20 @@ fn unmade_commits(
     else {
         return Ok(Vec::new());
     };
-    Ok(listing
+    let listed: Vec<(&str, &str)> = listing
         .lines()
-        .filter_map(|line| {
-            let (oid, rest) = line.split_once(' ')?;
-            (!made.contains(oid) && !claimed_by(oid, &session)).then(|| {
-                let (short, subject) = rest.split_once(' ').unwrap_or((rest, ""));
-                let subject: String = subject.chars().take(60).collect();
-                format!("{short} '{subject}'")
-            })
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(oid, _)| !made.iter().any(|m| m == *oid))
+        .collect();
+    let candidates: Vec<String> = listed.iter().map(|(oid, _)| oid.to_string()).collect();
+    let own = made_by(root, &candidates, &session)?;
+    Ok(listed
+        .into_iter()
+        .filter(|(oid, _)| !own.contains(*oid))
+        .map(|(_, rest)| {
+            let (short, subject) = rest.split_once(' ').unwrap_or((rest, ""));
+            let subject: String = subject.chars().take(60).collect();
+            format!("{short} '{subject}'")
         })
         .collect())
 }
@@ -871,8 +799,9 @@ fn unmade_commits(
 /// quiet push does — and the remote-tracking refs' reflogs say instead.
 struct Output {
     updates: Option<Vec<Update>>,
-    /// The remote branches the line's pushes name, in its order.
-    named: Vec<String>,
+    /// The remote branches the line's pushes name, in its order; `None` when
+    /// its text runs no `git push`, so what it printed is only a claim (fj#373).
+    named: Option<Vec<String>>,
 }
 
 struct Update {
@@ -887,7 +816,7 @@ impl Output {
     fn none() -> Self {
         Self {
             updates: None,
-            named: Vec::new(),
+            named: None,
         }
     }
 
@@ -910,7 +839,7 @@ impl Output {
                 .map(|t| t.lines().filter_map(update_of).collect()),
             named: payload["tool_input"]["command"]
                 .as_str()
-                .map_or_else(Vec::new, intent::pushed_refs),
+                .and_then(intent::pushed_refs),
         }
     }
 }
@@ -995,13 +924,10 @@ fn pushed_ranges(
 ) -> Result<Vec<(String, String, snap::RangeSpec)>, Silence> {
     let root = repo.work_tree.as_path();
     let started = |name: &str| before.tracking.iter().find(|t| t.name == name);
+    let advanced = |t: &Tracked| started(&t.name).map(|s| &s.oid) != Some(&t.oid);
     let Some(updates) = output.updates.as_ref() else {
         let mut ranges = Vec::new();
-        for moved in now
-            .tracking
-            .iter()
-            .filter(|t| started(&t.name).map(|s| &s.oid) != Some(&t.oid))
-        {
+        for moved in now.tracking.iter().filter(|t| advanced(t)) {
             // The reflog of a remote-tracking ref is shared by every work
             // tree and names none: a branch another work tree has checked
             // out was pushed from there, not by this call.
@@ -1014,16 +940,18 @@ fn pushed_ranges(
         }
         return Ok(ranges);
     };
-    let pushed_to = |branch: &str| {
-        updates
-            .iter()
-            .any(|u| u.to == branch && now.tracking.iter().any(|t| t.branch == branch))
+    // A line with no `git push` of its own counts only a ref that moved in
+    // this call to the tip it printed: not an old report (fj#373), not a peer's push (#121).
+    let confirms = |u: &Update, t: &Tracked| {
+        u.to == t.branch
+            && (output.named.is_some()
+                || (advanced(t) && u.range.as_ref().is_none_or(|r| t.oid.starts_with(&r.1))))
     };
     let mut ranges = Vec::new();
     for (to, (old, new)) in updates.iter().filter_map(|u| {
         u.range
             .as_ref()
-            .filter(|_| pushed_to(&u.to))
+            .filter(|_| now.tracking.iter().any(|t| confirms(u, t)))
             .map(|r| (&u.to, r))
     }) {
         // A tip this clone does not hold names no range to review; a read git
@@ -1038,7 +966,7 @@ fn pushed_ranges(
     for created in now
         .tracking
         .iter()
-        .filter(|t| started(&t.name).is_none() && pushed_to(&t.branch))
+        .filter(|t| started(&t.name).is_none() && updates.iter().any(|u| confirms(u, t)))
     {
         if let Some((range, spec)) = first_push_since(repo, before, now, created)? {
             ranges.push((created.branch.clone(), range, spec));
@@ -1670,73 +1598,6 @@ fn prepare_landed(
     Err("nothing-landed")
 }
 
-/// Before any Bash call runs: where the repository it starts in, and each
-/// of that repository's linked work trees, stand, and what the call's own
-/// work tree holds by stat. Nothing about what the call will do is read off
-/// its text: git's reflog says it afterwards, and whatever moved in these
-/// repositories during the call is the call's (a peer committing in the same
-/// checkout is indistinguishable from it). Nothing here reads a file's
-/// bytes, and git is asked about refs once for the repository, not once per
-/// work tree.
-fn record_before(
-    payload: &serde_json::Value,
-    command: &str,
-    trace: &mut Trace,
-) -> Result<(), Silence> {
-    let _phase = diffctx_base::profile::phase("hook.record");
-    let cwd = payload_cwd(payload).ok_or("not-git")?;
-    if !cwd.is_dir() {
-        return Err("not-git");
-    }
-    let home = match snap::open(&cwd) {
-        Ok(repo) => repo,
-        Err(snap::SnapshotError::NotARepo(_)) => return Err("not-git"),
-        Err(_) => return Err("error:git"),
-    };
-    // The stat listing is one git call of its own: it runs beside the refs.
-    let repos = std::thread::scope(|scope| {
-        let stamped = scope.spawn(diffctx_base::profile::carry(|| {
-            bracket_before(payload, &home.work_tree);
-        }));
-        let repos = repos_before(&home);
-        let _ = stamped.join();
-        repos
-    })?;
-    trace.root = Some(home.work_tree.clone());
-    let record = Record {
-        repos,
-        at: now_secs(),
-    };
-    let json = serde_json::to_string(&record).map_err(|_| "error:record")?;
-    mark_seen_with(
-        &before_key(payload, command, trace.session.as_deref()),
-        &json,
-    );
-    Ok(())
-}
-
-/// `home` and its linked work trees as the call finds them. The remote-tracking
-/// refs are shared by every work tree, so only `home`'s record holds them; the
-/// others hold where their own `HEAD` stands.
-fn repos_before(home: &snap::RepoRoot) -> Result<Vec<Before>, Silence> {
-    let mut repos = vec![refs_of(home)?];
-    for (work_tree, head) in work_trees(home)? {
-        if work_tree == home.work_tree || !work_tree.is_dir() {
-            continue;
-        }
-        let log = head_log(&work_tree)?;
-        repos.push(Before {
-            root: work_tree,
-            head,
-            tracking: Vec::new(),
-            head_cursor: log_len(&log)?,
-            head_log: Some(log),
-            common: Some(home.common_dir.clone()),
-        });
-    }
-    Ok(repos)
-}
-
 /// Every repository of `record` that moved, as a range to review each.
 fn landed_in(
     record: &Record,
@@ -1748,14 +1609,16 @@ fn landed_in(
     let mut ranges = Vec::new();
     let mut unreadable = None;
     for (i, before) in record.repos.iter().enumerate() {
-        // The first repository of a record is the one the call started in.
+        // The tracking refs are shared by a repository's work trees: its
+        // first entry reads the pushes and names the other work trees.
         let others: Vec<PathBuf> = record
             .repos
             .iter()
-            .filter(|b| b.root != before.root)
+            .filter(|b| b.common == before.common && b.root != before.root)
             .map(|b| b.root.clone())
             .collect();
-        let pushes = (i == 0).then_some(others.as_slice());
+        let first_of_repo = record.repos.iter().position(|b| b.common == before.common) == Some(i);
+        let pushes = first_of_repo.then_some(others.as_slice());
         let landings = match landed(before, output, trace.session.as_deref(), pushes) {
             Ok(landings) => landings,
             Err(why) => {
@@ -3165,10 +3028,8 @@ fn known_answers(mut output: diffctx_answer::impact::output::ImpactOutput) -> Kn
                 .any(|s| !s.callers.is_empty() || s.unresolved.is_some() || !s.missed_in.is_empty())
         })
         .map(|(name, syms)| {
-            let mut one = diffctx_answer::impact::output::ImpactOutput {
-                changed: syms,
-                ..output.clone()
-            };
+            let mut one = output.clone();
+            one.changed = syms;
             let text =
                 diffctx_answer::impact::deliver::render_automatic(&mut one, AUTOMATIC_TOKEN_CAP);
             (name, text)
@@ -3179,59 +3040,6 @@ fn known_answers(mut output: diffctx_answer::impact::output::ImpactOutput) -> Kn
         partial,
         layout,
     }
-}
-
-/// The names among `names` that a file the search looked in defines or
-/// references, when every place it looked is a file whose language the facts
-/// layer reads. A name its matched lines spell only in a comment or a string
-/// has no definition and no caller there: the answer ends `out-of-scope`, and
-/// building it to find out cost seconds a search (#667). `None` when a place
-/// is a directory, the whole repository, a file of a language the facts do not
-/// read or one that did not parse whole: the lookup decides.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a pre-filter: None sends every name to the full lookup, which reads through the snapshot"
-)]
-fn named_in_scope(
-    root: &Path,
-    scope: &Scope,
-    names: &[String],
-) -> Option<rustc_hash::FxHashSet<String>> {
-    use diffctx_facts::facts::Fact;
-    const MAX_READ: u64 = 1024 * 1024;
-    // Past a few files the reading costs what the lookup would.
-    const MAX_PLACES: usize = 20;
-    if scope.0.is_empty() || scope.0.len() > MAX_PLACES {
-        return None;
-    }
-    let registry = diffctx_facts::facts::lang::builtin();
-    let mut spelled: rustc_hash::FxHashSet<String> = rustc_hash::FxHashSet::default();
-    for place in &scope.0 {
-        let path = root.join(place);
-        if place.is_empty() || !path.is_file() || std::fs::metadata(&path).ok()?.len() > MAX_READ {
-            return None;
-        }
-        let language =
-            diffctx_facts::facts::Language::from_path(&snap::RepoPath::new(place).ok()?)?;
-        let bytes = std::fs::read(&path).ok()?;
-        let blob = registry
-            .get(language)?
-            .extract(&bytes, &diffctx_snapshot::snapshot::RunBudget::default());
-        if !blob.losses.is_empty() {
-            return None;
-        }
-        for fact in &blob.facts {
-            let name = match fact {
-                Fact::Definition(def) => def.local.name.as_str(),
-                Fact::Reference(reference) => reference.name.as_str(),
-                _ => continue,
-            };
-            if names.iter().any(|n| n == name) {
-                spelled.insert(name.to_string());
-            }
-        }
-    }
-    Some(spelled)
 }
 
 /// A search answers every name it is a search for (#634): a name the
@@ -3310,8 +3118,18 @@ fn search_answer(
         );
     }
     let mut silence = "seen";
+    // A pattern that is one identifier, with or without word anchors
+    // (`\b`): no alternation, no regex metacharacter.
+    let bare = search
+        .pattern
+        .trim()
+        .trim_start_matches("\\b")
+        .trim_end_matches("\\b");
+    let lookup = !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_');
     // A name no searched file defines or calls is no lookup worth a build.
-    let spelled = named_in_scope(&root, &scope, &others);
+    let spelled = prefilter::named_in_scope(&root, &scope, &others, |name| {
+        lookup && diffctx_answer::impact::unanalysed::distinctive(name)
+    });
     let others: Vec<String> = match &spelled {
         Some(spelled) => others.into_iter().filter(|n| spelled.contains(n)).collect(),
         None => others,
@@ -3330,14 +3148,6 @@ fn search_answer(
         // build an answer from (gh#667).
         silence = "out-of-scope";
     } else if !others.is_empty() {
-        // A pattern that is one identifier, with or without word anchors
-        // (`\b`): no alternation, no regex metacharacter.
-        let bare = search
-            .pattern
-            .trim()
-            .trim_start_matches("\\b")
-            .trim_end_matches("\\b");
-        let lookup = !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_');
         match symbol_answer(&root, &others, &scope, lookup, started, trace) {
             Ok(text) => answers.push(text),
             Err(why) => silence = why,
@@ -3768,7 +3578,7 @@ fn decide(
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(stdin_json) else {
         return answer;
     };
-    let Some(note) = names_other_repositories(&payload) else {
+    let Some(note) = scope::unread_note(&payload) else {
         return answer;
     };
     match answer {
@@ -3778,45 +3588,6 @@ fn decide(
             Ok(hook_json(event, &note, false))
         }
     }
-}
-
-/// The line points git at a repository other than the call's own and its
-/// work trees (`cd`, `-C`, `--git-dir`, a variable): git's record of those
-/// was not read, and the line's text is not evidence of what it did there.
-/// Said, so that silence does not read as a clean review.
-fn names_other_repositories(payload: &serde_json::Value) -> Option<String> {
-    let command = payload["tool_input"]["command"].as_str()?;
-    let places = intent::places(command);
-    if places.is_empty() || searched(payload).is_some() {
-        return None;
-    }
-    let cwd = payload_cwd(payload)?;
-    let mut own: Vec<PathBuf> = Vec::new();
-    if let Ok(home) = snap::open(&cwd) {
-        own.push(canonical(&home.work_tree));
-        if let Ok(trees) = work_trees(&home) {
-            own.extend(trees.into_iter().map(|(work_tree, _)| work_tree));
-        }
-    }
-    let elsewhere = places.iter().any(|place| match place {
-        intent::Place::Unknown => true,
-        intent::Place::Dir(dir) => {
-            let dir = resolve_dir(&cwd, Some(dir));
-            // A directory that is gone (a work tree the line removed) holds
-            // nothing to have missed.
-            dir.exists()
-                && match snap::find_toplevel(&dir) {
-                    Ok(Some(top)) => !own.contains(&canonical(&top)),
-                    // No work tree, or git could not say: the notice that the
-                    // call's own repository was the only one read stands.
-                    Ok(None) | Err(_) => true,
-                }
-        }
-    });
-    elsewhere.then(|| {
-        "diffctx did not analyse this command in the repository it names with `cd`, `-C` or `--git-dir`: git's record was read only for the repository the call started in and its work trees. Run `diffctx <repo> --diff --mode impact` in the other repository before going on."
-            .to_string()
-    })
 }
 
 fn review(
@@ -3858,7 +3629,7 @@ fn review(
         return answer_search(search, trace);
     }
     if event == Event::PreToolUse && recording {
-        let recorded = record_before(&payload, command, trace);
+        let recorded = scope::record_before(&payload, command, trace);
         let intent = intent::of(false, command);
         let gated_commit = gate && matches!(intent, Some(Intent::Commit { .. }));
         let opens_pr = matches!(intent, Some(Intent::PullRequest { .. }));
@@ -3866,7 +3637,8 @@ fn review(
             Ok(()) if !gated_commit && !opens_pr => {
                 return Err("recorded");
             }
-            Ok(()) | Err("not-git") => {}
+            Err("no-landing") if !opens_pr => return Err("no-landing"),
+            Ok(()) | Err("not-git" | "no-landing") => {}
             Err(why) => return Ok(not_analysed(event, why, trace)),
         }
     }

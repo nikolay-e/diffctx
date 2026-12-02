@@ -421,9 +421,9 @@ impl Cell {
     /// is new, moved to another file or container, renamed, or has another
     /// signature or visibility than at the base. A body, doc or layout edit is
     /// none, and a default export that only changed its form (`reshaped`) moves
-    /// with its signature and visibility alone. In Kotlin (JVM callers and the
-    /// modules that depend on them name it)
-    /// it also has to be public at the head.
+    /// with its signature and visibility alone. In Kotlin and Java (JVM callers and the
+    /// modules that depend on them name it) it also has to be public at the head: a Java
+    /// interface's member is, whatever the text says.
     fn surface_moved(&self, d: &SemanticDef, change: &DefChange, reshaped: bool) -> bool {
         let moved = match change {
             DefChange::Changed { delta, .. } if reshaped => delta.signature || delta.visibility,
@@ -433,7 +433,7 @@ impl Cell {
             _ => true,
         };
         moved
-            && (self.family != Family::Kotlin
+            && (!matches!(self.family, Family::Kotlin | Family::Java)
                 || d.head.as_ref().is_some_and(|file| {
                     self.declared(SideTag::Head, file, &d.key)
                         .unwrap_or(None)
@@ -723,7 +723,8 @@ impl Cell {
     }
 
     /// Whether the definition at the head is a function, method or class with
-    /// decorators.
+    /// decorators, or a field, type or variant with attributes or annotations
+    /// written before it (a Go name's only decorator is its export).
     fn decorated_at_head(&self, d: &SemanticDef) -> bool {
         let Some(file) = d.head.as_ref() else {
             return false;
@@ -735,10 +736,18 @@ impl Cell {
         };
         found.is_some_and(|def| {
             !def.decorators.is_empty()
-                && matches!(
-                    def.kind,
-                    DefKind::Function | DefKind::Method | DefKind::Constructor | DefKind::Class
-                )
+                && match def.kind {
+                    DefKind::Function | DefKind::Method | DefKind::Constructor | DefKind::Class => {
+                        true
+                    }
+                    DefKind::Field
+                    | DefKind::Struct
+                    | DefKind::Enum
+                    | DefKind::EnumMember
+                    | DefKind::Trait
+                    | DefKind::Interface => d.key.language != Language::Go,
+                    _ => false,
+                }
         })
     }
 
@@ -1120,8 +1129,9 @@ impl Cell {
         Ok(Some((
             def.kind,
             def.span.lines,
-            held && def.visibility == Visibility::Public
-                && self.head.exports(file.as_str(), &self.ctx.workspace),
+            held && self
+                .head
+                .exports(file.as_str(), def.visibility, &self.ctx.workspace),
         )))
     }
 }

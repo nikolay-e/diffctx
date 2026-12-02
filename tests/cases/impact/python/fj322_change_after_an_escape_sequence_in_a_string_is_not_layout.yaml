@@ -1,0 +1,26 @@
+name: fj322_change_after_an_escape_sequence_in_a_string_is_not_layout
+mode: impact
+source: fj#322
+issue_state: closed
+tags: [python, gh#931, string-literal, layout-only, absence-claim]
+repo:
+  initial_files:
+    app/banner.py: |
+      def title():
+          return "name\n  version 1"
+    app/main.py: |
+      from app.banner import title
+
+
+      def run():
+          return title()
+  changed_files:
+    app/banner.py: |
+      def title():
+          return "name\n  version 2"
+  commit_message: "banner: version"
+expect:
+  exact: false
+  changed: [app/banner.py::title]
+  callers: {title: [app/main.py::run]}
+  no_negative_claims: true

@@ -15,9 +15,10 @@
 //! one that fails is a regression. A red family is built so that every line
 //! in it shows the miss, so the baseline does not depend on the seed. The
 //! hook decides from git's record and watches the repository the call
-//! starts in with its linked work trees: the green families are lines run
-//! from their own repository, however they spell the way to it, and what is
-//! red is a repository the call does not start in (T21, fj#127).
+//! starts in with its linked work trees and every repository its recording
+//! statements name: the green families are lines run from their own
+//! repository, however they spell the way to it, and what is red is a
+//! repository no statement of the call names (T21, fj#127).
 //!
 //! The git-failure family at the end fails each git call a review makes, in
 //! turn, through the `FAKE_GIT` shim of `git_faults.rs`: what the agent is
@@ -41,6 +42,7 @@ mod hook;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed, TestError, TestRunner};
 
+use hook::calls::{Call, Session};
 use hook::line::{Cwd, Join, Line, Op, Part, Reach, Repo, Wrapper};
 
 /// The line as an agent runs it in the repository its first part works in:
@@ -453,6 +455,182 @@ fn a_peer_commit_in_the_window_is_read_as_changed_during_the_call() {
     );
 }
 
+/// What a session's calls are shown is keyed to the call that caused it and to
+/// the repository its command names, not to the repository the session
+/// started in or to whatever git recorded while the call ran. One call per
+/// shape: gh#1049, gh#894, gh#1019, gh#1037, fj#344.
+fn pending_edit(world: &hook::world::World, repo: Repo, step: usize) {
+    std::fs::write(
+        world.path(repo).join("tracked.py"),
+        format!("def total(items):\n    return sum(items) + {step}\n"),
+    )
+    .expect("HARNESS: write");
+}
+
+#[test]
+fn a_commit_in_a_repository_the_session_did_not_start_in_is_reviewed() {
+    let world = hook::world::World::new();
+    let target = world.path(Repo::B);
+    for (step, start) in [world.neutral(), world.path(Repo::A)].iter().enumerate() {
+        pending_edit(&world, Repo::B, step + 1);
+        let command = format!("cd '{}' && git commit -q -am bump", target.display());
+        let session = format!("s{step}");
+        let printed = Session::new(&world, &session).line(&Call::new("t1", start, &command));
+        assert!(
+            printed.contains("caller.py::charge"),
+            "{command} from {}: {printed}",
+            start.display()
+        );
+        assert!(!printed.contains("did not analyse"), "{printed}");
+    }
+}
+
+#[test]
+fn a_read_in_another_repository_gets_no_block() {
+    let world = hook::world::World::new();
+    let (start, other) = (world.path(Repo::A), world.path(Repo::B));
+    pending_edit(&world, Repo::B, 1);
+    let other = other.display();
+    let session = Session::new(&world, "s1");
+    for (step, command) in [
+        format!("git -C '{other}' status --short"),
+        format!("git -C '{other}' diff"),
+        format!("git -C '{other}' show HEAD"),
+        format!("git -C '{other}' status --porcelain; git -C '{other}' rev-parse --short HEAD"),
+        format!("git -C '{other}' log -1 --oneline"),
+        format!("cd '{other}' && git log -1 --oneline && git rev-parse HEAD"),
+        format!("cd '{other}' && git status"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = format!("t{step}");
+        let printed = session.line(&Call::new(&id, &start, command));
+        assert_eq!(printed, "", "{command}");
+    }
+}
+
+#[test]
+fn a_commit_a_rebase_rewrote_is_still_the_sessions_own() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    session.line(&Call::new("t1", &work, "git commit -q -am own"));
+    // Another clone publishes to main, and a rebase no hook call saw (a
+    // wrapper, another thread) puts the session's commit on top of it.
+    world.peer_push(Repo::A);
+    world.git(
+        &world.root().join("peer-A"),
+        &["push", "-q", "origin", "HEAD:main"],
+    );
+    world.git(&work, &["fetch", "-q", "origin"]);
+    world.git(&work, &["rebase", "-q", "origin/main"]);
+    let printed = session.line(&Call::new("t2", &work, "git push -q origin HEAD:main"));
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+    assert!(!printed.contains("did not make"), "{printed}");
+}
+
+/// A push is a line that runs one: a read whose output carries git's push
+/// report (a log, a transcript) pushed nothing, and the report only confirms
+/// what a `git push` of the line moved (fj#373).
+#[test]
+fn a_push_report_a_read_prints_is_no_push() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let old = world.git(&work, &["rev-parse", "--short", "origin/main"]);
+    let new = world.git(&work, &["rev-parse", "--short", "HEAD"]);
+    let report = format!("   {old}..{new}  main -> main\n");
+    for (id, command) in [
+        ("t1", "jq -r .name f.json"),
+        ("t2", "jq -r .name \"$(echo f.json)\""),
+    ] {
+        let read = Call::new(id, &work, command);
+        assert_eq!(session.pre(&read), "", "{command}");
+        assert_eq!(session.post(&read, &report), "", "{command}");
+    }
+    let push = Call::new("t3", &work, "git push -q origin main");
+    session.pre(&push);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    let printed = session.post(&push, &report);
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+}
+
+/// What a line without `git push` in its text prints counts when a remote ref
+/// moved in the call to the tip it names: a script that pushes is reviewed
+/// (fj#373), and a peer's push under a line that printed something else is
+/// not this line's (Forgejo #121).
+#[test]
+fn a_wrapper_that_pushes_is_reviewed_and_a_peers_push_is_not_its_own() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let old = world.git(&work, &["rev-parse", "--short", "origin/main"]);
+    let new = world.git(&work, &["rev-parse", "--short", "HEAD"]);
+    let script = world.root().join("push.sh");
+    std::fs::write(&script, "git push -q origin main\n").expect("HARNESS: write");
+    let wrapper = format!("sh '{}'", script.display());
+    let push = Call::new("t1", &work, &wrapper);
+    session.pre(&push);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    let report = format!("   {old}..{new}  main -> main\n");
+    let printed = session.post(&push, &report);
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+
+    for (step, printed) in ["done\n", report.as_str()].into_iter().enumerate() {
+        pending_edit(&world, Repo::A, step + 2);
+        world.git(&work, &["commit", "-q", "-am", "bump again"]);
+        let id = format!("t{}", step + 2);
+        let read = Call::new(&id, &work, "jq -r .name \"$(echo f.json)\"");
+        session.pre(&read);
+        world.git(&work, &["push", "-q", "origin", "main"]);
+        assert_eq!(session.post(&read, printed), "", "{printed}");
+    }
+}
+
+#[test]
+fn a_background_search_is_not_closed_as_a_push_of_a_peers_commits() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    let search = Call::new("t1", &work, "grep -rn total .").in_background();
+    session.pre(&search);
+    session.launched(&search);
+    world.peer_commit(Repo::A);
+    world.peer_commit(Repo::A);
+    let printed = session.line(&Call::new("t2", &work, "echo done"));
+    assert_eq!(printed, "", "the next call is shown the peer's commits");
+}
+
+#[test]
+fn a_parents_commit_is_not_delivered_into_a_scouts_unrelated_calls() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    for (step, scout_answers_first) in [true, false].into_iter().enumerate() {
+        pending_edit(&world, Repo::A, step + 1);
+        let (scout_id, parent_id) = (format!("u{step}"), format!("m{step}"));
+        let scout = Call::new(&scout_id, &work, "sleep 240").by("agent-1");
+        let commit = Call::new(&parent_id, &work, "git commit -q -am bump");
+        assert_eq!(session.pre(&scout), "");
+        assert_eq!(session.pre(&commit), "");
+        world.git(&work, &["commit", "-q", "-am", "bump"]);
+        let (to_scout, to_parent) = if scout_answers_first {
+            (session.post(&scout, ""), session.post(&commit, ""))
+        } else {
+            let parent = session.post(&commit, "");
+            (session.post(&scout, ""), parent)
+        };
+        assert_eq!(to_scout, "", "the scout's `sleep` is shown the commit");
+        assert!(to_parent.contains("caller.py::charge"), "{to_parent}");
+    }
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,
@@ -471,11 +649,10 @@ fn red_a_script_commits_in_a_repository_the_call_does_not_name() {
 
 /// A commit in a repository the call does not start in, however the line
 /// names it (`cd`, `-C`, a subshell, a variable, `--git-dir`, `GIT_DIR`, a
-/// loop). git's record of the repository the call starts in holds nothing
-/// of it, so the line is not reviewed: the hook says it did not analyse it
-/// (fj#127).
+/// loop): reviewed where it is named, or, when only the shell could name the
+/// directory (the loop), said in one line not to be analysed (fj#127).
 #[test]
-fn a_commit_in_a_repository_the_call_does_not_start_in_is_reported_unreviewed() {
+fn a_commit_in_a_repository_the_call_does_not_start_in_is_reviewed_or_reported() {
     let elsewhere = prop_oneof![
         hook::strategies::commit_forms().prop_map(|mut line| {
             line.parts.truncate(1);
@@ -841,4 +1018,127 @@ fn a_push_whose_every_git_call_fails_in_turn_is_reviewed_or_not_reviewed() {
 #[test]
 fn an_inspection_whose_every_git_call_fails_in_turn_is_reviewed_or_not_reviewed() {
     git_failure_sweep(Scenario::Inspect);
+}
+
+/// fj#367: what a search the hook cannot help leaves in a world with a
+/// pending change: what the agent was shown, the git calls the hook made and
+/// the last row of its log. The search runs for real, as Claude Code hands
+/// its output to the hook.
+fn searched_for_nothing(
+    world: &hook::world::World,
+    cwd: &std::path::Path,
+    query: &str,
+) -> (String, String, String) {
+    let ran = world
+        .command("sh")
+        .args(["-c", query])
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("HARNESS: run the search");
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&line_payload(world, "PostToolUse", cwd, query))
+            .expect("HARNESS: payload");
+    payload["tool_response"] =
+        serde_json::json!({ "stdout": String::from_utf8_lossy(&ran.stdout), "stderr": "" });
+    std::fs::remove_dir_all(world.root().join("slots-posttooluse")).ok();
+    let (printed, _) =
+        event_with_failing_git(world, "posttooluse", cwd, &payload.to_string(), None);
+    let calls = std::fs::read_to_string(world.root().join("slots-posttooluse").join("calls"))
+        .unwrap_or_default();
+    let log = std::fs::read_to_string(world.cache().join("diffctx").join("hook-runs.log"))
+        .unwrap_or_default();
+    (printed, calls, log.lines().last().unwrap_or("").to_string())
+}
+
+/// A search that no pending change could answer costs a log row and nothing
+/// else: the hook builds no snapshot of the tree (`check-ignore` is its
+/// admission) and an inverted search starts no git at all. `charge` is
+/// defined in `caller.py`, which the pending edit leaves alone; the two files
+/// of `notes/` only spell it in a comment.
+#[test]
+fn a_search_the_hook_cannot_help_spawns_no_git_and_builds_no_snapshot() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def total(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("notes/a.py"), "# charge the cart nightly\n").expect("HARNESS: write");
+    std::fs::write(work.join("notes/b.py"), "# call charge( again at noon\n")
+        .expect("HARNESS: write");
+    world.git(&work, &["add", "notes"]);
+    world.git(&work, &["commit", "-q", "-m", "notes"]);
+    let searches = [
+        ("grep -rhn charge notes", "out-of-scope", false),
+        ("grep -rhn 'charge(' notes", "out-of-scope", false),
+        ("grep -vn charge notes/a.py", "not-a-lookup", true),
+    ];
+    let mut broken = Vec::new();
+    for (query, label, starts_no_git) in searches {
+        let (printed, calls, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() {
+            broken.push(format!("`{query}` was answered:\n{printed}"));
+        }
+        if !log.contains(&format!(" {label} ")) {
+            broken.push(format!("`{query}` is not `{label}`: {log}"));
+        }
+        if calls.contains("check-ignore") {
+            broken.push(format!("`{query}` built a snapshot:\n{calls}"));
+        }
+        if starts_no_git && !calls.is_empty() {
+            broken.push(format!("`{query}` started git:\n{calls}"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// A group of alternatives inside a longer pattern searches a shape of text:
+/// none of its branches is a name, so the value-collecting greps that spell
+/// `ns` or `namespace` get no who-calls block, while a group that is the
+/// whole pattern still names its branches (fj#372).
+#[test]
+fn a_grouped_alternation_inside_a_longer_pattern_is_no_symbol_lookup() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def ns(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("notes/c.sh"), "ns=prod\nnamespace: staging\n")
+        .expect("HARNESS: write");
+    world.git(&work, &["add", "notes"]);
+    world.git(&work, &["commit", "-q", "-m", "notes"]);
+    let mut broken = Vec::new();
+    for query in [
+        "grep -rhoE '(namespace|ns)[:=] ?[a-z0-9-]+' notes",
+        "grep -rhoE '(namespace|ns)=[a-z]+' notes",
+        r"grep -rho '\(namespace\|ns\)[:=] *[a-z0-9-]*' notes",
+    ] {
+        let (printed, _, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() {
+            broken.push(format!("`{query}` was answered:\n{printed}"));
+        }
+        if !log.contains(" no-symbol ") {
+            broken.push(format!("`{query}` is not `no-symbol`: {log}"));
+        }
+    }
+    for query in [
+        "grep -rhnE '(ns|subns)' tracked.py",
+        r"grep -rhnE '\b(ns|subns)\b' tracked.py",
+        "grep -rhnE 'def (ns|subns)' tracked.py",
+        r"grep -rhn 'ns\|subns' tracked.py",
+    ] {
+        // An answered name is marked seen for the session: each query is asked afresh.
+        std::fs::remove_dir_all(world.cache().join("diffctx").join("seen")).ok();
+        let (printed, _, _) = searched_for_nothing(&world, &work, query);
+        if printed.is_empty() {
+            broken.push(format!("`{query}` names `ns` and was not answered"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
 }

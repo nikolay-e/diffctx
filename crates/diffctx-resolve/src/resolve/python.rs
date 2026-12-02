@@ -35,6 +35,8 @@ use diffctx_snapshot::snapshot::{
 };
 
 mod assigned;
+mod builtin_base;
+mod metaclass;
 
 /// A call through an untyped receiver is a candidate for at most this many
 /// methods; past it the list says nothing a reader could use.
@@ -79,7 +81,9 @@ impl PythonResolver {
         let (definitions, bindings) = engine.run(ctx);
         losses.extend(engine.losses.take());
         Ok(Self {
-            solved: Solved::new(definitions, bindings, losses, read).with_computers(computers),
+            solved: Solved::new(definitions, bindings, losses, read)
+                .with_computers(computers)
+                .with_metaclass_called(engine.metaclass_called()),
         })
     }
 
@@ -157,6 +161,8 @@ struct Members {
     /// Whether a base the repository does not hold, or that nothing binds,
     /// stood in the way.
     opaque: bool,
+    /// Whether a builtin base owns the name: the walk stopped there.
+    owned: bool,
     /// The last names of the bases on the way that nothing in their file binds.
     unbound: Vec<Name>,
 }
@@ -1335,45 +1341,13 @@ impl<'a> Engine<'a> {
                     Lookup::Maybe(maybe)
                 } else if members.opaque {
                     Lookup::Absent(UnresolvedReason::ExternalBase)
+                } else if members.owned {
+                    Lookup::Absent(UnresolvedReason::Builtin)
                 } else {
                     Lookup::Absent(UnresolvedReason::NoMember)
                 }
             }
         }
-    }
-
-    /// The members called `name` of the first class, in breadth-first order of
-    /// its bases, that has any, and what stood in the way.
-    fn class_members(&self, class: usize, name: &Name, bases_only: bool) -> Members {
-        let mut queue = VecDeque::from([class]);
-        let mut seen = HashSet::new();
-        let mut members = Members::default();
-        let mut first = true;
-        while let Some(current) = queue.pop_front() {
-            if !seen.insert(current) {
-                continue;
-            }
-            if !(first && bases_only) {
-                let own = self.own_members(current, name);
-                if !own.is_empty() {
-                    members.found = own;
-                    return members;
-                }
-            }
-            first = false;
-            for (at, base) in self.bases(current).iter().enumerate() {
-                match base {
-                    Entity::Class(b) => queue.push_back(*b),
-                    Entity::Builtin => {}
-                    Entity::Unknown => {
-                        members.opaque = true;
-                        members.unbound.extend(self.base_name(current, at));
-                    }
-                    _ => members.opaque = true,
-                }
-            }
-        }
-        members
     }
 
     /// The members called `name` of the classes of the repository, other than
@@ -1421,16 +1395,8 @@ impl<'a> Engine<'a> {
         }
         self.bases.borrow_mut().insert(class, Rc::new(Vec::new()));
         let rec = &self.ix.defs[class];
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a definition without a signature lists no bases"
-        )]
-        let entities: Vec<Entity> = rec
-            .def
-            .signature
-            .as_deref()
-            .map(base_names)
-            .unwrap_or_default()
+        let entities: Vec<Entity> = (rec.def.signature.as_deref())
+            .map_or(Vec::new(), base_names)
             .iter()
             .map(|text| self.resolve_dotted(rec.file, &rec.def.local.container, text))
             .collect();
@@ -1628,7 +1594,9 @@ impl<'a> Engine<'a> {
             if self.ix.defs[class].def.kind != DefKind::Class {
                 continue;
             }
-            let found = self.class_members(class, &rec.def.local.name, true).found;
+            let found = self
+                .members_up(class, &rec.def.local.name, true, false)
+                .found;
             let Some(base) = self.ix.primary(&found) else {
                 continue;
             };

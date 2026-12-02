@@ -62,8 +62,8 @@ use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
 use super::{
-    ERROR_RANGES_KEPT, children as named_children, lines_of, merge_ranges, read_tree, span,
-    through_errors,
+    ERROR_RANGES_KEPT, children as named_children, doc_hash, lines_of, merge_ranges, read_tree,
+    span, through_errors,
 };
 use crate::facts::framework;
 use crate::facts::model::{HeldAs, HeldString};
@@ -85,28 +85,18 @@ impl Extractor for PhpExtractor {
     }
 
     fn extract(&self, text: &[u8], budget: &RunBudget) -> BlobFacts {
-        extract(text, budget)
+        read_tree(
+            Language::Php,
+            Language::Php,
+            text,
+            budget,
+            error_lines,
+            |root, blob| {
+                walked_by!(blob, root, Walker::new(text, budget), too_deep);
+                framework::derive(blob);
+            },
+        )
     }
-}
-
-fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
-    read_tree(
-        Language::Php,
-        Language::Php,
-        text,
-        budget,
-        error_lines,
-        |root, blob| {
-            let mut walker = Walker::new(text, budget);
-            walker.run(root);
-            blob.walked(
-                std::mem::take(&mut walker.facts),
-                walker.halted,
-                walker.too_deep,
-            );
-            framework::derive(blob);
-        },
-    )
 }
 
 /// The nodes whose named children the walk reads as statements, an error
@@ -497,15 +487,6 @@ impl<'t> Walker<'t> {
             .find(|c| is_name(c.kind()))
     }
 
-    fn doc_hash(&self, doc: Option<&'t str>) -> Option<u64> {
-        let doc = doc?;
-        let mut hasher = Hasher::new();
-        for word in doc.split_whitespace() {
-            hasher.token(word.trim_matches(|c| c == '/' || c == '*').as_bytes());
-        }
-        hasher.finish()
-    }
-
     /// Emits a definition and returns its key. `body` is what its body hash is of;
     /// `members` are the nodes inside it that are definitions themselves.
     #[allow(clippy::too_many_arguments)]
@@ -540,7 +521,7 @@ impl<'t> Walker<'t> {
             visibility,
             body_hash: body.map_or(0, |b| hash_tree(self.bytes, b, |n| is_member(members, n))),
             text_hash: hash_outside(self.bytes, node, members),
-            doc_hash: self.doc_hash(doc),
+            doc_hash: doc_hash(doc),
             initializer: Default::default(),
         }));
         key
@@ -828,7 +809,7 @@ impl<'t> Walker<'t> {
             visibility,
             body_hash: value.map_or(0, |v| hash_tree(self.bytes, v, |_| false)),
             text_hash: hasher.finish().unwrap_or(0),
-            doc_hash: self.doc_hash(doc),
+            doc_hash: doc_hash(doc),
             initializer: Default::default(),
         }));
         key
@@ -1025,7 +1006,7 @@ impl<'t> Walker<'t> {
                     visibility,
                     body_hash: 0,
                     text_hash: hash_text(self.text(parameter).as_bytes()),
-                    doc_hash: self.doc_hash(doc),
+                    doc_hash: doc_hash(doc),
                     initializer: Default::default(),
                 }));
             }

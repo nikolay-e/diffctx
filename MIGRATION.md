@@ -88,7 +88,7 @@ fields, one v2 field. Dropped = derived or internal, with the reason.
 `unlanded{name, uses, sites[{path, line, via}]}` (`sites` is optional, the
 first of the uses; `via` is `call`, `read`, `unbound` or `embedded`), `unpaired{name}`,
 `base_unresolved{reason}`,
-`stopped{reasons}`, `outside_scope{files}`, `unaccounted{reason, files}`,
+`stopped{reasons}`, `outside_scope{files}`, `unaccounted{reason, files, detail}`,
 `withheld{files}`, `untracked{files, name}`, `dispatched{via}`,
 `macros{files, what}`, `capped`, `not_traced`,
 `passed_as_value{to}` (the callees an argument is handed to, when named),
@@ -104,7 +104,8 @@ when nothing else reaches the definition).
 of them could be neither bound by a cell nor ruled out by the names they spell,
 and `reason` says why (`read_failed`, `changed`, `too_large`, `not_read`,
 `unparsed`, `no_extractor`, `failed`, `ambiguous`, `manifest`, `other_language`,
-`no_group`). `unread_directories` names the first ten untracked directories a
+`no_group`); for `manifest`, `detail` is the manifest's path and why it
+failed. `unread_directories` names the first ten untracked directories a
 working-tree read did not enter (over its entry budget), `total` counts them: a
 use of the name inside is unknown. A search with no gap is `complete: true`; a
 count over an incomplete one is `{n, exact: false}`: at least `n`. `complete`,

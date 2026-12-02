@@ -86,6 +86,25 @@ pub(crate) fn base_symbol(symbol: &str) -> &str {
     symbol.split('[').next().unwrap_or(symbol)
 }
 
+/// The method each language builds its classes by, as (language, name): no caller
+/// spells it, a caller spells the class, so a use of the class is a use of the method.
+const CONSTRUCTORS: &[(&str, &str)] = &[
+    ("python", "__init__"),
+    ("javascript", "constructor"),
+    ("jsx", "constructor"),
+    ("typescript", "constructor"),
+    ("tsx", "constructor"),
+];
+
+/// Whether `symbol`, defined in the file at `path`, is the constructor of its class.
+pub(crate) fn is_constructor(path: &str, symbol: &str) -> bool {
+    let language = diffctx_base::languages::get_language_for_file(path).unwrap_or("");
+    let name = base_symbol(symbol);
+    CONSTRUCTORS
+        .iter()
+        .any(|&(of, constructor)| of == language && constructor == name)
+}
+
 /// What can call a member nothing calls directly, in a language whose model
 /// does not trace dispatch: the supertype it overrides or implements, the
 /// runtime for a Python operator or a library's `_sunder_` hook, any interface a Go

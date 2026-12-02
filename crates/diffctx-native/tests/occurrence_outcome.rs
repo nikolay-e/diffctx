@@ -1097,7 +1097,7 @@ fn a_call_through_a_supertype_stays_a_candidate_on_an_override() {
     let found = world.outcomes(subject, "d/Disp.java", &["find"]);
     assert_eq!(
         on(&found, 21).outcome,
-        Outcome::Candidate(Reason::Resolver(CandidateReason::Dispatch)),
+        Outcome::Candidate(Reason::Resolver(CandidateReason::Declared)),
         "{found:#?}"
     );
 }

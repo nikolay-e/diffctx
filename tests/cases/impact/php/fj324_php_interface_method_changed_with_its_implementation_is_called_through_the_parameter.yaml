@@ -1,0 +1,63 @@
+name: fj324_php_interface_method_changed_with_its_implementation_is_called_through_the_parameter
+mode: impact
+source: fj#324
+issue_state: closed
+tags: [php, interface-dispatch]
+repo:
+  initial_files:
+    src/Handler.php: |
+      <?php
+
+      interface Handler
+      {
+          public function handle(int $id): int;
+      }
+    src/A.php: |
+      <?php
+
+      class A implements Handler
+      {
+          public function handle(int $id): int
+          {
+              return $id;
+          }
+      }
+    src/D.php: |
+      <?php
+
+      class D
+      {
+          public function go(Handler $h): int
+          {
+              return $h->handle(1);
+          }
+      }
+  changed_files:
+    src/Handler.php: |
+      <?php
+
+      interface Handler
+      {
+          public function handle(string $id): int;
+      }
+    src/A.php: |
+      <?php
+
+      class A implements Handler
+      {
+          public function handle(string $id): int
+          {
+              return (int) $id;
+          }
+      }
+  commit_message: "handlers: take the id as a string"
+expect:
+  exact: false
+  changed:
+    - src/Handler.php::Handler.handle
+    - src/A.php::A.handle
+  relations:
+    - from: src/D.php::D.go
+      to: src/Handler.php::Handler.handle
+      kind: calls
+      resolution: resolved
