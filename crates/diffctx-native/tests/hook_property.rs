@@ -1380,8 +1380,8 @@ fn a_loop_over_literal_names_answers_each_name() {
     let files = "tracked.py caller.py refund.py orders.py";
     let mut broken = Vec::new();
     for query in [
-        format!("for n in total refund; do grep -rn \"$n\" {files}; done"),
-        format!("for n in total refund\ndo\n  grep -rn \"${{n}}\" {files}\ndone"),
+        format!("for n in total refund; do grep -rn \"def $n\" {files}; done"),
+        format!("for n in total refund\ndo\n  grep -rn \"def ${{n}}\" {files}\ndone"),
     ] {
         asked_afresh(&world);
         let (printed, _, _) = searched_for_nothing(&world, &work, &query);
@@ -1430,7 +1430,8 @@ fn a_path_scoped_search_is_answered_from_definitions_in_its_paths() {
         "def convert_track(x):\n    return x + 1\n",
     )
     .expect("HARNESS: write");
-    let (printed, _, _) = searched_for_nothing(&world, &work, "grep -rn convert_track scoped");
+    let (printed, _, _) =
+        searched_for_nothing(&world, &work, "grep -rn 'def convert_track' scoped");
     assert!(
         printed.contains("scoped/handler.py::convert_track"),
         "answered from another file's definition:\n{printed}"
@@ -1445,4 +1446,37 @@ fn a_path_scoped_search_is_answered_from_definitions_in_its_paths() {
         printed.contains("`convert_track` has no definition in `NOTES`"),
         "{printed}"
     );
+}
+
+/// The block after a search adds what the search could not show: a caller on
+/// a line it printed is left out, and a search that printed every caller gets
+/// no block (gh#714).
+#[test]
+fn a_block_after_a_search_adds_only_what_the_search_did_not_print() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    committed(
+        &world,
+        &work,
+        &[
+            (
+                "panels.py",
+                "def watch_panels():\n    return 1\n\n\ndef main():\n    return watch_panels()\n",
+            ),
+            (
+                "use.py",
+                "from panels import watch_panels\n\n\ndef start():\n    return watch_panels()\n",
+            ),
+        ],
+    );
+    let (printed, _, _) =
+        searched_for_nothing(&world, &work, "grep -n watch_panels panels.py tracked.py");
+    assert!(printed.contains("use.py::start"), "{printed}");
+    assert!(!printed.contains("panels.py::main"), "{printed}");
+    assert!(printed.contains("without the 1 caller(s)"), "{printed}");
+    asked_afresh(&world);
+    let (printed, _, log) =
+        searched_for_nothing(&world, &work, "grep -n watch_panels panels.py use.py");
+    assert!(printed.is_empty(), "every caller was printed:\n{printed}");
+    assert!(log.contains(" empty "), "{log}");
 }

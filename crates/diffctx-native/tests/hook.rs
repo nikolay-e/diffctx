@@ -1652,7 +1652,7 @@ fn a_search_is_answered_for_each_name_it_seeks_where_it_looked() {
             serde_json::json!({"stdout": String::from_utf8_lossy(&ran.stdout), "stderr": ""});
         hook_with(repo, cache.path(), "posttooluse", &[], &payload.to_string())
     };
-    let both = context_of(&search(r#"grep -rn "total\|restock" shop tests"#));
+    let both = context_of(&search(r#"grep -rn "def total\|def restock" shop tests"#));
     assert!(
         both.contains("`total`") && both.contains("shop/checkout.py::charge"),
         "{both}"
@@ -1662,7 +1662,7 @@ fn a_search_is_answered_for_each_name_it_seeks_where_it_looked() {
         "{both}"
     );
     assert!(!both.contains("legacy/stock.py"), "{both}");
-    let flags = context_of(&search("grep -rn -e total -e restock shop"));
+    let flags = context_of(&search("grep -rn -e 'def total' -e 'def restock' shop"));
     assert!(
         flags.contains("`total`") && flags.contains("`restock`"),
         "{flags}"
@@ -1671,9 +1671,9 @@ fn a_search_is_answered_for_each_name_it_seeks_where_it_looked() {
     assert!(scoped.contains("legacy/stock.py::rerun"), "{scoped}");
     assert!(!scoped.contains("shop/shelf.py"), "{scoped}");
     // A glob path searches the directory it starts in.
-    let globbed = context_of(&search("grep -n restock shop/*.py"));
+    let globbed = context_of(&search("grep -n 'def restock' shop/*.py"));
     assert!(globbed.contains("shop/shelf.py::refill"), "{globbed}");
-    let docs = context_of(&search("grep -rn restock ."));
+    let docs = context_of(&search("grep -rn 'def restock' ."));
     assert!(docs.contains("shop/shelf.py::refill"), "{docs}");
     for query in [
         "git grep -n 'AGENTS.md'",
