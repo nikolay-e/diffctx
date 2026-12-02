@@ -668,9 +668,15 @@ pub fn tail(out: &mut String, a: &Answer) {
         },
     );
     let (textual, unread) = textual_rows(doc);
+    // A queried name has no diff to be outside of.
+    let outside = if doc.symbol.is_some() {
+        ""
+    } else {
+        " outside the diff"
+    };
     list(
         out,
-        &format!("Named in code outside the diff ({TEXTUAL_MATCH}):"),
+        &format!("Named in code{outside} ({TEXTUAL_MATCH}):"),
         &textual,
         MAX_TEXTUAL_SHOWN,
         a.tally.shed_textual,

@@ -696,3 +696,31 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
         );
     }
 }
+
+/// A queried name has no diff: the section that lists the files naming it says nothing about one.
+#[test]
+fn a_symbol_answer_names_its_textual_matches_without_mentioning_a_diff() {
+    let tmp = repo(
+        &[
+            ("pkg/__init__.py", ""),
+            ("pkg/seed.py", "def seed_rows():\n    return [1]\n"),
+            (
+                "scripts/check.sh",
+                "#!/bin/sh\npython3 - <<'PY'\nfrom pkg.seed import seed_rows\nseed_rows()\nPY\n",
+            ),
+        ],
+        &[],
+    );
+    let out = diffctx_unclocked()
+        .current_dir(tmp.path())
+        .args([".", "--symbol", "seed_rows", "-q", "-f", "md"])
+        .output()
+        .expect("run diffctx");
+    let md = String::from_utf8(out.stdout).expect("utf8");
+    assert!(md.contains("scripts/check.sh:2 names seed_rows"), "{md}");
+    assert!(
+        md.contains("Named in code (a textual match, not a resolved binding):"),
+        "{md}"
+    );
+    assert!(!md.contains("outside the diff"), "{md}");
+}
