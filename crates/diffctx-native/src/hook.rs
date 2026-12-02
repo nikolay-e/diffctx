@@ -1449,6 +1449,8 @@ struct Trace {
     range: Option<String>,
     /// Why a one-line answer was given in place of a review, for the log.
     noted: Option<Silence>,
+    /// The call's `PreToolUse` record was found.
+    recorded: bool,
 }
 
 /// Why the hook stayed silent, as its log line names it; `shown` otherwise.
@@ -1497,8 +1499,9 @@ fn prepare(
     let command = payload["tool_input"]["command"]
         .as_str()
         .ok_or("no-trigger")?;
-    let intent =
-        intent::of(matches!(event, Event::PostToolUse { .. }), command).ok_or("no-trigger")?;
+    let post = matches!(event, Event::PostToolUse { .. });
+    let intent = intent::of(post, command)
+        .ok_or_else(|| scope::unlanded(post, payload, command, trace.recorded))?;
     let mut pathspecs = Vec::new();
     let mut trigger = match intent {
         Intent::Commit { amend, plain } => Trigger::Commit { amend, plain },
@@ -1557,6 +1560,7 @@ fn prepare_landed(
     let text = seen_headline(&key, SEEN_TTL).ok_or("no-record")?;
     let record: Record = serde_json::from_str(&text).map_err(|_| "error:record")?;
     unmark(&key);
+    trace.recorded = true;
     let output = Output::of(payload);
     let found = landed_in(&record, false, &output, trace)?;
     if !found.is_empty() {

@@ -109,6 +109,25 @@ fn may_land(payload: &serde_json::Value, command: &str) -> bool {
     }
 }
 
+/// Why a line has nothing to review. `no-trigger` is for a line the hook never
+/// recorded: one it did record found nothing landed, or its record is gone
+/// (gh#925).
+pub(super) fn unlanded(
+    post: bool,
+    payload: &serde_json::Value,
+    command: &str,
+    recorded: bool,
+) -> Silence {
+    let landing = post
+        && may_land(payload, command)
+        && payload_cwd(payload).is_some_and(|cwd| snap::open(&cwd).is_ok());
+    match (recorded, landing) {
+        (true, _) => "nothing-landed",
+        (false, true) => "no-record",
+        (false, false) => "no-trigger",
+    }
+}
+
 /// Before any Bash call: what the call's own work tree holds by stat, and, for
 /// a call that can land something, where the repository it starts in, every
 /// repository its recording statements name and each one's linked work trees

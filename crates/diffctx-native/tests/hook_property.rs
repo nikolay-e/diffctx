@@ -724,6 +724,23 @@ fn a_work_tree_the_line_creates_and_enters_is_reviewed() {
     assert!(printed.contains(&head), "{printed}");
 }
 
+/// A call the hook recorded before it ran is never logged `no-trigger` after
+/// it: the log says nothing landed (gh#925, fj#299).
+#[test]
+fn a_recorded_call_that_landed_nothing_is_not_logged_as_no_trigger() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, "env true"));
+    assert_eq!(printed, "");
+    let log = std::fs::read_to_string(world.cache().join("diffctx").join("hook-runs.log"))
+        .expect("HARNESS: the hook's log");
+    let post = log
+        .lines()
+        .rfind(|l| l.contains(" PostToolUse "))
+        .expect("HARNESS: no post");
+    assert!(post.contains(" nothing-landed "), "{log}");
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,
