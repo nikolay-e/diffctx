@@ -608,7 +608,7 @@ fn landed(
         let rank = |names: &[String]| {
             names
                 .iter()
-                .filter_map(|n| output.named.iter().position(|m| m == n))
+                .filter_map(|n| output.named.iter().flatten().position(|m| m == n))
                 .min()
                 .unwrap_or(usize::MAX)
         };
@@ -794,13 +794,14 @@ fn unmade_commits(
 
 /// What a line printed, as its `PostToolUse` carries it: git's report of
 /// each ref a push touched, `old..new  from -> to` (no range for a new
-/// branch or a rejection). `None` when the payload holds no output (a line in
-/// the background, or a quiet push) or the line's text runs no `git push`
-/// (fj#373): the remote-tracking refs' reflogs say instead.
+/// branch or a rejection). `None` when the payload holds no output — a line
+/// still running in the background, or one that printed nothing, which a
+/// quiet push does — and the remote-tracking refs' reflogs say instead.
 struct Output {
     updates: Option<Vec<Update>>,
-    /// The remote branches the line's pushes name, in its order.
-    named: Vec<String>,
+    /// The remote branches the line's pushes name, in its order; `None` when
+    /// its text runs no `git push`, so what it printed is only a claim (fj#373).
+    named: Option<Vec<String>>,
 }
 
 struct Update {
@@ -815,7 +816,7 @@ impl Output {
     fn none() -> Self {
         Self {
             updates: None,
-            named: Vec::new(),
+            named: None,
         }
     }
 
@@ -832,13 +833,13 @@ impl Output {
             }
             _ => None,
         };
-        let command = payload["tool_input"]["command"].as_str().unwrap_or("");
-        let named = intent::pushed_refs(command);
         Self {
             updates: text
-                .filter(|t| !t.trim().is_empty() && named.is_some())
+                .filter(|t| !t.trim().is_empty())
                 .map(|t| t.lines().filter_map(update_of).collect()),
-            named: named.unwrap_or_default(),
+            named: payload["tool_input"]["command"]
+                .as_str()
+                .and_then(intent::pushed_refs),
         }
     }
 }
@@ -923,13 +924,10 @@ fn pushed_ranges(
 ) -> Result<Vec<(String, String, snap::RangeSpec)>, Silence> {
     let root = repo.work_tree.as_path();
     let started = |name: &str| before.tracking.iter().find(|t| t.name == name);
+    let advanced = |t: &Tracked| started(&t.name).map(|s| &s.oid) != Some(&t.oid);
     let Some(updates) = output.updates.as_ref() else {
         let mut ranges = Vec::new();
-        for moved in now
-            .tracking
-            .iter()
-            .filter(|t| started(&t.name).map(|s| &s.oid) != Some(&t.oid))
-        {
+        for moved in now.tracking.iter().filter(|t| advanced(t)) {
             // The reflog of a remote-tracking ref is shared by every work
             // tree and names none: a branch another work tree has checked
             // out was pushed from there, not by this call.
@@ -942,16 +940,18 @@ fn pushed_ranges(
         }
         return Ok(ranges);
     };
-    let pushed_to = |branch: &str| {
-        updates
-            .iter()
-            .any(|u| u.to == branch && now.tracking.iter().any(|t| t.branch == branch))
+    // A line with no `git push` of its own counts only a ref that moved in
+    // this call to the tip it printed: not an old report (fj#373), not a peer's push (#121).
+    let confirms = |u: &Update, t: &Tracked| {
+        u.to == t.branch
+            && (output.named.is_some()
+                || (advanced(t) && u.range.as_ref().is_none_or(|r| t.oid.starts_with(&r.1))))
     };
     let mut ranges = Vec::new();
     for (to, (old, new)) in updates.iter().filter_map(|u| {
         u.range
             .as_ref()
-            .filter(|_| pushed_to(&u.to))
+            .filter(|_| now.tracking.iter().any(|t| confirms(u, t)))
             .map(|r| (&u.to, r))
     }) {
         // A tip this clone does not hold names no range to review; a read git
@@ -966,7 +966,7 @@ fn pushed_ranges(
     for created in now
         .tracking
         .iter()
-        .filter(|t| started(&t.name).is_none() && pushed_to(&t.branch))
+        .filter(|t| started(&t.name).is_none() && updates.iter().any(|u| confirms(u, t)))
     {
         if let Some((range, spec)) = first_push_since(repo, before, now, created)? {
             ranges.push((created.branch.clone(), range, spec));
