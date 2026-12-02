@@ -13,6 +13,7 @@ crates/diffctx-graph/src/token_corpus.rs
 crates/diffctx-native/src/hook.rs
 crates/diffctx-native/tests/deadline_answer.rs
 crates/diffctx-native/tests/facts_rust.rs
+crates/diffctx-native/tests/gap_reasons.rs
 crates/diffctx-native/tests/git_faults.rs
 crates/diffctx-native/tests/git_together.rs
 crates/diffctx-native/tests/grep_dialect_fallback.rs
