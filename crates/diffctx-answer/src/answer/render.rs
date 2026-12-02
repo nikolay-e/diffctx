@@ -780,15 +780,29 @@ pub fn tail(out: &mut String, a: &Answer) {
     );
     // The omitted entry says how many callers it carries and its own budget.
     let (by_path, by_key) = a.tally.named_dropped;
-    let omitted: Vec<String> = [
-        (a.tally.shed_from_listed, "weaker caller(s) omitted"),
-        (by_path, "that name a changed path not listed"),
-        (by_key, "named only textually not listed"),
-    ]
-    .into_iter()
-    .filter(|&(n, _)| n > 0)
-    .map(|(n, what)| format!("{n} {what}"))
-    .collect();
+    // A count is never zeroed: a cap that cannot fit its words gets it in fewer, and
+    // one that cannot fit those either is a few tokens over, which is honest.
+    let mut trailer = vec![(a.tally.shed_from_listed, "weaker caller(s) omitted")];
+    let mut apart = Vec::new();
+    for (n, words, short) in [
+        (
+            by_path,
+            "that name a changed path not listed",
+            "named by path",
+        ),
+        (by_key, "named only textually not listed", "named by key"),
+    ] {
+        if !a.tally.named_short {
+            trailer.push((n, words));
+        } else if n > 0 {
+            apart.push(format!("({n} {short} not listed)"));
+        }
+    }
+    let omitted: Vec<String> = trailer
+        .into_iter()
+        .filter(|&(n, _)| n > 0)
+        .map(|(n, what)| format!("{n} {what}"))
+        .collect();
     if !omitted.is_empty() {
         let omitted = omitted.join(", ");
         let _ = writeln!(
@@ -796,6 +810,9 @@ pub fn tail(out: &mut String, a: &Answer) {
             "({omitted} to stay under {} tokens; a larger budget (--budget, budget_tokens) lists them)",
             doc.fit.cap
         );
+    }
+    for line in apart {
+        let _ = writeln!(out, "{line}");
     }
     if doc
         .definitions
