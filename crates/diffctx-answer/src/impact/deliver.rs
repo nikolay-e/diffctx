@@ -140,9 +140,12 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         return true;
     }
     // The definitions of test files rank last among the targets: they go first,
-    // whole, into the entry that names what the cap shed.
+    // whole, into the entry that names what the cap shed, while another listed
+    // definition stays: the answer never sheds the only one (gh#893).
+    let listed = output.changed.iter().filter(|c| !is_omitted(c)).count();
     if let Some(i) = output.changed.iter().rposition(|c| {
-        !is_omitted(c)
+        listed > 1
+            && !is_omitted(c)
             && !is_unfinished(c)
             && diffctx_base::testfiles::is_test_path(Path::new(&c.path))
     }) {

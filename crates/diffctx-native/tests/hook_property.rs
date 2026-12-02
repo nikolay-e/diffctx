@@ -1711,6 +1711,42 @@ fn a_block_after_a_search_adds_only_what_the_search_did_not_print() {
     assert!(log.contains(" empty "), "{log}");
 }
 
+/// gh#893, fj#296: the cap never sheds the only definition a lookup names,
+/// whether or not it lives in a test file.
+#[test]
+fn a_lookup_names_its_definition_in_a_test_file_past_the_cap() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let deep = "tests/integration/billing_reconciliation/adapters/settlement_providers";
+    std::fs::create_dir_all(work.join(deep)).expect("HARNESS: mkdir");
+    let call = "reconcile_quarterly_settlement_statement";
+    let definition = format!("{deep}/quarterly_settlement_reconciliation.py");
+    let definition_text = format!("def {call}(statement):\n    return statement\n");
+    let mut files = vec![(definition.as_str(), definition_text.as_str())];
+    let consumers: Vec<(String, String)> = (0..6)
+        .map(|i| {
+            (
+                format!("{deep}/settlement_statement_consumer_number_{i}.py"),
+                format!(
+                    "from quarterly_settlement_reconciliation import {call}\n\n\ndef consume_settlement_statement_{i}(s):\n    return {call}(s)\n"
+                ),
+            )
+        })
+        .collect();
+    files.extend(consumers.iter().map(|(n, t)| (n.as_str(), t.as_str())));
+    committed(&world, &work, &files);
+    let (printed, _, _) =
+        searched_for_nothing(&world, &work, &format!("grep -rn '{call}(' tests/"));
+    assert!(
+        printed.contains(&format!("{definition}::{call}")),
+        "{printed}"
+    );
+    assert!(
+        !printed.contains("changed definition(s) omitted"),
+        "{printed}"
+    );
+}
+
 /// A search of a log, or of a tree of prose and logs, builds no lookup: no
 /// file there holds a definition or a call, however many spell the name
 /// (gh#860, fj#220).
