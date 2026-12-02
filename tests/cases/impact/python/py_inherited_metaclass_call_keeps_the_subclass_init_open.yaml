@@ -1,0 +1,55 @@
+name: py_inherited_metaclass_call_keeps_the_subclass_init_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, metaclass, construction, absence-claim]
+# `Service()` runs `Once.__call__`, the metaclass of its base, before `Service.__init__`,
+# and that method decides whether `__init__` runs at all: the site of `Service()` is
+# not the whole route to the constructor. The smallest form of it, in one file, is
+# py_metaclass_call_that_builds_through_super_keeps_init_open.
+repo:
+  initial_files:
+    m/__init__.py: ""
+    m/meta.py: |
+      class Once(type):
+          built = {}
+
+          def __call__(cls, *args, **kwargs):
+              if cls not in Once.built:
+                  Once.built[cls] = super().__call__(*args, **kwargs)
+              return Once.built[cls]
+    m/service.py: |
+      from m.meta import Once
+
+
+      class Base(metaclass=Once):
+          pass
+
+
+      class Service(Base):
+          def __init__(self):
+              self.ready = False
+    m/use.py: |
+      from m.service import Service
+
+
+      def start():
+          return Service()
+  changed_files:
+    m/service.py: |
+      from m.meta import Once
+
+
+      class Base(metaclass=Once):
+          pass
+
+
+      class Service(Base):
+          def __init__(self):
+              self.ready = True
+  commit_message: "service: ready on construction"
+expect:
+  exact: false
+  coverage:
+    m/service.py::Service:
+      calls: partial

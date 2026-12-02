@@ -36,6 +36,7 @@ use diffctx_snapshot::snapshot::{
 
 mod assigned;
 mod builtin_base;
+mod metaclass;
 
 /// A call through an untyped receiver is a candidate for at most this many
 /// methods; past it the list says nothing a reader could use.
@@ -80,7 +81,9 @@ impl PythonResolver {
         let (definitions, bindings) = engine.run(ctx);
         losses.extend(engine.losses.take());
         Ok(Self {
-            solved: Solved::new(definitions, bindings, losses, read).with_computers(computers),
+            solved: Solved::new(definitions, bindings, losses, read)
+                .with_computers(computers)
+                .with_metaclass_called(engine.metaclass_called()),
         })
     }
 
@@ -1392,16 +1395,8 @@ impl<'a> Engine<'a> {
         }
         self.bases.borrow_mut().insert(class, Rc::new(Vec::new()));
         let rec = &self.ix.defs[class];
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a definition without a signature lists no bases"
-        )]
-        let entities: Vec<Entity> = rec
-            .def
-            .signature
-            .as_deref()
-            .map(base_names)
-            .unwrap_or_default()
+        let entities: Vec<Entity> = (rec.def.signature.as_deref())
+            .map_or(Vec::new(), base_names)
             .iter()
             .map(|text| self.resolve_dotted(rec.file, &rec.def.local.container, text))
             .collect();
