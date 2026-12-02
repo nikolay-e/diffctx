@@ -741,6 +741,21 @@ fn a_recorded_call_that_landed_nothing_is_not_logged_as_no_trigger() {
     assert!(post.contains(" nothing-landed "), "{log}");
 }
 
+/// The note that a repository only the shell could name was not analysed is
+/// said once per repository per session, not on every call (gh#1012, fj#319).
+#[test]
+fn the_note_about_a_repository_only_the_shell_names_is_said_once() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let command = "for d in .; do cd \"$d\" && git commit -q --dry-run; done";
+    let first = Session::new(&world, "s1").line(&Call::new("t1", &work, command));
+    assert!(first.contains("did not analyse"), "{first}");
+    let again = Session::new(&world, "s1").line(&Call::new("t2", &work, command));
+    assert!(!again.contains("did not analyse"), "{again}");
+    let other = Session::new(&world, "s2").line(&Call::new("t3", &work, command));
+    assert!(other.contains("did not analyse"), "{other}");
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,

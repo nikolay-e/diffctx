@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 
 use super::intent::Records;
 use super::{
-    Before, Record, Silence, Trace, before_key, bracket_before, canonical, git_dir_of, head_log,
-    head_moves, intent, log_len, mark_seen_with, now_secs, payload_cwd, refs_of, resolve_dir,
-    searched, snap,
+    Before, Fnv, Record, Silence, Trace, before_key, bracket_before, canonical, git_dir_of,
+    head_log, head_moves, intent, is_seen, log_len, mark_seen_with, now_secs, payload_cwd, refs_of,
+    resolve_dir, searched, session_key, snap,
 };
 
 /// A repository one of the line's recording statements points git at.
@@ -87,13 +87,24 @@ pub(super) fn unread_note(payload: &serde_json::Value) -> Option<String> {
         return None;
     }
     let cwd = payload_cwd(payload)?;
-    named(&cwd, command)
+    if !named(&cwd, command)
         .iter()
         .any(|n| matches!(n, Named::Unread))
-        .then(|| {
-            "diffctx did not analyse this command in a repository only the shell could name (a loop variable, a substitution): git's record was read for the repositories the line spells out and the one the call started in. Run `diffctx <repo> --diff --mode impact` in that repository before going on."
-                .to_string()
-        })
+    {
+        return None;
+    }
+    // Said once per repository per session: the same line repeats on every call (gh#1012).
+    let repo = snap::open(&cwd).map_or(cwd, |repo| repo.work_tree);
+    let name = Fnv::new().feed(repo.to_string_lossy().as_bytes()).0;
+    let key = session_key(
+        &format!("elsewhere-{name:016x}"),
+        payload["session_id"].as_str(),
+    );
+    if is_seen(&key) {
+        return None;
+    }
+    mark_seen_with(&key, "");
+    Some("diffctx did not analyse this command in a repository only the shell could name (a loop variable, a substitution): git's record was read for the repositories the line spells out and the one the call started in. Run `diffctx <repo> --diff --mode impact` in that repository before going on.".to_string())
 }
 
 /// Whether a call's `PostToolUse` may be shown what landed during it. A line
