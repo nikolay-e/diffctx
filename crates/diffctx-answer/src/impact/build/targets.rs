@@ -13,7 +13,7 @@ use super::super::cells::{cell_anchor, is_module_block_binding};
 use super::super::changes::{moved_verbatim, rel, without_decorators};
 use super::super::dispatch::{base_symbol, enclosing_class, indent_of, is_constructor};
 use super::super::symbol::parse_symbol_query;
-use super::super::unanalysed::{UntracedNamers, left_words, literal_base, spelled_word};
+use super::super::unanalysed::{UntracedNamers, left_words, spelled_name, spelled_word};
 use super::context::{Findings, Impact};
 
 /// The definitions to trace, and what the facts layer says of the ones with no fragment of their own.
@@ -295,7 +295,7 @@ pub(super) fn read<'a>(
                     .iter()
                     .filter(|c| !cell_defs.contains_key(&c.id))
                     .map(|c| {
-                        let name = c.symbol_name.as_deref().map_or("", literal_base);
+                        let name = spelled_name(c).unwrap_or("");
                         (
                             rel(state, c.path()),
                             name.to_string(),

@@ -125,10 +125,8 @@ pub(super) fn settle(
     // main`) is the name of something else.
     let by_path_only = script && spelled_name(core).is_some_and(role_stem);
     let left = || py.into_iter().flat_map(left_words);
-    let spelled = core
-        .symbol_name
-        .iter()
-        .map(String::as_str)
+    let spelled = spelled_name(core)
+        .into_iter()
         .chain(left())
         .filter(|_| !by_path_only)
         .flat_map(|n| untraced.literal_files(n, member))
