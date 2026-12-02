@@ -1142,3 +1142,58 @@ fn a_grouped_alternation_inside_a_longer_pattern_is_no_symbol_lookup() {
     }
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
+
+/// Commits `files` to the repository and clears what the hook has marked
+/// seen, so each search after it is asked afresh.
+fn committed(world: &hook::world::World, work: &std::path::Path, files: &[(&str, &str)]) {
+    for (name, text) in files {
+        std::fs::write(work.join(name), text).expect("HARNESS: write");
+        world.git(work, &["add", name]);
+    }
+    world.git(work, &["commit", "-q", "-m", "files"]);
+}
+
+fn asked_afresh(world: &hook::world::World) {
+    std::fs::remove_dir_all(world.cache().join("diffctx").join("seen")).ok();
+}
+
+/// A loop over names the line spells searches for each of them, as `a\|b`
+/// does (fj#266, gh#634); one over words only the shell can expand names
+/// none (`$(cat names)`).
+#[test]
+fn a_loop_over_literal_names_answers_each_name() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    committed(
+        &world,
+        &work,
+        &[
+            ("refund.py", "def refund(order):\n    return order\n"),
+            (
+                "orders.py",
+                "from refund import refund\n\n\ndef settle(order):\n    return refund(order)\n",
+            ),
+        ],
+    );
+    let files = "tracked.py caller.py refund.py orders.py";
+    let mut broken = Vec::new();
+    for query in [
+        format!("for n in total refund; do grep -rn \"$n\" {files}; done"),
+        format!("for n in total refund\ndo\n  grep -rn \"${{n}}\" {files}\ndone"),
+    ] {
+        asked_afresh(&world);
+        let (printed, _, _) = searched_for_nothing(&world, &work, &query);
+        for name in ["total", "refund"] {
+            if !printed.contains(&format!("diffctx on `{name}`")) {
+                broken.push(format!("`{query}` did not answer `{name}`:\n{printed}"));
+            }
+        }
+    }
+    asked_afresh(&world);
+    let query = format!("for n in $(cat names); do grep -rn \"$n\" {files}; done");
+    let (printed, _, _) = searched_for_nothing(&world, &work, &query);
+    if !printed.is_empty() {
+        broken.push(format!("`{query}` was answered:\n{printed}"));
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
