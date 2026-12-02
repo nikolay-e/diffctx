@@ -32,8 +32,11 @@ pub(super) fn named_in(output: &str, at: &Path) -> (Option<Vec<String>>, Vec<(Pa
             continue;
         }
         files.push(path.to_string_lossy().into_owned());
-        if let (Some(n), Some(_)) = (parts.next().and_then(|n| n.parse().ok()), parts.next()) {
-            printed.extend(dunce::canonicalize(&path).ok().map(|p| (p, n)));
+        let (Some(n), Some(_)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if let Ok(n) = n.parse::<usize>() {
+            printed.extend(dunce::canonicalize(&path).map(|file| (file, n)));
         }
     }
     files.sort();
@@ -47,7 +50,9 @@ pub(super) fn relative(printed: &[(PathBuf, usize)], root: &Path) -> Vec<(String
     printed
         .iter()
         .filter_map(|(file, n)| {
-            let rel = file.strip_prefix(&root).ok()?;
+            let Ok(rel) = file.strip_prefix(&root) else {
+                return None;
+            };
             Some((rel.to_string_lossy().replace('\\', "/"), *n))
         })
         .collect()
@@ -60,10 +65,9 @@ pub(super) fn drop_printed(changed: &mut [ChangedSymbol], printed: &[(String, us
     for symbol in changed {
         let before = symbol.callers.len();
         symbol.callers.retain(|k| {
-            let (from, to) = k
-                .lines
-                .split_once('-')
-                .unwrap_or((k.lines.as_str(), k.lines.as_str()));
+            let Some((from, to)) = k.lines.split_once('-') else {
+                return true;
+            };
             let (Ok(from), Ok(to)) = (from.parse::<usize>(), to.parse::<usize>()) else {
                 return true;
             };
