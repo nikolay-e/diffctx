@@ -53,11 +53,7 @@ fn extract_defs(content: &str) -> FxHashSet<String> {
     let mut defs: FxHashSet<String> = base::captures1(&STRUCT_RE, content).collect();
     defs.extend(base::captures1(&ABSTRACT_RE, content));
     defs.extend(base::captures1(&FUNC_RE, content));
-    defs.extend(
-        SHORT_FUNC_RE
-            .captures_iter(content)
-            .map(|c| c[1].to_string()),
-    );
+    defs.extend(base::captures1(&SHORT_FUNC_RE, content));
     defs
 }
 

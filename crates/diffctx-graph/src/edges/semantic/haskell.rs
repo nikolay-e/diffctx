@@ -49,15 +49,9 @@ fn extract_modules(content: &str) -> FxHashSet<String> {
 
 fn extract_defines(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
-    for cap in DATA_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
-    for cap in CLASS_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
-    for cap in FUNC_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
+    defs.extend(base::captures1(&DATA_RE, content));
+    defs.extend(base::captures1(&CLASS_RE, content));
+    defs.extend(base::captures1(&FUNC_RE, content));
     defs
 }
 

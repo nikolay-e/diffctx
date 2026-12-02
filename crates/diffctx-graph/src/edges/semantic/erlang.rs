@@ -25,17 +25,9 @@ static REMOTE_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([a-z]\w*):(\w+
 fn extract_refs(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
     refs.extend(base::captures1(&INCLUDE_RE, content));
-    refs.extend(
-        BEHAVIOUR_RE
-            .captures_iter(content)
-            .map(|c| c[1].to_string()),
-    );
+    refs.extend(base::captures1(&BEHAVIOUR_RE, content));
     refs.extend(base::captures1(&IMPORT_RE, content));
-    refs.extend(
-        REMOTE_CALL_RE
-            .captures_iter(content)
-            .map(|c| c[1].to_string()),
-    );
+    refs.extend(base::captures1(&REMOTE_CALL_RE, content));
     refs
 }
 
