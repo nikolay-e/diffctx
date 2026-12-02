@@ -31,7 +31,7 @@ static TEMPLATE_SRC_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?m)^\s*src\s*:\s*["']?([^\s"']{1,300}\.j(?:2|inja2?))["']?"#).unwrap()
 });
 static ROLES_LIST_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*-\s+(?:role:\s*)?([a-zA-Z_][\w.\-]{0,200})\s*$").unwrap());
+    Lazy::new(|| Regex::new(r"(?m)^\s*-\s+(?:role:\s*)?([a-zA-Z_][\w.\-]*)\s*$").unwrap());
 static VARS_FILES_LIST_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?m)^\s*-\s+["']([^"']{1,300}\.ya?ml)["']"#).unwrap());
 
