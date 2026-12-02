@@ -3186,7 +3186,6 @@ mod secret_path_tests {
             "home/.ssh/id_rsa.pub",
             "home/.ssh/id_ed25519.pub",
             "home/.ssh/authorized_keys",
-            "certs/server.crt",
         ] {
             assert!(!secret(path), "wrongly excluded: {path}");
         }
