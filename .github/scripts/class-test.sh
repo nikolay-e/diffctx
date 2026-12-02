@@ -77,7 +77,7 @@ if ! fix_touches_engine; then
 fi
 
 if grep -Eq "$exemption" <<<"$PR_BODY"; then
-  echo "class-test: the PR body carries a reviewed 'Class test: none' line; the orchestrator reads it."
+  echo "class-test: the PR body carries a reviewed 'Class test: none' line; a reviewer reads it."
   exit 0
 fi
 
