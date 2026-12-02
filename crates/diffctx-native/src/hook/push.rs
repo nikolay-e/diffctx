@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use diffctx_snapshot::snapshot as snap;
+use rustc_hash::FxHashSet;
 
 use super::ownership::{claim_made, made_by};
 use super::{
@@ -126,39 +127,133 @@ fn update_of(line: &str) -> Option<Update> {
     Some(Update { range, to })
 }
 
-/// The range a push moved a ref over, named and as the engine opens it.
-/// When `old` is not an ancestor of `new` the ref was rewritten, and what
-/// the push changed on the remote is the tree delta between the two tips,
-/// which a range name would read as `merge-base..new` (gh#596): it is a
-/// `Rewritten` value, and its name ends in the new tip's tree.
-fn push_range(
+/// The range a push of `new` over `old` (what its ref held; `None` for a created
+/// ref) sent, as the engine opens it: the commits no ref of the remote held
+/// before the call, less those whose patch the old tip held already (a rebase
+/// onto upstream), read from the parent of the oldest of them (gh#936, gh#953).
+/// A tip rewritten over the same parents, an amend or a fold, sent a changed
+/// tip and no new commit: that is the tree delta between the tips, and its name
+/// ends in the new tip's tree (gh#596). Nothing sent is the range `new..new`.
+fn sent(
     repo: &snap::RepoRoot,
-    old: &str,
+    before: &Before,
+    remote: &str,
+    old: Option<&str>,
     new: &str,
-) -> Result<(String, snap::RangeSpec), Silence> {
-    let (Ok(from), Ok(to)) = (snap::Oid::parse(old), snap::Oid::parse(new)) else {
+) -> Result<Option<(String, snap::RangeSpec)>, Silence> {
+    let root = repo.work_tree.as_path();
+    let Ok(tip) = snap::Oid::parse(new) else {
         return Err("error:git");
     };
-    if ancestor_of(repo, old, new)? {
-        return Ok((
-            format!("{old}..{new}"),
-            snap::RangeSpec::Pushed { old: from, new: to },
-        ));
+    let rev = |spec: String| git_checked(root, &["rev-parse", "--verify", "--quiet", &spec]);
+    let parents = |rev: &str| git_checked(root, &["rev-parse", &format!("{rev}^@")]);
+    if let Some(old) = old {
+        if !ancestor_of(repo, old, new)? && parents(old)? == parents(new)? {
+            let tree = rev(format!("{new}^{{tree}}"))?.ok_or("error:git")?;
+            let from = snap::Oid::parse(old).map_err(|_| "error:git")?;
+            let spec = snap::RangeSpec::Rewritten {
+                old: from,
+                new: tip,
+            };
+            return Ok(Some((format!("{old}..{tree}"), spec)));
+        }
     }
-    let tree = git_checked(
-        &repo.work_tree,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("{new}^{{tree}}"),
-        ],
-    )?
-    .ok_or("error:git")?;
-    Ok((
-        format!("{old}..{tree}"),
-        snap::RangeSpec::Rewritten { old: from, new: to },
-    ))
+    let of_remote = || before.tracking.iter().filter(|t| t.remote == remote);
+    if of_remote().next().is_none() {
+        return Ok(None);
+    }
+    let held = of_remote()
+        .map(|t| t.oid.as_str())
+        .filter(|oid| Some(*oid) != old);
+    let span = old.map_or_else(|| new.to_string(), |old| format!("{old}...{new}"));
+    let mut args = vec!["rev-list", "--parents", span.as_str()];
+    if old.is_some() {
+        args.extend(["--cherry-pick", "--right-only"]);
+    }
+    args.push("--not");
+    args.extend(held);
+    args.push("--");
+    let listing = git_checked(root, &args)?.unwrap_or_default();
+    let commits: Vec<Vec<&str>> = listing.lines().map(|l| l.split(' ').collect()).collect();
+    if commits.is_empty() {
+        let spec = snap::RangeSpec::Pushed {
+            old: tip.clone(),
+            new: tip,
+        };
+        return Ok(Some((format!("{new}..{new}"), spec)));
+    }
+    // What the sent commits grow from: of those, the ones no other holds below
+    // them are the base, and a branch that merges another line has more than one.
+    let ids: FxHashSet<&str> = commits.iter().map(|c| c[0]).collect();
+    let mut below: Vec<&str> = commits.iter().flat_map(|c| &c[1..]).copied().collect();
+    below.retain(|p| !ids.contains(p));
+    below.sort_unstable();
+    below.dedup();
+    // A root commit has no parent to descend from: it starts from the empty tree.
+    let (base, spec) = if below.is_empty() {
+        let tree = snap::empty_tree_id(root).map_err(|_| "error:git")?;
+        let base = snap::Oid::parse(&tree).map_err(|_| "error:git")?;
+        (tree, snap::RangeSpec::Review { base, head: tip })
+    } else {
+        let mut args = vec!["merge-base", "--independent"];
+        args.extend(&below);
+        let nearest = git_checked(root, &args)?.ok_or("error:git")?;
+        let base = nearest.lines().next().unwrap_or(below[0]).to_string();
+        let from = snap::Oid::parse(&base).map_err(|_| "error:git")?;
+        (
+            base,
+            snap::RangeSpec::Pushed {
+                old: from,
+                new: tip,
+            },
+        )
+    };
+    Ok(Some((format!("{base}..{new}"), spec)))
+}
+
+/// What a push did to `moved`: the value it held (`None` for a created ref)
+/// and the tip it was given. What git printed for the line is exact, whatever
+/// a peer's push moved meanwhile; a ref with no range printed (a created
+/// branch, a quiet push) is read from the first push its reflog records after
+/// the call began.
+fn pushed_over(
+    repo: &snap::RepoRoot,
+    before: &Before,
+    output: &Output,
+    moved: &Tracked,
+) -> Result<Option<(Option<String>, String)>, Silence> {
+    let printed = output
+        .updates
+        .iter()
+        .flatten()
+        .find(|u| u.to == moved.branch)
+        .and_then(|u| u.range.as_ref());
+    if let Some((old, new)) = printed {
+        // A tip this clone does not hold names no range to review; a read git
+        // could not answer is the hook's error.
+        let held = |rev: &str| snap::rev_oid(&repo.work_tree, rev).map_err(|_| "error:git");
+        return Ok(held(old)?
+            .zip(held(new)?)
+            .map(|(old, new)| (Some(old), new)));
+    }
+    let from = before
+        .tracking
+        .iter()
+        .find(|t| t.name == moved.name)
+        .map_or(0, |t| t.log);
+    let (entries, _) = snap::reflog_since(
+        repo,
+        &snap::RefName(moved.name.clone()),
+        &snap::Cursor(from),
+    )
+    .map_err(|_| "error:git")?;
+    Ok(entries
+        .iter()
+        .find(|e| e.action.starts_with("update by push"))
+        .map(|push| {
+            let old = (!push.old.is_zero()).then(|| push.old.to_string());
+            (old, push.new.to_string())
+        }))
 }
 
 /// Whether one of `trees` has `branch` checked out. A work tree the line
@@ -173,15 +268,13 @@ fn checked_out_in(trees: &[PathBuf], branch: &str) -> Result<bool, Silence> {
     Ok(false)
 }
 
-/// The ranges this line pushed. What git printed for it is exact: no ref
-/// that moved meanwhile, no stale tracking ref of a second alias, no peer's
-/// push says otherwise. A push line is told from a fetch's by its target
-/// being a branch some remote has (`main`), not a tracking ref (`origin/main`).
-/// A branch the push created has no range printed: its tracking ref's
-/// reflog says. Without output (a line in the background, or one that
-/// printed nothing), the first push the remote-tracking refs record since
-/// the line started; a line that printed no push line pushed nothing,
-/// whatever a peer moved (Forgejo #121).
+/// The ranges this line pushed, for the refs that are its own: one whose
+/// update its own printed report confirms (no stale tracking ref of a second
+/// alias, no peer's push, no old report says otherwise), or, with nothing
+/// printed (a quiet push, a line in the background), one that moved in the
+/// call and that no other work tree has checked out. A push line is told from
+/// a fetch's by its target being a branch some remote has (`main`), not a
+/// tracking ref (`origin/main`).
 pub(super) fn pushed_ranges(
     repo: &snap::RepoRoot,
     before: &Before,
@@ -189,24 +282,8 @@ pub(super) fn pushed_ranges(
     output: &Output,
     others: &[PathBuf],
 ) -> Result<Vec<(String, String, snap::RangeSpec)>, Silence> {
-    let root = repo.work_tree.as_path();
     let started = |name: &str| before.tracking.iter().find(|t| t.name == name);
     let advanced = |t: &Tracked| started(&t.name).map(|s| &s.oid) != Some(&t.oid);
-    let Some(updates) = output.updates.as_ref() else {
-        let mut ranges = Vec::new();
-        for moved in now.tracking.iter().filter(|t| advanced(t)) {
-            // The reflog of a remote-tracking ref is shared by every work
-            // tree and names none: a branch another work tree has checked
-            // out was pushed from there, not by this call.
-            if checked_out_in(others, &moved.branch)? {
-                continue;
-            }
-            if let Some((range, spec)) = first_push_since(repo, before, now, moved)? {
-                ranges.push((moved.branch.clone(), range, spec));
-            }
-        }
-        return Ok(ranges);
-    };
     // A line with no `git push` of its own counts only a ref that moved in
     // this call to the tip it printed: not an old report (fj#373), not a peer's push (#121).
     let confirms = |u: &Update, t: &Tracked| {
@@ -214,108 +291,31 @@ pub(super) fn pushed_ranges(
             && (output.named.is_some()
                 || (advanced(t) && u.range.as_ref().is_none_or(|r| t.oid.starts_with(&r.1))))
     };
-    let mut ranges = Vec::new();
-    for (to, (old, new)) in updates.iter().filter_map(|u| {
-        u.range
-            .as_ref()
-            .filter(|_| now.tracking.iter().any(|t| confirms(u, t)))
-            .map(|r| (&u.to, r))
-    }) {
-        // A tip this clone does not hold names no range to review; a read git
-        // could not answer is the hook's error.
-        let held = |rev: &str| snap::rev_oid(root, rev).map_err(|_| "error:git");
-        if let (Some(old), Some(new)) = (held(old)?, held(new)?) {
-            let (range, spec) = push_range(repo, &old, &new)?;
-            ranges.push((to.clone(), range, spec));
-        }
+    let mut mine: Vec<(usize, &Tracked)> = Vec::new();
+    for t in &now.tracking {
+        // A report with no range (a rejection) counts only for a created ref.
+        let at = match &output.updates {
+            Some(updates) => updates
+                .iter()
+                .position(|u| confirms(u, t) && (u.range.is_some() || started(&t.name).is_none())),
+            // The reflog of a remote-tracking ref is shared by every work
+            // tree and names none: a branch another work tree has checked
+            // out was pushed from there, not by this call.
+            None => (advanced(t) && !checked_out_in(others, &t.branch)?).then_some(0),
+        };
+        mine.extend(at.map(|at| (at, t)));
     }
-    // Created by this line: not a ref the line started with.
-    for created in now
-        .tracking
-        .iter()
-        .filter(|t| started(&t.name).is_none() && updates.iter().any(|u| confirms(u, t)))
-    {
-        if let Some((range, spec)) = first_push_since(repo, before, now, created)? {
-            ranges.push((created.branch.clone(), range, spec));
+    mine.sort_by_key(|(at, _)| *at);
+    let mut ranges = Vec::new();
+    for (_, t) in mine {
+        let Some((old, new)) = pushed_over(repo, before, output, t)? else {
+            continue;
+        };
+        if let Some((range, spec)) = sent(repo, before, &t.remote, old.as_deref(), &new)? {
+            ranges.push((t.branch.clone(), range, spec));
         }
     }
     Ok(ranges)
-}
-
-/// The first push `moved`'s reflog records after the value the line started
-/// from, as the range it moved the ref over. A branch the push created is
-/// measured from what the remote's other refs already hold (fj#127): the
-/// commits the new tip has that none of them has.
-fn first_push_since(
-    repo: &snap::RepoRoot,
-    before: &Before,
-    now: &Before,
-    moved: &Tracked,
-) -> Result<Option<(String, snap::RangeSpec)>, Silence> {
-    let from = before
-        .tracking
-        .iter()
-        .find(|t| t.name == moved.name)
-        .map_or(0, |t| t.log);
-    let (entries, _) = snap::reflog_since(
-        repo,
-        &snap::RefName(moved.name.clone()),
-        &snap::Cursor(from),
-    )
-    .map_err(|_| "error:git")?;
-    let Some(push) = entries
-        .iter()
-        .find(|e| e.action.starts_with("update by push"))
-    else {
-        return Ok(None);
-    };
-    let pushed = push.new.to_string();
-    if !push.old.is_zero() {
-        return push_range(repo, &push.old.to_string(), &pushed).map(Some);
-    }
-    let root = repo.work_tree.as_path();
-    let others: Vec<&str> = now
-        .tracking
-        .iter()
-        .filter(|t| t.remote == moved.remote && t.name != moved.name)
-        .map(|t| t.oid.as_str())
-        .take(500)
-        .collect();
-    if others.is_empty() {
-        return Ok(None);
-    }
-    let mut args = vec!["rev-list", "--boundary", pushed.as_str(), "--not"];
-    args.extend(others);
-    let Some(listing) = git_checked(root, &args)? else {
-        return Ok(None);
-    };
-    // The remote's commits the new commits grow from, and the base among them
-    // is the one nearest the tip: a branch that merges another line has more
-    // than one, and the oldest of what it sends can sit far below its own.
-    let mut nearest: Option<(usize, &str)> = None;
-    for held in listing.lines().filter_map(|l| l.strip_prefix('-')) {
-        let between = git_checked(root, &["rev-list", "--count", &format!("{held}..{pushed}")])?
-            .ok_or("error:git")?
-            .parse::<usize>()
-            .map_err(|_| "error:git")?;
-        if nearest.is_none_or(|(least, _)| between < least) {
-            nearest = Some((between, held));
-        }
-    }
-    let Ok(new) = snap::Oid::parse(&pushed) else {
-        return Err("error:git");
-    };
-    // A branch with no commit of the remote below it starts from the empty
-    // tree, which is no commit to descend from.
-    let (base, spec) = if let Some((_, held)) = nearest {
-        let old = snap::Oid::parse(held).map_err(|_| "error:git")?;
-        (held.to_string(), snap::RangeSpec::Pushed { old, new })
-    } else {
-        let tree = snap::empty_tree_id(root).map_err(|_| "error:git")?;
-        let base = snap::Oid::parse(&tree).map_err(|_| "error:git")?;
-        (tree, snap::RangeSpec::Review { base, head: new })
-    };
-    Ok(Some((format!("{base}..{pushed}"), spec)))
 }
 
 /// The marker that this session's own hook reviewed `oid` when it landed.
