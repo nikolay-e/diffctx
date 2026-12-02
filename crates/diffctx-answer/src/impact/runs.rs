@@ -331,6 +331,9 @@ pub(super) fn dict_registrations_of<'f>(
     target: &Fragment,
     name: &str,
 ) -> Vec<(&'f str, &'f str, u32)> {
+    if !f.content.contains(name) {
+        return Vec::new();
+    }
     let stem = Path::new(target.path())
         .file_stem()
         .and_then(|s| s.to_str());
