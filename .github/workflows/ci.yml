@@ -681,11 +681,15 @@ jobs:
 
   # The identity gate of the accounting: every corpus language, whole. The per-language tests
   # are #[ignore]d (the class test runs one for a pull request that touches a row), so nothing
-  # else reads all 17 groups. A debug binary writes the identity line the suite checks.
+  # else reads all 17 groups. A debug binary writes the identity line the suite checks. A working
+  # run reads the groups of the languages whose cases the change touches: a case added without an
+  # account and without its row in identity_without_account.txt fails only there.
   identity-corpus:
     name: Identity corpus
     needs: plan
-    if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
+    if: >-
+      needs.plan.outputs.rust == 'true'
+      && (needs.plan.outputs.platform == 'true' || needs.plan.outputs.identity_languages != '')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -712,10 +716,19 @@ jobs:
           restore-keys: cargo-rust-${{ runner.os }}-debug-
 
       - name: Run the identity corpus
+        env:
+          PLATFORM: ${{ needs.plan.outputs.platform }}
+          LANGUAGES: ${{ needs.plan.outputs.identity_languages }}
         run: |
           set -o pipefail
           unset DIFFCTX_HOOK_BIN
-          cargo test --locked -p diffctx --test identity_corpus -- --ignored --nocapture 2>&1 \
+          groups=()
+          if [ "$PLATFORM" != true ]; then
+            for language in ${LANGUAGES//,/ }; do groups+=("corpus::${language}"); done
+            groups=(--exact "${groups[@]}")
+          fi
+          cargo test --locked -p diffctx --test identity_corpus -- \
+            --ignored --nocapture ${groups[@]+"${groups[@]}"} 2>&1 \
             | tee "$RUNNER_TEMP/identity.log"
 
       - name: Summarize the groups

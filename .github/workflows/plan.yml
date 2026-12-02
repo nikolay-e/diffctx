@@ -36,6 +36,8 @@ name: Plan
         value: ${{ jobs.plan.outputs.test_exclude }}
       test_include:
         value: ${{ jobs.plan.outputs.test_include }}
+      identity_languages:
+        value: ${{ jobs.plan.outputs.identity_languages }}
 
 jobs:
   plan:
@@ -56,6 +58,7 @@ jobs:
       os: ${{ steps.plan.outputs.os }}
       test_exclude: ${{ steps.plan.outputs.test_exclude }}
       test_include: ${{ steps.plan.outputs.test_include }}
+      identity_languages: ${{ steps.plan.outputs.identity_languages }}
     steps:
       # The commit the workflow runs from: for a pull request the merge commit, which carries the
       # base's scripts and the pull request's edits to them, so a branch cut before a script
@@ -109,6 +112,7 @@ jobs:
           os=["ubuntu-latest", "macos-latest", "windows-latest"]
           test_exclude=[]
           test_include=[$arm]
+          identity_languages=
           FULL
           fi
           cat plan.out >> "$GITHUB_OUTPUT"
