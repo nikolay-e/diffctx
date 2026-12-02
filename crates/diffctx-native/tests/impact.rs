@@ -8425,7 +8425,8 @@ fn a_typeof_annotation_of_an_imported_constant_reaches_the_constant() {
     assert_eq!(row(&doc, "LIMIT")["coverage"]["reads"]["complete"], true);
 }
 
-/// A file the run cannot read is no file without callers: the answer says it stopped.
+/// A file the run cannot read is no file without callers: a search it may hold a caller of is
+/// incomplete and names the file.
 #[test]
 fn a_file_whose_blob_cannot_be_read_stops_the_answer_instead_of_calling_it_complete() {
     let tmp = repo(
@@ -8455,11 +8456,17 @@ fn a_file_whose_blob_cannot_be_read_stops_the_answer_instead_of_calling_it_compl
     let doc = impact(tmp.path(), "HEAD~1..HEAD");
     let on_event = row(&doc, "on_event");
     assert_eq!(on_event["coverage"]["calls"]["complete"], false, "{doc:#}");
-    assert_eq!(
-        on_event["coverage"]["calls"]["gaps"][0]["reasons"],
-        serde_json::json!(["read_failed"]),
-        "{doc:#}"
-    );
+    let names_the_file = on_event["coverage"]["calls"]["gaps"]
+        .as_array()
+        .expect("gaps")
+        .iter()
+        .any(|gap| {
+            gap["kind"] == "unaccounted"
+                && gap["detail"]
+                    .as_str()
+                    .is_some_and(|d| d.contains("app/bus.py"))
+        });
+    assert!(names_the_file, "no gap names the unreadable file: {doc:#}");
 }
 
 #[test]

@@ -578,18 +578,12 @@ impl Cell {
         &self.changed
     }
 
-    /// What the cell could not read, for the run's limits: a read that failed or
-    /// a deadline. Files it read in part are said by the answer's own
-    /// unanalysed list.
+    /// What the cell could not read, for the run's limits and for every search of
+    /// it: a read that failed or a deadline, less the source files of the family
+    /// the run could not read. The unaccounted gap of a search whose candidates
+    /// include such a file names it; the others are answered in full. Files read
+    /// in part are said by the answer's own unanalysed list.
     pub(super) fn stops(&self) -> Vec<LimitReason> {
-        stopped_by(&self.losses)
-    }
-
-    /// What leaves every search of the cell a lower bound: `stops`, less the
-    /// source files of the family the run could not read. The unaccounted gap
-    /// of a search whose candidates include such a file names it; the others
-    /// are answered in full.
-    pub(super) fn run_stops(&self) -> Vec<LimitReason> {
         let group = self.family.group();
         let whole: Vec<Loss> = (self.losses.iter())
             .filter(|loss| !matches!(loss, Loss::ReadFailed { path, .. } if group.has_path(path.as_str())))

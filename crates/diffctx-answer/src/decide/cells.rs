@@ -69,6 +69,9 @@ impl Cells {
         {
             match Cell::open(family, state, range, symbol, Arc::clone(&tokens)) {
                 Ok(cell) => {
+                    // What a file of the family alone could not be read for is the
+                    // gap of the searches it may hold a caller of, not a stop of
+                    // the run, which would stop every definition.
                     for stop in cell.stops() {
                         state.run.note(stop);
                     }
