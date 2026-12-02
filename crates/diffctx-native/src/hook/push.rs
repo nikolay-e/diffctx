@@ -82,9 +82,11 @@ struct Update {
 
 impl Output {
     pub(super) fn none() -> Self {
+        // The line's text is gone by a later event: it names no ref, so
+        // whatever moved in the call and no other work tree holds is read.
         Self {
             updates: None,
-            named: None,
+            named: Some(Vec::new()),
         }
     }
 
@@ -272,9 +274,11 @@ fn checked_out_in(trees: &[PathBuf], branch: &str) -> Result<bool, Silence> {
 /// update its own printed report confirms (no stale tracking ref of a second
 /// alias, no peer's push, no old report says otherwise), or, with nothing
 /// printed (a quiet push, a line in the background), one that moved in the
-/// call and that no other work tree has checked out. A push line is told from
-/// a fetch's by its target being a branch some remote has (`main`), not a
-/// tracking ref (`origin/main`).
+/// call, that a `git push` of the line's own text names (or names none), and
+/// that no other work tree has checked out: a line that pushes nothing, or
+/// prints no push line, pushed nothing, whatever a peer moved (Forgejo #121,
+/// gh#618). A push line is told from a fetch's by its target being a branch
+/// some remote has (`main`), not a tracking ref (`origin/main`).
 pub(super) fn pushed_ranges(
     repo: &snap::RepoRoot,
     before: &Before,
@@ -301,7 +305,13 @@ pub(super) fn pushed_ranges(
             // The reflog of a remote-tracking ref is shared by every work
             // tree and names none: a branch another work tree has checked
             // out was pushed from there, not by this call.
-            None => (advanced(t) && !checked_out_in(others, &t.branch)?).then_some(0),
+            None => (output
+                .named
+                .as_ref()
+                .is_some_and(|n| n.is_empty() || n.contains(&t.branch))
+                && advanced(t)
+                && !checked_out_in(others, &t.branch)?)
+            .then_some(0),
         };
         mine.extend(at.map(|at| (at, t)));
     }
