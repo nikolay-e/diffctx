@@ -695,7 +695,8 @@ const NAMED_BY_PATH_HEADING: &str = "Named by path outside the diff";
 
 /// The consumers named by path that the text counts without listing: the
 /// heading's "N not listed", the closing "and N more" of its rows, or, where the
-/// cap left the heading none, the trailer's "N that name a changed path".
+/// cap left the heading none, the trailer's "N that name a changed path" or, when the
+/// cap cannot fit that, "(N named by path not listed)".
 fn named_by_path_not_listed(markdown: &str) -> usize {
     let mut lines = markdown
         .lines()
@@ -715,13 +716,21 @@ fn named_by_path_not_listed(markdown: &str) -> usize {
                     .ok()
             })
             .or_else(|| {
-                let (before, _) = markdown.split_once(" that name a changed path not listed")?;
-                before
-                    .rsplit(' ')
-                    .next()?
-                    .trim_start_matches('(')
-                    .parse()
-                    .ok()
+                // The trailer's words, long and short: the cap picks them.
+                [
+                    " that name a changed path not listed",
+                    " named by path not listed",
+                ]
+                .iter()
+                .find_map(|words| {
+                    let (before, _) = markdown.split_once(words)?;
+                    before
+                        .rsplit(' ')
+                        .next()?
+                        .trim_start_matches('(')
+                        .parse()
+                        .ok()
+                })
             })
             .unwrap_or(0)
     })

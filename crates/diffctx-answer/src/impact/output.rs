@@ -166,6 +166,12 @@ pub struct ImpactOutput {
     /// the tokens that least takes, which a budget of that size delivers. The
     /// answer cuts nothing more than that least.
     pub budget_needed: Option<u32>,
+    /// The named-by counts the fit left out while it shed callers: the callers
+    /// are fitted without them, then they come back (fj#342).
+    pub(crate) named_aside: (usize, usize),
+    /// Set when the cap cannot fit the trailer's words for those counts: the text
+    /// prints them in the short form.
+    pub(crate) named_counts_short: bool,
 }
 
 impl ImpactOutput {

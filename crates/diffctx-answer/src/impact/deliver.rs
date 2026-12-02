@@ -44,6 +44,7 @@ fn fit_with(output: &mut ImpactOutput, cap: u32, measure: &dyn Fn(&ImpactOutput)
     output.needs = measure(output).div_ceil(100) * 100;
     let steps = diffctx_base::fit::shed_to_fit(output, cap, measure);
     diffctx_base::profile::count("fit.steps", steps as u64);
+    restore_named_counts(output, cap, measure);
 }
 
 impl diffctx_base::fit::Shed for ImpactOutput {
@@ -223,7 +224,7 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
     if pop_named(output, false) {
         return true;
     }
-    if drop_named_counts(output) {
+    if set_aside_named_counts(output) {
         return true;
     }
     if shed_weakest_caller(output) {
@@ -270,12 +271,13 @@ fn pop_named(output: &mut ImpactOutput, keyed: bool) -> bool {
 }
 
 /// The count of named-by rows the cap emptied rides the trailer while a definition
-/// lists a caller (fj#342); a cap too small for it with every caller drops it before
-/// the first caller goes, so what names a file never costs a caller its row. With no
-/// caller listed the count stays under its heading: an answer never says nothing.
-fn drop_named_counts(output: &mut ImpactOutput) -> bool {
-    let count = output.named_by_path_omitted + output.named_by_key_omitted;
-    if count == 0
+/// lists a caller (fj#342); a cap too small for it with every caller is fitted
+/// without it, so what names a file never costs a caller its row, and
+/// `restore_named_counts` gives it back. With no caller listed the count stays
+/// under its heading: an answer never says nothing.
+fn set_aside_named_counts(output: &mut ImpactOutput) -> bool {
+    let (by_path, by_key) = (output.named_by_path_omitted, output.named_by_key_omitted);
+    if by_path + by_key == 0
         || !output.named_by.is_empty()
         || !output
             .changed
@@ -284,9 +286,28 @@ fn drop_named_counts(output: &mut ImpactOutput) -> bool {
     {
         return false;
     }
+    output.named_aside = (by_path, by_key);
     output.named_by_path_omitted = 0;
     output.named_by_key_omitted = 0;
     true
+}
+
+/// Puts back the counts `set_aside_named_counts` took. A count is data: zero
+/// says nobody names the path, which is false, so it is never dropped, only
+/// shortened to the words that fit. A cap that not even the short form fits stays
+/// a few tokens over: the answer is honest, and a zero is not.
+fn restore_named_counts(
+    output: &mut ImpactOutput,
+    cap: u32,
+    measure: &dyn Fn(&ImpactOutput) -> u32,
+) {
+    let (by_path, by_key) = std::mem::take(&mut output.named_aside);
+    if by_path + by_key == 0 {
+        return;
+    }
+    output.named_by_path_omitted = by_path;
+    output.named_by_key_omitted = by_key;
+    output.named_counts_short = measure(output) > cap;
 }
 
 /// The last textual row of a file the run did not trace that spells a listed

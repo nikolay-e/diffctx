@@ -228,6 +228,8 @@ pub struct Tally {
     /// own, so they never cost a caller its row (fj#342): those naming a changed path,
     /// and those naming a changed key or value.
     pub(crate) named_dropped: (usize, usize),
+    /// The trailer counts those files in the short form: the cap cannot fit its words.
+    pub(crate) named_short: bool,
 }
 
 impl Tally {
@@ -314,6 +316,7 @@ impl Tally {
             outside_definitions,
             bound: bound_of(doc),
             named_dropped: named_dropped(doc),
+            named_short: false,
         }
     }
 
