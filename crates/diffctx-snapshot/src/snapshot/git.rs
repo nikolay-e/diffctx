@@ -18,6 +18,8 @@ use crate::snapshot::error::{Result, SnapshotError};
 use crate::snapshot::grep::Searches;
 use crate::snapshot::loss::SideTag;
 
+#[cfg(windows)]
+mod job;
 mod together;
 
 pub const DEFAULT_TIMEOUT_SECONDS: u64 = 60;
@@ -90,7 +92,10 @@ static GIT_SPAWNS: AtomicUsize = AtomicUsize::new(0);
 /// The one place a git child starts, so the count above is every one of them.
 fn start_git(cmd: &mut Command) -> std::io::Result<Child> {
     GIT_SPAWNS.fetch_add(1, Ordering::Relaxed);
-    cmd.spawn()
+    let child = cmd.spawn()?;
+    #[cfg(windows)]
+    job::adopt(&child);
+    Ok(child)
 }
 
 /// What one run's read-only git commands answered, by the command asked: the
@@ -714,7 +719,7 @@ pub fn git_command(root: &Path) -> Command {
 /// process. One `sh` per process does it from outside, the same on every Unix:
 /// it reads the pids of the supervised children from a pipe and, when the pipe
 /// ends (this process is gone, by any signal), kills the process groups still
-/// listed. Windows has no such guard: a killed run leaves its git running there.
+/// listed. Windows puts each child in a job object instead (`job`).
 #[cfg(unix)]
 mod watchdog {
     use std::io::Write;

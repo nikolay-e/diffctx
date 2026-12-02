@@ -500,6 +500,7 @@ dependencies = [
  "toml",
  "tracing",
  "wait-timeout",
+ "windows-sys",
 ]
 
 [[package]]

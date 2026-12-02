@@ -24,6 +24,7 @@ crates/diffctx-native/tests/lane_ts.rs
 crates/diffctx-native/tests/native_cli.rs
 crates/diffctx-native/tests/needle_rows.rs
 crates/diffctx-native/tests/orphan_children.rs
+crates/diffctx-native/tests/orphan_children_windows.rs
 crates/diffctx-native/tests/reaping.rs
 crates/diffctx-native/tests/resolve_typescript.rs
 crates/diffctx-native/tests/snapshot_admission.rs
@@ -36,6 +37,7 @@ crates/diffctx-native/tests/workspace.rs
 crates/diffctx-native/tests/yaml_cases.rs
 crates/diffctx-snapshot/src/diff_parse.rs
 crates/diffctx-snapshot/src/snapshot/git.rs
+crates/diffctx-snapshot/src/snapshot/git/job.rs
 crates/diffctx-snapshot/src/snapshot/reader.rs
 crates/diffctx-snapshot/src/source.rs
 eval/harness/adapters/splits.py

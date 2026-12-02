@@ -28,7 +28,7 @@ def _rust_jobs() -> list[dict]:
 
 
 PLATFORM_SUITES = ("snapshot_", "hook")
-PLATFORM_NAMES = {"orphan_children", "reaping", "git_faults"}
+PLATFORM_NAMES = {"orphan_children", "orphan_children_windows", "reaping", "git_faults"}
 
 
 def _platform_suites() -> set[str]:

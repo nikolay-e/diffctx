@@ -32,6 +32,10 @@ toml.workspace = true
 tracing.workspace = true
 wait-timeout.workspace = true
 
+# The job object that ends a killed run's git children: Cargo.lock holds 0.61.2 already, through tempfile.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 
