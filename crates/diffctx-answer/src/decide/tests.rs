@@ -40,6 +40,7 @@ fn a_gap_of_an_empty_group_counts_no_file() {
     let gap = Gap::Unaccounted {
         reason: Reason::NoGroup,
         files: 0,
+        detail: None,
     };
     for said in [
         gap.to_string(),

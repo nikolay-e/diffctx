@@ -750,6 +750,7 @@ impl UntracedNamers {
                 .with(Some(decide::gap::Gap::Unaccounted {
                     reason: decide::gap::Reason::OtherLanguage,
                     files: spelled.len(),
+                    detail: None,
                 }));
             sym.shed.name += spelled.len().saturating_sub(MAX_UNTRACED_NAMERS);
             sym.missed_in
