@@ -33,6 +33,7 @@ witness | EXT-B | impact/python/py_call_of_a_call_result_through_a_local_alias_s
 witness | EXT-B | impact/python/py_package_attribute_alias_called_by_an_importer_stays_open | a call through an alias no row lists was settled
 
 cap | diffctx-answer/src/decide/cell.rs:MAX_UNPLACED_LISTED | -
+cap | diffctx-answer/src/decide/gap.rs:MAX_PATHS_NAMED | -
 cap | diffctx-answer/src/impact.rs:IMPACT_TOKEN_CAP | axis budget
 cap | diffctx-answer/src/impact.rs:MAX_BLAMED_SYMBOLS | -
 cap | diffctx-answer/src/impact.rs:MAX_CALLERS_SHOWN_PER_FILE | -
