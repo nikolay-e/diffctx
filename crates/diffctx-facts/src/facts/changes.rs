@@ -230,7 +230,17 @@ impl Walk {
                 });
                 Ok(Vec::new())
             }
-            Err(error) => Err(error),
+            // A changed file that cannot be read loses its own definitions, not the
+            // run: the searches that may hold a caller in it name it.
+            Err(_) => {
+                let loss = Loss::ReadFailed {
+                    path: path.clone(),
+                    side,
+                };
+                self.unsure.insert(path.clone(), loss.clone());
+                self.lose(loss);
+                Ok(Vec::new())
+            }
         }
     }
 
