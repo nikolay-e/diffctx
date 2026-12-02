@@ -13,6 +13,10 @@ use tempfile::TempDir;
 
 use super::line::Repo;
 
+/// The hook's wall-clock ceiling in seconds (one day): past any run under load, so a hook
+/// property decides on what the hook answers, never on the clock (fj#235).
+const HOOK_CEILING_NEVER_REACHED: &str = "86400";
+
 /// The remote branch a peer pushes to; no line of the grammar pushes it.
 pub(crate) const PEER_BRANCH: &str = "refs/heads/peer-branch";
 
@@ -101,7 +105,11 @@ impl World {
             .env("GIT_EDITOR", "true")
             .env("GIT_MERGE_AUTOEDIT", "no")
             .env("LC_ALL", "C")
-            .env("DIFFCTX_CACHE_DIR", self.cache());
+            .env("DIFFCTX_CACHE_DIR", self.cache())
+            .env(
+                diffctx_snapshot::resource::TEST_HOOK_CEILING_SECS_ENV,
+                HOOK_CEILING_NEVER_REACHED,
+            );
         command
     }
 
