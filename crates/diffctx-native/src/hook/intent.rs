@@ -1141,6 +1141,7 @@ pub(super) fn search(command: &str) -> Option<Search> {
         .iter()
         .map(|p| join_dir(dir.as_deref(), p))
         .collect();
+    let pattern = loop_alternatives(&words(command), &args.pattern);
     Some(Search {
         ran_in: dir.clone(),
         dir: paths
@@ -1151,10 +1152,33 @@ pub(super) fn search(command: &str) -> Option<Search> {
             })
             .or(dir),
         paths,
-        pattern: args.pattern,
+        pattern,
         inverted: args.inverted,
         revisions: args.revisions,
     })
+}
+
+/// A pattern naming the variable of a `for NAME in a b; do` the line spells
+/// searches for each word the loop feeds it, as alternatives. A word the
+/// shell must expand (`$(cat names)`, a glob) leaves the pattern as it was:
+/// which names the loop searches for is not on the line.
+fn loop_alternatives(ws: &[String], pattern: &str) -> String {
+    let mut vars = FxHashMap::default();
+    for at in (0..ws.len()).filter(|&at| ws[at] == "for") {
+        let tail: Vec<&str> = ws[at..].iter().map(String::as_str).collect();
+        let [_, name, "in", rest @ ..] = &tail[..] else {
+            continue;
+        };
+        let values: Vec<&str> = rest
+            .iter()
+            .copied()
+            .take_while(|w| *w != "do" && !is_operator(w))
+            .collect();
+        if !values.is_empty() && !values.iter().any(|v| v.contains(['$', '`', '*', '?'])) {
+            vars.insert(String::from(*name), values.join("|"));
+        }
+    }
+    substitute(pattern, &vars)
 }
 
 /// A glob searches the directory it starts in (`src/*.rs`, `-- '*.py'`):
