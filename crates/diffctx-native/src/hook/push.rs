@@ -175,15 +175,15 @@ fn sent(
     args.push("--not");
     args.extend(held);
     args.push("--");
-    let listing = git_checked(root, &args)?.unwrap_or_default();
-    let commits: Vec<Vec<&str>> = listing.lines().map(|l| l.split(' ').collect()).collect();
-    if commits.is_empty() {
+    // git_checked answers `None` for an empty listing: nothing was sent.
+    let Some(listing) = git_checked(root, &args)? else {
         let spec = snap::RangeSpec::Pushed {
             old: tip.clone(),
             new: tip,
         };
         return Ok(Some((format!("{new}..{new}"), spec)));
-    }
+    };
+    let commits: Vec<Vec<&str>> = listing.lines().map(|l| l.split(' ').collect()).collect();
     // What the sent commits grow from: of those, the ones no other holds below
     // them are the base, and a branch that merges another line has more than one.
     let ids: FxHashSet<&str> = commits.iter().map(|c| c[0]).collect();

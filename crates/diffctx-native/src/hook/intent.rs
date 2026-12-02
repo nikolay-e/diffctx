@@ -867,11 +867,13 @@ pub(super) fn pushed_refs(command: &str) -> Option<Vec<String>> {
     let mut pushes = false;
     for st in statements(command)
         .into_iter()
-        .filter(|st| st.git && st.verb == "push")
+        .filter(|st| st.git && (st.verb == "push" || st.args.first().is_some_and(|a| a == "push")))
     {
         pushes = true;
         let mut skip = false;
-        let specs = st.args.iter().filter(|a| {
+        // `git mux push`: a subcommand wrapper names the verb as its first word.
+        let wrapped = usize::from(st.verb != "push");
+        let specs = st.args[wrapped..].iter().filter(|a| {
             if std::mem::take(&mut skip) {
                 return false;
             }
