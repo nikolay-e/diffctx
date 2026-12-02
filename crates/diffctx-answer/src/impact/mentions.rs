@@ -864,7 +864,9 @@ pub(super) fn named_by_path(
             &spelled,
             Some(token.as_str()),
         );
-        if !class.reads() {
+        if !class.reads()
+            || (class == Class::Config && names_a_file_elsewhere(&token, path, target))
+        {
             continue;
         }
         // The family that reads the file settled this very line on another file:
@@ -986,6 +988,14 @@ pub(super) fn named_by_path(
         found.push(r);
     }
     (found, omitted)
+}
+
+/// A bare file name in a config's value is the file beside the config (or one
+/// a family's resolver settles, which the pointers above carry); a changed
+/// file of that name in another directory is not what it names (fj#339).
+fn names_a_file_elsewhere(token: &str, referrer: &str, target: &str) -> bool {
+    let dir = |p: &str| p.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+    !token.contains('/') && token == basename_of(target) && dir(referrer) != dir(target)
 }
 
 /// A run of characters a path or a module name is spelled with.
