@@ -531,6 +531,34 @@ fn a_commit_a_rebase_rewrote_is_still_the_sessions_own() {
     assert!(!printed.contains("did not make"), "{printed}");
 }
 
+/// A push is a line that runs one: a read whose output carries git's push
+/// report (a log, a transcript) pushed nothing, and the report only confirms
+/// what a `git push` of the line moved (fj#373).
+#[test]
+fn a_push_report_a_read_prints_is_no_push() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let old = world.git(&work, &["rev-parse", "--short", "origin/main"]);
+    let new = world.git(&work, &["rev-parse", "--short", "HEAD"]);
+    let report = format!("   {old}..{new}  main -> main\n");
+    for (id, command) in [
+        ("t1", "jq -r .name f.json"),
+        ("t2", "jq -r .name \"$(echo f.json)\""),
+    ] {
+        let read = Call::new(id, &work, command);
+        assert_eq!(session.pre(&read), "", "{command}");
+        assert_eq!(session.post(&read, &report), "", "{command}");
+    }
+    let push = Call::new("t3", &work, "git push -q origin main");
+    session.pre(&push);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    let printed = session.post(&push, &report);
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+}
+
 #[test]
 fn a_background_search_is_not_closed_as_a_push_of_a_peers_commits() {
     let world = hook::world::World::new();

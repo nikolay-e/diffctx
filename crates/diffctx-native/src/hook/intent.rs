@@ -860,13 +860,16 @@ const PUSH_VALUE_FLAGS: &[&str] = &["-o", "--push-option", "--repo", "--receive-
 /// The remote branches the line's pushes name, in the order it names them:
 /// `src:dst` names `dst`, a lone `src` itself. It orders what git's record
 /// says was pushed and decides nothing about what was (#508): a push of
-/// every branch or of the current one names none.
-pub(super) fn pushed_refs(command: &str) -> Vec<String> {
+/// every branch or of the current one names none. `None` when the line's own
+/// text runs no `git push`: what a line prints never makes it a push (fj#373).
+pub(super) fn pushed_refs(command: &str) -> Option<Vec<String>> {
     let mut named: Vec<String> = Vec::new();
+    let mut pushes = false;
     for st in statements(command)
         .into_iter()
         .filter(|st| st.git && st.verb == "push")
     {
+        pushes = true;
         let mut skip = false;
         let specs = st.args.iter().filter(|a| {
             if std::mem::take(&mut skip) {
@@ -885,7 +888,7 @@ pub(super) fn pushed_refs(command: &str) -> Vec<String> {
             }
         }
     }
-    named
+    pushes.then_some(named)
 }
 
 /// `~` and `~/…` as the shell expands them, with this process's `HOME`:

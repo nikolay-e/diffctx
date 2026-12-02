@@ -794,9 +794,9 @@ fn unmade_commits(
 
 /// What a line printed, as its `PostToolUse` carries it: git's report of
 /// each ref a push touched, `old..new  from -> to` (no range for a new
-/// branch or a rejection). `None` when the payload holds no output — a line
-/// still running in the background, or one that printed nothing, which a
-/// quiet push does — and the remote-tracking refs' reflogs say instead.
+/// branch or a rejection). `None` when the payload holds no output (a line in
+/// the background, or a quiet push) or the line's text runs no `git push`
+/// (fj#373): the remote-tracking refs' reflogs say instead.
 struct Output {
     updates: Option<Vec<Update>>,
     /// The remote branches the line's pushes name, in its order.
@@ -832,13 +832,13 @@ impl Output {
             }
             _ => None,
         };
+        let command = payload["tool_input"]["command"].as_str().unwrap_or("");
+        let named = intent::pushed_refs(command);
         Self {
             updates: text
-                .filter(|t| !t.trim().is_empty())
+                .filter(|t| !t.trim().is_empty() && named.is_some())
                 .map(|t| t.lines().filter_map(update_of).collect()),
-            named: payload["tool_input"]["command"]
-                .as_str()
-                .map_or_else(Vec::new, intent::pushed_refs),
+            named: named.unwrap_or_default(),
         }
     }
 }
