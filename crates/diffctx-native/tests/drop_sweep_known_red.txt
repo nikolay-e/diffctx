@@ -4,6 +4,6 @@
 # no longer does fails it too, so a row cannot outlive its fix. The release gate is an
 # empty file. Fill it from a report: run with DIFFCTX_DROP_IGNORE_RED=1 and
 # DIFFCTX_DROP_REPORT=<file>, which gets one `<case> | <finding>` line per red case.
-impact/python/py_closure_cell_rebound_after_the_inner_def_keeps_the_call_open | EXT-B fj#356: the fix is on relay/ext4, not on next
-impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open | EXT-B fj#356: the fix is on relay/ext4, not on next
-impact/python/py_package_attribute_alias_called_by_an_importer_stays_open | EXT-B fj#356: the fix is on relay/ext4, not on next
+impact/python/py_metaclass_call_that_builds_through_super_keeps_init_open | calls sealed Complete where Partial is declared: METACALL
+impact/typescript/ts_class_registered_then_built_through_the_value_stays_open | calls sealed Complete where Partial is declared: TSREG
+impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference | chat-shim.yaml listed firmly as naming a changed path it does not name: fj339: open
