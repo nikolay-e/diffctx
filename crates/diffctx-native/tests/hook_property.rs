@@ -1111,7 +1111,81 @@ fn partial_reasons(printed: &str) -> Vec<&str> {
         .collect()
 }
 
-// ---- a long transcript (gh#967) ----
+// ---- the counts of one block, a change with no code, a long transcript (gh#928, gh#975, gh#967) ----
+
+/// What `PostToolUse` printed for the staged change committed with the
+/// hook's deadline already past.
+fn commit_past_the_deadline(world: &hook::world::World) -> String {
+    let work = world.path(Repo::A);
+    let run = |event: &str, kind: &str| {
+        let payload = commit_payload(world, kind, &work);
+        hook_under(world, event, &work, &payload, &Stop::Expired).0
+    };
+    run("pretooluse", "PreToolUse");
+    world.git(&work, &["commit", "-q", "-m", "wide"]);
+    run("posttooluse", "PostToolUse")
+}
+
+/// A repository that ignores `*.log`, and a commit that stages `file` and
+/// force-adds a log: a changed file only `.gitignore` excludes.
+fn stage_with_an_ignored_log(world: &hook::world::World, file: &str, text: &str) {
+    let work = world.path(Repo::A);
+    std::fs::write(work.join(".gitignore"), "*.log\n").expect("HARNESS: write");
+    world.git(&work, &["add", ".gitignore"]);
+    world.git(&work, &["commit", "-q", "-m", "ignore logs"]);
+    std::fs::write(work.join(file), text).expect("HARNESS: write");
+    std::fs::write(work.join("debug.log"), "x\n").expect("HARNESS: write");
+    world.git(&work, &["add", file]);
+    world.git(&work, &["add", "-f", "debug.log"]);
+}
+
+/// The number in front of each "changed file(s)" of a block.
+fn changed_file_counts(printed: &str) -> Vec<usize> {
+    printed
+        .match_indices(" changed file(s)")
+        .filter_map(|(at, _)| {
+            let digits: String = printed[..at]
+                .chars()
+                .rev()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits.chars().rev().collect::<String>().parse().ok()
+        })
+        .collect()
+}
+
+/// gh#928: the header, the partial-run sentence and the list of files a
+/// stopped review names count one set of changed files.
+#[test]
+fn a_block_counts_the_changed_files_once() {
+    let world = hook::world::World::new();
+    stage_with_an_ignored_log(
+        &world,
+        "tracked.py",
+        "def total(items):\n    return sum(items) * 2\n",
+    );
+    let printed = commit_past_the_deadline(&world);
+    let counts = changed_file_counts(&printed);
+    assert!(counts.len() >= 2, "header and body both count:\n{printed}");
+    assert!(
+        counts.iter().all(|n| *n == counts[0]),
+        "{counts:?}:\n{printed}"
+    );
+}
+
+/// gh#975: a change of prose, with a file only `.gitignore` excludes beside
+/// it, has no code for the engine to read: no deadline reaches it.
+#[test]
+fn a_change_with_no_code_is_answered_at_once() {
+    let world = hook::world::World::new();
+    stage_with_an_ignored_log(&world, "README.md", "# a\n\nmore\n");
+    let printed = commit_past_the_deadline(&world);
+    assert!(
+        printed.contains("reaches nothing outside the diff"),
+        "{printed}"
+    );
+    assert!(!printed.contains("partial"), "{printed}");
+}
 
 /// gh#967: a transcript longer than the window read from its end still
 /// attributes the edits it ends with to the session.
