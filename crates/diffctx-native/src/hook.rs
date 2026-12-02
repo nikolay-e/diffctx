@@ -1951,6 +1951,7 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 mod transcript;
+mod unanswered;
 use transcript::session_writes;
 
 /// One line pointing at a review already shown: what it asked to check still
@@ -2003,6 +2004,7 @@ fn run_impact(
 /// instead of "failed". The command line ends the same failures with exit
 /// code 3 (git), 2 (a range that cannot be resolved) or 1.
 fn failure_reason(error: &anyhow::Error) -> Silence {
+    unanswered::keep(error);
     match error.downcast_ref::<snap::SnapshotError>() {
         Some(e) if e.is_interruption() => "error:deadline",
         Some(e) if e.is_usage() => "error:range",
@@ -3541,6 +3543,7 @@ fn not_reviewed(
         "error:range" => "the range could not be resolved (exit 2 on the command line)",
         _ => "the review failed",
     };
+    let how = format!("{how}{}", unanswered::said());
     let unread = match paths {
         None => " Its changed files could not be listed.".to_string(),
         Some(paths) if paths.named.is_empty() => withheld_clause(paths),
@@ -3578,6 +3581,7 @@ fn not_analysed(event: Event, why: Silence, trace: &mut Trace) -> String {
         "error:record" => "what it was about to do could not be recorded for the review after it",
         _ => "git's record of it could not be read",
     };
+    let because = format!("{because}{}", unanswered::said());
     hook_json(
         event,
         &format!(
