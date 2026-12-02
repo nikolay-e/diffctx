@@ -153,6 +153,8 @@ pub enum Gap {
     Unaccounted {
         reason: decide::gap::Reason,
         files: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
     Withheld {
         files: usize,
@@ -341,9 +343,14 @@ impl Gap {
                 reasons: reasons.clone(),
             },
             decide::gap::Gap::OutsideScope { files } => Self::OutsideScope { files: *files },
-            decide::gap::Gap::Unaccounted { reason, files } => Self::Unaccounted {
+            decide::gap::Gap::Unaccounted {
+                reason,
+                files,
+                detail,
+            } => Self::Unaccounted {
                 reason: *reason,
                 files: *files,
+                detail: detail.clone(),
             },
             decide::gap::Gap::Withheld { files } => Self::Withheld { files: *files },
             decide::gap::Gap::Untracked { files } => Self::Untracked {
@@ -392,9 +399,14 @@ impl Gap {
                 reasons: reasons.clone(),
             },
             Self::OutsideScope { files } => Cell::OutsideScope { files: *files },
-            Self::Unaccounted { reason, files } => Cell::Unaccounted {
+            Self::Unaccounted {
+                reason,
+                files,
+                detail,
+            } => Cell::Unaccounted {
                 reason: *reason,
                 files: *files,
+                detail: detail.clone(),
             },
             Self::Withheld { files } => Cell::Withheld { files: *files },
             Self::Untracked { files, .. } => Cell::Untracked { files: *files },
@@ -1238,6 +1250,7 @@ impl ImpactV2 {
                 gap: (!named.unread.is_empty()).then(|| Gap::Unaccounted {
                     reason: decide::gap::Reason::NotRead,
                     files: named.unread.len(),
+                    detail: None,
                 }),
             }),
             inventory: Inventory {
