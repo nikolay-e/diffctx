@@ -83,3 +83,9 @@ rust-toolchain.toml
 action.yml
 packaging/**
 bucket/**
+
+# Crates whose paths reach every answer: a fragment path is a native string on Windows
+# and code that compares it, or splits it on `/`, has no cfg(windows) to name it above
+# (fj#383). A change under either runs the Windows corpus.
+crates/diffctx-answer/**
+crates/diffctx-graph/**
