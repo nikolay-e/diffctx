@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -10,7 +10,7 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
 use super::super::base::{
-    self, EdgeBuilder, FragmentIndex, add_edge, add_edges_from_ids, link_by_name,
+    self, EdgeBuilder, FragmentIndex, add_edge, add_edges_from_ids, discover_by_refs, link_by_name,
 };
 
 /// Same ambiguity bar as `CFamilySemanticWeights::max_files_per_name`: a name
@@ -424,25 +424,14 @@ impl EdgeBuilder for DotNetEdgeBuilder {
         edges
     }
 
-    fn discover_related_files(
-        &self,
-        changed: &[PathBuf],
-        candidates: &[PathBuf],
-        repo_root: Option<&Path>,
-        file_cache: Option<&FxHashMap<PathBuf, String>>,
-    ) -> Vec<PathBuf> {
-        base::discover_by_extracted_path_refs(
-            changed,
-            candidates,
-            repo_root,
-            file_cache,
-            |p| is_dotnet_file(p),
-            |p, c| {
-                extract_usings(c, p)
-                    .into_iter()
-                    .chain(extract_namespaces(c))
-                    .chain(extract_base_types(c))
-            },
-        )
-    }
+    discover_by_refs!(
+        discover_by_extracted_path_refs,
+        |p| is_dotnet_file(p),
+        |p, c| {
+            extract_usings(c, p)
+                .into_iter()
+                .chain(extract_namespaces(c))
+                .chain(extract_base_types(c))
+        }
+    );
 }

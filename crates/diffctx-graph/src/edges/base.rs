@@ -748,9 +748,13 @@ where
 }
 
 /// The `discover_related_files` of a builder whose discovery is
-/// `discover_by_extracted_refs` over one recogniser and one extractor.
+/// `discover_by_extracted_refs` over one recogniser and one extractor, or the
+/// named `discover_by_extracted_path_refs` for an extractor that reads the path too.
 macro_rules! discover_by_refs {
     ($recognises:expr, $extract:expr) => {
+        $crate::edges::base::discover_by_refs!(discover_by_extracted_refs, $recognises, $extract);
+    };
+    ($how:ident, $recognises:expr, $extract:expr) => {
         fn discover_related_files(
             &self,
             changed: &[::std::path::PathBuf],
@@ -758,7 +762,7 @@ macro_rules! discover_by_refs {
             repo_root: Option<&::std::path::Path>,
             file_cache: Option<&::rustc_hash::FxHashMap<::std::path::PathBuf, String>>,
         ) -> Vec<::std::path::PathBuf> {
-            $crate::edges::base::discover_by_extracted_refs(
+            $crate::edges::base::$how(
                 changed,
                 candidates,
                 repo_root,
