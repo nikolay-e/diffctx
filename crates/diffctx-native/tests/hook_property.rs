@@ -631,7 +631,10 @@ fn a_peers_push_is_not_a_background_pushs_late_review() {
     let push = Call::new("t1", &work, "git push -q origin feature").in_background();
     session.pre(&push);
     session.launched(&push);
-    world.git(&peer, &["commit", "-q", "--allow-empty", "-m", "peer"]);
+    std::fs::write(peer.join("peer.py"), "def peer_work():\n    return 1\n")
+        .expect("HARNESS: write");
+    world.git(&peer, &["add", "peer.py"]);
+    world.git(&peer, &["commit", "-q", "-m", "peer"]);
     world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
     let printed = session.line(&Call::new("t2", &work, "echo done"));
     assert_eq!(printed, "", "the peer's push is shown as the line's");
@@ -1712,31 +1715,39 @@ fn a_block_after_a_search_adds_only_what_the_search_did_not_print() {
 }
 
 /// gh#893, fj#296: the cap never sheds the only definition a lookup names,
-/// whether or not it lives in a test file.
+/// whether or not it lives in a test file. The search prints only the
+/// definition's line, so the callers it resolved are what the answer adds.
 #[test]
 fn a_lookup_names_its_definition_in_a_test_file_past_the_cap() {
     let world = hook::world::World::new();
     let work = world.path(Repo::A);
     let deep = "tests/integration/billing_reconciliation/adapters/settlement_providers";
-    std::fs::create_dir_all(work.join(deep)).expect("HARNESS: mkdir");
+    let users = "services/billing_reconciliation/adapters/settlement_consumers";
+    for dir in [deep, users] {
+        std::fs::create_dir_all(work.join(dir)).expect("HARNESS: mkdir");
+    }
     let call = "reconcile_quarterly_settlement_statement";
     let definition = format!("{deep}/quarterly_settlement_reconciliation.py");
     let definition_text = format!("def {call}(statement):\n    return statement\n");
-    let mut files = vec![(definition.as_str(), definition_text.as_str())];
+    let module = deep.replace('/', ".");
     let consumers: Vec<(String, String)> = (0..6)
         .map(|i| {
             (
-                format!("{deep}/settlement_statement_consumer_number_{i}.py"),
+                format!("{users}/settlement_statement_consumer_number_{i}.py"),
                 format!(
-                    "from quarterly_settlement_reconciliation import {call}\n\n\ndef consume_settlement_statement_{i}(s):\n    return {call}(s)\n"
+                    "from {module}.quarterly_settlement_reconciliation import {call}\n\n\ndef consume_settlement_statement_{i}(s):\n    return {call}(s)\n"
                 ),
             )
         })
         .collect();
+    let init = format!("{deep}/__init__.py");
+    let mut files = vec![
+        (definition.as_str(), definition_text.as_str()),
+        (init.as_str(), ""),
+    ];
     files.extend(consumers.iter().map(|(n, t)| (n.as_str(), t.as_str())));
     committed(&world, &work, &files);
-    let (printed, _, _) =
-        searched_for_nothing(&world, &work, &format!("grep -rn '{call}(' tests/"));
+    let (printed, _, _) = searched_for_nothing(&world, &work, &format!("grep -rn 'def {call}' ."));
     assert!(
         printed.contains(&format!("{definition}::{call}")),
         "{printed}"
