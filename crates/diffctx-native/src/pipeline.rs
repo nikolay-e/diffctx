@@ -3158,6 +3158,8 @@ mod secret_path_tests {
             "home/.ssh/id_ed25519_sk",
             "home/.ssh/id_ecdsa_sk",
             "certs/server.pem",
+            "certs/server.crt",
+            "certs/ca.cer",
             "certs/server.key",
             "certs/bundle.pfx",
             "certs/bundle.p12",

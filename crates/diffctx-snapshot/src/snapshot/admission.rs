@@ -190,8 +190,21 @@ pub fn is_secret_path(path: &Path) -> bool {
         path.extension().and_then(|e| e.to_str()),
         // `.ppk` is PuTTY's private key, `.p8` Apple's signing key, `.asc` an
         // armoured PGP export: private-key containers the first list happened
-        // not to name.
-        Some("pem" | "key" | "pfx" | "p12" | "keystore" | "jks" | "ppk" | "p8" | "asc")
+        // not to name. `.crt` and `.cer` bundles are withheld like `.pem`: the
+        // same bytes travel under either name.
+        Some(
+            "pem"
+                | "crt"
+                | "cer"
+                | "key"
+                | "pfx"
+                | "p12"
+                | "keystore"
+                | "jks"
+                | "ppk"
+                | "p8"
+                | "asc",
+        )
     )
 }
 
