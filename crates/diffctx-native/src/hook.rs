@@ -365,6 +365,7 @@ struct Record {
     /// there or not yet: the linked work trees it names are its own (gh#926).
     #[serde(default)]
     named: Vec<PathBuf>,
+    pushed: Option<Vec<String>>,
 }
 
 mod upstream;
@@ -1409,7 +1410,7 @@ fn pending_review(event: Event, session: Option<&str>, started: Instant) -> Opti
     let mut answers = Vec::new();
     let mut reviewed = false;
     for record in records {
-        match landed_in(&record, true, &Output::none(), &mut trace) {
+        match landed_in(&record, true, &Output::late(&record), &mut trace) {
             Ok(found) if !found.is_empty() => {
                 reviewed = true;
                 for p in found {

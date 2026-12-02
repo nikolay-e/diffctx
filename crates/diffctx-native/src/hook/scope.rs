@@ -188,6 +188,7 @@ pub(super) fn record_before(
         repos,
         at: now_secs(),
         named: spelled(&cwd, command),
+        pushed: intent::pushed_refs(command),
     };
     let json = serde_json::to_string(&record).map_err(|_| "error:record")?;
     mark_seen_with(

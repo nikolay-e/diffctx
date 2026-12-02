@@ -8,7 +8,7 @@ use rustc_hash::FxHashSet;
 
 use super::ownership::{claim_made, made_by};
 use super::{
-    Before, Silence, Trace, Tracked, ancestor_of, commit_move, file_safe, git_checked,
+    Before, Record, Silence, Trace, Tracked, ancestor_of, commit_move, file_safe, git_checked,
     in_background, intent, is_rebase_step, is_seen, mark_seen, session_key, unanswered,
 };
 
@@ -81,12 +81,12 @@ struct Update {
 }
 
 impl Output {
-    pub(super) fn none() -> Self {
-        // The line's text is gone by a later event: it names no ref, so
-        // whatever moved in the call and no other work tree holds is read.
+    /// A line that ran in the background, read at a later event: its text is
+    /// gone, so the refs its `git push` named were kept before it ran.
+    pub(super) fn late(record: &Record) -> Self {
         Self {
             updates: None,
-            named: Some(Vec::new()),
+            named: record.pushed.clone(),
         }
     }
 

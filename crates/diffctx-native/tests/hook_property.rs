@@ -608,6 +608,35 @@ fn a_peers_push_from_another_work_tree_is_no_commit_lines_push() {
     assert!(!printed.contains("this push"), "{printed}");
 }
 
+/// fj#294: a background `git push origin feature` is read at a later event,
+/// which has no command text; a peer's push of `main` that landed meanwhile is
+/// not the line's.
+#[test]
+fn a_peers_push_is_not_a_background_pushs_late_review() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let peer = world.root().join("wt-peer");
+    world.git(
+        &work,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "peer",
+            &peer.to_string_lossy(),
+        ],
+    );
+    let session = Session::new(&world, "s1");
+    let push = Call::new("t1", &work, "git push -q origin feature").in_background();
+    session.pre(&push);
+    session.launched(&push);
+    world.git(&peer, &["commit", "-q", "--allow-empty", "-m", "peer"]);
+    world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
+    let printed = session.line(&Call::new("t2", &work, "echo done"));
+    assert_eq!(printed, "", "the peer's push is shown as the line's");
+}
+
 /// A push is a line that runs one: a read whose output carries git's push
 /// report (a log, a transcript) pushed nothing, and the report only confirms
 /// what a `git push` of the line moved (fj#373).
