@@ -7,6 +7,7 @@
 use tree_sitter::Node;
 
 use super::ERROR_RANGES_KEPT;
+use super::walker::is_text;
 
 pub(super) const POLL_EVERY: usize = 256;
 /// Names an unwrapped binding is followed back through to the one that types it.
@@ -29,7 +30,9 @@ pub(super) struct Leaf {
 }
 
 /// The non-empty leaves of the tree, each marked a comment when its kind is one of
-/// `comments`; `watch` sees every node on the way down.
+/// `comments`; `watch` sees every node on the way down. A node the walker hashes by its
+/// text (`is_text`) is one leaf, children unread: the text between its children lies in
+/// no leaf of its own.
 pub(super) fn leaves_of(
     root: Node<'_>,
     comments: &[&str],
@@ -42,14 +45,15 @@ pub(super) fn leaves_of(
         let node = cursor.node();
         if descending {
             watch(node);
-            if node.child_count() == 0 && node.end_byte() > node.start_byte() {
+            let text = is_text(node.kind());
+            if (node.child_count() == 0 || text) && node.end_byte() > node.start_byte() {
                 leaves.push(Leaf {
                     start: node.start_byte(),
                     end: node.end_byte(),
                     comment: comments.contains(&node.kind()),
                 });
             }
-            if cursor.goto_first_child() {
+            if !text && cursor.goto_first_child() {
                 continue;
             }
         }

@@ -27,7 +27,7 @@ pub(super) fn hash_outside(bytes: &[u8], node: Node<'_>, members: &[Node<'_>]) -
 /// in a hidden token, so once an escape (`\n`, `{{`) is a child the text around it belongs to
 /// no node; Kotlin's `character_literal` holds its character, or the hex digits of a `\u`
 /// escape, in a hidden token between two quote leaves.
-fn is_text(kind: &str) -> bool {
+pub(super) fn is_text(kind: &str) -> bool {
     matches!(
         kind,
         "string_content" | "format_specifier" | "character_literal"
