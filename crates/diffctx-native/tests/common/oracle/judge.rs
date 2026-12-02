@@ -725,9 +725,8 @@ fn named_by_path_not_listed(markdown: &str) -> usize {
                 .find_map(|words| {
                     let (before, _) = markdown.split_once(words)?;
                     before
-                        .rsplit(' ')
+                        .rsplit(|c: char| c.is_whitespace() || c == '(')
                         .next()?
-                        .trim_start_matches('(')
                         .parse()
                         .ok()
                 })
