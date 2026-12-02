@@ -3,7 +3,7 @@ name: diffctx CI
 
 'on':
   pull_request:
-    branches: ['**']
+    branches-ignore: ['relay/arch', 'ci-base/**']  # probe PRs run relay-probe.yml only
   push:
     # A push to probe/** rehearses the checks on a branch of its own.
     branches:
