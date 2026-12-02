@@ -396,7 +396,7 @@ pub(crate) struct Account {
     /// The definition's kind admits `calls` (a property is read, never called).
     pub(crate) admits_calls: bool,
     /// The relation a leak of the value stands against: the calls of a callable, the
-    /// instantiations of a Python class, which whoever receives it may build.
+    /// instantiations of a Python or TypeScript class, which whoever receives it may build.
     pub(crate) leaks_into: Option<Relation>,
     /// A tool outside the repository consumes the definition by reading it (a
     /// configuration object, not a Dockerfile stage, which is built by name):

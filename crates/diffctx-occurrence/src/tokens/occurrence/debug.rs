@@ -190,7 +190,9 @@ impl Shadow<'_> {
             ledger.finish(found.entries.len() - matched);
         }
         let admits_calls = admitted(definition.kind).contains(&Relation::Calls);
-        let leaks_into = if definition.kind == DefKind::Class && self.family == Family::Python {
+        let leaks_into = if definition.kind == DefKind::Class
+            && matches!(self.family, Family::Python | Family::TypeScript)
+        {
             Some(Relation::Instantiates)
         } else {
             admits_calls.then_some(Relation::Calls)

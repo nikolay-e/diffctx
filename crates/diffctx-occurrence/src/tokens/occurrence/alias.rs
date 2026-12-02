@@ -349,8 +349,9 @@ fn element_of(text: &[u8], at: &Range<u32>) -> bool {
         && callee_of(text, at).is_none()
 }
 
-/// Callees that take a Python class and go no further with it: they read it (`type(Point)`,
-/// `pytest.raises(Error)`) or build it on the spot, in the caller's frame (`map(Point, rows)`).
+/// Callees that take a class and go no further with it: they read it (`type(Point)`,
+/// `pytest.raises(Error)`, `expect(x).toBeInstanceOf(Point)`) or build it on the spot, in the
+/// caller's frame (`map(Point, rows)`).
 const CLASS_TAKERS: &[&str] = &[
     "isinstance",
     "issubclass",
@@ -366,6 +367,9 @@ const CLASS_TAKERS: &[&str] = &[
     "min",
     "max",
     "reduce",
+    "toBeInstanceOf",
+    "toThrow",
+    "toThrowError",
 ];
 
 /// Whether a Python class at `at` is built by no one later: it is raised or caught (`raise Error`,
@@ -531,7 +535,10 @@ pub fn value_use(
     }
     if use_kind == UseKind::PassAsValue && ARGUMENT_FAMILIES.contains(&file.language()) {
         let taken = kind == DefKind::Class
-            && file.language() == Language::Python
+            && matches!(
+                file.language(),
+                Language::Python | Language::JavaScript | Language::TypeScript
+            )
             && callee_of(text, at).is_some_and(|callee| {
                 (callee.as_str().rsplit('.').next())
                     .is_some_and(|last| CLASS_TAKERS.contains(&last))
