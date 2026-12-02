@@ -555,6 +555,27 @@ fn a_refused_range_read_is_an_error_not_a_range_with_no_history() {
     }
 }
 
+/// A range whose ends hold the same files has no change to read: that is not a clean tree, a
+/// binary-only change or the size cap, which are what exit 4 names (gh#722).
+#[test]
+fn a_range_whose_ends_hold_the_same_files_changes_nothing_and_exits_zero() {
+    let fx = fixture();
+    git(&fx.repo(), &["branch", "same"]);
+    for range in ["same...HEAD", "same..HEAD"] {
+        let out = diffctx()
+            .current_dir(fx.repo())
+            .args(["--diff", range])
+            .output()
+            .expect("run diffctx");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{range}: {stderr}");
+        assert!(
+            stderr.contains("the range changes nothing"),
+            "{range}: {stderr}"
+        );
+    }
+}
+
 /// An untracked listing the deadline cut short leaves an answer that names
 /// the deadline: `empty`, or a coverage claiming completeness, would vouch
 /// for a change the run never saw. `--full` has no partial form, so there

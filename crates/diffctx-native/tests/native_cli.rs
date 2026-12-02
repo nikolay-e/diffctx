@@ -1954,15 +1954,15 @@ fn a_migration_is_not_a_generated_file_and_protoc_output_still_is() {
     assert_eq!(class("app/thrift_types.py"), "generated", "{doc}");
 }
 
-/// `A..B` is read from the fork point: `HEAD..HEAD~1` is empty, and the hint
-/// names git's matching three-dot form rather than a two-tree `--stat`.
+/// `A..B` is read from the fork point: `HEAD..HEAD~1` holds no commit of its own, so the range
+/// changes nothing and exits 0 instead of blaming a clean tree, binaries or the size cap.
 #[test]
-fn an_empty_range_hints_at_its_fork_point_reading() {
+fn an_empty_range_changes_nothing_and_exits_zero() {
     let tmp = code_change_repo();
     let out = run(tmp.path(), &[".", "--diff", "HEAD..HEAD~1", "-q"]);
-    assert_eq!(out.status.code(), Some(4));
+    assert_eq!(out.status.code(), Some(0));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("git diff --stat HEAD...HEAD~1"), "{stderr}");
+    assert!(stderr.contains("the range changes nothing"), "{stderr}");
 }
 
 /// #410: `--symbol PATH:NAME` reads `PATH` from the path the run was given:
