@@ -1526,9 +1526,9 @@ fn prepared(
     })
 }
 
-/// Bytes of transcript read to tell this session's edits apart. A long
-/// session writes tens of megabytes; past this the answer says it cannot
-/// tell rather than miss an edit made early on.
+/// Bytes read from the end of each transcript to tell this session's edits
+/// apart: the recent window holds the recent edits, which attribution is
+/// about, however long the session ran (gh#967).
 const TRANSCRIPT_BUDGET: u64 = 256 * 1024 * 1024;
 
 const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
@@ -1937,14 +1937,14 @@ fn bracketed(session: Option<&str>, root: &Path) -> Bracketed {
 }
 
 /// What this session and its subagents (`<transcript>/subagents/`) wrote,
-/// streamed line by line. `None` when the transcripts cannot be read whole
-/// within the budget.
+/// streamed line by line, the last `TRANSCRIPT_BUDGET` bytes of each. `None`
+/// when a transcript cannot be opened.
 #[allow(
     clippy::disallowed_methods,
-    reason = "None is a transcript that cannot be read whole: the answer says it cannot tell this session's edits (`Inspect { own: None }`)"
+    reason = "None is a transcript that cannot be opened or read: the answer says it cannot tell this session's edits (`Inspect { own: None }`)"
 )]
 fn session_writes(transcript: &Path, ledger: Bracketed) -> Option<Writes> {
-    use std::io::{BufRead as _, Read as _};
+    use std::io::{BufRead as _, Seek as _};
     let mut sources = vec![transcript.to_path_buf()];
     match std::fs::read_dir(transcript.with_extension("").join("subagents")) {
         Ok(dir) => {
@@ -1958,7 +1958,6 @@ fn session_writes(transcript: &Path, ledger: Bracketed) -> Option<Writes> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return None,
     }
-    let mut left = TRANSCRIPT_BUDGET;
     let mut writes = Writes {
         ledger,
         ..Writes::default()
@@ -1968,14 +1967,17 @@ fn session_writes(transcript: &Path, ledger: Bracketed) -> Option<Writes> {
     let mut line = Vec::new();
     for source in &sources {
         let file = std::fs::File::open(source).ok()?;
-        let mut reader = std::io::BufReader::new(file.take(left + 1));
+        let size = file.metadata().ok()?.len();
+        let mut reader = std::io::BufReader::new(file);
+        if let Some(start) = size.checked_sub(TRANSCRIPT_BUDGET).filter(|s| *s > 0) {
+            reader.seek(std::io::SeekFrom::Start(start)).ok()?;
+            reader.skip_until(b'\n').ok()?;
+        }
         loop {
             line.clear();
-            let read = reader.read_until(b'\n', &mut line).ok()?;
-            if read == 0 {
+            if reader.read_until(b'\n', &mut line).ok()? == 0 {
                 break;
             }
-            left = left.checked_sub(read as u64)?;
             let Ok(text) = std::str::from_utf8(&line) else {
                 continue;
             };

@@ -1111,6 +1111,41 @@ fn partial_reasons(printed: &str) -> Vec<&str> {
         .collect()
 }
 
+// ---- a long transcript (gh#967) ----
+
+/// gh#967: a transcript longer than the window read from its end still
+/// attributes the edits it ends with to the session.
+#[test]
+fn a_transcript_past_the_read_window_keeps_the_recent_edits() {
+    use std::io::Write as _;
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def total(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    let transcript = world.root().join("transcript.jsonl");
+    let file = std::fs::File::create(&transcript).expect("HARNESS: create");
+    file.set_len(300 * 1024 * 1024)
+        .expect("HARNESS: a sparse file");
+    let edit = serde_json::json!({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": work.join("tracked.py"), "content": "x"}}
+    ]}});
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&transcript)
+        .and_then(|mut f| writeln!(f, "\n{edit}"))
+        .expect("HARNESS: append");
+    let payload = line_payload(&world, "PostToolUse", &work, "git diff");
+    let (printed, _) = event_with_failing_git(&world, "posttooluse", &work, &payload, None);
+    assert!(printed.contains("charge"), "{printed}");
+    assert!(
+        !printed.contains("cannot tell this session's edits"),
+        "{printed}"
+    );
+}
+
 #[test]
 fn a_stop_is_read_from_anywhere_in_the_partial_list() {
     let honest = "impact for uncommitted changes: 1 changed file(s)\n\
