@@ -3062,8 +3062,11 @@ fn search_answer(
     };
     // The analysis of the pending change runs only when a changed file could
     // define a searched name: a search of prose, or of a name no changed file
-    // spells, is settled from the names alone.
-    let maybe = may_edit(&root, &pending.paths, &names);
+    // spells, is settled from the names alone. A change to a file the search
+    // did not read is another symbol's (fj#337).
+    let mut looked = pending.paths.clone();
+    looked.retain(|p| scope.holds(p));
+    let maybe = may_edit(&root, &looked, &names);
     let edited = match &pending.id {
         Some(identity) if !maybe.is_empty() => match edited_names(&root, identity, started) {
             Ok(edited) => edited,
@@ -3086,7 +3089,10 @@ fn search_answer(
         _ => Vec::new(),
     };
     let identity = pending.id;
-    let (edited, others) = scoped::split_edited(&root, &pending.paths, &scope, names, &edited);
+    let (edited, others): (Vec<String>, Vec<String>) = names
+        .iter()
+        .cloned()
+        .partition(|n| edited.contains(n) && maybe.contains(&n));
     let mut answers = Vec::new();
     if unread {
         answers.push(
