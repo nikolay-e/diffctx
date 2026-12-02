@@ -345,26 +345,29 @@ impl Source {
 
     /// The reads of either side that failed, however the reader's caller took
     /// the error: a failure swallowed on the way is still a loss of the run.
+    /// A file a search of the run could not read is one too.
     pub fn lost_reads(&self) -> Vec<snap::Loss> {
-        let mut lost = self.view.as_ref().map_or_else(Vec::new, |(analysis, _)| {
-            let mut lost = analysis.ctx.head.losses();
-            lost.extend(analysis.ctx.base.losses());
-            lost
-        });
+        let Some((analysis, _)) = &self.view else {
+            return Vec::new();
+        };
+        let mut lost = analysis.ctx.head.losses();
+        lost.extend(analysis.ctx.base.losses());
         lost.retain(|loss| {
             matches!(
                 loss,
                 snap::Loss::ReadFailed { .. } | snap::Loss::SnapshotChanged { .. }
             )
         });
-        lost
-    }
-
-    pub(crate) fn lose_head_read(&self, path: &str) {
-        if let (Some((analysis, _)), Ok(path)) = (&self.view, snap::RepoPath::new(path)) {
-            let denied = snap::SnapshotError::Io(std::io::ErrorKind::PermissionDenied.into());
-            analysis.ctx.head.record_failure(&path, &denied);
+        let searched = analysis.notes.get().map_or_else(Vec::new, RunNotes::unread);
+        for path in searched {
+            if let Ok(path) = snap::RepoPath::new(&path) {
+                lost.push(snap::Loss::ReadFailed {
+                    path,
+                    side: snap::SideTag::Head,
+                });
+            }
         }
+        lost
     }
 
     /// The untracked directories the collapsed read of the checkout did not

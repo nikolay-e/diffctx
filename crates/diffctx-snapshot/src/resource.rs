@@ -757,12 +757,6 @@ fn with_current<T>(f: impl FnOnce(&RunContext) -> T) -> Option<T> {
     CURRENT.with(|c| c.borrow().as_ref().map(f))
 }
 
-/// A file of the head the current run could not read, as the reader that
-/// listed it records a failed read: the run's `lost_reads` names it.
-pub(crate) fn lose_head_read(path: &str) {
-    with_current(|run| run.source().lose_head_read(path));
-}
-
 type Memoized = dyn std::any::Any + Send + Sync;
 
 /// The current run's first answer to `kind` for `key`, for an answer that
@@ -806,6 +800,13 @@ pub fn canonical_root(root: &std::path::Path) -> Option<std::path::PathBuf> {
 pub struct RunNotes(std::sync::Weak<Inner>);
 
 impl RunNotes {
+    /// The files a search of the run could not read.
+    pub(crate) fn unread(&self) -> Vec<String> {
+        self.0
+            .upgrade()
+            .map_or_else(Vec::new, |inner| inner.git_memo.unreadable())
+    }
+
     pub fn note(&self, reason: LimitReason) {
         if let Some(inner) = self.0.upgrade() {
             inner.reasons.lock().unwrap().insert(reason);

@@ -46,7 +46,7 @@ fn run_grep(root: &Path, args: &[&str]) -> Result<String> {
     let lines = || stderr.lines().filter(|line| !line.trim().is_empty());
     lines()
         .filter_map(unreadable_file)
-        .for_each(crate::resource::lose_head_read);
+        .for_each(|path| exec.lose(path));
     if output.status.code() == Some(1) && lines().all(|line| unreadable_file(line).is_some()) {
         return Ok(String::new());
     }

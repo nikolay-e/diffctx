@@ -108,6 +108,8 @@ pub(crate) struct GitMemo {
     batches: Mutex<std::collections::HashMap<PathBuf, Arc<Mutex<CatBatch>>>>,
     /// Combined commands that were refused: their questions run alone.
     refused: Mutex<std::collections::HashSet<Asked>>,
+    /// Files a search could not read while git went on with the others.
+    unreadable: Mutex<std::collections::BTreeSet<String>>,
 }
 
 type Derived = Arc<dyn std::any::Any + Send + Sync>;
@@ -168,6 +170,10 @@ impl Asked {
 }
 
 impl GitMemo {
+    pub(crate) fn unreadable(&self) -> Vec<String> {
+        self.unreadable.lock().unwrap().iter().cloned().collect()
+    }
+
     /// What a computation over this run's repository gave for `key` and the
     /// result's type, the whole of its inputs: a function of git's answers is as constant over
     /// the run as they are. A failure is not kept.
@@ -449,6 +455,14 @@ impl Exec {
             Ok(output)
         } else {
             Err(refusal(label, &output))
+        }
+    }
+
+    /// A file git could not read in a search it went on with: a loss of the
+    /// run, kept with its memo.
+    pub(crate) fn lose(&self, path: &str) {
+        if let Some(memo) = &self.memo {
+            memo.unreadable.lock().unwrap().insert(path.to_string());
         }
     }
 
