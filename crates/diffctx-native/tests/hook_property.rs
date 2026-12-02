@@ -649,6 +649,33 @@ fn a_commit_cherry_pick_continue_makes_is_in_the_calls_range() {
     assert!(printed.contains(&head), "{printed}");
 }
 
+/// What a call pulls in is another session's work: a commit made after a
+/// pull is reviewed from where the pull left the branch, and a fast-forward
+/// onto fetched commits is no change of the call's (gh#895, fj#381).
+#[test]
+fn what_a_call_pulls_in_is_not_its_own_change() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    world.peer_push(Repo::A);
+    let peer = world.root().join("peer-A");
+    world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
+    pending_edit(&world, Repo::A, 1);
+    let pulled = "git pull -q --rebase --autostash origin main && git commit -q -am mine";
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, pulled));
+    assert!(printed.contains("caller.py::charge"), "{printed}");
+    assert!(!printed.contains("peer_push"), "{printed}");
+
+    world.git(
+        &work,
+        &["checkout", "-q", "--no-track", "-b", "local", "origin/main"],
+    );
+    world.peer_push(Repo::A);
+    world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
+    let caught_up = "git fetch -q origin && git merge -q --ff-only origin/main";
+    let printed = Session::new(&world, "s2").line(&Call::new("t2", &work, caught_up));
+    assert_eq!(printed, "", "a fast-forward onto fetched commits");
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,

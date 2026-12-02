@@ -4,12 +4,12 @@
 //! the directory the session happened to start in (gh#1049); a statement that
 //! records nothing (a status, a diff, a log) names none (gh#894).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::intent::Records;
 use super::{
-    Before, Record, Silence, Trace, before_key, bracket_before, head_log, intent, log_len,
-    mark_seen_with, now_secs, payload_cwd, refs_of, resolve_dir, searched, snap, work_trees,
+    Before, Record, Silence, Trace, before_key, bracket_before, canonical, head_log, intent,
+    log_len, mark_seen_with, now_secs, payload_cwd, refs_of, resolve_dir, searched, snap,
 };
 
 /// A repository one of the line's recording statements points git at.
@@ -171,4 +171,33 @@ fn repos_before(home: &snap::RepoRoot) -> Result<Vec<Before>, Silence> {
         });
     }
     Ok(repos)
+}
+
+/// The checked-out work trees of a repository, this one included, with the
+/// commit each `HEAD` is at (empty on an unborn branch): one `git worktree
+/// list` where opening each tree asked git twice per tree. A bare or pruned
+/// entry has no work tree and is left out.
+fn work_trees(home: &snap::RepoRoot) -> Result<Vec<(PathBuf, String)>, Silence> {
+    let listing = snap::run_git_z(&home.work_tree, &["worktree", "list", "--porcelain", "-z"])
+        .map_err(|_| "error:git")?;
+    let mut trees: Vec<(PathBuf, String, bool)> = Vec::new();
+    for line in &listing {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            trees.push((PathBuf::from(path), String::new(), true));
+        } else if let Some(tree) = trees.last_mut() {
+            if let Some(head) = line.strip_prefix("HEAD ") {
+                tree.1 = head.to_string();
+            } else if line == "bare" || line.starts_with("prunable") {
+                tree.2 = false;
+            }
+        }
+    }
+    Ok(trees
+        .into_iter()
+        .filter(|(_, _, usable)| *usable)
+        .map(|(path, head, _)| {
+            let unborn = head.bytes().all(|b| b == b'0');
+            (canonical(&path), if unborn { String::new() } else { head })
+        })
+        .collect())
 }

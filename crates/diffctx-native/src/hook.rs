@@ -363,6 +363,8 @@ struct Record {
     at: u64,
 }
 
+mod upstream;
+
 /// How many bytes a reflog holds: how far it had run. A log that does not
 /// exist holds none; one that cannot be stat'ed is a refusal, never length 0,
 /// which would count every earlier move as the call's.
@@ -447,35 +449,6 @@ fn refs_of(repo: &snap::RepoRoot) -> Result<Before, Silence> {
         head_log: Some(log),
         common: Some(repo.common_dir.clone()),
     })
-}
-
-/// The checked-out work trees of a repository, this one included, with the
-/// commit each `HEAD` is at (empty on an unborn branch): one `git worktree
-/// list` where opening each tree asked git twice per tree. A bare or pruned
-/// entry has no work tree and is left out.
-fn work_trees(home: &snap::RepoRoot) -> Result<Vec<(PathBuf, String)>, Silence> {
-    let listing = snap::run_git_z(&home.work_tree, &["worktree", "list", "--porcelain", "-z"])
-        .map_err(|_| "error:git")?;
-    let mut trees: Vec<(PathBuf, String, bool)> = Vec::new();
-    for line in &listing {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            trees.push((PathBuf::from(path), String::new(), true));
-        } else if let Some(tree) = trees.last_mut() {
-            if let Some(head) = line.strip_prefix("HEAD ") {
-                tree.1 = head.to_string();
-            } else if line == "bare" || line.starts_with("prunable") {
-                tree.2 = false;
-            }
-        }
-    }
-    Ok(trees
-        .into_iter()
-        .filter(|(_, _, usable)| *usable)
-        .map(|(path, head, _)| {
-            let unborn = head.bytes().all(|b| b == b'0');
-            (canonical(&path), if unborn { String::new() } else { head })
-        })
-        .collect())
 }
 
 /// `HEAD`'s reflog entries since `before`, oldest first.
@@ -570,6 +543,7 @@ fn ancestor_of(repo: &snap::RepoRoot, older: &str, newer: &str) -> Result<bool, 
 /// call.
 fn landed(
     before: &Before,
+    started: &[Tracked],
     output: &Output,
     session: Option<&str>,
     pushes: Option<&[PathBuf]>,
@@ -653,7 +627,9 @@ fn landed(
     // `(pick)` per commit, and `(finish)` moves the branch to the last.
     let mut onto: Option<String> = None;
     let mut tip: Option<String> = None;
-    for entry in &entries? {
+    let entries = entries?;
+    let up = upstream::Upstream::of(&repo, started, &entries)?;
+    for entry in &entries {
         let (old, new) = (entry.old.to_string(), entry.new.to_string());
         let action = entry.action.as_str();
         if is_rebase_step(action) {
@@ -682,15 +658,9 @@ fn landed(
         let Some(verb) = commit_move(action) else {
             continue;
         };
-        // Catching up with the branch's own upstream brings in commits that
-        // already landed there: nothing for this session to review.
-        if verb == "merge"
-            && entry.subject.contains("Fast-forward")
-            && snap::rev_oid(root, "@{upstream}")
-                .map_err(|_| "error:git")?
-                .as_deref()
-                == Some(new.as_str())
-        {
+        // Catching up with commits upstream already held is not this call's
+        // change (gh#895, fj#381).
+        if up.holds(root, &new)? {
             continue;
         }
         if claimed_by_another(&new, session) {
@@ -713,7 +683,7 @@ fn landed(
             } else if before.head.is_empty() {
                 None
             } else {
-                Some(before.head.clone())
+                Some(up.base(root, &new, &before.head)?)
             };
             start = Some(match parent {
                 Some(parent) => parent,
@@ -1617,9 +1587,10 @@ fn landed_in(
             .filter(|b| b.common == before.common && b.root != before.root)
             .map(|b| b.root.clone())
             .collect();
-        let first_of_repo = record.repos.iter().position(|b| b.common == before.common) == Some(i);
-        let pushes = first_of_repo.then_some(others.as_slice());
-        let landings = match landed(before, output, trace.session.as_deref(), pushes) {
+        let first = record.repos.iter().position(|b| b.common == before.common);
+        let pushes = (first == Some(i)).then_some(others.as_slice());
+        let started = first.map_or(&before.tracking, |f| &record.repos[f].tracking);
+        let landings = match landed(before, started, output, trace.session.as_deref(), pushes) {
             Ok(landings) => landings,
             Err(why) => {
                 unreadable = unreadable.or(Some(why));
