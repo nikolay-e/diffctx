@@ -27,13 +27,13 @@ const MAX_SPELLING: usize = 40;
 /// Each name is one `git grep`.
 const MAX_NAMES: usize = 6;
 
-/// A file no definition or call comes from: prose, or one in no language the
-/// engine reads (a log, an output dump). A name with no extension may be a
-/// script, so it is not one (gh#860, fj#220).
+/// A file no definition or call comes from: prose, plain text (`.log` is
+/// language `text`), or one in no language at all (an output dump). A name
+/// with no extension may be a script, so it is not one (gh#860, fj#220).
 fn holds_no_code(place: &str) -> bool {
     let ext = file_ext(Path::new(place));
     DOC_EXTENSIONS.contains(ext.as_str())
-        || (!ext.is_empty() && get_language_for_file(place).is_none())
+        || (!ext.is_empty() && matches!(get_language_for_file(place), None | Some("text")))
 }
 
 /// Whether every place the search looked is a file holding no code: settled
