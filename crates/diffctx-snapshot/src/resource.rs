@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::snapshot::SCAN_STRIDE;
+use crate::snapshot::{Loss, SCAN_STRIDE, SideTag};
 
 /// Why a run did not do everything it could have. One vocabulary for every
 /// phase; consumers read `coverage.limits` and never a per-subsystem
@@ -292,7 +292,7 @@ pub fn classify_limits(
     extra: &[LimitReason],
     relevant: &dyn Fn(&str) -> bool,
 ) -> (Vec<LimitReason>, Vec<LimitReason>, Vec<LimitedFile>) {
-    let mut reasons: BTreeSet<LimitReason> = ctx.reasons().into_iter().collect();
+    let mut reasons: BTreeSet<LimitReason> = ctx.reasons(|_| false).into_iter().collect();
     reasons.extend(extra.iter().copied());
     let limited: Vec<LimitedFile> = ctx
         .limited_files()
@@ -640,11 +640,18 @@ impl RunContext {
     }
 
     /// What limited the run: the reasons noted on it, and a failed read the
-    /// snapshot layer recorded even if its caller dropped the error.
-    pub fn reasons(&self) -> Vec<LimitReason> {
+    /// snapshot layer recorded even if its caller dropped the error. A read
+    /// failure whose every file was read at the head and is `accounted` (the
+    /// caller names it in its own gap) is not a limit of that caller; a read of
+    /// the base, a changed file or any other file still is.
+    pub fn reasons(&self, accounted: impl Fn(&str) -> bool) -> Vec<LimitReason> {
         let mut all: BTreeSet<LimitReason> = self.inner.reasons.lock().unwrap().clone();
         let source = self.source();
-        if source.lost_a_read() {
+        let lost = source.lost_reads();
+        let named = |loss: &Loss| matches!(loss, Loss::ReadFailed { path, side: SideTag::Head } if accounted(path.as_str()));
+        if !lost.is_empty() && lost.iter().all(named) {
+            all.remove(&LimitReason::ReadFailed);
+        } else if !lost.is_empty() {
             all.insert(LimitReason::ReadFailed);
         }
         if !source.unread_directories().is_empty() {
@@ -656,9 +663,9 @@ impl RunContext {
     /// The reasons that make a count of what the run searched for unfinished:
     /// the deadline, a cancellation, a read that failed. Empty while nothing
     /// of the kind has been noted; once it is not, a caller count the run
-    /// prints is what it reached, not what there is.
-    pub fn stops(&self) -> Vec<LimitReason> {
-        let mut stops = self.reasons();
+    /// prints is what it reached, not what there is. `accounted` as in `reasons`.
+    pub fn stops(&self, accounted: impl Fn(&str) -> bool) -> Vec<LimitReason> {
+        let mut stops = self.reasons(accounted);
         stops.retain(|r| r.stops_a_search());
         stops
     }
@@ -948,7 +955,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(5));
         assert!(!ctx.check());
         assert!(ctx.tripped());
-        assert_eq!(ctx.reasons(), vec![LimitReason::Deadline]);
+        assert_eq!(ctx.reasons(|_| false), vec![LimitReason::Deadline]);
     }
 
     #[test]
@@ -965,7 +972,10 @@ mod tests {
         assert!(ctx.add_contributions(40));
         assert!(!ctx.add_contributions(1));
         assert!(ctx.over_contributions());
-        assert_eq!(ctx.reasons(), vec![LimitReason::EdgeContributionLimit]);
+        assert_eq!(
+            ctx.reasons(|_| false),
+            vec![LimitReason::EdgeContributionLimit]
+        );
         assert_eq!(ctx.usage().edge_contributions, 101);
     }
 
@@ -979,7 +989,7 @@ mod tests {
         assert!(long.check());
         assert!(!short.check());
         assert!(long.check());
-        assert!(long.reasons().is_empty());
+        assert!(long.reasons(|_| false).is_empty());
     }
 
     #[test]

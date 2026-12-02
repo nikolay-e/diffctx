@@ -343,12 +343,21 @@ impl Source {
         }
     }
 
-    /// Whether a read of either side failed, however the reader's caller took
+    /// The reads of either side that failed, however the reader's caller took
     /// the error: a failure swallowed on the way is still a loss of the run.
-    pub fn lost_a_read(&self) -> bool {
-        self.view.as_ref().is_some_and(|(analysis, _)| {
-            analysis.ctx.head.has_losses() || analysis.ctx.base.has_losses()
-        })
+    pub fn lost_reads(&self) -> Vec<snap::Loss> {
+        let mut lost = self.view.as_ref().map_or_else(Vec::new, |(analysis, _)| {
+            let mut lost = analysis.ctx.head.losses();
+            lost.extend(analysis.ctx.base.losses());
+            lost
+        });
+        lost.retain(|loss| {
+            matches!(
+                loss,
+                snap::Loss::ReadFailed { .. } | snap::Loss::SnapshotChanged { .. }
+            )
+        });
+        lost
     }
 
     /// The untracked directories the collapsed read of the checkout did not

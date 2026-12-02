@@ -186,8 +186,11 @@ pub(super) fn of(
         .map(|gap| cell_unknown(&gap, &shown))
         .or(unresolved);
     // Read after the search: a stop noted while it ran, or before it
-    // began, leaves its callers a lower bound.
-    let stops = state.run.stops();
+    // began, leaves its callers a lower bound. A file of the definition's own group
+    // the run could not read is named by the search's gap, not a stop of it.
+    let stops = state
+        .run
+        .stops(|lost| cx.cells.names_loss_of(core.path(), lost));
     let unresolved = if stops.is_empty() {
         unresolved
     } else {

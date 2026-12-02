@@ -122,7 +122,7 @@ pub(super) fn unfinished(
     let (cores, bordering) = (&t.cores, &t.bordering);
     let hunks_in = |core: &Fragment| cx.hunks_in(core);
     {
-        let stops = state.run.stops();
+        let stops = state.run.stops(|_| false);
         for entry in apart_unreached {
             found.changed.push(unfinished_symbol(
                 entry.file.clone(),

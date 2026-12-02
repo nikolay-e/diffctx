@@ -1302,7 +1302,7 @@ fn resolve_symbol_change_set(
             String::new()
         };
         // A run that stopped looking has not found there is none.
-        let stops = run.stops();
+        let stops = run.stops(|_| false);
         let unread_files = unanalysed_namers(root_dir, &files, &fragments, run);
         let unread = format!(
             "{}{}",

@@ -107,14 +107,14 @@ resource::RunContext::note_file fn (&self, reason: LimitReason, display_path: St
 resource::RunContext::note_lossy fn (&self, display_path: String)
 resource::RunContext::note_withheld fn (&self, paths: Vec<String>)
 resource::RunContext::over_contributions fn (&self) -> bool
-resource::RunContext::reasons fn (&self) -> Vec<LimitReason>
+resource::RunContext::reasons fn (&self, accounted: impl Fn(&str) -> bool) -> Vec<LimitReason>
 resource::RunContext::record_usage fn (&self, f: impl FnOnce(&mut ResourceUsage))
 resource::RunContext::scan fn <'a, I>(&'a self, items: I) -> impl Iterator<Item = I::Item> + 'a
 resource::RunContext::set_changed_lines fn (&self, lines: diffctx_base::changed_lines::ChangedLines)
 resource::RunContext::set_head_rev fn (&self, rev: Option<String>)
 resource::RunContext::set_source fn (&self, source: crate::source::Source)
 resource::RunContext::source fn (&self) -> crate::source::Source
-resource::RunContext::stops fn (&self) -> Vec<LimitReason>
+resource::RunContext::stops fn (&self, accounted: impl Fn(&str) -> bool) -> Vec<LimitReason>
 resource::RunContext::tripped fn (&self) -> bool
 resource::RunContext::unbounded fn () -> Self
 resource::RunContext::usage fn (&self) -> ResourceUsage
@@ -276,7 +276,7 @@ source::Source::empty fn () -> Self
 source::Source::fallback fn (&self) -> Option<Self>
 source::Source::list fn (&self) -> snap::Result<Arc<Listing>>
 source::Source::list_paths fn (&self, root: &Path) -> snap::Result<Vec<String>>
-source::Source::lost_a_read fn (&self) -> bool
+source::Source::lost_reads fn (&self) -> Vec<snap::Loss>
 source::Source::may_reference fn (&self, user: &str, used: &str) -> bool
 source::Source::range fn (&self) -> Option<&str>
 source::Source::read fn (&self, abs_path: &Path) -> snap::Result<Option<Vec<u8>>>

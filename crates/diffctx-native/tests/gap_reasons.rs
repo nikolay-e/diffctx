@@ -715,9 +715,9 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
         );
         assert!(
             gaps.iter().any(|g| g["kind"] == "unaccounted"
-                && g["reason"] == "read_failed"
-                && g["detail"] == "locked.py"),
-            "{name} does not name locked.py: {doc:#}"
+                && g["reason"] == "manifest"
+                && g["detail"] == "locked.py: not read: io error: Permission denied (os error 13)"),
+            "{name} does not name locked.py and the cause: {doc:#}"
         );
     }
 }
