@@ -230,6 +230,10 @@ impl Cell {
             consumed_outside: self.consumed_outside(),
             root_module: self.head.root_module(definition.file.as_str()),
             exported: false,
+            metaclass_called: match &self.head {
+                Resolver::Python(python) => python.metaclass_called(&definition.key),
+                _ => false,
+            },
         };
         let accounted = shadow.write_all(
             out,
