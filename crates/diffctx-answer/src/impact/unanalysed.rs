@@ -487,7 +487,8 @@ fn unaccounted_reader(path: &str, own: Option<diffctx_resolve::vocabulary::famil
 /// `Engine::open` is written `open`, a Helm define `app.labels` whole.
 pub(super) fn literal_base<'a>(path: &str, symbol: &'a str) -> &'a str {
     let name = base_symbol(symbol);
-    let chart = diffctx_facts::facts::Language::from_path(&RepoPath::unchecked(path.to_string()))
+    let posix = diffctx_base::paths::to_posix_display(path.into());
+    let chart = diffctx_facts::facts::Language::from_path(&RepoPath::unchecked(posix))
         == Some(diffctx_facts::facts::Language::HelmTemplate);
     if chart {
         return name;
