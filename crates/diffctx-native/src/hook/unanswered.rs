@@ -2,7 +2,7 @@
 //! whether a range with no code can skip the engine (fj#342).
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use diffctx_snapshot::snapshot as snap;
 
@@ -17,17 +17,15 @@ pub(super) fn keep(error: &anyhow::Error) {
         .downcast_ref::<snap::SnapshotError>()
         .and_then(snap::SnapshotError::git_status)
         .map_or_else(String::new, |code| format!(" (git exit {code})"));
-    if let Ok(mut failed) = FAILED.lock() {
-        *failed = Some(format!("{error:#}{status}"));
-    }
+    *FAILED.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!("{error:#}{status}"));
 }
 
 /// `: what failed` once, for the failure kept last; nothing when none was.
 pub(super) fn said() -> String {
     FAILED
         .lock()
-        .ok()
-        .and_then(|mut failed| failed.take())
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
         .map_or_else(String::new, |cause| format!(": {cause}"))
 }
 
