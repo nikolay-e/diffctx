@@ -34,6 +34,12 @@ use hosts::{Host, Target, host};
 use mutate::{Edit, Region, Sweep, Zone, grammar, grammar_kinds};
 
 const REWRITE: &str = "DIFFCTX_FOLD_REWRITE";
+const ALL: &str = "DIFFCTX_FOLD_ALL";
+// One cell in `SAMPLE_OF` is asked of the binary unless every cell is: `ALL` set, or a
+// metamorphic seed or case count (the scheduled oracle job sets both) in the environment.
+const SAMPLE_OF: u64 = 2;
+// The seed keeps the cells the fixes above repaired in the sample.
+const SAMPLE_SEED: u64 = 1421;
 const PENDING: &str = "pending-rewrite";
 
 pub(crate) struct Report {
@@ -43,6 +49,17 @@ pub(crate) struct Report {
     // What the accounting of unhosted kinds found, when it is not as listed.
     pub accounting: Option<String>,
     pub inventory: String,
+    // The cells left unasked, with the seed that chose them; empty when every cell was.
+    pub sampled: String,
+}
+
+// FNV-1a over the seed and the cell: the same cells every run, other cells for another seed.
+fn kept(seed: u64, cell: &str) -> bool {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in seed.to_le_bytes().iter().chain(cell.as_bytes()) {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    (hash >> 33) % SAMPLE_OF == 0
 }
 
 // `cell  # reason` rows of the known-red list.
@@ -190,17 +207,23 @@ pub(crate) fn run(lang: Lang) -> Report {
     let mut verdicts: BTreeMap<(usize, usize, String), Result<(), String>> = BTreeMap::new();
     let mut red = BTreeMap::new();
     let mut green = BTreeSet::new();
+    let every = std::env::var_os(ALL).is_some() || !crate::settings().default;
+    let mut left = 0;
     for edit in &found.edits {
-        let (at, length, inserted) = edit.key();
-        let verdict = verdicts
-            .entry((at, length, inserted.to_string()))
-            .or_insert_with(|| evaluate(host, edit));
         let cell = format!(
             "{}/{}/{}",
             lang.label(),
             regions[edit.region].label,
             edit.kind
         );
+        if !every && !kept(SAMPLE_SEED, &cell) {
+            left += 1;
+            continue;
+        }
+        let (at, length, inserted) = edit.key();
+        let verdict = verdicts
+            .entry((at, length, inserted.to_string()))
+            .or_insert_with(|| evaluate(host, edit));
         match verdict {
             Ok(()) => {
                 green.insert(cell);
@@ -232,11 +255,21 @@ pub(crate) fn run(lang: Lang) -> Report {
         found.hosted.len(),
         grammar_kinds(&language).len()
     );
+    let sampled = if left == 0 {
+        String::new()
+    } else {
+        format!(
+            "{left} of {} cells were not asked (one in {SAMPLE_OF} is, chosen by seed {SAMPLE_SEED}); \
+             {ALL}=1 asks every cell",
+            found.edits.len()
+        )
+    };
     Report {
         red,
         green,
         accounting,
         inventory,
+        sampled,
     }
 }
 
