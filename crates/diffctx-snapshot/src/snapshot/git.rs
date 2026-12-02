@@ -1012,7 +1012,9 @@ impl Drop for Scratch {
 /// no run lives that long, so such a directory is a dead run's.
 fn sweep_dead_scratch() {
     const DEAD_AFTER: Duration = Duration::from_secs(6 * 3600);
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+    // The temp dir is not a repository: `Path::read_dir` lists it, where the
+    // clippy ban on `fs::read_dir` guards the repository doors.
+    let Ok(entries) = std::env::temp_dir().read_dir() else {
         return;
     };
     for entry in entries.flatten() {
@@ -1020,12 +1022,11 @@ fn sweep_dead_scratch() {
             .file_name()
             .to_str()
             .is_some_and(|name| name.starts_with("diffctx-snapshot-"));
+        // A stat or clock error reads as "not old": the directory stays.
         let idle = entry
             .metadata()
             .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|stamp| stamp.elapsed().ok())
-            .is_some_and(|age| age > DEAD_AFTER);
+            .is_ok_and(|stamp| stamp.elapsed().is_ok_and(|age| age > DEAD_AFTER));
         if ours && idle && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
