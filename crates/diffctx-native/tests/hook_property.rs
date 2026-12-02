@@ -708,6 +708,22 @@ fn another_work_trees_move_in_the_window_is_not_the_calls() {
     assert!(!printed.contains(&picked), "{printed}");
 }
 
+/// A work tree the line creates and enters is named by it: what it records
+/// there is the call's (gh#920).
+#[test]
+fn a_work_tree_the_line_creates_and_enters_is_reviewed() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let created = world.root().join("created-tree");
+    let command = format!(
+        "git worktree add -q -b created '{p}' main && cd '{p}' && git cherry-pick topic",
+        p = created.display()
+    );
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, &command));
+    let head = world.git(&created, &["rev-parse", "HEAD"]);
+    assert!(printed.contains(&head), "{printed}");
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,

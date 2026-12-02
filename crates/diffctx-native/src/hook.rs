@@ -1582,7 +1582,8 @@ fn landed_in(
     let mut found = Vec::new();
     let mut ranges = Vec::new();
     let mut unreadable = None;
-    for (i, before) in record.repos.iter().enumerate() {
+    let created = scope::created(record)?;
+    for (i, before) in record.repos.iter().chain(&created).enumerate() {
         // The tracking refs are shared by a repository's work trees: its
         // first entry reads the pushes and names the other work trees.
         let others: Vec<PathBuf> = record

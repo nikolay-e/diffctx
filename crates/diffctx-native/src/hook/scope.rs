@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 
 use super::intent::Records;
 use super::{
-    Before, Record, Silence, Trace, before_key, bracket_before, canonical, head_log, intent,
-    log_len, mark_seen_with, now_secs, payload_cwd, refs_of, resolve_dir, searched, snap,
+    Before, Record, Silence, Trace, before_key, bracket_before, canonical, git_dir_of, head_log,
+    head_moves, intent, log_len, mark_seen_with, now_secs, payload_cwd, refs_of, resolve_dir,
+    searched, snap,
 };
 
 /// A repository one of the line's recording statements points git at.
@@ -164,6 +165,41 @@ pub(super) fn record_before(
         &json,
     );
     Ok(())
+}
+
+/// The linked work trees the line created: a directory it spells that is now a
+/// work tree of a repository it recorded. Each began where its first `HEAD`
+/// entry put it, so all it holds since is the call's (gh#920).
+pub(super) fn created(record: &Record) -> Result<Vec<Before>, Silence> {
+    let mut born = Vec::new();
+    for tree in &record.named {
+        let Some(git_dir) = git_dir_of(tree).map(|dir| canonical(&dir)) else {
+            continue;
+        };
+        let common = record
+            .repos
+            .iter()
+            .filter_map(|b| b.common.as_ref())
+            .find(|common| {
+                git_dir.starts_with(canonical(common).join("worktrees"))
+                    && !record.repos.iter().chain(&born).any(|b| &b.root == tree)
+            });
+        let Some(common) = common else { continue };
+        let mut tree_before = Before {
+            root: tree.clone(),
+            head: String::new(),
+            tracking: Vec::new(),
+            head_cursor: 0,
+            head_log: Some(head_log(tree)?),
+            common: Some(common.clone()),
+        };
+        let repo = tree_before.repo_at(tree)?;
+        if let Some(first) = head_moves(&tree_before, &repo)?.first() {
+            tree_before.head = first.new.to_string();
+        }
+        born.push(tree_before);
+    }
+    Ok(born)
 }
 
 /// `home` and its linked work trees as the call finds them. The remote-tracking
