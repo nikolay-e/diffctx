@@ -32,6 +32,11 @@ command -v uvx >/dev/null 2>&1 || exit 0
 
 [[ $event == SessionStart ]] && (uvx -q "diffctx[mcp]==1.20.0" --version </dev/null >/dev/null 2>&1 &)
 
-context='diffctx is installed. Before committing or pushing a multi-file change, run: UV_ISOLATED=1 uvx diffctx==1.20.0 . --diff --mode impact -f md  (what the change reaches outside its diff: callers, their tests, cross-commit overlap). To review a commit or say what it affects, call the diffctx_context tool with mode=impact (diff_ref HEAD~1..HEAD for the last commit). To find who calls a name and which tests reach it without a pending change: UV_ISOLATED=1 uvx diffctx==1.20.0 . --symbol NAME -f md. The plugin also injects this once a git commit/merge/push ran and after a git diff that prints the patch (not --stat, --name-only or a piped one); a commit with no diffctx block is not a clean result (the hook may not have run), so run the command yourself. Sessions that share one checkout cannot tell one another commits and edits apart by git alone: give each session its own git worktree of a shared repository.'
+# A subagent's payload names its type, never its tools, and one that cannot
+# call MCP tools paid for the sentence on every start (fj#366): it hears the
+# command, which any agent with Bash can run.
+tool=''
+[[ $event == SessionStart ]] && tool=' To review a commit or say what it affects, call the diffctx_context tool with mode=impact (diff_ref HEAD~1..HEAD for the last commit).'
+context='diffctx is installed. Before committing or pushing a multi-file change, run: UV_ISOLATED=1 uvx diffctx==1.20.0 . --diff --mode impact -f md  (what the change reaches outside its diff: callers, their tests, cross-commit overlap).'"$tool"' To find who calls a name and which tests reach it without a pending change: UV_ISOLATED=1 uvx diffctx==1.20.0 . --symbol NAME -f md. The plugin also injects this once a git commit/merge/push ran and after a git diff that prints the patch (not --stat, --name-only or a piped one); a commit with no diffctx block is not a clean result (the hook may not have run), so run the command yourself. Sessions that share one checkout cannot tell one another commits and edits apart by git alone: give each session its own git worktree of a shared repository.'
 printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$event" "$context"
 exit 0
