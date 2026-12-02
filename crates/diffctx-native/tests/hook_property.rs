@@ -1197,3 +1197,50 @@ fn a_loop_over_literal_names_answers_each_name() {
     }
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
+
+/// A search scoped to paths is answered from the definitions there: the same
+/// name edited by the pending change in another file is another symbol, and
+/// where the paths define none the answer says so (fj#337).
+#[test]
+fn a_path_scoped_search_is_answered_from_definitions_in_its_paths() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::create_dir_all(work.join("scoped")).expect("HARNESS: mkdir");
+    std::fs::create_dir_all(work.join("elsewhere")).expect("HARNESS: mkdir");
+    committed(
+        &world,
+        &work,
+        &[
+            (
+                "elsewhere/engine.py",
+                "def convert_track(x):\n    return x\n",
+            ),
+            ("scoped/handler.py", "def convert_track(x):\n    return x\n"),
+            (
+                "scoped/run.py",
+                "from scoped.handler import convert_track\n\n\ndef run(x):\n    return convert_track(x)\n",
+            ),
+            ("NOTES", "convert_track is what the engine calls it\n"),
+        ],
+    );
+    std::fs::write(
+        work.join("elsewhere/engine.py"),
+        "def convert_track(x):\n    return x + 1\n",
+    )
+    .expect("HARNESS: write");
+    let (printed, _, _) = searched_for_nothing(&world, &work, "grep -rn convert_track scoped");
+    assert!(
+        printed.contains("scoped/handler.py::convert_track"),
+        "answered from another file's definition:\n{printed}"
+    );
+    assert!(
+        !printed.contains("edited by the pending change"),
+        "{printed}"
+    );
+    asked_afresh(&world);
+    let (printed, _, _) = searched_for_nothing(&world, &work, "grep -n convert_track NOTES");
+    assert!(
+        printed.contains("`convert_track` has no definition in `NOTES`"),
+        "{printed}"
+    );
+}

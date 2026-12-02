@@ -2796,6 +2796,8 @@ struct Searched {
     found: Option<Vec<String>>,
 }
 
+mod scoped;
+
 fn searched(payload: &serde_json::Value) -> Option<Searched> {
     let response = &payload["tool_response"];
     if payload["tool_name"] == "Grep" {
@@ -3108,8 +3110,7 @@ fn search_answer(
         _ => Vec::new(),
     };
     let identity = pending.id;
-    let (edited, others): (Vec<String>, Vec<String>) =
-        names.into_iter().partition(|n| edited.contains(n));
+    let (edited, others) = scoped::split_edited(&root, &pending.paths, &scope, names, &edited);
     let mut answers = Vec::new();
     if unread {
         answers.push(
@@ -3410,7 +3411,8 @@ fn one_symbol_answer(
         .changed
         .retain(|c| scope.holds(&c.path) || c.callers.iter().any(|k| scope.holds(&k.path)));
     if output.changed.is_empty() {
-        return Err("out-of-scope");
+        let none_here = is_lookup.then(|| scoped::none_in_scope(scope, name, defined));
+        return none_here.flatten().ok_or("out-of-scope");
     }
     // The answer adds what grep cannot: the callers it resolved and the
     // tests that reach them. Without one it says nothing, because a caller
