@@ -757,6 +757,12 @@ fn with_current<T>(f: impl FnOnce(&RunContext) -> T) -> Option<T> {
     CURRENT.with(|c| c.borrow().as_ref().map(f))
 }
 
+/// A file of the head the current run could not read, as the reader that
+/// listed it records a failed read: the run's `lost_reads` names it.
+pub(crate) fn lose_head_read(path: &str) {
+    with_current(|run| run.source().lose_head_read(path));
+}
+
 type Memoized = dyn std::any::Any + Send + Sync;
 
 /// The current run's first answer to `kind` for `key`, for an answer that

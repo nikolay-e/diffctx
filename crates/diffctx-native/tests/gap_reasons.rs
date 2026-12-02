@@ -722,6 +722,52 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
     }
 }
 
+/// `git grep` keeps searching the other files when it cannot read one, and exits 0 on a match or 1
+/// on none: the file is a lost read of the run, named, whichever way the search ended.
+#[cfg(unix)]
+#[test]
+fn a_file_a_grep_could_not_read_is_named_whether_it_matched_elsewhere_or_not() {
+    use diffctx_snapshot::resource::RunContext;
+    use diffctx_snapshot::snapshot::{Loss, SideTag, files_with_word};
+    use diffctx_snapshot::source::Analysis;
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = locked_repo();
+    let locked = tmp.path().join("locked.py");
+    let lock = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    };
+    lock(0o000);
+    let readable = std::fs::read(&locked).is_ok();
+    lock(0o644);
+    if readable {
+        return;
+    }
+    for (word, found) in [("alpha", vec!["a.py", "ua.py"]), ("absent", Vec::new())] {
+        let run = RunContext::unbounded();
+        let analysis = Analysis::at_working_tree(tmp.path(), &run).expect("analysis");
+        run.set_source(analysis.head());
+        let _in_run = run.enter();
+        // The listing is read with the file readable: only the search meets it locked.
+        assert!(run.source().lost_reads().is_empty(), "nothing lost yet");
+        lock(0o000);
+        let files = files_with_word(tmp.path(), word, &[]);
+        let lost = run.source().lost_reads();
+        lock(0o644);
+        assert_eq!(
+            files.as_ref().ok(),
+            Some(&found.iter().map(ToString::to_string).collect::<Vec<_>>()),
+            "{word}: {files:?}"
+        );
+        assert!(
+            lost.iter().any(|loss| matches!(
+                loss,
+                Loss::ReadFailed { path, side: SideTag::Head } if path.as_str() == "locked.py"
+            )),
+            "{word}: {lost:?}"
+        );
+    }
+}
+
 /// A changed file the run cannot read is an honest stop of the whole answer: no definition reads
 /// as complete.
 #[cfg(unix)]

@@ -310,7 +310,7 @@ impl SnapshotReader {
             })
     }
 
-    fn record_failure(&self, path: &RepoPath, error: &SnapshotError) {
+    pub(crate) fn record_failure(&self, path: &RepoPath, error: &SnapshotError) {
         if error.is_interruption() || matches!(error, SnapshotError::TooLarge { .. }) {
             return;
         }

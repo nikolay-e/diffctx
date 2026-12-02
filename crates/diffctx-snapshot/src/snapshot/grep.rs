@@ -22,14 +22,32 @@ pub type Row = (String, u32, String);
 const NEEDLES_PER_CALL: usize = 50;
 const NEEDLE_BYTES_PER_CALL: usize = 32 * 1024;
 
+/// The file git names on a stderr line when it cannot read one file of the
+/// search and goes on with the rest: `error: failed to stat 'p': Permission
+/// denied`, `error: 'p': Permission denied`.
+fn unreadable_file(line: &str) -> Option<&str> {
+    let named = line.trim().strip_prefix("error: ")?;
+    let rest = named
+        .strip_prefix("failed to stat '")
+        .or_else(|| named.strip_prefix('\''))?;
+    let (path, cause) = rest.split_once('\'')?;
+    (cause.is_empty() || cause.starts_with(": ")).then_some(path)
+}
+
 /// `git grep`'s stdout; exit 1 means "no match", which is an answer here, not
-/// a failure.
+/// a failure. A file git could not read leaves the rest of the search whole:
+/// it is a lost read of the run, named, and no failure of the search.
 fn run_grep(root: &Path, args: &[&str]) -> Result<String> {
     let mut cmd = git_command(root);
     cmd.args(args);
     let exec = Exec::current();
     let output = exec.output(cmd)?;
-    if output.status.code() == Some(1) && output.stderr.is_empty() {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let lines = || stderr.lines().filter(|line| !line.trim().is_empty());
+    lines()
+        .filter_map(unreadable_file)
+        .for_each(crate::resource::lose_head_read);
+    if output.status.code() == Some(1) && lines().all(|line| unreadable_file(line).is_some()) {
         return Ok(String::new());
     }
     if !output.status.success() {

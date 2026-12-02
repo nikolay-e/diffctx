@@ -360,6 +360,13 @@ impl Source {
         lost
     }
 
+    pub(crate) fn lose_head_read(&self, path: &str) {
+        if let (Some((analysis, _)), Ok(path)) = (&self.view, snap::RepoPath::new(path)) {
+            let denied = snap::SnapshotError::Io(std::io::ErrorKind::PermissionDenied.into());
+            analysis.ctx.head.record_failure(&path, &denied);
+        }
+    }
+
     /// The untracked directories the collapsed read of the checkout did not
     /// enter: what they hold was never listed, so the search could not look.
     pub fn unread_directories(&self) -> Vec<String> {

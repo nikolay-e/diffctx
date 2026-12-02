@@ -9,6 +9,7 @@ use diffctx_facts::facts::framework;
 
 use super::super::callers::is_code_file;
 use super::super::cells::{cell_unknown, in_typescript};
+use super::super::changes::rel;
 use super::super::dispatch::{base_symbol, dispatch_route, enclosing_class};
 use super::super::entry::{Entered, http_handler_base, is_program_main};
 use super::super::output::{Caller, Unknown};
@@ -188,9 +189,8 @@ pub(super) fn of(
     // Read after the search: a stop noted while it ran, or before it
     // began, leaves its callers a lower bound. A file of the definition's own group
     // the run could not read is named by the search's gap, not a stop of it.
-    let stops = state
-        .run
-        .stops(|lost| cx.cells.names_loss_of(core.path(), lost));
+    let file = rel(state, core.path());
+    let stops = state.run.stops(|lost| cx.cells.names_loss_of(&file, lost));
     let unresolved = if stops.is_empty() {
         unresolved
     } else {
