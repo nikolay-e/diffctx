@@ -3152,7 +3152,7 @@ fn range_paths(root: &Path, range: &str, spec: Option<&snap::RangeSpec>) -> Opti
     let mut named = changes.named();
     named.named.truncate(changes.changes.len());
     Some(RangeFiles {
-        no_code: changes_no_code(&changes),
+        no_code: changes_no_code(&changes) && !unanswered::named_elsewhere(root, &named.named),
         named,
     })
 }

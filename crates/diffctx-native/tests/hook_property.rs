@@ -1111,7 +1111,7 @@ fn partial_reasons(printed: &str) -> Vec<&str> {
         .collect()
 }
 
-// ---- the counts of one block, a change with no code, a long transcript (gh#928, gh#975, gh#967) ----
+// ---- the counts of one block, a change with no code, a long transcript (gh#928, gh#975, fj#342, gh#967) ----
 
 /// What `PostToolUse` printed for the staged change committed with the
 /// hook's deadline already past.
@@ -1185,6 +1185,44 @@ fn a_change_with_no_code_is_answered_at_once() {
         "{printed}"
     );
     assert!(!printed.contains("partial"), "{printed}");
+}
+
+/// fj#342: a change of prose that a config and a script name by path is not
+/// "reaches nothing": the block lists the path references the CLI lists.
+#[test]
+fn prose_named_by_path_is_listed_not_called_unreached() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::create_dir_all(work.join("docs")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("docs/a.md"), "# a\n").expect("HARNESS: write");
+    std::fs::write(
+        work.join("docs/kustomization.yaml"),
+        "resources:\n  - docs/a.md\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::write(
+        work.join("check.py"),
+        "def run():\n    return open('docs/a.md').read()\n",
+    )
+    .expect("HARNESS: write");
+    world.git(&work, &["add", "docs", "check.py"]);
+    world.git(&work, &["commit", "-q", "-m", "docs"]);
+    std::fs::write(work.join("docs/a.md"), "# a\n\nmore\n").expect("HARNESS: write");
+    world.git(&work, &["add", "docs/a.md"]);
+    let mut shown = Vec::new();
+    for (name, kind) in [("pretooluse", "PreToolUse"), ("posttooluse", "PostToolUse")] {
+        if kind == "PostToolUse" {
+            world.git(&work, &["commit", "-q", "-m", "wide"]);
+        }
+        let payload = line_payload(&world, kind, &work, "git commit -qm wide");
+        shown.push(event_with_failing_git(&world, name, &work, &payload, None).0);
+    }
+    let printed = shown.join("\n");
+    assert!(printed.contains("kustomization.yaml"), "{printed}");
+    assert!(
+        !printed.contains("reaches nothing outside the diff"),
+        "{printed}"
+    );
 }
 
 /// gh#967: a transcript longer than the window read from its end still
