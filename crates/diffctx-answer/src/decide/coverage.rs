@@ -9,7 +9,7 @@ use diffctx_occurrence::tokens::occurrence::{
 
 use diffctx_resolve::resolve::{Relation, UnresolvedReason};
 
-use super::gap::{Gap, Reason, Site, Via};
+use super::gap::{Gap, Reason, Site, Via, named_paths};
 use super::losses::{Effect, effect_of};
 use super::verdict::{Verdict, calls_of, reads_of};
 
@@ -52,7 +52,7 @@ pub struct Complete(());
 /// words: a candidate occurrence names its site, a file lost is unaccounted for by
 /// its loss, the rest are routes no model traces.
 fn hedge_gaps(relation: Relation, hedges: &[Hedge], dispatched: bool) -> Vec<Gap> {
-    let (mut common, mut sites) = (0, Vec::new());
+    let (mut common, mut sites, mut unread) = (0, Vec::new(), Vec::<String>::new());
     let (mut lost, mut rest) = (
         BTreeMap::<(Reason, Option<String>), usize>::new(),
         Vec::new(),
@@ -95,6 +95,9 @@ fn hedge_gaps(relation: Relation, hedges: &[Hedge], dispatched: bool) -> Vec<Gap
                 Effect::File(reason) | Effect::Subtree(reason, _) => {
                     let detail = (reason == Reason::Manifest).then(|| loss.to_string());
                     *lost.entry((reason, detail)).or_default() += 1;
+                    if reason == Reason::ReadFailed {
+                        unread.extend(loss.path().map(|path| path.as_str().to_string()));
+                    }
                     continue;
                 }
                 Effect::Run(gap) => gap,
@@ -118,12 +121,14 @@ fn hedge_gaps(relation: Relation, hedges: &[Hedge], dispatched: bool) -> Vec<Gap
     rest.extend(passed.map(|to| Gap::PassedAsValue {
         to: to.into_iter().collect(),
     }));
+    unread.sort();
+    unread.dedup();
     let lost = lost
         .into_iter()
         .map(|((reason, detail), files)| Gap::Unaccounted {
             reason,
             files,
-            detail,
+            detail: detail.or_else(|| (reason == Reason::ReadFailed).then(|| named_paths(&unread))),
         });
     sites.sort();
     sites.dedup();

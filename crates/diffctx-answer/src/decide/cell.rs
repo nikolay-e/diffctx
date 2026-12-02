@@ -585,6 +585,19 @@ impl Cell {
         stopped_by(&self.losses)
     }
 
+    /// What leaves every search of the cell a lower bound: `stops`, less the
+    /// source files of the family the run could not read. The unaccounted gap
+    /// of a search whose candidates include such a file names it; the others
+    /// are answered in full.
+    pub(super) fn run_stops(&self) -> Vec<LimitReason> {
+        let group = self.family.group();
+        let whole: Vec<Loss> = (self.losses.iter())
+            .filter(|loss| !matches!(loss, Loss::ReadFailed { path, .. } if group.has_path(path.as_str())))
+            .cloned()
+            .collect();
+        stopped_by(&whole)
+    }
+
     /// The runs of changed lines in the family's files that no tracked definition
     /// holds and that are code, not a blank line, a comment or an import: a
     /// module-level statement, the body of an `if __name__ == "__main__":`. The

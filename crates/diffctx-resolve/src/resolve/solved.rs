@@ -242,7 +242,13 @@ pub(super) fn gather(
             });
             break;
         }
-        if let Some(file) = facts_of(ctx, side, cache, &entry.path)?.filter(&keeps) {
+        // A file that cannot be read is the snapshot's recorded loss, left to the
+        // searches whose candidates include it; it does not lose the family.
+        let file = match facts_of(ctx, side, cache, &entry.path) {
+            Err(e) if !e.is_interruption() => continue,
+            file => file?,
+        };
+        if let Some(file) = file.filter(&keeps) {
             losses.extend(file.losses());
             read.push(entry.path.clone());
             files.push(file);

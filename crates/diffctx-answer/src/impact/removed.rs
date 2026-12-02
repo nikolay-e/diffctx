@@ -41,9 +41,12 @@ pub(super) fn read_or_note<T: Default>(
 ) -> T {
     read.unwrap_or_else(|e| {
         tracing::warn!("impact: a git read failed ({e}); its answer is unknown");
-        state
-            .run
-            .note(diffctx_snapshot::resource::LimitReason::ReadFailed);
+        // A read the deadline cut short is the deadline, not a file that failed.
+        state.run.note(if e.is_interruption() {
+            diffctx_snapshot::resource::LimitReason::Deadline
+        } else {
+            diffctx_snapshot::resource::LimitReason::ReadFailed
+        });
         T::default()
     })
 }

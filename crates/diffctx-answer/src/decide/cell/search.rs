@@ -131,7 +131,7 @@ impl Cell {
         if self.head.name_computers(builds, &subjects, reach) > 0 {
             tail.push(Gap::NotTraced);
         }
-        let reasons = self.stops();
+        let reasons = self.run_stops();
         if !reasons.is_empty() {
             tail.push(Gap::Stopped { reasons });
         }

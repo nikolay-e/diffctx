@@ -186,6 +186,19 @@ impl std::fmt::Display for Gap {
     }
 }
 
+/// The most paths a gap names before it counts the rest.
+pub(crate) const MAX_PATHS_NAMED: usize = 10;
+
+/// The paths a gap is about, the first `MAX_PATHS_NAMED` by name, then a count.
+pub(crate) fn named_paths(paths: &[String]) -> String {
+    let shown = paths.iter().take(MAX_PATHS_NAMED);
+    let shown = shown.map(String::as_str).collect::<Vec<_>>().join(", ");
+    match paths.len().saturating_sub(MAX_PATHS_NAMED) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
 /// The reason a value handed to callees is not followed, in the answer's words: the
 /// callees by name, the first three, then a count.
 pub(crate) fn write_passed_as_value(

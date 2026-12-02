@@ -178,17 +178,16 @@ const LIB_CHANGED: &str = "def f(a):\n    return a + 1\n";
 const CALLER: &str = "from lib import f\n\n\ndef main():\n    return f(1)\n";
 
 #[test]
-fn a_file_the_run_could_not_read_stops_the_search_for_that_reason() {
+fn a_file_the_run_could_not_read_is_named_by_the_search_it_may_hold_a_caller_of() {
     let tmp = repo(
         &[("lib.py", LIB), ("app.py", CALLER)],
         &[("lib.py", LIB_CHANGED)],
     );
     assert_eq!(
         gaps_under(tmp.path(), "f", &[("DIFFCTX_TEST_LOSS", "read_failed:1")]),
-        [
-            serde_json::json!({"kind": "unaccounted", "reason": "read_failed", "files": 1}),
-            serde_json::json!({"kind": "stopped", "reasons": ["read_failed"]}),
-        ]
+        [serde_json::json!({
+            "kind": "unaccounted", "reason": "read_failed", "files": 1, "detail": "lib.py"
+        })]
     );
 }
 
@@ -632,4 +631,68 @@ fn an_unread_manifest_is_named_with_why_it_failed() {
     );
     let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("impact text");
     assert!(md.contains(why), "{md}");
+}
+
+/// One file the run cannot read may hold a caller of any Python name, so each search names it; none
+/// is stopped, and the callers the other files hold are found.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new().expect("tempdir");
+    support::fill_steps(
+        tmp.path(),
+        &[&[
+            (
+                "a.py",
+                "def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n",
+            ),
+            (
+                "ua.py",
+                "from a import alpha\n\n\ndef ua():\n    return alpha()\n",
+            ),
+            (
+                "ub.py",
+                "from a import beta\n\n\ndef ub():\n    return beta()\n",
+            ),
+            ("locked.py", "x = 1\n"),
+        ]],
+    );
+    write(
+        tmp.path(),
+        "a.py",
+        "def alpha():\n    return 10\n\n\ndef beta():\n    return 20\n",
+    );
+    let locked = tmp.path().join("locked.py");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    let readable = std::fs::read(&locked).is_ok();
+    let out = diffctx_unclocked()
+        .current_dir(tmp.path())
+        .args(["--diff", "--mode", "impact", "-q", "-f", "json"])
+        .output()
+        .expect("run diffctx");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    if readable {
+        return;
+    }
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("impact JSON");
+    for (name, caller) in [("alpha", "ua.py"), ("beta", "ub.py")] {
+        let definition = doc["definitions"]
+            .as_array()
+            .and_then(|all| all.iter().find(|d| d["symbol"] == name))
+            .unwrap_or_else(|| panic!("no definition {name}: {doc:#}"));
+        let rows = definition["rows"].as_array().expect("rows");
+        assert!(rows.iter().any(|r| r["path"] == caller), "{doc:#}");
+        let gaps = definition["gaps"].as_array().expect("gaps");
+        assert!(
+            !gaps.iter().any(|g| g["kind"] == "stopped"),
+            "{name} stopped: {doc:#}"
+        );
+        assert!(
+            gaps.iter().any(|g| g["kind"] == "unaccounted"
+                && g["reason"] == "read_failed"
+                && g["detail"] == "locked.py"),
+            "{name} does not name locked.py: {doc:#}"
+        );
+    }
 }
