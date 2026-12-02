@@ -30,7 +30,7 @@ const MAX_NAMES: usize = 6;
 /// A file no definition or call comes from: prose, plain text (`.log` is
 /// language `text`), or one in no language at all (an output dump). A name
 /// with no extension may be a script, so it is not one (gh#860, fj#220).
-fn holds_no_code(place: &str) -> bool {
+pub(super) fn holds_no_code(place: &str) -> bool {
     let ext = file_ext(Path::new(place));
     DOC_EXTENSIONS.contains(ext.as_str())
         || (!ext.is_empty() && matches!(get_language_for_file(place), None | Some("text")))

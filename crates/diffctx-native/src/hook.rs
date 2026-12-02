@@ -3103,17 +3103,16 @@ fn range_changes(
     Ok(snap::AnalysisContext::new(snap::open(root)?, spec, budget)?.changes)
 }
 
-/// What a range changes and nothing else: prose files added or edited and
-/// files the ignore rules withhold. Nothing in it defines a name, so the
-/// engine would only read the whole repository to say it reaches nothing,
-/// and a large one stopped at the hook's ceiling saying "partial" (fj#170,
-/// fj#194).
+/// What a range changes and nothing else: files that hold no code (prose,
+/// binaries) added or edited, and files the ignore rules withhold. Nothing in
+/// it defines a name, so the engine would only read the whole repository to
+/// say it reaches nothing, and a large one stopped at the hook's ceiling
+/// saying "partial" (fj#170, fj#194).
 fn changes_no_code(changes: &snap::ChangeSet) -> bool {
     (!changes.changes.is_empty() || changes.withheld > 0)
         && changes.changes.iter().all(|c| {
             matches!(c.kind, snap::ChangeKind::Added | snap::ChangeKind::Modified)
-                && diffctx_config::config::extensions::DOC_EXTENSIONS
-                    .contains(file_ext(Path::new(c.path.as_str())).as_str())
+                && prefilter::holds_no_code(c.path.as_str())
         })
 }
 

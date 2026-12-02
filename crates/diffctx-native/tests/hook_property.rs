@@ -1187,6 +1187,19 @@ fn a_change_with_no_code_is_answered_at_once() {
     assert!(!printed.contains("partial"), "{printed}");
 }
 
+/// gh#975: a commit that adds only a binary file is answered the same way.
+#[test]
+fn a_binary_only_change_is_answered_without_the_engine() {
+    let world = hook::world::World::new();
+    stage_with_an_ignored_log(&world, "logo.png", "\u{89}PNG\n");
+    let printed = commit_past_the_deadline(&world);
+    assert!(
+        printed.contains("reaches nothing outside the diff"),
+        "{printed}"
+    );
+    assert!(!printed.contains("partial"), "{printed}");
+}
+
 /// fj#342: a change of prose that a config and a script name by path is not
 /// "reaches nothing": the block lists the path references the CLI lists.
 #[test]
