@@ -668,6 +668,14 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
+    if let Some(expected) = expect.omitted_unnamed {
+        if answer.omitted_unnamed != expected {
+            failures.push(format!(
+                "the answer counts {} shed definition(s) it does not name; {expected} are shed",
+                answer.omitted_unnamed
+            ));
+        }
+    }
     if expect.no_negative_claims {
         let claims = answer
             .markdown

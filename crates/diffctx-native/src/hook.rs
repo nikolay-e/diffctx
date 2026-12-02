@@ -3028,10 +3028,8 @@ fn known_answers(mut output: diffctx_answer::impact::output::ImpactOutput) -> Kn
                 .any(|s| !s.callers.is_empty() || s.unresolved.is_some() || !s.missed_in.is_empty())
         })
         .map(|(name, syms)| {
-            let mut one = diffctx_answer::impact::output::ImpactOutput {
-                changed: syms,
-                ..output.clone()
-            };
+            let mut one = output.clone();
+            one.changed = syms;
             let text =
                 diffctx_answer::impact::deliver::render_automatic(&mut one, AUTOMATIC_TOKEN_CAP);
             (name, text)

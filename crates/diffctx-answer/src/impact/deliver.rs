@@ -120,6 +120,24 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         output.unanalysed_files.truncate(MAX_UNANALYSED_LISTED);
         return true;
     }
+    // A document or a comment that spells a changed key reads nothing, and the text
+    // prints it only for a search no line reads: for any other its rows go first.
+    if let Some(search) = output
+        .key_searches
+        .iter_mut()
+        .rev()
+        .find(|k| k.named > 0 && !k.kept_apart.is_empty())
+    {
+        search.kept_apart.pop();
+        *search.kept_apart_omitted.get_or_insert(0) += 1;
+        return true;
+    }
+    // A definition a runner or the framework enters has no caller to lose and changes
+    // no next step: it is counted in its list before any caller row goes (fj#342).
+    if output.entry_unlisted.pop().is_some() {
+        omit_unnamed(output);
+        return true;
+    }
     // The definitions of test files rank last among the targets: they go first,
     // whole, into the entry that names what the cap shed.
     if let Some(i) = output.changed.iter().rposition(|c| {
@@ -310,7 +328,6 @@ const MAX_OMITTED_NAMED: usize = 40;
 /// definitions the cap left out, with the callers it had, and what shows them.
 /// Dropped silently it would read as a definition nothing calls.
 fn omit(output: &mut ImpactOutput, i: usize) {
-    let needs = output.needs;
     let sym = output.changed.remove(i);
     let incomplete = sym.coverage.calls().witness().is_none();
     let gone = OmittedDefinition {
@@ -330,51 +347,62 @@ fn omit(output: &mut ImpactOutput, i: usize) {
         incomplete,
     };
     // The rows it folded are counted with it: the header still names them.
-    let folded = sym.folded;
-    match output.changed.iter_mut().find(|c| is_omitted(c)) {
-        Some(entry) => {
-            entry.folded.extend(folded);
-            if let Some(Unknown::Omitted {
-                count,
-                incomplete: unsearched,
-                ..
-            }) = &mut entry.unresolved
-            {
-                *count += 1;
-                *unsearched += usize::from(gone.incomplete);
-            }
-            entry.callers_omitted += gone.callers_omitted;
-            entry.shed.merge(gone.shed);
-            entry.omitted.push(gone);
-            entry.omitted.sort_by(|a, b| {
-                b.callers_omitted
-                    .cmp(&a.callers_omitted)
-                    .then_with(|| a.definition.cmp(&b.definition))
-            });
-            // The count stays whole; the names that fit are the ones with the
-            // most callers, so a module of thirty thousand removals does not
-            // outgrow the cap with its own list.
-            entry.omitted.truncate(MAX_OMITTED_NAMED);
-        }
-        None => output.changed.push(ChangedSymbol {
-            unresolved: Some(Unknown::Omitted {
-                needs,
-                count: 1,
-                incomplete: usize::from(gone.incomplete),
-            }),
-            shed: gone.shed,
-            callers_omitted: gone.callers_omitted,
-            omitted: vec![gone],
-            folded,
-            ..ChangedSymbol::bare(
-                "(changed definitions)".to_string(),
-                None,
-                String::new(),
-                "omitted",
-                decide::coverage::Coverages::partial(decide::gap::Gap::Capped),
-            )
-        }),
+    let entry = omitted_entry(output);
+    entry.folded.extend(sym.folded);
+    if let Some(Unknown::Omitted {
+        count, incomplete, ..
+    }) = &mut entry.unresolved
+    {
+        *count += 1;
+        *incomplete += usize::from(gone.incomplete);
     }
+    entry.callers_omitted += gone.callers_omitted;
+    entry.shed.merge(gone.shed);
+    entry.omitted.push(gone);
+    entry.omitted.sort_by(|a, b| {
+        b.callers_omitted
+            .cmp(&a.callers_omitted)
+            .then_with(|| a.definition.cmp(&b.definition))
+    });
+    // The count stays whole; the names that fit are the ones with the
+    // most callers, so a module of thirty thousand removals does not
+    // outgrow the cap with its own list.
+    entry.omitted.truncate(MAX_OMITTED_NAMED);
+}
+
+/// A definition the answer lists by its role and the cap then drops has no name
+/// left to give: it is counted in the omitted entry, the count `unlisted` kept
+/// for it nowhere else (fj#342).
+fn omit_unnamed(output: &mut ImpactOutput) {
+    if let Some(Unknown::Omitted { count, .. }) = &mut omitted_entry(output).unresolved {
+        *count += 1;
+    }
+}
+
+/// The one entry that stands for the definitions the cap shed, made empty on the
+/// first.
+fn omitted_entry(output: &mut ImpactOutput) -> &mut ChangedSymbol {
+    let at = match output.changed.iter().position(is_omitted) {
+        Some(at) => at,
+        None => {
+            output.changed.push(ChangedSymbol {
+                unresolved: Some(Unknown::Omitted {
+                    needs: output.needs,
+                    count: 0,
+                    incomplete: 0,
+                }),
+                ..ChangedSymbol::bare(
+                    "(changed definitions)".to_string(),
+                    None,
+                    String::new(),
+                    "omitted",
+                    decide::coverage::Coverages::partial(decide::gap::Gap::Capped),
+                )
+            });
+            output.changed.len() - 1
+        }
+    };
+    &mut output.changed[at]
 }
 
 /// The order a symbol's relation kinds are dealt in and listed.
@@ -460,7 +488,10 @@ fn shed_weakest_caller(output: &mut ImpactOutput) -> bool {
     // strongest caller of a symbol is the fact, so the symbol goes whole once
     // that is all it has left, never one caller at a time, and never the last
     // listed: an answer that names none tells a lookup nothing (gh#1040). A run
-    // that stopped sheds it too, at once (fj#157).
+    // that stopped sheds it too, at once (fj#157). The one with the fewest callers
+    // goes first, hedged or not (the omitted entry says its search was open), the
+    // last listed among equals: one order whatever the cap, so a larger cap shows
+    // a superset.
     use diffctx_snapshot::resource::LimitReason::{Cancelled, Deadline};
     let stopped = output
         .limits
@@ -470,9 +501,13 @@ fn shed_weakest_caller(output: &mut ImpactOutput) -> bool {
         .changed
         .iter()
         .filter(|c| !is_omitted(c) && !is_unfinished(c));
-    match last_dealt(&output.changed, |c, _| {
-        c.callers.len() == 1 && c.unresolved.is_none()
-    }) {
+    let fewest = output
+        .changed
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.callers.len() == 1)
+        .min_by_key(|(i, c)| (c.callers_omitted, std::cmp::Reverse(*i)));
+    match fewest {
         Some((i, _)) if stopped || listed.nth(1).is_some() => {
             shed_definition(output, i);
             true
