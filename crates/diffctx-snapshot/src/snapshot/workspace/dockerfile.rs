@@ -62,10 +62,10 @@ impl Image {
                         .into_iter()
                         .filter(|w| !w.starts_with("--"))
                         .collect();
+                    // A base image that is no earlier stage starts at the image root.
                     workdir = (args.first())
                         .and_then(|base| stages.get(&base.to_ascii_lowercase()))
-                        .cloned()
-                        .unwrap_or_default();
+                        .map_or_else(String::new, Clone::clone);
                     stage = match args.as_slice() {
                         [_, keyword, name, ..] if keyword.eq_ignore_ascii_case("as") => {
                             Some(name.to_ascii_lowercase())
