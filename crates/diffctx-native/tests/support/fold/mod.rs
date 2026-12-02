@@ -266,37 +266,40 @@ fn unhosted(
     );
     let (name, text) = listed_file(lang);
     let old = rows(text);
+    let reasons: BTreeMap<&str, &str> = old
+        .iter()
+        .map(|(row, reason)| (row.as_str(), reason.as_str()))
+        .collect();
+    let mut listing = String::from(
+        "# Node kinds the fold sweep does not edit: one row per kind, `<kind>` for a kind the host\n\
+         # holds no node of and `<definition>/<kind>` for a kind no single-token edit can reach\n\
+         # without changing the tree's shape. A row is read, then given its reason.\n",
+    );
+    for row in &computed {
+        let reason = reasons
+            .get(row.as_str())
+            .copied()
+            .filter(|r| !r.is_empty())
+            .unwrap_or(if row.contains('/') {
+                "unmutable: no single-token edit keeps the tree's shape"
+            } else {
+                "unhosted: the host holds no node of this kind"
+            });
+        listing.push_str(&format!("{row}  # {reason}\n"));
+    }
     if std::env::var_os(REWRITE).is_some() {
-        let reasons: BTreeMap<&str, &str> = old
-            .iter()
-            .map(|(row, reason)| (row.as_str(), reason.as_str()))
-            .collect();
-        let mut out = String::from(
-            "# Node kinds the fold sweep does not edit: one row per kind, `<kind>` for a kind the host\n\
-             # holds no node of and `<definition>/<kind>` for a kind no single-token edit can reach\n\
-             # without changing the tree's shape. A row is read, then given its reason.\n",
-        );
-        for row in &computed {
-            let reason = reasons
-                .get(row.as_str())
-                .copied()
-                .filter(|r| !r.is_empty())
-                .unwrap_or("not hosted yet");
-            out.push_str(&format!("{row}  # {reason}\n"));
-        }
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/support/fold/unhosted")
             .join(name);
-        std::fs::write(&path, out).expect("write the unhosted list");
+        std::fs::write(&path, listing).expect("write the unhosted list");
         return None;
     }
     if text.lines().any(|line| line.trim() == PENDING) {
-        eprintln!(
-            "fold {}: {} kinds unhosted or unmutable; the list is pending ({REWRITE}=1 writes it)",
-            lang.label(),
+        return Some(format!(
+            "unhosted/{name} is pending: {} kinds unhosted or unmutable. Its content, \
+             for the file in place of `{PENDING}` (or {REWRITE}=1 writes it):\n{listing}",
             computed.len()
-        );
-        return None;
+        ));
     }
     let listed: BTreeSet<String> = old.into_iter().map(|(row, _)| row).collect();
     let missing: Vec<&String> = computed.difference(&listed).collect();
