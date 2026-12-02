@@ -2926,7 +2926,7 @@ fn a_data_files_prose_is_no_consumer_and_code_ranks_first() {
     for page in ["a", "b", "c"] {
         base.push((
             format!("docs-site/{page}.html"),
-            "<a href=\"README.md\">readme</a>\n".into(),
+            "<a href=\"../README.md\">readme</a>\n".into(),
         ));
     }
     let base: Vec<(&str, &str)> = base.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
