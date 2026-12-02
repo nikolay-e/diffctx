@@ -1032,3 +1032,51 @@ fn a_search_the_hook_cannot_help_spawns_no_git_and_builds_no_snapshot() {
     }
     assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
+
+/// A group of alternatives inside a longer pattern searches a shape of text:
+/// none of its branches is a name, so the value-collecting greps that spell
+/// `ns` or `namespace` get no who-calls block, while a group that is the
+/// whole pattern still names its branches (fj#372).
+#[test]
+fn a_grouped_alternation_inside_a_longer_pattern_is_no_symbol_lookup() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def ns(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("notes/c.sh"), "ns=prod\nnamespace: staging\n")
+        .expect("HARNESS: write");
+    world.git(&work, &["add", "notes"]);
+    world.git(&work, &["commit", "-q", "-m", "notes"]);
+    let mut broken = Vec::new();
+    for query in [
+        "grep -rhoE '(namespace|ns)[:=] ?[a-z0-9-]+' notes",
+        "grep -rhoE '(namespace|ns)=[a-z]+' notes",
+        r"grep -rho '\(namespace\|ns\)[:=] *[a-z0-9-]*' notes",
+    ] {
+        let (printed, _, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() {
+            broken.push(format!("`{query}` was answered:\n{printed}"));
+        }
+        if !log.contains(" no-symbol ") {
+            broken.push(format!("`{query}` is not `no-symbol`: {log}"));
+        }
+    }
+    for query in [
+        "grep -rhnE '(ns|subns)' tracked.py",
+        r"grep -rhnE '\b(ns|subns)\b' tracked.py",
+        "grep -rhnE 'def (ns|subns)' tracked.py",
+        r"grep -rhn 'ns\|subns' tracked.py",
+    ] {
+        // An answered name is marked seen for the session: each query is asked afresh.
+        std::fs::remove_dir_all(world.cache().join("diffctx").join("seen")).ok();
+        let (printed, _, _) = searched_for_nothing(&world, &work, query);
+        if printed.is_empty() {
+            broken.push(format!("`{query}` names `ns` and was not answered"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
