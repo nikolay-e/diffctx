@@ -1,16 +1,17 @@
-//! What an answer that did not review says about why: the failure in its own
-//! words, the git call and its exit status or the path (gh#949, fj#233).
+//! What an answer that did not review says about why (gh#949, fj#233), and
+//! whether a range with no code can skip the engine (fj#342).
 
+use std::path::Path;
 use std::sync::Mutex;
 
 use diffctx_snapshot::snapshot as snap;
 
-/// The engine runs on a worker thread and its reason travels as a static
-/// string, so the words wait here for the answer that names the reason.
+const MAX_NAMES: usize = 12;
+
+/// The engine's thread hands up a static reason; the words wait here.
 static FAILED: Mutex<Option<String>> = Mutex::new(None);
 
-/// Keeps what failed: git's own line with the call it came from, the path an
-/// error names, and git's exit status.
+/// Keeps the failure: git's line with its subcommand, the path, the exit status.
 pub(super) fn keep(error: &anyhow::Error) {
     let status = error
         .downcast_ref::<snap::SnapshotError>()
@@ -28,4 +29,16 @@ pub(super) fn said() -> String {
         .ok()
         .and_then(|mut failed| failed.take())
         .map_or_else(String::new, |cause| format!(": {cause}"))
+}
+
+/// Whether a file outside the change spells a changed file's name, so that a
+/// path reference the engine lists may exist. `true` when git cannot say, and
+/// past `MAX_NAMES` files (each is a `git grep`).
+pub(super) fn named_elsewhere(root: &Path, changed: &[String]) -> bool {
+    changed.len() > MAX_NAMES
+        || changed.iter().any(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            !snap::files_with_word_any_case(root, name, &[])
+                .is_ok_and(|files| files.iter().all(|f| changed.contains(f)))
+        })
 }
