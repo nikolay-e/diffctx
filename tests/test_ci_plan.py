@@ -98,6 +98,14 @@ def test_a_doc_a_test_reads_is_not_docs_only():
     assert {"python"} <= areas(plan(["AGENTS.md"]))
 
 
+@pytest.mark.parametrize("path", ["crates/diffctx-answer/src/impact/unanalysed.rs", "crates/diffctx-graph/src/core.rs"])
+def test_a_change_to_the_answer_or_graph_crate_runs_every_system(path):
+    """Native fragment paths reach their code with no cfg(windows) to list it (fj#383)."""
+    out = plan([path])
+    assert out["platform"] == "true"
+    assert json.loads(out["os"]) == ["ubuntu-latest", "macos-latest", "windows-latest"]
+
+
 def test_a_platform_file_runs_every_system_with_one_interpreter():
     out = plan(["src/diffctx/clipboard.py"])
     assert "platform" in areas(out)
