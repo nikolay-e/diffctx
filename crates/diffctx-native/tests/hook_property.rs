@@ -1331,6 +1331,19 @@ fn an_inspection_whose_every_git_call_fails_in_turn_is_reviewed_or_not_reviewed(
     git_failure_sweep(Scenario::Inspect);
 }
 
+/// gh#949: a review the engine could not finish for a git call that failed
+/// names that call: some call of the commit's review, failed in turn, is
+/// reported with git's own line and its exit status.
+#[test]
+fn a_failed_git_call_of_the_review_is_named() {
+    let (_, calls) = scenario_under(Scenario::Commit, None);
+    let named = (0..calls[POST]).any(|n| {
+        let (printed, _) = scenario_under(Scenario::Commit, Some((POST, n)));
+        printed.contains("fatal: simulated failure of the call (git exit 128)")
+    });
+    assert!(named, "no failed git call of the review was named");
+}
+
 /// fj#367: what a search the hook cannot help leaves in a world with a
 /// pending change: what the agent was shown, the git calls the hook made and
 /// the last row of its log. The search runs for real, as Claude Code hands
