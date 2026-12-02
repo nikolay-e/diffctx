@@ -4,4 +4,3 @@
 # no longer does fails it too, so a row cannot outlive its fix. The release gate is an
 # empty file. Fill it from a report: run with DIFFCTX_DROP_IGNORE_RED=1 and
 # DIFFCTX_DROP_REPORT=<file>, which gets one `<case> | <finding>` line per red case.
-impact/config/fj339_bare_basename_in_another_apps_yaml_is_no_path_reference | chat-shim.yaml listed firmly as naming a changed path it does not name: fj339: open
