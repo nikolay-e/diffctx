@@ -10,6 +10,9 @@ branches on the platform changed. Prints `key=value` lines for $GITHUB_OUTPUT.
     ci-plan.py --event pull_request --base-ref next --base SHA --head SHA
     git diff --name-only A...B | ci-plan.py --event push --ref refs/heads/x --stdin
 
+A working run whose diff touches a corpus case (`tests/cases/{impact,symbol}/<language>/`) also
+names those languages, so the identity corpus measures their groups even without a platform file.
+
 Any doubt runs more: an unreadable range, an empty one, a file no table names.
 """
 
@@ -76,6 +79,9 @@ ACTION = (
 )
 # The landing page and every doc the suites read; the prose above is the rest of docs/.
 SITE = ("docs/**", "tests/test_docs_pwa.py")
+
+# The identity corpus measures one group per language directory of these modes.
+IDENTITY_CASE = re.compile(r"tests/cases/(?:impact|symbol)/([^/]+)/.+\.ya?ml\Z")
 
 AREAS = ("rust", "python", "docker", "packaging", "site", "action", "platform")
 ALL_OS = ["ubuntu-latest", "macos-latest", "windows-latest"]
@@ -145,6 +151,13 @@ def areas_of(paths: list[str]) -> dict[str, bool]:
     }
 
 
+def identity_languages(paths: list[str]) -> str:
+    """The corpus languages a change touches a case of, comma-separated: a case added without an
+    account and without its row in identity_without_account.txt is found only by its group."""
+    found = {m.group(1) for p in paths if (m := IDENTITY_CASE.match(p))}
+    return ",".join(sorted(found))
+
+
 def test_matrix(full: bool, platform: bool, event: str, full_input: bool) -> tuple[list[dict], list[dict]]:
     """The `exclude` and `include` of ci.yml's Python matrix (3 OS x 4 interpreters)."""
     on_python = [{"python-version": v} for v in OTHER_PYTHONS]
@@ -168,6 +181,7 @@ def plan(event: str, ref: str, base_ref: str, body: str, paths: list[str] | None
         "os": json.dumps(os_list),
         "test_exclude": json.dumps(exclude),
         "test_include": json.dumps(include),
+        "identity_languages": "" if full or paths is None else identity_languages(paths),
     }
 
 

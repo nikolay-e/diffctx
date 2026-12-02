@@ -64,6 +64,21 @@ def test_a_rust_only_change_runs_the_rust_jobs_and_the_extension_tests_on_linux(
     assert json.loads(out["os"]) == ["ubuntu-latest"]
 
 
+def test_a_working_run_names_the_identity_groups_of_the_cases_it_touches():
+    """A case added without an account and without its row is found only by its group (fj#383)."""
+    touched = [
+        "tests/cases/impact/config/a_new_case.yaml",
+        "tests/cases/symbol/python/nested/another.yml",
+        "tests/cases/impact/config/second.yaml",
+        "tests/cases/diff/algorithm/not_measured.yaml",
+        "tests/cases/impact/SCHEMA.md",
+        "crates/diffctx-select/src/lib.rs",
+    ]
+    assert plan(touched)["identity_languages"] == "config,python"
+    assert plan(["crates/diffctx-select/src/lib.rs"])["identity_languages"] == ""
+    assert plan(touched, base_ref="main")["identity_languages"] == ""
+
+
 def test_a_python_only_change_skips_the_rust_jobs():
     out = plan(["src/diffctx/cli.py", "tests/test_cli.py"])
     assert areas(out) == {"python", "action"}
@@ -343,3 +358,14 @@ def test_the_class_test_judges_the_head_by_the_gate_of_the_merge_commit():
     assert any('git show "$GITHUB_SHA:.github/scripts/class-test.sh"' in run for run in runs)
     gate = [run for run in runs if "class-test.sh" in run and "git show" not in run]
     assert gate == ['bash "$RUNNER_TEMP/class-test.sh"']
+
+
+def test_the_identity_corpus_job_runs_for_a_platform_file_or_a_touched_case():
+    job = _ci()["identity-corpus"]
+    assert "needs.plan.outputs.identity_languages != ''" in job["if"]
+    assert "needs.plan.outputs.rust == 'true'" in job["if"]
+    step = next(s for s in job["steps"] if s.get("name") == "Run the identity corpus")
+    assert step["env"]["LANGUAGES"] == "${{ needs.plan.outputs.identity_languages }}"
+    assert "corpus::" in step["run"]
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/plan.yml").read_text(encoding="utf-8"))
+    assert "identity_languages" in workflow["on"]["workflow_call"]["outputs"]
