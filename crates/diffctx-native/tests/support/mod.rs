@@ -29,8 +29,17 @@ pub(crate) fn diffctx() -> Command {
         _ => suite.to_string(),
     };
     cmd.env(diffctx_base::profile::TAG_ENV, tag);
+    cmd.env(
+        diffctx_snapshot::resource::TEST_HOOK_CEILING_SECS_ENV,
+        HOOK_CEILING_NEVER_REACHED,
+    );
     cmd
 }
+
+/// The hook's wall-clock ceiling in seconds (one day): past any run under load, so a hook
+/// test asserts what the hook answers, never how fast (fj#235). A test about the ceiling
+/// sets its own after this, and the shipped 30 s stays the hook's own constant.
+pub(crate) const HOOK_CEILING_NEVER_REACHED: &str = "86400";
 
 /// A `--timeout` no run reaches, in seconds (ten years): a suite that drives the
 /// binary on a generated fixture asserts what it answers, never how fast. The CLI
