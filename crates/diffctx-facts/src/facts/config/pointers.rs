@@ -32,12 +32,14 @@ const fn row(kind: &'static str, path: &'static str, pointer: PointerKind) -> Ro
     }
 }
 
+const fn place(kind: &'static str, path: &'static str) -> Row {
+    row(kind, path, PointerKind::Path)
+}
+
 const fn assigned(kind: &'static str, path: &'static str) -> Row {
     Row {
-        kind,
-        path,
-        pointer: PointerKind::Path,
         after_equals: true,
+        ..place(kind, path)
     }
 }
 
@@ -47,54 +49,34 @@ static ROWS: &[Row] = &[
     row("Kustomization", "resources[]", PointerKind::Listed),
     row("Kustomization", "bases[]", PointerKind::Listed),
     row("Kustomization", "components[]", PointerKind::Listed),
-    row("Kustomization", "configurations[]", PointerKind::Path),
-    row("Kustomization", "crds[]", PointerKind::Path),
-    row("Kustomization", "generators[]", PointerKind::Path),
-    row("Kustomization", "transformers[]", PointerKind::Path),
-    row("Kustomization", "validators[]", PointerKind::Path),
-    row("Kustomization", "patches[].path", PointerKind::Path),
-    row("Kustomization", "patchesJson6902[].path", PointerKind::Path),
-    row(
-        "Kustomization",
-        "patchesStrategicMerge[]",
-        PointerKind::Path,
-    ),
-    row(
-        "Kustomization",
-        "helmCharts[].valuesFile",
-        PointerKind::Path,
-    ),
+    place("Kustomization", "configurations[]"),
+    place("Kustomization", "crds[]"),
+    place("Kustomization", "generators[]"),
+    place("Kustomization", "transformers[]"),
+    place("Kustomization", "validators[]"),
+    place("Kustomization", "patches[].path"),
+    place("Kustomization", "patchesJson6902[].path"),
+    place("Kustomization", "patchesStrategicMerge[]"),
+    place("Kustomization", "helmCharts[].valuesFile"),
     assigned("Kustomization", "configMapGenerator[].files[]"),
-    row(
-        "Kustomization",
-        "configMapGenerator[].envs[]",
-        PointerKind::Path,
-    ),
+    place("Kustomization", "configMapGenerator[].envs[]"),
     assigned("Kustomization", "secretGenerator[].files[]"),
-    row(
-        "Kustomization",
-        "secretGenerator[].envs[]",
-        PointerKind::Path,
-    ),
+    place("Kustomization", "secretGenerator[].envs[]"),
     // Flux's Kustomization has the same kind: its `spec.path` is a directory of
     // the source.
-    row("Kustomization", "spec.path", PointerKind::Path),
+    place("Kustomization", "spec.path"),
     // Argo CD.
-    row("Application", "spec.source.path", PointerKind::Path),
-    row("Application", "spec.sources[].path", PointerKind::Path),
-    row(
-        "ApplicationSet",
-        "spec.template.spec.source.path",
-        PointerKind::Path,
-    ),
+    place("Application", "spec.source.path"),
+    place("Application", "spec.sources[].path"),
+    place("ApplicationSet", "spec.template.spec.source.path"),
     // promtool's test files list the rule files they test.
     row("RuleTest", "rule_files[]", PointerKind::Listed),
     // Helmfile.
     row("Helmfile", "releases[].chart", PointerKind::Chart),
-    row("Helmfile", "releases[].values[]", PointerKind::Path),
-    row("Helmfile", "bases[]", PointerKind::Path),
-    row("Helmfile", "helmfiles[]", PointerKind::Path),
-    row("Helmfile", "helmfiles[].path", PointerKind::Path),
+    place("Helmfile", "releases[].values[]"),
+    place("Helmfile", "bases[]"),
+    place("Helmfile", "helmfiles[]"),
+    place("Helmfile", "helmfiles[].path"),
     // A chart.
     row("Chart", "dependencies[].repository", PointerKind::Chart),
 ];
