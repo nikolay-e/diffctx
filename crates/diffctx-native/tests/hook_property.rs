@@ -531,6 +531,83 @@ fn a_commit_a_rebase_rewrote_is_still_the_sessions_own() {
     assert!(!printed.contains("did not make"), "{printed}");
 }
 
+/// What a push sent is the commits the remote lacked, not the range its ref
+/// moved over: a rebase onto upstream sent nothing new (gh#953, fj#229), a
+/// branch that merges another remote line sent only its own commits (gh#936,
+/// fj#274), and a push another work tree made is no commit line's (gh#618,
+/// fj#294).
+#[test]
+fn a_force_push_after_a_rebase_reviews_none_of_the_upstream_commits() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    world.git(&work, &["checkout", "-q", "topic"]);
+    world.git(&work, &["push", "-q", "origin", "topic"]);
+    world.git(&work, &["checkout", "-q", "main"]);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def total(items):\n    return sum(items) + 9\n",
+    )
+    .expect("HARNESS: write");
+    world.git(&work, &["commit", "-q", "-am", "upstream change"]);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    world.git(&work, &["checkout", "-q", "topic"]);
+    world.git(&work, &["rebase", "-q", "main"]);
+    let command = "git push -q --force-with-lease origin topic";
+    let printed = session.line(&Call::new("t1", &work, command));
+    assert!(printed.contains("diffctx"), "{printed}");
+    for upstream in ["tracked.py", "charge"] {
+        assert!(!printed.contains(upstream), "{upstream}: {printed}");
+    }
+}
+
+#[test]
+fn a_branch_that_merges_another_remote_line_is_reviewed_from_that_line() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    world.git(&work, &["checkout", "-q", "-b", "line", "main"]);
+    std::fs::write(work.join("line.py"), "LINE = 1\n").expect("HARNESS: write");
+    world.git(&work, &["add", "line.py"]);
+    world.git(&work, &["commit", "-q", "-m", "line"]);
+    world.git(&work, &["push", "-q", "origin", "line"]);
+    world.git(&work, &["checkout", "-q", "-b", "merged", "main"]);
+    pending_edit(&world, Repo::A, 5);
+    world.git(&work, &["commit", "-q", "-am", "own change"]);
+    world.git(&work, &["merge", "-q", "--no-edit", "line"]);
+    let base = world.git(&work, &["rev-parse", "origin/line"]);
+    let tip = world.git(&work, &["rev-parse", "HEAD"]);
+    let printed = session.line(&Call::new("t1", &work, "git push -q origin merged"));
+    assert!(printed.contains(&format!("{base}..{tip}")), "{printed}");
+}
+
+#[test]
+fn a_peers_push_from_another_work_tree_is_no_commit_lines_push() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let mine = world.root().join("wt-mine");
+    world.git(
+        &work,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "mine",
+            &mine.to_string_lossy(),
+        ],
+    );
+    world.git(&work, &["checkout", "-q", "-b", "dev"]);
+    let session = Session::new(&world, "s1");
+    let commit = Call::new("t1", &mine, "git commit -q --allow-empty -m mine");
+    session.pre(&commit);
+    world.git(&mine, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    world.git(&work, &["commit", "-q", "--allow-empty", "-m", "peer"]);
+    world.git(&work, &["push", "-q", "origin", "HEAD:main"]);
+    let printed = session.post(&commit, "");
+    assert!(!printed.contains("this push"), "{printed}");
+}
+
 /// A push is a line that runs one: a read whose output carries git's push
 /// report (a log, a transcript) pushed nothing, and the report only confirms
 /// what a `git push` of the line moved (fj#373).
