@@ -379,7 +379,7 @@ fn literal_name(name: &str) -> bool {
     // A constant in capitals (`RED`) is written in strings and configs as often as a longer name.
     (letters >= MIN_LITERAL_NAME
         || (letters == MIN_LITERAL_NAME - 1 && name.chars().all(|c| c.is_ascii_uppercase())))
-        && name.chars().all(|c| word_char(c) || c == '-')
+        && name.chars().all(|c| word_char(c) || matches!(c, '-' | '.'))
 }
 
 /// What a search reads a name as.
@@ -494,7 +494,7 @@ fn dynamic_heads(name: &str) -> impl Iterator<Item = &str> {
 }
 
 /// `[start, end)` of the quoted strings of a line, quotes excluded.
-fn quoted_spans(text: &str) -> Vec<(usize, usize)> {
+pub(super) fn quoted_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut open: Option<(char, usize)> = None;
     let mut escaped = false;

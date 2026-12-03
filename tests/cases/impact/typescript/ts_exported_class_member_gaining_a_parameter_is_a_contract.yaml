@@ -1,0 +1,54 @@
+name: ts_exported_class_member_gaining_a_parameter_is_a_contract
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, contract, public-surface]
+repo:
+  initial_files:
+    src/client.ts: |
+      export class Client {
+        send(url: string, retries: number): string {
+          return url + retries;
+        }
+      }
+    src/main.ts: |
+      import { Client } from "./client";
+
+      export function run(client: Client): string {
+        return client.send("/x", 1);
+      }
+    src/internal.ts: |
+      class Pool {
+        grow(size: number): number {
+          return size;
+        }
+      }
+
+      export function sized(size: number): number {
+        return new Pool().grow(size);
+      }
+  changed_files:
+    src/client.ts: |
+      export class Client {
+        send(url: string, retries: number, delayMs?: number): string {
+          return url + retries + (delayMs ?? 0);
+        }
+      }
+    src/internal.ts: |
+      class Pool {
+        grow(size: number, step?: number): number {
+          return size + (step ?? 1);
+        }
+      }
+
+      export function sized(size: number): number {
+        return new Pool().grow(size);
+      }
+  commit_message: "client: a delay"
+# A member of an exported class carries no `export` of its own: its place in the
+# package's surface is its owner's. A member of a class nothing exports is no
+# contract.
+expect:
+  exact: false
+  contracts: [src/client.ts]
+  not_contracts: [src/internal.ts]

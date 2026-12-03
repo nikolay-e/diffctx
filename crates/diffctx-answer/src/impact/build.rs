@@ -53,7 +53,7 @@ pub fn build_impact(
         Cells::open(state, analysed, query.is_some())
     };
     let by_id = context::fragments_by_id(state);
-    let named = targets::named_cores(state, &by_id);
+    let named = targets::named_cores(state, &by_id, query.is_some());
     let later = later_needles(state, &named);
     let tests = {
         let _t = diffctx_base::profile::detail("impact.setup.tests", "");
@@ -65,7 +65,7 @@ pub fn build_impact(
     drop(setup);
     let (state, cores, bounds) = (cx.state, &t.cores, &cx.bounds);
     diffctx_base::profile::count("impact.cores", cores.len() as u64);
-    let stopped_early = !state.run.stops().is_empty();
+    let stopped_early = !state.run.stops(|_| false).is_empty();
     let mut unreached: Vec<&Fragment> = t.cell_lost.clone();
     let callers = diffctx_base::profile::phase("impact.callers");
     for (i, core) in cores.iter().enumerate() {

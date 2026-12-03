@@ -1,0 +1,56 @@
+name: py_closure_cell_rebound_after_the_inner_def_keeps_the_call_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, closure, alias, absence-claim]
+# `inner` reads the cell `f`, which `outer` rebinds to `func2` after the `def`: the call
+# `f()` reaches `func2`, and no row names `inner`.
+repo:
+  initial_files:
+    main.py: |
+      def func1():
+          pass
+
+
+      def func2():
+          pass
+
+
+      def outer():
+          f = func1
+
+          def inner():
+              f()
+
+          f = func2
+          return inner
+
+
+      outer()()
+  changed_files:
+    main.py: |
+      def func1():
+          pass
+
+
+      def func2():
+          return 2
+
+
+      def outer():
+          f = func1
+
+          def inner():
+              f()
+
+          f = func2
+          return inner
+
+
+      outer()()
+  commit_message: "func2: return a value"
+expect:
+  exact: false
+  coverage:
+    main.py::func2:
+      calls: partial

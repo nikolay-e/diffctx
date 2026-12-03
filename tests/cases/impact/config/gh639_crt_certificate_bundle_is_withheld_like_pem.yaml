@@ -1,7 +1,7 @@
 name: gh639_crt_certificate_bundle_is_withheld_like_pem
 mode: impact
 source: gh#639
-issue_state: open
+issue_state: closed
 # The issue's cost shows in --mode locate (mode=diff); impact can only check
 # that the bundle is withheld (disclosed) and is no changed definition.
 tags: [config, withheld, certificate]

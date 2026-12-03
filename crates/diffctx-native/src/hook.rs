@@ -30,6 +30,10 @@
 #![deny(clippy::disallowed_methods)]
 
 mod intent;
+mod ownership;
+mod pattern;
+mod prefilter;
+mod scope;
 
 use std::io::Write as _;
 
@@ -43,6 +47,8 @@ use diffctx_config::config::limits::{DEFAULT_PPR_ALPHA, DEFAULT_SCORING};
 use diffctx_config::mode::ScoringMode;
 use diffctx_snapshot::snapshot as snap;
 use intent::{Intent, Search, before_glob, is_absolute_dir};
+use ownership::{claim_made, claimed_by_another};
+use pattern::pattern_names;
 
 /// A reviewed content hash stays reviewed this long. Long enough for a
 /// review, a fix and the push that follows; short enough that the same
@@ -176,71 +182,13 @@ pub struct Owned {
     pub unbracketed: usize,
 }
 
-/// Keywords a definition search spells around the name: `def total`,
-/// `fn total`, `class Cart`.
-const DECLARATION_WORDS: &str = "def class fn func function struct enum trait impl interface type let const var pub async static export import from new self this return";
-
-/// The identifiers a search pattern is a search for: one per alternation
-/// branch that is that name and nothing else once its regex escapes (`\b`,
-/// `\(`, `\w`) and the declaration keywords before it (`def`, `pub fn`) are
-/// dropped. A word inside a line of code is no lookup of it (`^from models
-/// import`, #646). A qualified chain searches for its last segment —
-/// `tests.direct` and `a::direct` for `direct`, not `tests` (#402) — only
-/// when code alone would spell it: `AGENTS.md` names a file and
-/// `limiter.limit` a call, not the symbols `md` and `limit` (#643). A test
-/// module or test function is no definition a caller list answers for.
-fn pattern_names(pattern: &str) -> Vec<String> {
-    let is_keyword = |w: &str| DECLARATION_WORDS.split(' ').any(|d| d == w);
-    let mut names: Vec<String> = Vec::new();
-    for branch in pattern.split("\\|").flat_map(|b| b.split('|')) {
-        let joined = branch.replace("\\.", ".").replace("::", ".");
-        let mut cleaned = String::with_capacity(joined.len());
-        let mut chars = joined.chars();
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                chars.next();
-                cleaned.push(' ');
-            } else if c.is_alphanumeric() || c == '_' || c == '.' {
-                cleaned.push(c);
-            } else {
-                cleaned.push(' ');
-            }
-        }
-        let mut words = cleaned.split_whitespace().skip_while(|w| is_keyword(w));
-        let (Some(chain), None) = (words.next(), words.next()) else {
-            continue;
-        };
-        let segments: Vec<&str> = chain
-            .split('.')
-            .filter(|s| !s.is_empty())
-            .skip_while(|s| is_keyword(s))
-            .collect();
-        let Some(&w) = segments.last() else {
-            continue;
-        };
-        if (segments.len() > 1 && !diffctx_answer::impact::unanalysed::distinctive(w))
-            || w.chars().count() < 2
-            || w.starts_with(|c: char| c.is_ascii_digit())
-            || is_keyword(w)
-            || matches!(w, "test" | "tests")
-            || w.starts_with("test_")
-            || names.iter().any(|n| n == w)
-        {
-            continue;
-        }
-        names.push(w.to_string());
-    }
-    names.truncate(8);
-    names
-}
-
 /// A read git answers "no" to by exit status 1 (`rev-parse --verify --quiet`
 /// of an absent ref, `merge-base` of unrelated histories) is `None`: an
 /// absence (#416). Any other failure is one the review cannot go on past.
 fn git_checked(root: &Path, args: &[&str]) -> Result<Option<String>, Silence> {
     match snap::run_git_or_none(root, args, 1) {
         Ok(out) => Ok(out.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
-        Err(_) => Err("error:git"),
+        Err(e) => Err(unanswered::git(e)),
     }
 }
 
@@ -258,7 +206,7 @@ fn first_reachable(root: &Path, revs: &[&str]) -> Result<Option<String>, Silence
 /// copy: `write-tree` on the real index takes its lock from under a
 /// concurrent `git add`.
 fn staged_range(root: &Path, base: Option<&str>) -> Result<String, Silence> {
-    let staged = snap::capture_planned(root, &[]).map_err(|_| "error:git")?;
+    let staged = snap::capture_planned(root, &[]).map_err(unanswered::git)?;
     Ok(format!("{}..{}", base.unwrap_or(&staged.base), staged.tree))
 }
 
@@ -276,7 +224,7 @@ fn own_range(root: &Path, staged: bool, files: &[String]) -> Result<String, Sile
         plan.push(step(&["add", "-A", "--"], "literal"));
     }
     plan.push(step(&["reset", "-q", "--", ":/"], "exclude,literal"));
-    let snapshot = snap::capture_planned(root, &plan).map_err(|_| "error:git")?;
+    let snapshot = snap::capture_planned(root, &plan).map_err(unanswered::git)?;
     Ok(format!("{}..{}", snapshot.base, snapshot.tree))
 }
 
@@ -388,7 +336,7 @@ impl Before {
                 work_tree: work_tree.to_path_buf(),
                 common_dir: common_dir.clone(),
             }),
-            None => snap::open(work_tree).map_err(|_| "error:git"),
+            None => snap::open(work_tree).map_err(unanswered::git),
         }
     }
 
@@ -413,7 +361,14 @@ struct Record {
     repos: Vec<Before>,
     #[serde(default)]
     at: u64,
+    /// The directories the line spells out, as the filesystem resolves them,
+    /// there or not yet: the linked work trees it names are its own (gh#926).
+    #[serde(default)]
+    named: Vec<PathBuf>,
+    pushed: Option<Vec<String>>,
 }
+
+mod upstream;
 
 /// How many bytes a reflog holds: how far it had run. A log that does not
 /// exist holds none; one that cannot be stat'ed is a refusal, never length 0,
@@ -426,7 +381,7 @@ fn log_len(path: &Path) -> Result<u64, Silence> {
     match std::fs::metadata(path) {
         Ok(meta) => Ok(meta.len()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
-        Err(_) => Err("error:git"),
+        Err(e) => Err(unanswered::git(e)),
     }
 }
 
@@ -474,7 +429,7 @@ fn head_log(work_tree: &Path) -> Result<PathBuf, Silence> {
 /// commit from a checkout from a push had run. Read through the snapshot
 /// layer, so a failed git call is a named failure and never an empty ref list.
 fn refs_of(repo: &snap::RepoRoot) -> Result<Before, Silence> {
-    let refs = snap::refs(repo).map_err(|_| "error:git")?;
+    let refs = snap::refs(repo).map_err(unanswered::git)?;
     let tracking = refs
         .tracking
         .iter()
@@ -501,35 +456,6 @@ fn refs_of(repo: &snap::RepoRoot) -> Result<Before, Silence> {
     })
 }
 
-/// The checked-out work trees of a repository, this one included, with the
-/// commit each `HEAD` is at (empty on an unborn branch): one `git worktree
-/// list` where opening each tree asked git twice per tree. A bare or pruned
-/// entry has no work tree and is left out.
-fn work_trees(home: &snap::RepoRoot) -> Result<Vec<(PathBuf, String)>, Silence> {
-    let listing = snap::run_git_z(&home.work_tree, &["worktree", "list", "--porcelain", "-z"])
-        .map_err(|_| "error:git")?;
-    let mut trees: Vec<(PathBuf, String, bool)> = Vec::new();
-    for line in &listing {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            trees.push((PathBuf::from(path), String::new(), true));
-        } else if let Some(tree) = trees.last_mut() {
-            if let Some(head) = line.strip_prefix("HEAD ") {
-                tree.1 = head.to_string();
-            } else if line == "bare" || line.starts_with("prunable") {
-                tree.2 = false;
-            }
-        }
-    }
-    Ok(trees
-        .into_iter()
-        .filter(|(_, _, usable)| *usable)
-        .map(|(path, head, _)| {
-            let unborn = head.bytes().all(|b| b == b'0');
-            (canonical(&path), if unborn { String::new() } else { head })
-        })
-        .collect())
-}
-
 /// `HEAD`'s reflog entries since `before`, oldest first.
 #[allow(
     clippy::disallowed_methods,
@@ -552,7 +478,7 @@ fn head_moves(before: &Before, repo: &snap::RepoRoot) -> Result<Vec<snap::Reflog
         &snap::Cursor(before.head_cursor),
     )
     .map(|(entries, _)| entries)
-    .map_err(|_| "error:git")
+    .map_err(unanswered::git)
 }
 
 /// The record one line leaves for its own `PostToolUse`: per tool call, so
@@ -591,7 +517,7 @@ fn commit_move(action: &str) -> Option<&'static str> {
     Some(match action {
         "commit" | "commit (initial)" | "commit (amend)" | "commit (merge)" | "am" => "commit",
         "git-mux" => "commit", // what `git mux commit` records (gh#1029)
-        "cherry-pick" => "cherry-pick",
+        "cherry-pick" | "commit (cherry-pick)" => "cherry-pick", // `--continue` records the latter (fj#385)
         "revert" => "revert",
         a if a.starts_with("merge ") => "merge",
         _ => return None,
@@ -604,10 +530,9 @@ fn is_rebase_step(action: &str) -> bool {
 }
 
 fn ancestor_of(repo: &snap::RepoRoot, older: &str, newer: &str) -> Result<bool, Silence> {
-    let (Ok(older), Ok(newer)) = (snap::Oid::parse(older), snap::Oid::parse(newer)) else {
-        return Err("error:git");
-    };
-    snap::is_ancestor(repo, older, newer).map_err(|_| "error:git")
+    let older = snap::Oid::parse(older).map_err(unanswered::git)?;
+    let newer = snap::Oid::parse(newer).map_err(unanswered::git)?;
+    snap::is_ancestor(repo, older, newer).map_err(unanswered::git)
 }
 
 /// What happened in `before.root` while the line ran, by git's own reflog:
@@ -622,6 +547,7 @@ fn ancestor_of(repo: &snap::RepoRoot, older: &str, newer: &str) -> Result<bool, 
 /// call.
 fn landed(
     before: &Before,
+    started: &[Tracked],
     output: &Output,
     session: Option<&str>,
     pushes: Option<&[PathBuf]>,
@@ -660,7 +586,7 @@ fn landed(
         let rank = |names: &[String]| {
             names
                 .iter()
-                .filter_map(|n| output.named.iter().position(|m| m == n))
+                .filter_map(|n| output.named.iter().flatten().position(|m| m == n))
                 .min()
                 .unwrap_or(usize::MAX)
         };
@@ -705,7 +631,9 @@ fn landed(
     // `(pick)` per commit, and `(finish)` moves the branch to the last.
     let mut onto: Option<String> = None;
     let mut tip: Option<String> = None;
-    for entry in &entries? {
+    let entries = entries?;
+    let up = upstream::Upstream::of(&repo, started, &entries)?;
+    for entry in &entries {
         let (old, new) = (entry.old.to_string(), entry.new.to_string());
         let action = entry.action.as_str();
         if is_rebase_step(action) {
@@ -734,15 +662,9 @@ fn landed(
         let Some(verb) = commit_move(action) else {
             continue;
         };
-        // Catching up with the branch's own upstream brings in commits that
-        // already landed there: nothing for this session to review.
-        if verb == "merge"
-            && entry.subject.contains("Fast-forward")
-            && snap::rev_oid(root, "@{upstream}")
-                .map_err(|_| "error:git")?
-                .as_deref()
-                == Some(new.as_str())
-        {
+        // Catching up with commits upstream already held is not this call's
+        // change (gh#895, fj#381).
+        if up.holds(root, &new)? {
             continue;
         }
         if claimed_by_another(&new, session) {
@@ -765,11 +687,11 @@ fn landed(
             } else if before.head.is_empty() {
                 None
             } else {
-                Some(before.head.clone())
+                Some(up.base(root, &new, &before.head)?)
             };
             start = Some(match parent {
                 Some(parent) => parent,
-                None => snap::empty_tree_id(root).map_err(|_| "error:git")?,
+                None => snap::empty_tree_id(root).map_err(unanswered::git)?,
             });
         }
         ours.push(new.clone());
@@ -778,9 +700,7 @@ fn landed(
     let (Some((end, verb)), Some(start)) = (last, start) else {
         return Ok(found);
     };
-    for oid in &ours[1..] {
-        claim(oid, session);
-    }
+    claim_made(root, &ours[1..], session);
     // A push of the commit the line made reviews it already.
     if let Some(tip) = &published {
         if ancestor_of(&repo, &end, tip)? {
@@ -798,330 +718,8 @@ fn landed(
     Ok(found)
 }
 
-/// A commit a session's hook took as its line's is no other session's: the
-/// marker names the session, so a background line of another one that could
-/// have written it does not claim it again (Forgejo #97).
-fn claim(oid: &str, session: Option<&str>) {
-    let session = file_safe(session);
-    if !session.is_empty() {
-        mark_seen_with(&format!("claim-{oid}"), &session);
-    }
-}
-
-fn claimed_by_another(oid: &str, session: Option<&str>) -> bool {
-    let session = file_safe(session);
-    !session.is_empty()
-        && seen_headline(&format!("claim-{oid}"), SEEN_TTL)
-            .is_some_and(|by| !by.is_empty() && by != session)
-}
-
-fn claimed_by(oid: &str, session: &str) -> bool {
-    seen_headline(&format!("claim-{oid}"), SEEN_TTL).is_some_and(|by| by == session)
-}
-
-/// The commits of `range` that this call did not commit (its reflog entries
-/// say which it did) and that no earlier call of this session's hook took as
-/// its own: what a push over another session's held-back commit publishes
-/// unannounced (gh#669). The commits this call made are claimed here, so the
-/// next push does not read them as foreign. Nothing when the session is
-/// unknown: a warning needs its evidence. A range git cannot list is a
-/// refusal, not a push with nothing foreign in it.
-fn unmade_commits(
-    root: &Path,
-    range: &str,
-    entries: &[snap::ReflogEntry],
-    session: Option<&str>,
-) -> Result<Vec<String>, Silence> {
-    let session = file_safe(session);
-    if session.is_empty() {
-        return Ok(Vec::new());
-    }
-    let made: rustc_hash::FxHashSet<String> = entries
-        .iter()
-        .filter(|e| commit_move(&e.action).is_some() || is_rebase_step(&e.action))
-        .map(|e| e.new.to_string())
-        .collect();
-    for oid in &made {
-        claim(oid, Some(session.as_str()));
-    }
-    let Some(listing) = git_checked(
-        root,
-        &["log", "-n", "500", "--format=%H %h %s", range, "--"],
-    )?
-    else {
-        return Ok(Vec::new());
-    };
-    Ok(listing
-        .lines()
-        .filter_map(|line| {
-            let (oid, rest) = line.split_once(' ')?;
-            (!made.contains(oid) && !claimed_by(oid, &session)).then(|| {
-                let (short, subject) = rest.split_once(' ').unwrap_or((rest, ""));
-                let subject: String = subject.chars().take(60).collect();
-                format!("{short} '{subject}'")
-            })
-        })
-        .collect())
-}
-
-/// What a line printed, as its `PostToolUse` carries it: git's report of
-/// each ref a push touched, `old..new  from -> to` (no range for a new
-/// branch or a rejection). `None` when the payload holds no output — a line
-/// still running in the background, or one that printed nothing, which a
-/// quiet push does — and the remote-tracking refs' reflogs say instead.
-struct Output {
-    updates: Option<Vec<Update>>,
-    /// The remote branches the line's pushes name, in its order.
-    named: Vec<String>,
-}
-
-struct Update {
-    /// The ref's `old..new`, abbreviated as git prints them.
-    range: Option<(String, String)>,
-    /// The ref on the remote: a branch (`main`), or for a fetch's report the
-    /// tracking ref it updated (`origin/main`).
-    to: String,
-}
-
-impl Output {
-    fn none() -> Self {
-        Self {
-            updates: None,
-            named: Vec::new(),
-        }
-    }
-
-    fn of(payload: &serde_json::Value) -> Self {
-        let response = &payload["tool_response"];
-        let text = match response {
-            serde_json::Value::String(s) => Some(s.clone()),
-            serde_json::Value::Object(_) if !in_background(payload) => {
-                let parts: Vec<&str> = ["stdout", "stderr"]
-                    .iter()
-                    .filter_map(|k| response[*k].as_str())
-                    .collect();
-                (!parts.is_empty()).then(|| parts.join("\n"))
-            }
-            _ => None,
-        };
-        Self {
-            updates: text
-                .filter(|t| !t.trim().is_empty())
-                .map(|t| t.lines().filter_map(update_of).collect()),
-            named: payload["tool_input"]["command"]
-                .as_str()
-                .map_or_else(Vec::new, intent::pushed_refs),
-        }
-    }
-}
-
-/// `   ae8a63af7..d4ce1daad  main -> main`, the forced `+ a...b`, or the
-/// `* [new branch]  topic -> topic` that has no range.
-fn update_of(line: &str) -> Option<Update> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    let arrow = words.iter().position(|w| *w == "->")?;
-    let to = words.get(arrow + 1)?.to_string();
-    let hex = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit());
-    let range = words[..arrow]
-        .iter()
-        .find_map(|w| w.split_once("...").or_else(|| w.split_once("..")))
-        .filter(|(old, new)| hex(old) && hex(new))
-        .map(|(old, new)| (old.to_string(), new.to_string()));
-    Some(Update { range, to })
-}
-
-/// The range a push moved a ref over, named and as the engine opens it.
-/// When `old` is not an ancestor of `new` the ref was rewritten, and what
-/// the push changed on the remote is the tree delta between the two tips,
-/// which a range name would read as `merge-base..new` (gh#596): it is a
-/// `Rewritten` value, and its name ends in the new tip's tree.
-fn push_range(
-    repo: &snap::RepoRoot,
-    old: &str,
-    new: &str,
-) -> Result<(String, snap::RangeSpec), Silence> {
-    let (Ok(from), Ok(to)) = (snap::Oid::parse(old), snap::Oid::parse(new)) else {
-        return Err("error:git");
-    };
-    if ancestor_of(repo, old, new)? {
-        return Ok((
-            format!("{old}..{new}"),
-            snap::RangeSpec::Pushed { old: from, new: to },
-        ));
-    }
-    let tree = git_checked(
-        &repo.work_tree,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("{new}^{{tree}}"),
-        ],
-    )?
-    .ok_or("error:git")?;
-    Ok((
-        format!("{old}..{tree}"),
-        snap::RangeSpec::Rewritten { old: from, new: to },
-    ))
-}
-
-/// Whether one of `trees` has `branch` checked out. A work tree the line
-/// removed has nothing checked out; a detached `HEAD` is git's quiet "no".
-fn checked_out_in(trees: &[PathBuf], branch: &str) -> Result<bool, Silence> {
-    for tree in trees.iter().filter(|tree| tree.is_dir()) {
-        let head = git_checked(tree, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
-        if head.as_deref() == Some(branch) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// The ranges this line pushed. What git printed for it is exact: no ref
-/// that moved meanwhile, no stale tracking ref of a second alias, no peer's
-/// push says otherwise. A push line is told from a fetch's by its target
-/// being a branch some remote has (`main`), not a tracking ref (`origin/main`).
-/// A branch the push created has no range printed: its tracking ref's
-/// reflog says. Without output (a line in the background, or one that
-/// printed nothing), the first push the remote-tracking refs record since
-/// the line started; a line that printed no push line pushed nothing,
-/// whatever a peer moved (Forgejo #121).
-fn pushed_ranges(
-    repo: &snap::RepoRoot,
-    before: &Before,
-    now: &Before,
-    output: &Output,
-    others: &[PathBuf],
-) -> Result<Vec<(String, String, snap::RangeSpec)>, Silence> {
-    let root = repo.work_tree.as_path();
-    let started = |name: &str| before.tracking.iter().find(|t| t.name == name);
-    let Some(updates) = output.updates.as_ref() else {
-        let mut ranges = Vec::new();
-        for moved in now
-            .tracking
-            .iter()
-            .filter(|t| started(&t.name).map(|s| &s.oid) != Some(&t.oid))
-        {
-            // The reflog of a remote-tracking ref is shared by every work
-            // tree and names none: a branch another work tree has checked
-            // out was pushed from there, not by this call.
-            if checked_out_in(others, &moved.branch)? {
-                continue;
-            }
-            if let Some((range, spec)) = first_push_since(repo, before, now, moved)? {
-                ranges.push((moved.branch.clone(), range, spec));
-            }
-        }
-        return Ok(ranges);
-    };
-    let pushed_to = |branch: &str| {
-        updates
-            .iter()
-            .any(|u| u.to == branch && now.tracking.iter().any(|t| t.branch == branch))
-    };
-    let mut ranges = Vec::new();
-    for (to, (old, new)) in updates.iter().filter_map(|u| {
-        u.range
-            .as_ref()
-            .filter(|_| pushed_to(&u.to))
-            .map(|r| (&u.to, r))
-    }) {
-        // A tip this clone does not hold names no range to review; a read git
-        // could not answer is the hook's error.
-        let held = |rev: &str| snap::rev_oid(root, rev).map_err(|_| "error:git");
-        if let (Some(old), Some(new)) = (held(old)?, held(new)?) {
-            let (range, spec) = push_range(repo, &old, &new)?;
-            ranges.push((to.clone(), range, spec));
-        }
-    }
-    // Created by this line: not a ref the line started with.
-    for created in now
-        .tracking
-        .iter()
-        .filter(|t| started(&t.name).is_none() && pushed_to(&t.branch))
-    {
-        if let Some((range, spec)) = first_push_since(repo, before, now, created)? {
-            ranges.push((created.branch.clone(), range, spec));
-        }
-    }
-    Ok(ranges)
-}
-
-/// The first push `moved`'s reflog records after the value the line started
-/// from, as the range it moved the ref over. A branch the push created is
-/// measured from what the remote's other refs already hold (fj#127): the
-/// commits the new tip has that none of them has.
-fn first_push_since(
-    repo: &snap::RepoRoot,
-    before: &Before,
-    now: &Before,
-    moved: &Tracked,
-) -> Result<Option<(String, snap::RangeSpec)>, Silence> {
-    let from = before
-        .tracking
-        .iter()
-        .find(|t| t.name == moved.name)
-        .map_or(0, |t| t.log);
-    let (entries, _) = snap::reflog_since(
-        repo,
-        &snap::RefName(moved.name.clone()),
-        &snap::Cursor(from),
-    )
-    .map_err(|_| "error:git")?;
-    let Some(push) = entries
-        .iter()
-        .find(|e| e.action.starts_with("update by push"))
-    else {
-        return Ok(None);
-    };
-    let pushed = push.new.to_string();
-    if !push.old.is_zero() {
-        return push_range(repo, &push.old.to_string(), &pushed).map(Some);
-    }
-    let root = repo.work_tree.as_path();
-    let others: Vec<&str> = now
-        .tracking
-        .iter()
-        .filter(|t| t.remote == moved.remote && t.name != moved.name)
-        .map(|t| t.oid.as_str())
-        .take(500)
-        .collect();
-    if others.is_empty() {
-        return Ok(None);
-    }
-    let mut args = vec!["rev-list", "--boundary", pushed.as_str(), "--not"];
-    args.extend(others);
-    let Some(listing) = git_checked(root, &args)? else {
-        return Ok(None);
-    };
-    // The remote's commits the new commits grow from, and the base among them
-    // is the one nearest the tip: a branch that merges another line has more
-    // than one, and the oldest of what it sends can sit far below its own.
-    let mut nearest: Option<(usize, &str)> = None;
-    for held in listing.lines().filter_map(|l| l.strip_prefix('-')) {
-        let between = git_checked(root, &["rev-list", "--count", &format!("{held}..{pushed}")])?
-            .ok_or("error:git")?
-            .parse::<usize>()
-            .map_err(|_| "error:git")?;
-        if nearest.is_none_or(|(least, _)| between < least) {
-            nearest = Some((between, held));
-        }
-    }
-    let Ok(new) = snap::Oid::parse(&pushed) else {
-        return Err("error:git");
-    };
-    // A branch with no commit of the remote below it starts from the empty
-    // tree, which is no commit to descend from.
-    let (base, spec) = if let Some((_, held)) = nearest {
-        let old = snap::Oid::parse(held).map_err(|_| "error:git")?;
-        (held.to_string(), snap::RangeSpec::Pushed { old, new })
-    } else {
-        let tree = snap::empty_tree_id(root).map_err(|_| "error:git")?;
-        let base = snap::Oid::parse(&tree).map_err(|_| "error:git")?;
-        (tree, snap::RangeSpec::Review { base, head: new })
-    };
-    Ok(Some((format!("{base}..{pushed}"), spec)))
-}
+mod push;
+use push::{Output, note_reviewed, pushed_ranges, pushes_only_reviewed, unmade_commits};
 
 /// FNV-1a, 64-bit: no dependency, and no collision that matters at the
 /// scale of one user's markers.
@@ -1174,7 +772,7 @@ fn identity_of(root: &Path, range: &str) -> Result<Identity, Silence> {
     let mut entries = changed_blobs(root, &base, head.as_deref())?;
     let mut unread = Vec::new();
     if head.is_none() {
-        let untracked = snap::untracked(root, &[]).map_err(|_| "error:git")?;
+        let untracked = snap::untracked(root, &[]).map_err(unanswered::git)?;
         entries.extend(
             untracked
                 .names
@@ -1202,7 +800,7 @@ fn identity_of(root: &Path, range: &str) -> Result<Identity, Silence> {
     // absolute path the hook resolves are one repository. A path with no work
     // tree is its own.
     let checkout = snap::find_toplevel(root)
-        .map_err(|_| "error:git")?
+        .map_err(unanswered::git)?
         .unwrap_or_else(|| root.to_path_buf());
     let base =
         git_checked(root, &["rev-parse", "--verify", "--quiet", &base])?.ok_or("error:git")?;
@@ -1233,7 +831,7 @@ fn changed_blobs(
     let mut args = vec!["diff", "--raw", "-z", "--no-abbrev", "--no-renames", base];
     args.extend(head);
     args.push("--");
-    let raw = snap::run_git_z(root, &args).map_err(|_| "error:git")?;
+    let raw = snap::run_git_z(root, &args).map_err(unanswered::git)?;
     Ok(raw
         .chunks(2)
         .filter_map(|pair| {
@@ -1547,6 +1145,8 @@ struct Trace {
     range: Option<String>,
     /// Why a one-line answer was given in place of a review, for the log.
     noted: Option<Silence>,
+    /// The call's `PreToolUse` record was found.
+    recorded: bool,
 }
 
 /// Why the hook stayed silent, as its log line names it; `shown` otherwise.
@@ -1583,7 +1183,7 @@ fn repo_root_checked(
     let Some(dir) = root_dir(payload, dir) else {
         return Ok(None);
     };
-    snap::find_toplevel(&dir).map_err(|_| "error:git")
+    snap::find_toplevel(&dir).map_err(unanswered::git)
 }
 
 fn prepare(
@@ -1595,8 +1195,9 @@ fn prepare(
     let command = payload["tool_input"]["command"]
         .as_str()
         .ok_or("no-trigger")?;
-    let intent =
-        intent::of(matches!(event, Event::PostToolUse { .. }), command).ok_or("no-trigger")?;
+    let post = matches!(event, Event::PostToolUse { .. });
+    let intent = intent::of(post, command)
+        .ok_or_else(|| scope::unlanded(post, payload, command, trace.recorded))?;
     let mut pathspecs = Vec::new();
     let mut trigger = match intent {
         Intent::Commit { amend, plain } => Trigger::Commit { amend, plain },
@@ -1655,6 +1256,7 @@ fn prepare_landed(
     let text = seen_headline(&key, SEEN_TTL).ok_or("no-record")?;
     let record: Record = serde_json::from_str(&text).map_err(|_| "error:record")?;
     unmark(&key);
+    trace.recorded = true;
     let output = Output::of(payload);
     let found = landed_in(&record, false, &output, trace)?;
     if !found.is_empty() {
@@ -1670,73 +1272,6 @@ fn prepare_landed(
     Err("nothing-landed")
 }
 
-/// Before any Bash call runs: where the repository it starts in, and each
-/// of that repository's linked work trees, stand, and what the call's own
-/// work tree holds by stat. Nothing about what the call will do is read off
-/// its text: git's reflog says it afterwards, and whatever moved in these
-/// repositories during the call is the call's (a peer committing in the same
-/// checkout is indistinguishable from it). Nothing here reads a file's
-/// bytes, and git is asked about refs once for the repository, not once per
-/// work tree.
-fn record_before(
-    payload: &serde_json::Value,
-    command: &str,
-    trace: &mut Trace,
-) -> Result<(), Silence> {
-    let _phase = diffctx_base::profile::phase("hook.record");
-    let cwd = payload_cwd(payload).ok_or("not-git")?;
-    if !cwd.is_dir() {
-        return Err("not-git");
-    }
-    let home = match snap::open(&cwd) {
-        Ok(repo) => repo,
-        Err(snap::SnapshotError::NotARepo(_)) => return Err("not-git"),
-        Err(_) => return Err("error:git"),
-    };
-    // The stat listing is one git call of its own: it runs beside the refs.
-    let repos = std::thread::scope(|scope| {
-        let stamped = scope.spawn(diffctx_base::profile::carry(|| {
-            bracket_before(payload, &home.work_tree);
-        }));
-        let repos = repos_before(&home);
-        let _ = stamped.join();
-        repos
-    })?;
-    trace.root = Some(home.work_tree.clone());
-    let record = Record {
-        repos,
-        at: now_secs(),
-    };
-    let json = serde_json::to_string(&record).map_err(|_| "error:record")?;
-    mark_seen_with(
-        &before_key(payload, command, trace.session.as_deref()),
-        &json,
-    );
-    Ok(())
-}
-
-/// `home` and its linked work trees as the call finds them. The remote-tracking
-/// refs are shared by every work tree, so only `home`'s record holds them; the
-/// others hold where their own `HEAD` stands.
-fn repos_before(home: &snap::RepoRoot) -> Result<Vec<Before>, Silence> {
-    let mut repos = vec![refs_of(home)?];
-    for (work_tree, head) in work_trees(home)? {
-        if work_tree == home.work_tree || !work_tree.is_dir() {
-            continue;
-        }
-        let log = head_log(&work_tree)?;
-        repos.push(Before {
-            root: work_tree,
-            head,
-            tracking: Vec::new(),
-            head_cursor: log_len(&log)?,
-            head_log: Some(log),
-            common: Some(home.common_dir.clone()),
-        });
-    }
-    Ok(repos)
-}
-
 /// Every repository of `record` that moved, as a range to review each.
 fn landed_in(
     record: &Record,
@@ -1747,16 +1282,23 @@ fn landed_in(
     let mut found = Vec::new();
     let mut ranges = Vec::new();
     let mut unreadable = None;
-    for (i, before) in record.repos.iter().enumerate() {
-        // The first repository of a record is the one the call started in.
+    let created = scope::created(record)?;
+    for (i, before) in record.repos.iter().chain(&created).enumerate() {
+        // The tracking refs are shared by a repository's work trees: its
+        // first entry reads the pushes and names the other work trees.
         let others: Vec<PathBuf> = record
             .repos
             .iter()
-            .filter(|b| b.root != before.root)
+            .filter(|b| b.common == before.common && b.root != before.root)
             .map(|b| b.root.clone())
             .collect();
-        let pushes = (i == 0).then_some(others.as_slice());
-        let landings = match landed(before, output, trace.session.as_deref(), pushes) {
+        let first = record.repos.iter().position(|b| b.common == before.common);
+        if first != Some(i) && !record.named.contains(&before.root) {
+            continue;
+        }
+        let pushes = (first == Some(i)).then_some(others.as_slice());
+        let started = first.map_or(&before.tracking, |f| &record.repos[f].tracking);
+        let landings = match landed(before, started, output, trace.session.as_deref(), pushes) {
             Ok(landings) => landings,
             Err(why) => {
                 unreadable = unreadable.or(Some(why));
@@ -1868,7 +1410,7 @@ fn pending_review(event: Event, session: Option<&str>, started: Instant) -> Opti
     let mut answers = Vec::new();
     let mut reviewed = false;
     for record in records {
-        match landed_in(&record, true, &Output::none(), &mut trace) {
+        match landed_in(&record, true, &Output::late(&record), &mut trace) {
             Ok(found) if !found.is_empty() => {
                 reviewed = true;
                 for p in found {
@@ -1983,11 +1525,6 @@ fn prepared(
         unread,
     })
 }
-
-/// Bytes of transcript read to tell this session's edits apart. A long
-/// session writes tens of megabytes; past this the answer says it cannot
-/// tell rather than miss an edit made early on.
-const TRANSCRIPT_BUDGET: u64 = 256 * 1024 * 1024;
 
 const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
@@ -2109,7 +1646,7 @@ fn changed_paths(
             snap::name_working_tree_changes(root, paths)
         })
     };
-    changed.map_err(|_| "error:git")
+    changed.map_err(unanswered::git)
 }
 
 /// What a session wrote, by its transcripts and by the calls the hook
@@ -2394,71 +1931,6 @@ fn bracketed(session: Option<&str>, root: &Path) -> Bracketed {
     ledger
 }
 
-/// What this session and its subagents (`<transcript>/subagents/`) wrote,
-/// streamed line by line. `None` when the transcripts cannot be read whole
-/// within the budget.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "None is a transcript that cannot be read whole: the answer says it cannot tell this session's edits (`Inspect { own: None }`)"
-)]
-fn session_writes(transcript: &Path, ledger: Bracketed) -> Option<Writes> {
-    use std::io::{BufRead as _, Read as _};
-    let mut sources = vec![transcript.to_path_buf()];
-    match std::fs::read_dir(transcript.with_extension("").join("subagents")) {
-        Ok(dir) => {
-            for entry in dir {
-                let path = entry.ok()?.path();
-                if path.extension().is_some_and(|x| x == "jsonl") {
-                    sources.push(path);
-                }
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return None,
-    }
-    let mut left = TRANSCRIPT_BUDGET;
-    let mut writes = Writes {
-        ledger,
-        ..Writes::default()
-    };
-    // Bash calls by id, until their result says when they returned.
-    let mut running: rustc_hash::FxHashSet<String> = rustc_hash::FxHashSet::default();
-    let mut line = Vec::new();
-    for source in &sources {
-        let file = std::fs::File::open(source).ok()?;
-        let mut reader = std::io::BufReader::new(file.take(left + 1));
-        loop {
-            line.clear();
-            let read = reader.read_until(b'\n', &mut line).ok()?;
-            if read == 0 {
-                break;
-            }
-            left = left.checked_sub(read as u64)?;
-            let Ok(text) = std::str::from_utf8(&line) else {
-                continue;
-            };
-            let call = text.contains("\"tool_use\"")
-                && std::iter::once(&"Bash")
-                    .chain(&EDIT_TOOLS)
-                    .any(|tool| text.contains(&format!("\"{tool}\"")));
-            let result = text.contains("\"tool_result\"")
-                && running.iter().any(|id| text.contains(id.as_str()));
-            if call || result {
-                if let Ok(entry) = serde_json::from_str(text) {
-                    writes.note(&entry, &mut running);
-                }
-            }
-        }
-    }
-    // A call with no result yet is the one being answered, or one still
-    // running: bracketed or not, like the rest.
-    writes.unbracketed += running
-        .iter()
-        .filter(|id| !writes.ledger.calls.contains(id.as_str()))
-        .count();
-    Some(writes)
-}
-
 /// A path as the filesystem resolves it (`/var` is `/private/var` on
 /// macOS), through its directory when the file itself is gone.
 #[allow(
@@ -2477,6 +1949,10 @@ fn canonical(path: &Path) -> PathBuf {
         })
         .unwrap_or_else(|| path.to_path_buf())
 }
+
+mod transcript;
+mod unanswered;
+use transcript::session_writes;
 
 /// One line pointing at a review already shown: what it asked to check still
 /// applies, and nothing it did not ask is claimed (a review with no caller
@@ -2528,6 +2004,7 @@ fn run_impact(
 /// instead of "failed". The command line ends the same failures with exit
 /// code 3 (git), 2 (a range that cannot be resolved) or 1.
 fn failure_reason(error: &anyhow::Error) -> Silence {
+    unanswered::keep(error);
     match error.downcast_ref::<snap::SnapshotError>() {
         Some(e) if e.is_interruption() => "error:deadline",
         Some(e) if e.is_usage() => "error:range",
@@ -2931,7 +2408,11 @@ struct Searched {
     /// The files its result names, when it names any: the search's own
     /// record of where the pattern is. `Some(empty)` when it found nothing.
     found: Option<Vec<String>>,
+    /// The `file:line` pairs it printed: what the agent has read.
+    printed: Vec<(PathBuf, usize)>,
 }
+
+mod scoped;
 
 fn searched(payload: &serde_json::Value) -> Option<Searched> {
     let response = &payload["tool_response"];
@@ -2950,6 +2431,7 @@ fn searched(payload: &serde_json::Value) -> Option<Searched> {
             inverted: false,
             revisions: Vec::new(),
             found,
+            printed: Vec::new(),
         });
     }
     let command = payload["tool_input"]["command"].as_str()?;
@@ -2961,10 +2443,13 @@ fn searched(payload: &serde_json::Value) -> Option<Searched> {
         inverted,
         revisions,
     } = intent::search(command)?;
+    let mut printed = Vec::new();
     let found = response["stdout"].as_str().and_then(|out| {
         let cwd = payload_cwd(payload)?;
         let at = resolve_dir(&cwd, ran_in.as_deref());
-        files_named_in(out, &at)
+        let (found, lines) = scoped::named_in(out, &at);
+        printed = lines;
+        found
     });
     Some(Searched {
         dir,
@@ -2973,50 +2458,17 @@ fn searched(payload: &serde_json::Value) -> Option<Searched> {
         inverted,
         revisions,
         found,
+        printed,
     })
-}
-
-/// The files a search's output names at the head of its lines
-/// (`path:line:text`, `path` alone for `-l`), as paths under `at`. `None`
-/// when no line names one: a single file's matches, a count.
-fn files_named_in(output: &str, at: &Path) -> Option<Vec<String>> {
-    if output.trim().is_empty() {
-        return Some(Vec::new());
-    }
-    let mut files: Vec<String> = output
-        .lines()
-        .take(2000)
-        .filter_map(|line| {
-            let head = line.split(':').next()?.trim();
-            let path = at.join(head.strip_prefix("./").unwrap_or(head));
-            (!head.is_empty() && path.is_file()).then(|| path.to_string_lossy().into_owned())
-        })
-        .collect();
-    files.sort();
-    files.dedup();
-    (!files.is_empty()).then_some(files)
 }
 
 /// Where a search looked, as repo-relative prefixes: the files its result
 /// names, else its paths, else the directory it ran in (#646, fj#95). A
 /// path outside the repository adds none; an empty prefix is the whole
-/// repository.
-struct Scope(Vec<String>);
+/// repository. With the `file:line` pairs its output printed.
+struct Scope(Vec<String>, Vec<(String, usize)>);
 
 impl Scope {
-    /// Every place the search looked is a file of prose (`.md`, `.txt`): decided
-    /// from the names alone, before any symbol is built.
-    fn reads_only_prose(&self, root: &Path) -> bool {
-        !self.0.is_empty()
-            && self.0.iter().all(|p| {
-                let path = root.join(p);
-                let ext = file_ext(&path);
-                !p.is_empty()
-                    && path.is_file()
-                    && diffctx_config::config::extensions::DOC_EXTENSIONS.contains(ext.as_str())
-            })
-    }
-
     fn holds(&self, path: &str) -> bool {
         self.0.iter().any(|p| {
             p.is_empty()
@@ -3049,7 +2501,7 @@ fn search_scope(payload: &serde_json::Value, search: &Searched, root: &Path) -> 
             Some(rel.to_string_lossy().replace('\\', "/"))
         })
         .collect();
-    Scope(prefixes)
+    Scope(prefixes, scoped::relative(&search.printed, &root))
 }
 
 /// The names of the definitions the pending change edits, in `within` when
@@ -3069,7 +2521,7 @@ fn edited_definitions(
         if e.is_interruption() {
             "timeout"
         } else {
-            "error:git"
+            unanswered::git(e)
         }
     };
     let analysis =
@@ -3083,7 +2535,7 @@ fn edited_definitions(
         &run.source(),
         None,
     )
-    .map_err(|_| "error:git")?;
+    .map_err(unanswered::git)?;
     if let Some(files) = within {
         let top = canonical(root);
         let files: rustc_hash::FxHashSet<PathBuf> = files.iter().map(|f| top.join(f)).collect();
@@ -3165,10 +2617,8 @@ fn known_answers(mut output: diffctx_answer::impact::output::ImpactOutput) -> Kn
                 .any(|s| !s.callers.is_empty() || s.unresolved.is_some() || !s.missed_in.is_empty())
         })
         .map(|(name, syms)| {
-            let mut one = diffctx_answer::impact::output::ImpactOutput {
-                changed: syms,
-                ..output.clone()
-            };
+            let mut one = output.clone();
+            one.changed = syms;
             let text =
                 diffctx_answer::impact::deliver::render_automatic(&mut one, AUTOMATIC_TOKEN_CAP);
             (name, text)
@@ -3179,59 +2629,6 @@ fn known_answers(mut output: diffctx_answer::impact::output::ImpactOutput) -> Kn
         partial,
         layout,
     }
-}
-
-/// The names among `names` that a file the search looked in defines or
-/// references, when every place it looked is a file whose language the facts
-/// layer reads. A name its matched lines spell only in a comment or a string
-/// has no definition and no caller there: the answer ends `out-of-scope`, and
-/// building it to find out cost seconds a search (#667). `None` when a place
-/// is a directory, the whole repository, a file of a language the facts do not
-/// read or one that did not parse whole: the lookup decides.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a pre-filter: None sends every name to the full lookup, which reads through the snapshot"
-)]
-fn named_in_scope(
-    root: &Path,
-    scope: &Scope,
-    names: &[String],
-) -> Option<rustc_hash::FxHashSet<String>> {
-    use diffctx_facts::facts::Fact;
-    const MAX_READ: u64 = 1024 * 1024;
-    // Past a few files the reading costs what the lookup would.
-    const MAX_PLACES: usize = 20;
-    if scope.0.is_empty() || scope.0.len() > MAX_PLACES {
-        return None;
-    }
-    let registry = diffctx_facts::facts::lang::builtin();
-    let mut spelled: rustc_hash::FxHashSet<String> = rustc_hash::FxHashSet::default();
-    for place in &scope.0 {
-        let path = root.join(place);
-        if place.is_empty() || !path.is_file() || std::fs::metadata(&path).ok()?.len() > MAX_READ {
-            return None;
-        }
-        let language =
-            diffctx_facts::facts::Language::from_path(&snap::RepoPath::new(place).ok()?)?;
-        let bytes = std::fs::read(&path).ok()?;
-        let blob = registry
-            .get(language)?
-            .extract(&bytes, &diffctx_snapshot::snapshot::RunBudget::default());
-        if !blob.losses.is_empty() {
-            return None;
-        }
-        for fact in &blob.facts {
-            let name = match fact {
-                Fact::Definition(def) => def.local.name.as_str(),
-                Fact::Reference(reference) => reference.name.as_str(),
-                _ => continue,
-            };
-            if names.iter().any(|n| n == name) {
-                spelled.insert(name.to_string());
-            }
-        }
-    }
-    Some(spelled)
 }
 
 /// A search answers every name it is a search for (#634): a name the
@@ -3261,13 +2658,16 @@ fn search_answer(
     // A revision other than HEAD is a tree the answer would not be about: a
     // subagent's `git grep x origin/main` got 17 answers from a checkout 36
     // commits behind it.
-    let head = snap::rev_oid(&root, "HEAD").map_err(|_| "error:git")?;
+    let head = snap::rev_oid(&root, "HEAD").map_err(unanswered::git)?;
     for revision in &search.revisions {
-        if snap::rev_oid(&root, revision).map_err(|_| "error:git")? != head {
+        if snap::rev_oid(&root, revision).map_err(unanswered::git)? != head {
             return Err("other-tree");
         }
     }
     let scope = search_scope(payload, search, &root);
+    if prefilter::looked_only_at_inert(&root, &scope) {
+        return Err("out-of-scope");
+    }
     // A pending change git would not read leaves unknown which names it
     // edits: said, never answered as if nothing were edited.
     let (pending, mut unread) = match identity_of(&root, "HEAD") {
@@ -3276,8 +2676,11 @@ fn search_answer(
     };
     // The analysis of the pending change runs only when a changed file could
     // define a searched name: a search of prose, or of a name no changed file
-    // spells, is settled from the names alone.
-    let maybe = may_edit(&root, &pending.paths, &names);
+    // spells, is settled from the names alone. A change to a file the search
+    // did not read is another symbol's (fj#337).
+    let mut looked = pending.paths.clone();
+    looked.retain(|p| scope.holds(p));
+    let maybe = may_edit(&root, &looked, &names);
     let edited = match &pending.id {
         Some(identity) if !maybe.is_empty() => match edited_names(&root, identity, started) {
             Ok(edited) => edited,
@@ -3300,8 +2703,10 @@ fn search_answer(
         _ => Vec::new(),
     };
     let identity = pending.id;
-    let (edited, others): (Vec<String>, Vec<String>) =
-        names.into_iter().partition(|n| edited.contains(n));
+    let (edited, others): (Vec<String>, Vec<String>) = names
+        .iter()
+        .cloned()
+        .partition(|n| edited.contains(n) && maybe.contains(&n));
     let mut answers = Vec::new();
     if unread {
         answers.push(
@@ -3310,8 +2715,18 @@ fn search_answer(
         );
     }
     let mut silence = "seen";
+    // A pattern that is one identifier, with or without word anchors
+    // (`\b`): no alternation, no regex metacharacter.
+    let bare = search
+        .pattern
+        .trim()
+        .trim_start_matches("\\b")
+        .trim_end_matches("\\b");
+    let lookup = !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_');
     // A name no searched file defines or calls is no lookup worth a build.
-    let spelled = named_in_scope(&root, &scope, &others);
+    let spelled = prefilter::named_in_scope(&root, &scope, &others, |name| {
+        lookup && diffctx_answer::impact::unanalysed::distinctive(name)
+    });
     let others: Vec<String> = match &spelled {
         Some(spelled) => others.into_iter().filter(|n| spelled.contains(n)).collect(),
         None => others,
@@ -3325,19 +2740,7 @@ fn search_answer(
             Err(why) => silence = why,
         }
     }
-    if !others.is_empty() && scope.reads_only_prose(&root) {
-        // Prose holds no definition and no resolved caller: nothing to
-        // build an answer from (gh#667).
-        silence = "out-of-scope";
-    } else if !others.is_empty() {
-        // A pattern that is one identifier, with or without word anchors
-        // (`\b`): no alternation, no regex metacharacter.
-        let bare = search
-            .pattern
-            .trim()
-            .trim_start_matches("\\b")
-            .trim_end_matches("\\b");
-        let lookup = !bare.is_empty() && bare.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if !others.is_empty() {
         match symbol_answer(&root, &others, &scope, lookup, started, trace) {
             Ok(text) => answers.push(text),
             Err(why) => silence = why,
@@ -3506,7 +2909,7 @@ fn symbol_answer(
 ) -> Result<String, Silence> {
     // An unborn branch has no head: its key is its own.
     let head = snap::rev_oid(root, "HEAD")
-        .map_err(|_| "error:git")?
+        .map_err(unanswered::git)?
         .unwrap_or_else(|| "unborn".to_string());
     let session = trace.session.clone();
     let key = |name: &str| session_key(&format!("sym-{head}-{name}"), session.as_deref());
@@ -3600,8 +3003,10 @@ fn one_symbol_answer(
         .changed
         .retain(|c| scope.holds(&c.path) || c.callers.iter().any(|k| scope.holds(&k.path)));
     if output.changed.is_empty() {
-        return Err("out-of-scope");
+        let none_here = is_lookup.then(|| scoped::none_in_scope(scope, name, defined));
+        return none_here.flatten().ok_or("out-of-scope");
     }
+    let left_out = scoped::drop_printed(&mut output.changed, &scope.1);
     // The answer adds what grep cannot: the callers it resolved and the
     // tests that reach them. Without one it says nothing, because a caller
     // in a file no model reads (an `.astro` page, a template, a class name
@@ -3623,8 +3028,9 @@ fn one_symbol_answer(
         0 => String::new(),
         n => format!(" where you searched ({n} more definition(s) elsewhere)"),
     };
-    let lead =
-        format!("diffctx on `{name}`{elsewhere}; `diffctx . --symbol {name} -f md` lists all:\n");
+    let lead = format!(
+        "diffctx on `{name}`{elsewhere}{left_out}; `diffctx . --symbol {name} -f md` lists all:\n"
+    );
     let room = SYMBOL_TOKEN_CAP.saturating_sub(diffctx_base::tokenizer::count_tokens(&lead));
     let text = diffctx_answer::impact::deliver::render_automatic(&mut output, room);
     Ok(format!("{lead}{text}"))
@@ -3698,18 +3104,16 @@ fn range_changes(
     Ok(snap::AnalysisContext::new(snap::open(root)?, spec, budget)?.changes)
 }
 
-/// What a range changes and nothing else: prose files added or edited and
-/// files the ignore rules withhold. Nothing in it defines a name, so the
-/// engine would only read the whole repository to say it reaches nothing,
-/// and a large one stopped at the hook's ceiling saying "partial" (fj#170,
-/// fj#194).
+/// What a range changes and nothing else: files that hold no code (prose,
+/// binaries) added or edited, and files the ignore rules withhold. Nothing in
+/// it defines a name, so the engine would only read the whole repository to
+/// say it reaches nothing, and a large one stopped at the hook's ceiling
+/// saying "partial" (fj#170, fj#194).
 fn changes_no_code(changes: &snap::ChangeSet) -> bool {
     (!changes.changes.is_empty() || changes.withheld > 0)
-        && changes.gitignored.is_empty()
         && changes.changes.iter().all(|c| {
             matches!(c.kind, snap::ChangeKind::Added | snap::ChangeKind::Modified)
-                && diffctx_config::config::extensions::DOC_EXTENSIONS
-                    .contains(file_ext(Path::new(c.path.as_str())).as_str())
+                && prefilter::holds_no_code(c.path.as_str())
         })
 }
 
@@ -3743,9 +3147,12 @@ fn range_paths(root: &Path, range: &str, spec: Option<&snap::RangeSpec>) -> Opti
         });
     }
     let changes = range_changes(root, spec).ok()?;
+    // `named()` also lists paths only `.gitignore` excludes, which no header counts (gh#928).
+    let mut named = changes.named();
+    named.named.truncate(changes.changes.len());
     Some(RangeFiles {
-        no_code: changes_no_code(&changes),
-        named: changes.named(),
+        no_code: changes_no_code(&changes) && !unanswered::named_elsewhere(root, &named.named),
+        named,
     })
 }
 
@@ -3768,7 +3175,7 @@ fn decide(
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(stdin_json) else {
         return answer;
     };
-    let Some(note) = names_other_repositories(&payload) else {
+    let Some(note) = scope::unread_note(&payload) else {
         return answer;
     };
     match answer {
@@ -3778,45 +3185,6 @@ fn decide(
             Ok(hook_json(event, &note, false))
         }
     }
-}
-
-/// The line points git at a repository other than the call's own and its
-/// work trees (`cd`, `-C`, `--git-dir`, a variable): git's record of those
-/// was not read, and the line's text is not evidence of what it did there.
-/// Said, so that silence does not read as a clean review.
-fn names_other_repositories(payload: &serde_json::Value) -> Option<String> {
-    let command = payload["tool_input"]["command"].as_str()?;
-    let places = intent::places(command);
-    if places.is_empty() || searched(payload).is_some() {
-        return None;
-    }
-    let cwd = payload_cwd(payload)?;
-    let mut own: Vec<PathBuf> = Vec::new();
-    if let Ok(home) = snap::open(&cwd) {
-        own.push(canonical(&home.work_tree));
-        if let Ok(trees) = work_trees(&home) {
-            own.extend(trees.into_iter().map(|(work_tree, _)| work_tree));
-        }
-    }
-    let elsewhere = places.iter().any(|place| match place {
-        intent::Place::Unknown => true,
-        intent::Place::Dir(dir) => {
-            let dir = resolve_dir(&cwd, Some(dir));
-            // A directory that is gone (a work tree the line removed) holds
-            // nothing to have missed.
-            dir.exists()
-                && match snap::find_toplevel(&dir) {
-                    Ok(Some(top)) => !own.contains(&canonical(&top)),
-                    // No work tree, or git could not say: the notice that the
-                    // call's own repository was the only one read stands.
-                    Ok(None) | Err(_) => true,
-                }
-        }
-    });
-    elsewhere.then(|| {
-        "diffctx did not analyse this command in the repository it names with `cd`, `-C` or `--git-dir`: git's record was read only for the repository the call started in and its work trees. Run `diffctx <repo> --diff --mode impact` in the other repository before going on."
-            .to_string()
-    })
 }
 
 fn review(
@@ -3858,7 +3226,7 @@ fn review(
         return answer_search(search, trace);
     }
     if event == Event::PreToolUse && recording {
-        let recorded = record_before(&payload, command, trace);
+        let recorded = scope::record_before(&payload, command, trace);
         let intent = intent::of(false, command);
         let gated_commit = gate && matches!(intent, Some(Intent::Commit { .. }));
         let opens_pr = matches!(intent, Some(Intent::PullRequest { .. }));
@@ -3866,7 +3234,8 @@ fn review(
             Ok(()) if !gated_commit && !opens_pr => {
                 return Err("recorded");
             }
-            Ok(()) | Err("not-git") => {}
+            Err("no-landing") if !opens_pr => return Err("no-landing"),
+            Ok(()) | Err("not-git" | "no-landing") => {}
             Err(why) => return Ok(not_analysed(event, why, trace)),
         }
     }
@@ -3923,51 +3292,6 @@ fn review(
         }
     }
     one_budget(answers).ok_or_else(|| silence.unwrap_or("empty"))
-}
-
-/// The marker that this session's own hook reviewed `oid` when it landed.
-fn reviewed_key(oid: &str, session: Option<&str>) -> String {
-    session_key(&format!("rev-{oid}"), session)
-}
-
-/// The commits of `range`, newest first, up to the cap a review lists.
-fn commits_of(root: &Path, range: &str) -> Result<Vec<String>, Silence> {
-    Ok(git_checked(root, &["rev-list", "-n", "500", range, "--"])?
-        .map_or_else(Vec::new, |list| list.lines().map(str::to_string).collect()))
-}
-
-/// A review of what a call committed is complete: each commit of its range is
-/// marked, so a later push of them is not reviewed a second time (#640).
-fn note_reviewed(landed: &Option<(PathBuf, String)>, trace: &Trace) {
-    let (Some((root, range)), false) = (landed, file_safe(trace.session.as_deref()).is_empty())
-    else {
-        return;
-    };
-    // Commits git cannot list stay unmarked: a later push of them is reviewed
-    // again, which costs a repeat and hides nothing.
-    let Ok(commits) = commits_of(root, range) else {
-        return;
-    };
-    for oid in commits {
-        mark_seen(&reviewed_key(&oid, trace.session.as_deref()));
-    }
-}
-
-/// A push whose every commit this session's earlier reviews covered: what it
-/// publishes was shown when it landed.
-fn pushes_only_reviewed(root: &Path, range: &str, session: Option<&str>) -> bool {
-    if file_safe(session).is_empty() {
-        return false;
-    }
-    // A push git cannot list is reviewed in full.
-    let Ok(commits) = commits_of(root, range) else {
-        return false;
-    };
-    !commits.is_empty()
-        && commits.len() < 500
-        && commits
-            .iter()
-            .all(|oid| is_seen(&reviewed_key(oid, session)))
 }
 
 /// The answer for one prepared range: a reminder of what was delivered
@@ -4218,6 +3542,7 @@ fn not_reviewed(
         "error:range" => "the range could not be resolved (exit 2 on the command line)",
         _ => "the review failed",
     };
+    let how = format!("{how}{}", unanswered::said());
     let unread = match paths {
         None => " Its changed files could not be listed.".to_string(),
         Some(paths) if paths.named.is_empty() => withheld_clause(paths),
@@ -4255,6 +3580,7 @@ fn not_analysed(event: Event, why: Silence, trace: &mut Trace) -> String {
         "error:record" => "what it was about to do could not be recorded for the review after it",
         _ => "git's record of it could not be read",
     };
+    let because = format!("{because}{}", unanswered::said());
     hook_json(
         event,
         &format!(

@@ -28,7 +28,12 @@ pub(super) struct Answers {
 
 impl Answers {
     /// The questions the combined command answered, from its output.
+    /// Nothing when git printed to stderr: the per-question outputs carry none, and
+    /// a file `git grep` could not read is named only there.
     pub(super) fn of(&self, combined: &Output) -> Option<Vec<(Asked, Output)>> {
+        if !combined.stderr.is_empty() {
+            return None;
+        }
         let parts = (self.split)(&combined.stdout)?;
         Some(
             parts

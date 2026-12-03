@@ -269,6 +269,12 @@ impl Spelled {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Named {
+    Function,
+    Variable,
+}
+
 /// How a declaration scopes the names it assigns.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Decl {
@@ -295,6 +301,8 @@ struct Walker<'a> {
     prose: Vec<Range<u32>>,
     /// How many functions of a name were met before.
     functions: HashMap<String, u16>,
+    /// The variables and functions the script exports to the programs it runs.
+    exported: HashSet<(Named, String)>,
     nodes: usize,
     halted: bool,
     too_deep: bool,
@@ -311,6 +319,7 @@ impl<'a> Walker<'a> {
             locals: HashSet::new(),
             prose: Vec::new(),
             functions: HashMap::new(),
+            exported: HashSet::new(),
             nodes: 0,
             halted: false,
             too_deep: false,
@@ -329,6 +338,9 @@ impl<'a> Walker<'a> {
         while let Some(node) = stack.pop() {
             let mut cursor = node.walk();
             stack.extend(node.children(&mut cursor));
+            if node.kind() == "declaration_command" {
+                self.export(node);
+            }
             if node.kind() != "variable_assignment" {
                 continue;
             }
@@ -341,6 +353,54 @@ impl<'a> Walker<'a> {
                     .or_default()
                     .push(value);
             }
+        }
+    }
+
+    /// The names `export NAME`, `export -f NAME` and `declare -x NAME` hand to child
+    /// processes: the only ones a script no one sources still shares.
+    fn export(&mut self, node: TsNode<'a>) {
+        let children = syntax::children(node);
+        let flags: String = children
+            .iter()
+            .filter(|c| c.kind() == "word" && self.text_of(**c).starts_with('-'))
+            .map(|c| self.text_of(*c))
+            .collect();
+        let keyword = node.child(0).map_or("", |first| self.text_of(first));
+        let exports = match keyword {
+            "export" => !flags.contains('n'),
+            "declare" | "typeset" => flags.contains('x'),
+            _ => false,
+        };
+        if !exports {
+            return;
+        }
+        let kind = if flags.contains('f') {
+            Named::Function
+        } else {
+            Named::Variable
+        };
+        for child in children {
+            let name = match child.kind() {
+                "variable_name" => Some(child),
+                "variable_assignment" => child.child_by_field_name("name"),
+                "word" if kind == Named::Function && !self.text_of(child).starts_with('-') => {
+                    Some(child)
+                }
+                _ => None,
+            };
+            if let Some(name) = name {
+                self.exported.insert((kind, self.text_of(name).to_string()));
+            }
+        }
+    }
+
+    /// What a definition reaches: an exported name every program it runs, any other
+    /// the scripts that source the file, which only the resolver knows.
+    fn visibility(&self, kind: Named, name: &str) -> Visibility {
+        if self.exported.contains(&(kind, name.to_string())) {
+            Visibility::Public
+        } else {
+            Visibility::Package
         }
     }
 
@@ -515,7 +575,7 @@ impl<'a> Walker<'a> {
             name_span: syntax::span(name_node),
             signature: None,
             decorators: Vec::new(),
-            visibility: Visibility::Public,
+            visibility: self.visibility(Named::Function, &name),
             body_hash: self.tree_hash(node),
             text_hash: hash_text(self.text_of(node).as_bytes()),
             doc_hash: None,
@@ -788,7 +848,7 @@ impl<'a> Walker<'a> {
                 name_span: syntax::span(name_node),
                 signature: None,
                 decorators: Vec::new(),
-                visibility: Visibility::Public,
+                visibility: self.visibility(Named::Variable, &name),
                 body_hash: self.tree_hash(node),
                 text_hash: hash_text(self.text_of(node).as_bytes()),
                 doc_hash: None,

@@ -159,4 +159,4 @@ class TestDurationWindows:
         result = run_diffctx_subprocess([".", "--diff", "HEAD..HEAD~1", "-f", "yaml"], cwd=ancient_repo)
         assert result.returncode == EXIT_EMPTY_DIFF
         assert "widen the window" not in result.stderr
-        assert "git diff --stat HEAD...HEAD~1" in result.stderr
+        assert "the range changes nothing" in result.stderr

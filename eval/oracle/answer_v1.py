@@ -71,6 +71,7 @@ def parse_v1(data: dict, resolve: Resolver) -> Answer:
                 key = resolve(found["path"], found["name"], found["lines"])
                 role = targets.setdefault(key, TargetAnswer(key))
                 role.unresolved = role.unresolved or why
+    unnamed += int(data.get("layout_only_omitted", 0) or 0)  # counted by the answer, named nowhere
     attributed = any(entry.get("callers_omitted") or entry.get("omitted") for entry in data.get("changed", []))
     return Answer(
         targets=targets,

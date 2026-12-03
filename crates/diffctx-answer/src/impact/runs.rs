@@ -19,13 +19,14 @@ use diffctx_snapshot::snapshot::workspace::dir_of;
 use super::callers::is_code_file;
 use super::changes::{Search, announce, changed_rels, rel, spelled_lines};
 use super::dispatch::base_symbol;
+use super::keys::quoted_spans;
 use super::mentions::{Naming, basename_of, commented, naming, path_search, starts_a_program};
 use super::removed::read_or_note;
 use super::rust;
 use super::{Cells, Fragment, ScoredState, names_word};
 
 mod spelling;
-pub(super) use spelling::{RunIndex, TestFilter, spelled_as_command};
+pub(super) use spelling::{RunIndex, TestFilter, spelled_as_command, within_projects};
 
 /// How a test runs code that no use of its own reaches: `file` as the fragments
 /// spell it, `symbol` the one function of the file that runs (none: the whole
@@ -52,11 +53,11 @@ pub(super) fn all(
     later: &[String],
 ) -> (Vec<Run>, Vec<Run>) {
     let sources = [
-        binary_runs(state),
-        swift_product_runs(state, declared),
-        console_runs(state, spelled, declared),
-        script_runs(state, spelled, declared),
-        framework_runs(state, cells, spelled, declared),
+        (binary_runs(state), true),
+        (swift_product_runs(state, declared), true),
+        (console_runs(state, spelled, declared), true),
+        (script_runs(state, spelled, declared), false),
+        (framework_runs(state, cells, spelled, declared), true),
     ];
     let asserted = literal_runs(state, declared);
     announce(
@@ -64,15 +65,26 @@ pub(super) fn all(
         diff_range,
         sources
             .iter()
+            .map(|(source, _)| source)
             .chain([&asserted])
             .map(Search::needles)
             .chain([later]),
     );
     let runs = sources
         .into_iter()
-        .flat_map(|source| source.read(state, diff_range))
+        .flat_map(|(source, bounded)| {
+            let runs = source.read(state, diff_range);
+            if bounded {
+                within_projects(state, runs)
+            } else {
+                runs
+            }
+        })
         .collect();
-    (runs, asserted.read(state, diff_range))
+    (
+        runs,
+        within_projects(state, asserted.read(state, diff_range)),
+    )
 }
 
 /// The distinct (file, line) sites, in path then line order.
@@ -144,7 +156,7 @@ pub(super) fn doctest_runs(state: &ScoredState) -> Vec<Run> {
             imported_doctest_runs(&mut runs, state, document, &text, Vec::new());
         }
     }
-    runs
+    within_projects(state, runs)
 }
 
 /// Prose a doctest runner reads (`--doctest-glob`) or a reader runs by hand.
@@ -319,6 +331,9 @@ pub(super) fn dict_registrations_of<'f>(
     target: &Fragment,
     name: &str,
 ) -> Vec<(&'f str, &'f str, u32)> {
+    if !f.content.contains(name) {
+        return Vec::new();
+    }
     let stem = Path::new(target.path())
         .file_stem()
         .and_then(|s| s.to_str());
@@ -699,7 +714,9 @@ fn is_runnable(path: &str) -> bool {
 
 /// The tests that run a changed script by its path: a test file with a line
 /// that starts a program and spells the path as a command line does (the same
-/// reading `named_by_path` gives a path, which an import is not).
+/// reading `named_by_path` gives a path, which an import is not). A path names
+/// the script whatever project the test is in; a bare name only where the test's
+/// project may reference the script's.
 fn script_runs<'a>(
     state: &'a ScoredState,
     spelled: &'a FxHashMap<&str, &str>,
@@ -729,20 +746,19 @@ fn script_runs<'a>(
                         && token_re.find_iter(text).any(|m| {
                             let token = m.as_str().trim_end_matches('.');
                             token.ends_with(basename.as_str())
-                                && matches!(
-                                    naming(
-                                        token,
-                                        path,
-                                        target,
-                                        basenames.get(&basename) == Some(&1),
-                                        &root
-                                    ),
-                                    Some(
-                                        Naming::FullPath
-                                            | Naming::RelativePath
-                                            | Naming::UniqueBasename
-                                    )
-                                )
+                                && match naming(
+                                    token,
+                                    path,
+                                    target,
+                                    basenames.get(&basename) == Some(&1),
+                                    &root,
+                                ) {
+                                    Some(Naming::FullPath | Naming::RelativePath) => true,
+                                    Some(Naming::UniqueBasename) => {
+                                        state.run.source().may_reference(path, target)
+                                    }
+                                    _ => false,
+                                }
                         })
                 })
                 .map(|(path, line, _)| (path.clone(), *line))
@@ -1323,15 +1339,23 @@ fn distinctive(literal: &str) -> bool {
                 .any(|(a, b)| a.is_ascii_lowercase() && b.is_ascii_uppercase()))
 }
 
+/// The strings of a line that sit between a pair of its own quotes, `"` or `'`,
+/// 8 to 80 characters with no escape: the code between two strings
+/// (`"a" + x + "b"`) is never one.
+fn asserted_strings(line: &str) -> impl Iterator<Item = &str> {
+    quoted_spans(line)
+        .into_iter()
+        .filter(|&(from, _)| line.as_bytes()[from - 1] != b'`')
+        .map(|(from, to)| &line[from..to])
+        .filter(|text| (8..=80).contains(&text.chars().count()) && !text.contains('\\'))
+}
+
 /// The tests that assert a string a changed definition holds: a test file that
 /// spells it, where no more than [`MAX_LITERAL_FILES`] files of the project do.
 /// The test reaches the definition the way it reaches one it runs, through what
 /// the code says rather than what it calls (an error code, a label), which no
 /// resolved use shows.
 fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Search<'a, Vec<Run>> {
-    static STRING: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r#""([^"\\\n]{8,80})"|'([^'\\\n]{8,80})'"#).expect("string regex")
-    });
     // (the file as fragments spell it, as the answer prints it, the symbol, its strings)
     let mut held: Vec<(String, String, String, Vec<String>)> = Vec::new();
     for f in state.run.scan(&state.all_fragments) {
@@ -1351,14 +1375,9 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
             .content
             .lines()
             .filter(|line| !commented(line))
-            .flat_map(|line| {
-                STRING
-                    .captures_iter(line)
-                    .filter_map(|c| c.get(1).or_else(|| c.get(2)))
-                    .map(|m| m.as_str().to_string())
-                    .collect::<Vec<_>>()
-            })
+            .flat_map(asserted_strings)
             .filter(|literal| distinctive(literal))
+            .map(str::to_string)
             .collect();
         literals.sort();
         literals.dedup();

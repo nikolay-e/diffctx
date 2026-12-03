@@ -40,6 +40,10 @@ use diffctx_snapshot::snapshot::{AnalysisContext, Result, SideTag};
 pub struct ShellResolver {
     solved: Solved,
     unknown_sources: usize,
+    /// The files some script sources, and the file names a script sources that the
+    /// repository no longer holds.
+    sourced: HashSet<String>,
+    sourced_away: HashSet<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -362,13 +366,24 @@ impl ShellResolver {
         let mut scripts: Vec<&str> = index.scripts.keys().copied().collect();
         scripts.sort_unstable();
         let mut sourced_by: HashMap<String, Vec<String>> = HashMap::new();
+        let mut sourced: HashSet<String> = HashSet::new();
+        let mut sourced_away: HashSet<String> = HashSet::new();
         for script in scripts {
             for (head, tail) in &index.scripts[script].sources {
-                if let Target::File(found) = index.resolve_source(script, *head, tail) {
-                    sourced_by
-                        .entry(found)
-                        .or_default()
-                        .push(script.to_string());
+                match index.resolve_source(script, *head, tail) {
+                    Target::File(found) => {
+                        sourced.insert(found.clone());
+                        sourced_by
+                            .entry(found)
+                            .or_default()
+                            .push(script.to_string());
+                    }
+                    Target::Ambiguous(all) => sourced.extend(all),
+                    Target::Outside => {
+                        sourced_away
+                            .insert(tail.rsplit('/').next().unwrap_or(tail.as_str()).to_string());
+                    }
+                    Target::Unknown => {}
                 }
             }
         }
@@ -473,7 +488,24 @@ impl ShellResolver {
         Ok(Self {
             solved: Solved::new(definitions, bindings, losses, read),
             unknown_sources: unknown_files.len(),
+            sourced,
+            sourced_away,
         })
+    }
+
+    /// Whether another script sources `file`, so that its functions and variables
+    /// become theirs. A file the snapshot no longer holds is sourced when a script
+    /// still names it.
+    pub(crate) fn is_sourced(&self, file: &str) -> bool {
+        self.sourced.contains(file)
+            || (!self
+                .solved
+                .definitions()
+                .iter()
+                .any(|d| d.file.as_str() == file)
+                && self
+                    .sourced_away
+                    .contains(file.rsplit('/').next().unwrap_or(file)))
     }
 
     /// The scripts that source a path nothing settles (`source "$CONFIG"`): what

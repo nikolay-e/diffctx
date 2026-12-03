@@ -28,7 +28,7 @@ use diffctx_facts::facts::EntryKind;
 
 use super::cells::{cell_caller, lifted_caller};
 use super::changes::{rel, runtime_tag, spelling_files};
-use super::dispatch::base_symbol;
+use super::dispatch::{base_symbol, enclosing_class, is_constructor};
 use super::output::TestLink;
 use super::removed::read_or_note;
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
@@ -39,11 +39,12 @@ use diffctx_occurrence::tokens::Names;
 use diffctx_resolve::vocabulary::family::Group;
 
 /// What a use of a definition leads to one hop up: the fragments that hold it,
-/// and a test file whose own code does with no fragment to name it.
+/// and the tests of a file whose own code does with no fragment to name them
+/// (one per use: the file was not fragmented, so each is a test the hop shows).
 #[derive(Default)]
 struct Up<'a> {
     fragments: Vec<&'a Fragment>,
-    test: Option<(String, Option<String>)>,
+    tests: Vec<(String, Option<String>)>,
 }
 
 pub(super) struct TestsReach<'a> {
@@ -464,6 +465,21 @@ impl<'a> TestsReach<'a> {
         known
     }
 
+    /// The definition whose users are the users of `f`: the class, for the
+    /// constructor its language builds classes by; else `f`.
+    fn stood_for(&self, f: &'a Fragment, shown: &str) -> &'a Fragment {
+        f.symbol_name
+            .as_deref()
+            .is_some_and(|name| is_constructor(shown, name))
+            .then(|| {
+                self.by_rel
+                    .get(shown)
+                    .and_then(|file| enclosing_class(f, file))
+            })
+            .flatten()
+            .unwrap_or(f)
+    }
+
     /// One hop up the uses of `f`: a cell's resolved uses where a cell reads the
     /// file, the ranking graph's semantic edges, held to `link`, where none does.
     fn up(&self, f: &'a Fragment, state: &ScoredState, link: &Link) -> Up<'a> {
@@ -472,7 +488,9 @@ impl<'a> TestsReach<'a> {
             let Some(name) = f.symbol_name.as_deref().map(base_symbol) else {
                 return up;
             };
-            for (file, line) in cell.users(shown, name, (f.start_line(), f.end_line())) {
+            let used = self.stood_for(f, shown);
+            let used_name = used.symbol_name.as_deref().map_or(name, base_symbol);
+            for (file, line) in cell.users(shown, used_name, (used.start_line(), used.end_line())) {
                 // A use in a local variable or an arrow is the function's: it is
                 // the function a test calls.
                 let user = self.by_rel.get(&file).and_then(|fragments| {
@@ -488,7 +506,7 @@ impl<'a> TestsReach<'a> {
                             .of(&file)
                             .and_then(|cell| cell.function_at(&file, line))
                             .map(str::to_string);
-                        up.test = Some((file, name));
+                        up.tests.push((file, name));
                     }
                     _ => {}
                 }
@@ -604,13 +622,15 @@ impl<'a> TestsReach<'a> {
         up: &mut Up<'a>,
     ) {
         let (asked, members) = self.fixture_scope(Some(cell), shown, fixture, name);
-        if is_autouse(fixture) && up.test.is_none() {
-            up.test = members
-                .iter()
-                .filter(|f| self.is_test(f))
-                .map(|f| f.path())
-                .min()
-                .map(|path| (path.to_string(), None));
+        if is_autouse(fixture) && up.tests.is_empty() {
+            up.tests.extend(
+                members
+                    .iter()
+                    .filter(|f| self.is_test(f))
+                    .map(|f| f.path())
+                    .min()
+                    .map(|path| (path.to_string(), None)),
+            );
         }
         up.fragments.extend(
             members
@@ -657,8 +677,9 @@ impl<'a> TestsReach<'a> {
             up.fragments.iter().any(|u| {
                 !self.is_test(u) || !named(u.path(), u.symbol_name.as_deref().map(base_symbol))
             }) || up
-                .test
-                .is_some_and(|(path, name)| !named(&path, name.as_deref()))
+                .tests
+                .iter()
+                .any(|(path, name)| !named(path, name.as_deref()))
         };
         let mut doctests = doctested(caller, None);
         let mut found = direct(caller, None);
@@ -694,7 +715,7 @@ impl<'a> TestsReach<'a> {
             let mut found = Vec::new();
             for &f in &frontier {
                 let up = self.up(f, state, link);
-                found.extend(up.test.map(|(path, name)| TestLink {
+                found.extend(up.tests.into_iter().map(|(path, name)| TestLink {
                     path,
                     name,
                     via: None,
@@ -809,7 +830,7 @@ impl<'a> TestsReach<'a> {
         let mut found = None;
         'walk: while let Some(at) = todo.pop() {
             let up = self.up(at, self.state, link);
-            if !self.state.run.check() || up.test.is_some() {
+            if !self.state.run.check() || !up.tests.is_empty() {
                 found = Some(at);
                 break;
             }

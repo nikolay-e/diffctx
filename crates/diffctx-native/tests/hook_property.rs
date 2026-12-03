@@ -15,9 +15,10 @@
 //! one that fails is a regression. A red family is built so that every line
 //! in it shows the miss, so the baseline does not depend on the seed. The
 //! hook decides from git's record and watches the repository the call
-//! starts in with its linked work trees: the green families are lines run
-//! from their own repository, however they spell the way to it, and what is
-//! red is a repository the call does not start in (T21, fj#127).
+//! starts in with its linked work trees and every repository its recording
+//! statements name: the green families are lines run from their own
+//! repository, however they spell the way to it, and what is red is a
+//! repository no statement of the call names (T21, fj#127).
 //!
 //! The git-failure family at the end fails each git call a review makes, in
 //! turn, through the `FAKE_GIT` shim of `git_faults.rs`: what the agent is
@@ -41,6 +42,7 @@ mod hook;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed, TestError, TestRunner};
 
+use hook::calls::{Call, Session};
 use hook::line::{Cwd, Join, Line, Op, Part, Reach, Repo, Wrapper};
 
 /// The line as an agent runs it in the repository its first part works in:
@@ -453,6 +455,416 @@ fn a_peer_commit_in_the_window_is_read_as_changed_during_the_call() {
     );
 }
 
+/// What a session's calls are shown is keyed to the call that caused it and to
+/// the repository its command names, not to the repository the session
+/// started in or to whatever git recorded while the call ran. One call per
+/// shape: gh#1049, gh#894, gh#1019, gh#1037, fj#344.
+fn pending_edit(world: &hook::world::World, repo: Repo, step: usize) {
+    std::fs::write(
+        world.path(repo).join("tracked.py"),
+        format!("def total(items):\n    return sum(items) + {step}\n"),
+    )
+    .expect("HARNESS: write");
+}
+
+#[test]
+fn a_commit_in_a_repository_the_session_did_not_start_in_is_reviewed() {
+    let world = hook::world::World::new();
+    let target = world.path(Repo::B);
+    for (step, start) in [world.neutral(), world.path(Repo::A)].iter().enumerate() {
+        pending_edit(&world, Repo::B, step + 1);
+        let command = format!("cd '{}' && git commit -q -am bump", target.display());
+        let session = format!("s{step}");
+        let printed = Session::new(&world, &session).line(&Call::new("t1", start, &command));
+        assert!(
+            printed.contains("caller.py::charge"),
+            "{command} from {}: {printed}",
+            start.display()
+        );
+        assert!(!printed.contains("did not analyse"), "{printed}");
+    }
+}
+
+#[test]
+fn a_read_in_another_repository_gets_no_block() {
+    let world = hook::world::World::new();
+    let (start, other) = (world.path(Repo::A), world.path(Repo::B));
+    pending_edit(&world, Repo::B, 1);
+    let other = other.display();
+    let session = Session::new(&world, "s1");
+    for (step, command) in [
+        format!("git -C '{other}' status --short"),
+        format!("git -C '{other}' diff"),
+        format!("git -C '{other}' show HEAD"),
+        format!("git -C '{other}' status --porcelain; git -C '{other}' rev-parse --short HEAD"),
+        format!("git -C '{other}' log -1 --oneline"),
+        format!("cd '{other}' && git log -1 --oneline && git rev-parse HEAD"),
+        format!("cd '{other}' && git status"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = format!("t{step}");
+        let printed = session.line(&Call::new(&id, &start, command));
+        assert_eq!(printed, "", "{command}");
+    }
+}
+
+#[test]
+fn a_commit_a_rebase_rewrote_is_still_the_sessions_own() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    session.line(&Call::new("t1", &work, "git commit -q -am own"));
+    // Another clone publishes to main, and a rebase no hook call saw (a
+    // wrapper, another thread) puts the session's commit on top of it.
+    world.peer_push(Repo::A);
+    world.git(
+        &world.root().join("peer-A"),
+        &["push", "-q", "origin", "HEAD:main"],
+    );
+    world.git(&work, &["fetch", "-q", "origin"]);
+    world.git(&work, &["rebase", "-q", "origin/main"]);
+    let printed = session.line(&Call::new("t2", &work, "git push -q origin HEAD:main"));
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+    assert!(!printed.contains("did not make"), "{printed}");
+}
+
+/// What a push sent is the commits the remote lacked, not the range its ref
+/// moved over: a rebase onto upstream sent nothing new (gh#953, fj#229), a
+/// branch that merges another remote line sent only its own commits (gh#936,
+/// fj#274), and a push another work tree made is no commit line's (gh#618,
+/// fj#294).
+#[test]
+fn a_force_push_after_a_rebase_reviews_none_of_the_upstream_commits() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    world.git(&work, &["checkout", "-q", "topic"]);
+    world.git(&work, &["push", "-q", "origin", "topic"]);
+    world.git(&work, &["checkout", "-q", "main"]);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def total(items):\n    return sum(items) + 9\n",
+    )
+    .expect("HARNESS: write");
+    world.git(&work, &["commit", "-q", "-am", "upstream change"]);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    world.git(&work, &["checkout", "-q", "topic"]);
+    world.git(&work, &["rebase", "-q", "main"]);
+    let command = "git push -q --force-with-lease origin topic";
+    let printed = session.line(&Call::new("t1", &work, command));
+    assert!(printed.contains("diffctx"), "{printed}");
+    for upstream in ["tracked.py", "charge"] {
+        assert!(!printed.contains(upstream), "{upstream}: {printed}");
+    }
+}
+
+#[test]
+fn a_branch_that_merges_another_remote_line_is_reviewed_from_that_line() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    world.git(&work, &["checkout", "-q", "-b", "line", "main"]);
+    std::fs::write(work.join("line.py"), "LINE = 1\n").expect("HARNESS: write");
+    world.git(&work, &["add", "line.py"]);
+    world.git(&work, &["commit", "-q", "-m", "line"]);
+    world.git(&work, &["push", "-q", "origin", "line"]);
+    world.git(&work, &["checkout", "-q", "-b", "merged", "main"]);
+    pending_edit(&world, Repo::A, 5);
+    world.git(&work, &["commit", "-q", "-am", "own change"]);
+    world.git(&work, &["merge", "-q", "--no-edit", "line"]);
+    let base = world.git(&work, &["rev-parse", "origin/line"]);
+    let tip = world.git(&work, &["rev-parse", "HEAD"]);
+    let printed = session.line(&Call::new("t1", &work, "git push -q origin merged"));
+    assert!(printed.contains(&format!("{base}..{tip}")), "{printed}");
+}
+
+#[test]
+fn a_peers_push_from_another_work_tree_is_no_commit_lines_push() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let mine = world.root().join("wt-mine");
+    world.git(
+        &work,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "mine",
+            &mine.to_string_lossy(),
+        ],
+    );
+    world.git(&work, &["checkout", "-q", "-b", "dev"]);
+    let session = Session::new(&world, "s1");
+    let commit = Call::new("t1", &mine, "git commit -q --allow-empty -m mine");
+    session.pre(&commit);
+    world.git(&mine, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    world.git(&work, &["commit", "-q", "--allow-empty", "-m", "peer"]);
+    world.git(&work, &["push", "-q", "origin", "HEAD:main"]);
+    let printed = session.post(&commit, "");
+    assert!(!printed.contains("this push"), "{printed}");
+}
+
+/// fj#294: a background `git push origin feature` is read at a later event,
+/// which has no command text; a peer's push of `main` that landed meanwhile is
+/// not the line's.
+#[test]
+fn a_peers_push_is_not_a_background_pushs_late_review() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let peer = world.root().join("wt-peer");
+    world.git(
+        &work,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "peer",
+            &peer.to_string_lossy(),
+        ],
+    );
+    let session = Session::new(&world, "s1");
+    let push = Call::new("t1", &work, "git push -q origin feature").in_background();
+    session.pre(&push);
+    session.launched(&push);
+    std::fs::write(peer.join("peer.py"), "def peer_work():\n    return 1\n")
+        .expect("HARNESS: write");
+    world.git(&peer, &["add", "peer.py"]);
+    world.git(&peer, &["commit", "-q", "-m", "peer"]);
+    world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
+    let printed = session.line(&Call::new("t2", &work, "echo done"));
+    assert_eq!(printed, "", "the peer's push is shown as the line's");
+}
+
+/// A push is a line that runs one: a read whose output carries git's push
+/// report (a log, a transcript) pushed nothing, and the report only confirms
+/// what a `git push` of the line moved (fj#373).
+#[test]
+fn a_push_report_a_read_prints_is_no_push() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let old = world.git(&work, &["rev-parse", "--short", "origin/main"]);
+    let new = world.git(&work, &["rev-parse", "--short", "HEAD"]);
+    let report = format!("   {old}..{new}  main -> main\n");
+    for (id, command) in [
+        ("t1", "jq -r .name f.json"),
+        ("t2", "jq -r .name \"$(echo f.json)\""),
+    ] {
+        let read = Call::new(id, &work, command);
+        assert_eq!(session.pre(&read), "", "{command}");
+        assert_eq!(session.post(&read, &report), "", "{command}");
+    }
+    let push = Call::new("t3", &work, "git push -q origin main");
+    session.pre(&push);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    let printed = session.post(&push, &report);
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+}
+
+/// What a line without `git push` in its text prints counts when a remote ref
+/// moved in the call to the tip it names: a script that pushes is reviewed
+/// (fj#373), and a peer's push under a line that printed something else is
+/// not this line's (Forgejo #121).
+#[test]
+fn a_wrapper_that_pushes_is_reviewed_and_a_peers_push_is_not_its_own() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let old = world.git(&work, &["rev-parse", "--short", "origin/main"]);
+    let new = world.git(&work, &["rev-parse", "--short", "HEAD"]);
+    let script = world.root().join("push.sh");
+    std::fs::write(&script, "git push -q origin main\n").expect("HARNESS: write");
+    let wrapper = format!("sh '{}'", script.display());
+    let push = Call::new("t1", &work, &wrapper);
+    session.pre(&push);
+    world.git(&work, &["push", "-q", "origin", "main"]);
+    let report = format!("   {old}..{new}  main -> main\n");
+    let printed = session.post(&push, &report);
+    assert!(printed.contains("diffctx reviewed"), "{printed}");
+
+    for (step, printed) in ["done\n", report.as_str()].into_iter().enumerate() {
+        pending_edit(&world, Repo::A, step + 2);
+        world.git(&work, &["commit", "-q", "-am", "bump again"]);
+        let id = format!("t{}", step + 2);
+        let read = Call::new(&id, &work, "jq -r .name \"$(echo f.json)\"");
+        session.pre(&read);
+        world.git(&work, &["push", "-q", "origin", "main"]);
+        assert_eq!(session.post(&read, printed), "", "{printed}");
+    }
+}
+
+#[test]
+fn a_background_search_is_not_closed_as_a_push_of_a_peers_commits() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    let search = Call::new("t1", &work, "grep -rn total .").in_background();
+    session.pre(&search);
+    session.launched(&search);
+    world.peer_commit(Repo::A);
+    world.peer_commit(Repo::A);
+    let printed = session.line(&Call::new("t2", &work, "echo done"));
+    assert_eq!(printed, "", "the next call is shown the peer's commits");
+}
+
+#[test]
+fn a_parents_commit_is_not_delivered_into_a_scouts_unrelated_calls() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let session = Session::new(&world, "s1");
+    for (step, scout_answers_first) in [true, false].into_iter().enumerate() {
+        pending_edit(&world, Repo::A, step + 1);
+        let (scout_id, parent_id) = (format!("u{step}"), format!("m{step}"));
+        let scout = Call::new(&scout_id, &work, "sleep 240").by("agent-1");
+        let commit = Call::new(&parent_id, &work, "git commit -q -am bump");
+        assert_eq!(session.pre(&scout), "");
+        assert_eq!(session.pre(&commit), "");
+        world.git(&work, &["commit", "-q", "-am", "bump"]);
+        let (to_scout, to_parent) = if scout_answers_first {
+            (session.post(&scout, ""), session.post(&commit, ""))
+        } else {
+            let parent = session.post(&commit, "");
+            (session.post(&scout, ""), parent)
+        };
+        assert_eq!(to_scout, "", "the scout's `sleep` is shown the commit");
+        assert!(to_parent.contains("caller.py::charge"), "{to_parent}");
+    }
+}
+
+/// The commit `git cherry-pick --continue` makes after a conflict is the
+/// call's own: its range ends at the head the call left (fj#385).
+#[test]
+fn a_commit_cherry_pick_continue_makes_is_in_the_calls_range() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    world.git(&work, &["checkout", "-q", "-b", "conflict", "main~1"]);
+    std::fs::write(work.join("other.py"), "RATE = 3  # A\n").expect("HARNESS: write");
+    std::fs::write(work.join("fresh.py"), "def fresh():\n    return 1\n").expect("HARNESS: write");
+    world.git(&work, &["add", "-A"]);
+    world.git(&work, &["commit", "-q", "-m", "conflicting pick"]);
+    world.git(&work, &["checkout", "-q", "main"]);
+    let command = "git cherry-pick conflict || { git checkout --ours other.py && git add -A && git cherry-pick --continue; }";
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, command));
+    let head = world.git(&work, &["rev-parse", "HEAD"]);
+    assert!(printed.contains(&head), "{printed}");
+}
+
+/// What a call pulls in is another session's work: a commit made after a
+/// pull is reviewed from where the pull left the branch, and a fast-forward
+/// onto fetched commits is no change of the call's (gh#895, fj#381).
+#[test]
+fn what_a_call_pulls_in_is_not_its_own_change() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    world.peer_push(Repo::A);
+    let peer = world.root().join("peer-A");
+    world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
+    pending_edit(&world, Repo::A, 1);
+    let pulled = "git pull -q --rebase --autostash origin main && git commit -q -am mine";
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, pulled));
+    assert!(printed.contains("caller.py::charge"), "{printed}");
+    assert!(!printed.contains("peer_push"), "{printed}");
+
+    world.git(
+        &work,
+        &["checkout", "-q", "--no-track", "-b", "local", "origin/main"],
+    );
+    world.peer_push(Repo::A);
+    world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
+    let caught_up = "git fetch -q origin && git merge -q --ff-only origin/main";
+    let printed = Session::new(&world, "s2").line(&Call::new("t2", &work, caught_up));
+    assert_eq!(printed, "", "a fast-forward onto fetched commits");
+}
+
+/// Another work tree's move during the call is not the call's unless the line
+/// names that work tree (gh#926).
+#[test]
+fn another_work_trees_move_in_the_window_is_not_the_calls() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let peer_tree = world.root().join("peer-tree");
+    let peer_tree_arg = peer_tree.to_string_lossy();
+    world.git(
+        &work,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "peer-pick",
+            &peer_tree_arg,
+            "main",
+        ],
+    );
+    let session = Session::new(&world, "s1");
+    pending_edit(&world, Repo::A, 1);
+    let commit = Call::new("t1", &work, "git commit -q -am bump");
+    session.pre(&commit);
+    world.git(&peer_tree, &["cherry-pick", "topic"]);
+    let picked = world.git(&peer_tree, &["rev-parse", "HEAD"]);
+    world.git(&work, &["commit", "-q", "-am", "bump"]);
+    let printed = session.post(&commit, "");
+    assert!(printed.contains("caller.py::charge"), "{printed}");
+    assert!(!printed.contains(&picked), "{printed}");
+}
+
+/// A work tree the line creates and enters is named by it: what it records
+/// there is the call's (gh#920).
+#[test]
+fn a_work_tree_the_line_creates_and_enters_is_reviewed() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let created = world.root().join("created-tree");
+    let command = format!(
+        "git worktree add -q -b created '{p}' main && cd '{p}' && git cherry-pick topic",
+        p = created.display()
+    );
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, &command));
+    let head = world.git(&created, &["rev-parse", "HEAD"]);
+    assert!(printed.contains(&head), "{printed}");
+}
+
+/// A call the hook recorded before it ran is never logged `no-trigger` after
+/// it: the log says nothing landed (gh#925, fj#299).
+#[test]
+fn a_recorded_call_that_landed_nothing_is_not_logged_as_no_trigger() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let printed = Session::new(&world, "s1").line(&Call::new("t1", &work, "env true"));
+    assert_eq!(printed, "");
+    let log = std::fs::read_to_string(world.cache().join("diffctx").join("hook-runs.log"))
+        .expect("HARNESS: the hook's log");
+    let post = log
+        .lines()
+        .rfind(|l| l.contains(" PostToolUse "))
+        .expect("HARNESS: no post");
+    assert!(post.contains(" nothing-landed "), "{log}");
+}
+
+/// The note that a repository only the shell could name was not analysed is
+/// said once per repository per session, not on every call (gh#1012, fj#319).
+#[test]
+fn the_note_about_a_repository_only_the_shell_names_is_said_once() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let command = "for d in .; do cd \"$d\" && git commit -q --dry-run; done";
+    let first = Session::new(&world, "s1").line(&Call::new("t1", &work, command));
+    assert!(first.contains("did not analyse"), "{first}");
+    let again = Session::new(&world, "s1").line(&Call::new("t2", &work, command));
+    assert!(!again.contains("did not analyse"), "{again}");
+    let other = Session::new(&world, "s2").line(&Call::new("t3", &work, command));
+    assert!(other.contains("did not analyse"), "{other}");
+}
+
 /// A script the call starts from another directory commits in a repository
 /// that no cwd, no `cd`, no `-C` and no `--git-dir` names, and that no earlier
 /// call of the session saw: git has no record of it that the hook can open,
@@ -471,11 +883,10 @@ fn red_a_script_commits_in_a_repository_the_call_does_not_name() {
 
 /// A commit in a repository the call does not start in, however the line
 /// names it (`cd`, `-C`, a subshell, a variable, `--git-dir`, `GIT_DIR`, a
-/// loop). git's record of the repository the call starts in holds nothing
-/// of it, so the line is not reviewed: the hook says it did not analyse it
-/// (fj#127).
+/// loop): reviewed where it is named, or, when only the shell could name the
+/// directory (the loop), said in one line not to be analysed (fj#127).
 #[test]
-fn a_commit_in_a_repository_the_call_does_not_start_in_is_reported_unreviewed() {
+fn a_commit_in_a_repository_the_call_does_not_start_in_is_reviewed_or_reported() {
     let elsewhere = prop_oneof![
         hook::strategies::commit_forms().prop_map(|mut line| {
             line.parts.truncate(1);
@@ -732,6 +1143,166 @@ fn partial_reasons(printed: &str) -> Vec<&str> {
         .collect()
 }
 
+// ---- the counts of one block, a change with no code, a long transcript (gh#928, gh#975, fj#342, gh#967) ----
+
+/// What `PostToolUse` printed for the staged change committed with the
+/// hook's deadline already past.
+fn commit_past_the_deadline(world: &hook::world::World) -> String {
+    let work = world.path(Repo::A);
+    let run = |event: &str, kind: &str| {
+        let payload = commit_payload(world, kind, &work);
+        hook_under(world, event, &work, &payload, &Stop::Expired).0
+    };
+    run("pretooluse", "PreToolUse");
+    world.git(&work, &["commit", "-q", "-m", "wide"]);
+    run("posttooluse", "PostToolUse")
+}
+
+/// A repository that ignores `*.log`, and a commit that stages `file` and
+/// force-adds a log: a changed file only `.gitignore` excludes.
+fn stage_with_an_ignored_log(world: &hook::world::World, file: &str, text: &str) {
+    let work = world.path(Repo::A);
+    std::fs::write(work.join(".gitignore"), "*.log\n").expect("HARNESS: write");
+    world.git(&work, &["add", ".gitignore"]);
+    world.git(&work, &["commit", "-q", "-m", "ignore logs"]);
+    std::fs::write(work.join(file), text).expect("HARNESS: write");
+    std::fs::write(work.join("debug.log"), "x\n").expect("HARNESS: write");
+    world.git(&work, &["add", file]);
+    world.git(&work, &["add", "-f", "debug.log"]);
+}
+
+/// The number in front of each "changed file(s)" of a block.
+fn changed_file_counts(printed: &str) -> Vec<usize> {
+    printed
+        .match_indices(" changed file(s)")
+        .filter_map(|(at, _)| {
+            let digits: String = printed[..at]
+                .chars()
+                .rev()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits.chars().rev().collect::<String>().parse().ok()
+        })
+        .collect()
+}
+
+/// gh#928: the header, the partial-run sentence and the list of files a
+/// stopped review names count one set of changed files.
+#[test]
+fn a_block_counts_the_changed_files_once() {
+    let world = hook::world::World::new();
+    stage_with_an_ignored_log(
+        &world,
+        "tracked.py",
+        "def total(items):\n    return sum(items) * 2\n",
+    );
+    let printed = commit_past_the_deadline(&world);
+    let counts = changed_file_counts(&printed);
+    assert!(counts.len() >= 2, "header and body both count:\n{printed}");
+    assert!(
+        counts.iter().all(|n| *n == counts[0]),
+        "{counts:?}:\n{printed}"
+    );
+}
+
+/// gh#975: a change of prose, with a file only `.gitignore` excludes beside
+/// it, has no code for the engine to read: no deadline reaches it.
+#[test]
+fn a_change_with_no_code_is_answered_at_once() {
+    let world = hook::world::World::new();
+    stage_with_an_ignored_log(&world, "README.md", "# a\n\nmore\n");
+    let printed = commit_past_the_deadline(&world);
+    assert!(
+        printed.contains("reaches nothing outside the diff"),
+        "{printed}"
+    );
+    assert!(!printed.contains("partial"), "{printed}");
+}
+
+/// gh#975: a commit that adds only a binary file is answered the same way.
+#[test]
+fn a_binary_only_change_is_answered_without_the_engine() {
+    let world = hook::world::World::new();
+    stage_with_an_ignored_log(&world, "logo.png", "\u{89}PNG\n");
+    let printed = commit_past_the_deadline(&world);
+    assert!(
+        printed.contains("reaches nothing outside the diff"),
+        "{printed}"
+    );
+    assert!(!printed.contains("partial"), "{printed}");
+}
+
+/// fj#342: a change of prose that a config and a script name by path is not
+/// "reaches nothing": the block lists the path references the CLI lists.
+#[test]
+fn prose_named_by_path_is_listed_not_called_unreached() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::create_dir_all(work.join("docs")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("docs/a.md"), "# a\n").expect("HARNESS: write");
+    std::fs::write(
+        work.join("docs/kustomization.yaml"),
+        "resources:\n  - docs/a.md\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::write(
+        work.join("check.py"),
+        "def run():\n    return open('docs/a.md').read()\n",
+    )
+    .expect("HARNESS: write");
+    world.git(&work, &["add", "docs", "check.py"]);
+    world.git(&work, &["commit", "-q", "-m", "docs"]);
+    std::fs::write(work.join("docs/a.md"), "# a\n\nmore\n").expect("HARNESS: write");
+    world.git(&work, &["add", "docs/a.md"]);
+    let mut shown = Vec::new();
+    for (name, kind) in [("pretooluse", "PreToolUse"), ("posttooluse", "PostToolUse")] {
+        if kind == "PostToolUse" {
+            world.git(&work, &["commit", "-q", "-m", "wide"]);
+        }
+        let payload = line_payload(&world, kind, &work, "git commit -qm wide");
+        shown.push(event_with_failing_git(&world, name, &work, &payload, None).0);
+    }
+    let printed = shown.join("\n");
+    assert!(printed.contains("kustomization.yaml"), "{printed}");
+    assert!(
+        !printed.contains("reaches nothing outside the diff"),
+        "{printed}"
+    );
+}
+
+/// gh#967: a transcript longer than the window read from its end still
+/// attributes the edits it ends with to the session.
+#[test]
+fn a_transcript_past_the_read_window_keeps_the_recent_edits() {
+    use std::io::Write as _;
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def total(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    let transcript = world.root().join("transcript.jsonl");
+    let file = std::fs::File::create(&transcript).expect("HARNESS: create");
+    file.set_len(300 * 1024 * 1024)
+        .expect("HARNESS: a sparse file");
+    let edit = serde_json::json!({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": work.join("tracked.py"), "content": "x"}}
+    ]}});
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&transcript)
+        .and_then(|mut f| writeln!(f, "\n{edit}"))
+        .expect("HARNESS: append");
+    let payload = line_payload(&world, "PostToolUse", &work, "git diff");
+    let (printed, _) = event_with_failing_git(&world, "posttooluse", &work, &payload, None);
+    assert!(printed.contains("charge"), "{printed}");
+    assert!(
+        !printed.contains("cannot tell this session's edits"),
+        "{printed}"
+    );
+}
+
 #[test]
 fn a_stop_is_read_from_anywhere_in_the_partial_list() {
     let honest = "impact for uncommitted changes: 1 changed file(s)\n\
@@ -841,4 +1412,375 @@ fn a_push_whose_every_git_call_fails_in_turn_is_reviewed_or_not_reviewed() {
 #[test]
 fn an_inspection_whose_every_git_call_fails_in_turn_is_reviewed_or_not_reviewed() {
     git_failure_sweep(Scenario::Inspect);
+}
+
+/// gh#949: a review the engine could not finish for a git call that failed
+/// names that call: some call of the commit's review, failed in turn, is
+/// reported with git's own line and its exit status.
+#[test]
+fn a_failed_git_call_of_the_review_is_named() {
+    let (_, calls) = scenario_under(Scenario::Commit, None);
+    let named = (0..calls[POST]).any(|n| {
+        let (printed, _) = scenario_under(Scenario::Commit, Some((POST, n)));
+        printed.contains("fatal: simulated failure of the call (git exit 128)")
+    });
+    assert!(named, "no failed git call of the review was named");
+}
+
+/// gh#949: a git call that fails before the engine runs (the hook's own reads
+/// of refs, reflogs and the index, in either event) is named as well: no
+/// answer says git refused a read without saying which and why.
+#[test]
+fn a_git_read_refused_before_the_review_is_named_too() {
+    const REFUSALS: [&str; 2] = [
+        "git refused a read the review needs (exit 3 on the command line)",
+        "git refused a read of the repository (its refs, reflogs or changed files)",
+    ];
+    let (_, calls) = scenario_under(Scenario::Commit, None);
+    let mut refused = 0;
+    for event in [PRE, POST] {
+        for n in 0..calls[event] {
+            let (printed, _) = scenario_under(Scenario::Commit, Some((event, n)));
+            for refusal in REFUSALS {
+                if let Some((_, after)) = printed.split_once(refusal) {
+                    refused += 1;
+                    assert!(
+                        after.starts_with(": "),
+                        "git call {n} of event {event} was refused with no cause named: {printed}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(refused > 0, "no refused git call was answered at all");
+}
+
+/// fj#367: what a search the hook cannot help leaves in a world with a
+/// pending change: what the agent was shown, the git calls the hook made and
+/// the last row of its log. The search runs for real, as Claude Code hands
+/// its output to the hook.
+fn searched_for_nothing(
+    world: &hook::world::World,
+    cwd: &std::path::Path,
+    query: &str,
+) -> (String, String, String) {
+    let ran = world
+        .command("sh")
+        .args(["-c", query])
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("HARNESS: run the search");
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&line_payload(world, "PostToolUse", cwd, query))
+            .expect("HARNESS: payload");
+    payload["tool_response"] =
+        serde_json::json!({ "stdout": String::from_utf8_lossy(&ran.stdout), "stderr": "" });
+    std::fs::remove_dir_all(world.root().join("slots-posttooluse")).ok();
+    let (printed, _) =
+        event_with_failing_git(world, "posttooluse", cwd, &payload.to_string(), None);
+    let calls = std::fs::read_to_string(world.root().join("slots-posttooluse").join("calls"))
+        .unwrap_or_default();
+    let log = std::fs::read_to_string(world.cache().join("diffctx").join("hook-runs.log"))
+        .unwrap_or_default();
+    (printed, calls, log.lines().last().unwrap_or("").to_string())
+}
+
+/// A search that no pending change could answer costs a log row and nothing
+/// else: the hook builds no snapshot of the tree (`check-ignore` is its
+/// admission) and an inverted search starts no git at all. `charge` is
+/// defined in `caller.py`, which the pending edit leaves alone; the two files
+/// of `notes/` only spell it in a comment.
+#[test]
+fn a_search_the_hook_cannot_help_spawns_no_git_and_builds_no_snapshot() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def total(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("notes/a.py"), "# charge the cart nightly\n").expect("HARNESS: write");
+    std::fs::write(work.join("notes/b.py"), "# call charge( again at noon\n")
+        .expect("HARNESS: write");
+    world.git(&work, &["add", "notes"]);
+    world.git(&work, &["commit", "-q", "-m", "notes"]);
+    let searches = [
+        ("grep -rhn charge notes", "out-of-scope", false),
+        ("grep -rhn 'charge(' notes", "out-of-scope", false),
+        ("grep -vn charge notes/a.py", "not-a-lookup", true),
+    ];
+    let mut broken = Vec::new();
+    for (query, label, starts_no_git) in searches {
+        let (printed, calls, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() {
+            broken.push(format!("`{query}` was answered:\n{printed}"));
+        }
+        if !log.contains(&format!(" {label} ")) {
+            broken.push(format!("`{query}` is not `{label}`: {log}"));
+        }
+        if calls.contains("check-ignore") {
+            broken.push(format!("`{query}` built a snapshot:\n{calls}"));
+        }
+        if starts_no_git && !calls.is_empty() {
+            broken.push(format!("`{query}` started git:\n{calls}"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// A group of alternatives inside a longer pattern searches a shape of text:
+/// none of its branches is a name, so the value-collecting greps that spell
+/// `ns` or `namespace` get no who-calls block, while a group that is the
+/// whole pattern still names its branches (fj#372).
+#[test]
+fn a_grouped_alternation_inside_a_longer_pattern_is_no_symbol_lookup() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::write(
+        work.join("tracked.py"),
+        "def ns(items):\n    return sum(items) * 2\n",
+    )
+    .expect("HARNESS: write");
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    std::fs::write(work.join("notes/c.sh"), "ns=prod\nnamespace: staging\n")
+        .expect("HARNESS: write");
+    world.git(&work, &["add", "notes"]);
+    world.git(&work, &["commit", "-q", "-m", "notes"]);
+    let mut broken = Vec::new();
+    for query in [
+        "grep -rhoE '(namespace|ns)[:=] ?[a-z0-9-]+' notes",
+        "grep -rhoE '(namespace|ns)=[a-z]+' notes",
+        r"grep -rho '\(namespace\|ns\)[:=] *[a-z0-9-]*' notes",
+    ] {
+        let (printed, _, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() {
+            broken.push(format!("`{query}` was answered:\n{printed}"));
+        }
+        if !log.contains(" no-symbol ") {
+            broken.push(format!("`{query}` is not `no-symbol`: {log}"));
+        }
+    }
+    for query in [
+        "grep -rhnE '(ns|subns)' tracked.py",
+        r"grep -rhnE '\b(ns|subns)\b' tracked.py",
+        "grep -rhnE 'def (ns|subns)' tracked.py",
+        r"grep -rhn 'ns\|subns' tracked.py",
+    ] {
+        // An answered name is marked seen for the session: each query is asked afresh.
+        std::fs::remove_dir_all(world.cache().join("diffctx").join("seen")).ok();
+        let (printed, _, _) = searched_for_nothing(&world, &work, query);
+        if printed.is_empty() {
+            broken.push(format!("`{query}` names `ns` and was not answered"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// Commits `files` to the repository and clears what the hook has marked
+/// seen, so each search after it is asked afresh.
+fn committed(world: &hook::world::World, work: &std::path::Path, files: &[(&str, &str)]) {
+    for (name, text) in files {
+        std::fs::write(work.join(name), text).expect("HARNESS: write");
+        world.git(work, &["add", name]);
+    }
+    world.git(work, &["commit", "-q", "-m", "files"]);
+}
+
+fn asked_afresh(world: &hook::world::World) {
+    std::fs::remove_dir_all(world.cache().join("diffctx").join("seen")).ok();
+}
+
+/// A loop over names the line spells searches for each of them, as `a\|b`
+/// does (fj#266, gh#634); one over words only the shell can expand names
+/// none (`$(cat names)`).
+#[test]
+fn a_loop_over_literal_names_answers_each_name() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    committed(
+        &world,
+        &work,
+        &[
+            ("refund.py", "def refund(order):\n    return order\n"),
+            (
+                "orders.py",
+                "from refund import refund\n\n\ndef settle(order):\n    return refund(order)\n",
+            ),
+        ],
+    );
+    let files = "tracked.py caller.py refund.py orders.py";
+    let mut broken = Vec::new();
+    for query in [
+        format!("for n in total refund; do grep -rn \"def $n\" {files}; done"),
+        format!("for n in total refund\ndo\n  grep -rn \"def ${{n}}\" {files}\ndone"),
+    ] {
+        asked_afresh(&world);
+        let (printed, _, _) = searched_for_nothing(&world, &work, &query);
+        for name in ["total", "refund"] {
+            if !printed.contains(&format!("diffctx on `{name}`")) {
+                broken.push(format!("`{query}` did not answer `{name}`:\n{printed}"));
+            }
+        }
+    }
+    asked_afresh(&world);
+    let query = format!("for n in $(cat names); do grep -rn \"$n\" {files}; done");
+    let (printed, _, _) = searched_for_nothing(&world, &work, &query);
+    if !printed.is_empty() {
+        broken.push(format!("`{query}` was answered:\n{printed}"));
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// A search scoped to paths is answered from the definitions there: the same
+/// name edited by the pending change in another file is another symbol, and
+/// where the paths define none the answer says so (fj#337).
+#[test]
+fn a_path_scoped_search_is_answered_from_definitions_in_its_paths() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::create_dir_all(work.join("scoped")).expect("HARNESS: mkdir");
+    std::fs::create_dir_all(work.join("elsewhere")).expect("HARNESS: mkdir");
+    committed(
+        &world,
+        &work,
+        &[
+            (
+                "elsewhere/engine.py",
+                "def convert_track(x):\n    return x\n",
+            ),
+            ("scoped/handler.py", "def convert_track(x):\n    return x\n"),
+            (
+                "scoped/run.py",
+                "from scoped.handler import convert_track\n\n\ndef run(x):\n    return convert_track(x)\n",
+            ),
+            ("NOTES", "convert_track is what the engine calls it\n"),
+        ],
+    );
+    std::fs::write(
+        work.join("elsewhere/engine.py"),
+        "def convert_track(x):\n    return x + 1\n",
+    )
+    .expect("HARNESS: write");
+    let (printed, _, _) =
+        searched_for_nothing(&world, &work, "grep -rn 'def convert_track' scoped");
+    assert!(
+        printed.contains("scoped/handler.py::convert_track"),
+        "answered from another file's definition:\n{printed}"
+    );
+    assert!(
+        !printed.contains("edited by the pending change"),
+        "{printed}"
+    );
+    asked_afresh(&world);
+    let (printed, _, _) = searched_for_nothing(&world, &work, "grep -n convert_track NOTES");
+    assert!(
+        printed.contains("`convert_track` has no definition in `NOTES`"),
+        "{printed}"
+    );
+}
+
+/// The block after a search adds what the search could not show: a caller on
+/// a line it printed is left out, and a search that printed every caller gets
+/// no block (gh#714).
+#[test]
+fn a_block_after_a_search_adds_only_what_the_search_did_not_print() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    committed(
+        &world,
+        &work,
+        &[
+            (
+                "panels.py",
+                "def watch_panels():\n    return 1\n\n\ndef main():\n    return watch_panels()\n",
+            ),
+            (
+                "use.py",
+                "from panels import watch_panels\n\n\ndef start():\n    return watch_panels()\n",
+            ),
+        ],
+    );
+    let (printed, _, _) =
+        searched_for_nothing(&world, &work, "grep -n watch_panels panels.py tracked.py");
+    assert!(printed.contains("use.py::start"), "{printed}");
+    assert!(!printed.contains("panels.py::main"), "{printed}");
+    assert!(printed.contains("without the 1 caller(s)"), "{printed}");
+    asked_afresh(&world);
+    let (printed, _, log) =
+        searched_for_nothing(&world, &work, "grep -n watch_panels panels.py use.py");
+    assert!(printed.is_empty(), "every caller was printed:\n{printed}");
+    assert!(log.contains(" empty "), "{log}");
+}
+
+/// gh#893, fj#296: the cap never sheds the only definition a lookup names,
+/// whether or not it lives in a test file. The search prints only the
+/// definition's line, so the callers it resolved are what the answer adds.
+#[test]
+fn a_lookup_names_its_definition_in_a_test_file_past_the_cap() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let deep = "tests/integration/billing_reconciliation/adapters/settlement_providers";
+    let users = "services/billing_reconciliation/adapters/settlement_consumers";
+    for dir in [deep, users] {
+        std::fs::create_dir_all(work.join(dir)).expect("HARNESS: mkdir");
+    }
+    let call = "reconcile_quarterly_settlement_statement";
+    let definition = format!("{deep}/quarterly_settlement_reconciliation.py");
+    let definition_text = format!("def {call}(statement):\n    return statement\n");
+    let module = deep.replace('/', ".");
+    let consumers: Vec<(String, String)> = (0..6)
+        .map(|i| {
+            (
+                format!("{users}/settlement_statement_consumer_number_{i}.py"),
+                format!(
+                    "from {module}.quarterly_settlement_reconciliation import {call}\n\n\ndef consume_settlement_statement_{i}(s):\n    return {call}(s)\n"
+                ),
+            )
+        })
+        .collect();
+    let init = format!("{deep}/__init__.py");
+    let mut files = vec![
+        (definition.as_str(), definition_text.as_str()),
+        (init.as_str(), ""),
+    ];
+    files.extend(consumers.iter().map(|(n, t)| (n.as_str(), t.as_str())));
+    committed(&world, &work, &files);
+    let (printed, _, _) = searched_for_nothing(&world, &work, &format!("grep -rn 'def {call}' ."));
+    assert!(
+        printed.contains(&format!("{definition}::{call}")),
+        "{printed}"
+    );
+    assert!(
+        !printed.contains("changed definition(s) omitted"),
+        "{printed}"
+    );
+}
+
+/// A search of a log, or of a tree of prose and logs, builds no lookup: no
+/// file there holds a definition or a call, however many spell the name
+/// (gh#860, fj#220).
+#[test]
+fn a_search_of_logs_and_prose_builds_no_lookup() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    std::fs::create_dir_all(work.join("notes")).expect("HARNESS: mkdir");
+    for n in 0..50 {
+        std::fs::write(work.join(format!("notes/p{n}.md")), "charge the cart\n")
+            .expect("HARNESS: write");
+    }
+    world.git(&work, &["add", "notes"]);
+    committed(&world, &work, &[("notes/run.log", "charge failed\n")]);
+    let mut broken = Vec::new();
+    for query in ["grep -n charge notes/run.log", "grep -rhn charge notes"] {
+        let (printed, calls, log) = searched_for_nothing(&world, &work, query);
+        if !printed.is_empty() || !log.contains(" out-of-scope ") {
+            broken.push(format!("`{query}` was not out-of-scope: {log}\n{printed}"));
+        }
+        if calls.contains("check-ignore") {
+            broken.push(format!("`{query}` built a snapshot:\n{calls}"));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
 }

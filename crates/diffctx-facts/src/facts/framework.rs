@@ -67,6 +67,7 @@ struct Rule {
     label: Label,
 }
 
+const GET_BY_DEFAULT: Verb = Verb::Kwarg("methods", Some("GET"));
 const VERBS: &[&str] = &["get", "post", "put", "delete", "patch"];
 
 const fn route(
@@ -86,6 +87,16 @@ const fn route(
         verb,
         label,
     }
+}
+
+/// A Python route on the object its framework's own module makes: the first argument is the path.
+const fn py_route(
+    framework: &'static str,
+    modules: &'static [&'static str],
+    decorators: &'static [&'static str],
+    verb: Verb,
+) -> Rule {
+    route(framework, PYTHON, modules, decorators, verb, Label::First)
 }
 
 const fn named(
@@ -124,86 +135,26 @@ const fn job(
 }
 
 static RULES: &[Rule] = &[
-    route(
-        "flask",
-        PYTHON,
-        &["flask"],
-        &["route"],
-        Verb::Kwarg("methods", Some("GET")),
-        Label::First,
-    ),
-    route(
-        "flask",
-        PYTHON,
-        &["flask"],
-        VERBS,
-        Verb::Callee(""),
-        Label::First,
-    ),
-    route(
-        "quart",
-        PYTHON,
-        &["quart"],
-        &["route"],
-        Verb::Kwarg("methods", Some("GET")),
-        Label::First,
-    ),
-    route(
-        "quart",
-        PYTHON,
-        &["quart"],
-        VERBS,
-        Verb::Callee(""),
-        Label::First,
-    ),
-    route(
+    py_route("flask", &["flask"], &["route"], GET_BY_DEFAULT),
+    py_route("flask", &["flask"], VERBS, Verb::Callee("")),
+    py_route("quart", &["quart"], &["route"], GET_BY_DEFAULT),
+    py_route("quart", &["quart"], VERBS, Verb::Callee("")),
+    py_route(
         "fastapi",
-        PYTHON,
         &["fastapi"],
         &["get", "post", "put", "delete", "patch", "head", "options"],
         Verb::Callee(""),
-        Label::First,
     ),
-    route(
+    py_route(
         "fastapi",
-        PYTHON,
         &["fastapi"],
         &["api_route"],
         Verb::Kwarg("methods", None),
-        Label::First,
     ),
-    route(
-        "sanic",
-        PYTHON,
-        &["sanic"],
-        &["route"],
-        Verb::Kwarg("methods", Some("GET")),
-        Label::First,
-    ),
-    route(
-        "sanic",
-        PYTHON,
-        &["sanic"],
-        VERBS,
-        Verb::Callee(""),
-        Label::First,
-    ),
-    route(
-        "aiohttp",
-        PYTHON,
-        &["aiohttp"],
-        VERBS,
-        Verb::Callee(""),
-        Label::First,
-    ),
-    route(
-        "litestar",
-        PYTHON,
-        &["litestar"],
-        VERBS,
-        Verb::Callee(""),
-        Label::First,
-    ),
+    py_route("sanic", &["sanic"], &["route"], GET_BY_DEFAULT),
+    py_route("sanic", &["sanic"], VERBS, Verb::Callee("")),
+    py_route("aiohttp", &["aiohttp"], VERBS, Verb::Callee("")),
+    py_route("litestar", &["litestar"], VERBS, Verb::Callee("")),
     named(
         "click",
         &["click"],

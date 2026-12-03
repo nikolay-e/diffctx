@@ -1,0 +1,104 @@
+# The places where the engine drops, caps or skips what it read, as data (drop_sweep.rs).
+#
+# witness | <fix> | <case> | <what the engine dropped>
+#   A case that shows a drop the answer did not know about. It must pass the oracle
+#   with no failure at all, whatever the known lists say (`no_case_leaves_a_false_claim`).
+#   A new drop that is fixed adds its case here.
+#
+# cap | <file>:<NAME> | <forced by>
+#   Every constant of the answer, occurrence, snapshot and resolve crates whose name
+#   has a MAX, CAP, LIMIT, BUDGET, CUTOFF or SIZE part (`every_cap_is_a_row`). A new
+#   cap fails that test until it has a row. `forced by` is `axis budget` (the budget
+#   axis of `a_cap_is_never_silent` drives it), a case name, or `-`: no run forces it
+#   yet, which is a candidate to close, not a pass.
+witness | TYPEALIAS | impact/python/py_type_alias_annotation_no_import_binds_is_a_gap | a type-position candidate of a value kind sat in no account
+witness | TYPEALIAS | impact/python/py_type_alias_annotation_through_an_unresolved_module_is_a_gap | a candidate type use a module could not place sat in no account
+witness | TYPEALIAS | impact/python/py_type_alias_a_class_annotated_with_no_import_binds_is_a_gap | a candidate type use of a class stood outside every seal
+witness | NOTMODELLED | symbol/dockerfile/dockerfile_symbol_build_arg_is_never_a_zero_while_the_name_is_spelled | a symbol core no named container encloses was dropped: an exact zero
+witness | NOTMODELLED | symbol/dockerfile/dockerfile_symbol_build_arg_of_a_stage_is_a_definition_in_each_file | a symbol core no cell defines was dropped
+witness | CAPNOTE | impact/config/config_a_cap_that_cannot_list_the_path_consumers_never_calls_the_answer_empty | a cap shed the path consumers and zeroed their count: empty
+witness | CAPNOTE | impact/python/py_a_cap_keeps_the_path_consumers_before_textual_matches_of_a_generic_name | a cap shed a path consumer before a text match
+witness | CAPNOTE | impact/python/py_a_cap_too_small_for_the_untested_names_keeps_them_and_says_so | a cap popped the untested names uncounted
+witness | CAPNOTE | impact/python/py_a_script_entry_named_main_is_no_name_match_of_a_git_branch_in_yaml | a script entry named main matched a branch name
+witness | BIGTEST | impact/python/py_test_file_over_the_size_cap_is_a_test_that_calls_the_function | the tests of an unread test file read as no static test link
+witness | BIGTEST | impact/python/py_five_tests_in_a_file_over_the_size_cap_reach_a_caller_all_counted | the tests of an unread test file collapsed to one per hop
+witness | BIGTEST | impact/python/py_class_tests_only_construct_reach_the_constructor_and_its_helper | a construction was no use of the constructor: a false test claim
+witness | BIGTEST | impact/typescript/ts_class_tests_only_construct_reach_the_constructor_and_its_helper | a construction was no use of the constructor: a false test claim
+witness | IDENTMOD | symbol/python/py_module_imported_inside_a_function_names_that_function | a symbol naming a module had no occurrence account
+witness | IDENTMOD | symbol/python/py_module_name_is_a_definition_and_its_importers_are_resolved | a symbol naming a module had no occurrence account
+witness | READERS | impact/config/config_key_spelled_only_in_a_readme_and_a_comment_is_not_an_absence | documents and comments that spell a changed key were dropped, then no line outside the diff spells it
+witness | READERS | impact/python/py_document_naming_a_replaced_dependency_is_stale | a document that names a replaced package was kept apart, not stale
+witness | EXT-B | impact/python/py_closure_cell_rebound_after_the_inner_def_keeps_the_call_open | a call through an alias no row lists was settled
+witness | EXT-B | impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open | a call through an alias no row lists was settled
+witness | EXT-B | impact/python/py_package_attribute_alias_called_by_an_importer_stays_open | a call through an alias no row lists was settled
+
+cap | diffctx-answer/src/decide/cell.rs:MAX_UNPLACED_LISTED | -
+cap | diffctx-answer/src/decide/gap.rs:MAX_PATHS_NAMED | -
+cap | diffctx-answer/src/impact.rs:IMPACT_TOKEN_CAP | axis budget
+cap | diffctx-answer/src/impact.rs:MAX_BLAMED_SYMBOLS | -
+cap | diffctx-answer/src/impact.rs:MAX_CALLERS_SHOWN_PER_FILE | -
+cap | diffctx-answer/src/impact.rs:MAX_CHANGED_FILES_LISTED | -
+cap | diffctx-answer/src/impact.rs:MAX_CONTRACTS | -
+cap | diffctx-answer/src/impact.rs:MAX_DEFINITIONS | -
+cap | diffctx-answer/src/impact.rs:MAX_REMOVED_HITS_PER_FILE | -
+cap | diffctx-answer/src/impact.rs:MAX_REMOVED_NAMES_TRACED | -
+cap | diffctx-answer/src/impact.rs:MAX_REMOVED_NAME_HITS | -
+cap | diffctx-answer/src/impact.rs:MAX_SIGNATURE_LINES | -
+cap | diffctx-answer/src/impact.rs:MAX_TEST_HOPS | -
+cap | diffctx-answer/src/impact.rs:MAX_UNANALYSED_LISTED | -
+cap | diffctx-answer/src/impact/coverage.rs:MAX_UNREAD_DIRECTORIES_NAMED | -
+cap | diffctx-answer/src/impact/deliver.rs:AUTOMATIC_TOKEN_CAP | axis budget
+cap | diffctx-answer/src/impact/deliver.rs:MAX_OMITTED_NAMED | -
+cap | diffctx-answer/src/impact/key_search.rs:MAX_KEY_NEEDLES | -
+cap | diffctx-answer/src/impact/key_search.rs:MAX_KEY_TERMS_PER_FILE | -
+cap | diffctx-answer/src/impact/keys.rs:MAX_SCHEMA_SIBLINGS | -
+cap | diffctx-answer/src/impact/removed.rs:MAX_NAMED_BY | -
+cap | diffctx-answer/src/impact/removed.rs:MAX_NAMED_BY_PER_TARGET | -
+cap | diffctx-answer/src/impact/removed.rs:MAX_STALE_PER_TARGET | -
+cap | diffctx-answer/src/impact/removed.rs:MAX_STALE_REFERENCES | -
+cap | diffctx-answer/src/impact/runs.rs:MAX_LITERAL_FILES | -
+cap | diffctx-answer/src/impact/runs.rs:MAX_LITERAL_NEEDLES | -
+cap | diffctx-answer/src/impact/symbol.rs:MAX_ALSO_CHANGED_SHOWN | -
+cap | diffctx-answer/src/impact/symbol.rs:MAX_CANDIDATES_SHOWN | -
+cap | diffctx-answer/src/impact/symbol.rs:MAX_TEXTUAL_SHOWN | -
+cap | diffctx-answer/src/impact/symbol.rs:MAX_UNTESTED_NAMED | -
+cap | diffctx-answer/src/impact/unanalysed.rs:MAX_OUTSIDE_RUNS | -
+cap | diffctx-answer/src/impact/unanalysed.rs:MAX_UNACCOUNTED_ROWS | -
+cap | diffctx-answer/src/impact/unanalysed.rs:MAX_UNTRACED_NAMERS | -
+cap | diffctx-answer/src/locate.rs:MAX_OVERFLOW_ITEMS | -
+cap | diffctx-occurrence/src/tokens.rs:CACHE_CAP_BYTES | -
+cap | diffctx-occurrence/src/tokens/occurrence/mod.rs:MAX_ALIAS_HOPS | -
+cap | diffctx-occurrence/src/tokens/occurrence/mod.rs:MAX_ALIAS_NAMES | -
+cap | diffctx-resolve/src/resolve/c.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/c.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/go.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/go.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/java.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/java.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/kotlin.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/kotlin.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/php.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/php.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/python.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/python.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/python.rs:MAX_HOPS | -
+cap | diffctx-resolve/src/resolve/rust.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/rust.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/rust.rs:MAX_HOPS | -
+cap | diffctx-resolve/src/resolve/typescript.rs:MAX_CANDIDATES | -
+cap | diffctx-resolve/src/resolve/typescript.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/typescript.rs:MAX_HOPS | -
+cap | diffctx-snapshot/src/resource.rs:DEFAULT_MAX_CANDIDATE_FILES | -
+cap | diffctx-snapshot/src/resource.rs:DEFAULT_MAX_EDGE_CONTRIBUTIONS | -
+cap | diffctx-snapshot/src/resource.rs:DEFAULT_MAX_NEEDS | -
+cap | diffctx-snapshot/src/resource.rs:DEFAULT_MAX_SOURCE_BYTES | -
+cap | diffctx-snapshot/src/resource.rs:MAX_LIMITED_FILES_LISTED | -
+cap | diffctx-snapshot/src/snapshot/git.rs:MAX_BATCH_HEADER_BYTES | -
+cap | diffctx-snapshot/src/snapshot/git.rs:MAX_STDERR_BYTES | -
+cap | diffctx-snapshot/src/snapshot/mod.rs:MAX_BLOB_READ_BYTES | -
+cap | diffctx-snapshot/src/snapshot/untracked.rs:ENTRY_BUDGET | -
+cap | diffctx-snapshot/src/snapshot/workspace/node.rs:MAX_EXTENDS_DEPTH | -
+cap | diffctx-snapshot/src/snapshot/workspace/python.rs:MAX_SCANNED_FILE | -
+cap | diffctx-snapshot/src/snapshot/workspace/python.rs:MAX_SCANNED_TOTAL | -
+cap | diffctx-snapshot/src/snapshot/workspace/rust.rs:MAX_MODULES_PER_CRATE | -
+cap | diffctx-snapshot/src/snapshot/workspace/rust.rs:MAX_MODULE_DEPTH | -

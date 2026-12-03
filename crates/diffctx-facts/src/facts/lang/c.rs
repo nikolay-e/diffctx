@@ -63,7 +63,9 @@ use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
-use super::{ERROR_RANGES_KEPT, children, lines_of, merge_ranges, read_tree, span, through_errors};
+use super::{
+    ERROR_RANGES_KEPT, children, doc_hash, lines_of, merge_ranges, read_tree, span, through_errors,
+};
 use crate::facts::{
     BlobFacts, Def, DefKind, Disambig, EntryKind, EntryPoint, Extractor, Fact, Hasher, Import,
     ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name, Namespace, Receiver, Ref,
@@ -131,13 +133,7 @@ fn extract(text: &[u8], budget: &RunBudget, language: Language) -> BlobFacts {
         budget,
         |root| error_lines(root, cpp),
         |root, blob| {
-            let mut walker = Walker::new(text, budget, cpp);
-            walker.run(root);
-            blob.walked(
-                std::mem::take(&mut walker.facts),
-                walker.halted,
-                walker.too_deep.get(),
-            );
+            walked_by!(blob, root, Walker::new(text, budget, cpp), too_deep.get());
         },
     )
 }
@@ -559,7 +555,7 @@ impl<'t> Walker<'t> {
                 visibility: Visibility::Public,
                 body_hash: 0,
                 text_hash: hash_outside(self.bytes, node, &members),
-                doc_hash: Self::doc_hash(doc),
+                doc_hash: doc_hash(doc),
                 initializer: Default::default(),
             }));
             inner.ns.push(segment);
@@ -722,7 +718,7 @@ impl<'t> Walker<'t> {
             visibility: Visibility::Public,
             body_hash: hash_tree(self.bytes, ty, |n| is_member(&members, n)),
             text_hash: hash_outside(self.bytes, ty, &members),
-            doc_hash: Self::doc_hash(doc),
+            doc_hash: doc_hash(doc),
             initializer: Default::default(),
         }));
         let mut inner = Self::inside(cx, &key);
@@ -883,15 +879,6 @@ impl<'t> Walker<'t> {
         }
     }
 
-    fn doc_hash(doc: Option<&'t str>) -> Option<u64> {
-        let doc = doc?;
-        let mut hasher = Hasher::new();
-        for word in doc.split_whitespace() {
-            hasher.token(word.trim_matches(|c| c == '/' || c == '*').as_bytes());
-        }
-        hasher.finish()
-    }
-
     fn signature(&self, node: Node<'t>, skip: &[Node<'t>]) -> String {
         let mut tokens: Vec<&'t str> = Vec::new();
         let mut stack = vec![node];
@@ -943,7 +930,7 @@ impl<'t> Walker<'t> {
             visibility,
             body_hash: body.map_or(0, |b| hash_tree(self.bytes, b, |n| is_member(members, n))),
             text_hash: hash_outside(self.bytes, node, members),
-            doc_hash: Self::doc_hash(doc),
+            doc_hash: doc_hash(doc),
             initializer: Default::default(),
         }));
         key
@@ -1500,7 +1487,7 @@ impl<'t> Walker<'t> {
                 visibility: Visibility::Public,
                 body_hash: hash_tree(self.bytes, ty, |n| is_member(&members, n)),
                 text_hash: hash_outside(self.bytes, ty, &members),
-                doc_hash: Self::doc_hash(doc),
+                doc_hash: doc_hash(doc),
                 initializer: Default::default(),
             }));
             key
@@ -1664,7 +1651,7 @@ impl<'t> Walker<'t> {
             visibility: Visibility::Public,
             body_hash,
             text_hash: hash_text(self.text(node).as_bytes()),
-            doc_hash: Self::doc_hash(doc),
+            doc_hash: doc_hash(doc),
             initializer: Default::default(),
         }));
         if let Some(value) = value {

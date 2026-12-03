@@ -1,0 +1,44 @@
+name: config_helm_define_name_is_searched_whole_not_by_its_last_segment
+mode: impact
+source: fj#321
+issue_state: closed
+tags:
+- config
+- helm
+- decoy
+repo:
+  initial_files:
+    charts/app/Chart.yaml: |
+      apiVersion: v2
+      name: demo
+      version: 0.1.0
+    charts/app/templates/_deployment.tpl: |
+      {{- define "x.deployment" -}}
+      kind: Deployment
+      {{- end -}}
+    charts/app/templates/app.yaml: |
+      spec:
+        {{ include "x.deployment" . }}
+    ops/cm.yaml: |
+      items:
+        - group: deployment
+    ops/kinds.py: |
+      KIND = ("name", "deployment", 1)
+  changed_files:
+    charts/app/templates/_deployment.tpl: |
+      {{- define "x.deployment" -}}
+      kind: StatefulSet
+      {{- end -}}
+  commit_message: Change the body of a Helm define
+expect:
+  relations:
+  - from: charts/app/templates/app.yaml
+    to: charts/app/templates/_deployment.tpl::x.deployment
+    kind: calls
+    resolution: resolved
+    site: 2
+  exact: true
+  decoys:
+    charts/app/templates/_deployment.tpl::x.deployment:
+    - ops/cm.yaml
+    - ops/kinds.py

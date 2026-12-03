@@ -172,7 +172,7 @@ if ((run_rest)); then
     {
       ((platform)) || echo lib
       for file in tests/*.rs; do basename "$file" .rs; done | grep -vxF -e "${corpus[0]}" -e "${corpus[1]}" |
-        { if ((platform)); then grep -E '^(snapshot_|hook|orphan_children$|reaping$|git_faults$)'; else cat; fi; }
+        { if ((platform)); then grep -E '^(snapshot_|hook|orphan_children(_windows)?$|reaping$|git_faults$)'; else cat; fi; }
     } | shard_of "$shard" "$shards"
   )
   suites=()

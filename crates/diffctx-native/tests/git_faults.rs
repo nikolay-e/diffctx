@@ -555,6 +555,62 @@ fn a_refused_range_read_is_an_error_not_a_range_with_no_history() {
     }
 }
 
+/// A range whose ends hold the same files has no change to read: it exits 4 (the action's
+/// `fail-on-empty` reads it) but says so, and does not blame a clean tree, a binary-only change or
+/// the size cap (gh#722).
+#[test]
+fn a_range_whose_ends_hold_the_same_files_says_it_changes_nothing_and_exits_four() {
+    let fx = fixture();
+    git(&fx.repo(), &["branch", "same"]);
+    for range in ["same...HEAD", "same..HEAD"] {
+        let out = diffctx()
+            .current_dir(fx.repo())
+            .args(["--diff", range])
+            .output()
+            .expect("run diffctx");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(4), "{range}: {stderr}");
+        assert!(
+            stderr.contains("the range changes nothing: both ends hold the same files"),
+            "{range}: {stderr}"
+        );
+        assert!(!stderr.contains("clean working tree"), "{range}: {stderr}");
+    }
+}
+
+/// A run killed before it could remove its scratch directory leaves it in the temp dir. The next
+/// run sweeps the ones untouched for hours, and nothing else: not a recent run's, not another
+/// name (fj#212, gh#963).
+#[test]
+fn a_run_sweeps_the_scratch_directories_of_dead_runs() {
+    let fx = fixture();
+    let temp = fx.tmp.path().join("temp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let make = |name: &str, age_hours: u64| {
+        let dir = temp.join(name);
+        std::fs::create_dir_all(dir.join("inner")).unwrap();
+        let aged = std::time::SystemTime::now() - std::time::Duration::from_secs(age_hours * 3600);
+        std::fs::File::open(&dir)
+            .unwrap()
+            .set_modified(aged)
+            .unwrap();
+        dir
+    };
+    let stale = make("diffctx-snapshot-1-0", 48);
+    let recent = make("diffctx-snapshot-1-1", 1);
+    let other = make("unrelated-0", 48);
+    let out = fx.impact_with("none", "none", &[("TMPDIR", temp.to_str().unwrap())]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!stale.exists(), "a dead run's directory stayed");
+    for kept in [&recent, &other] {
+        assert!(kept.exists(), "{} was removed", kept.display());
+    }
+}
+
 /// An untracked listing the deadline cut short leaves an answer that names
 /// the deadline: `empty`, or a coverage claiming completeness, would vouch
 /// for a change the run never saw. `--full` has no partial form, so there

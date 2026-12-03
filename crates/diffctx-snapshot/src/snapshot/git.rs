@@ -18,6 +18,8 @@ use crate::snapshot::error::{Result, SnapshotError};
 use crate::snapshot::grep::Searches;
 use crate::snapshot::loss::SideTag;
 
+#[cfg(windows)]
+mod job;
 mod together;
 
 pub const DEFAULT_TIMEOUT_SECONDS: u64 = 60;
@@ -90,7 +92,10 @@ static GIT_SPAWNS: AtomicUsize = AtomicUsize::new(0);
 /// The one place a git child starts, so the count above is every one of them.
 fn start_git(cmd: &mut Command) -> std::io::Result<Child> {
     GIT_SPAWNS.fetch_add(1, Ordering::Relaxed);
-    cmd.spawn()
+    let child = cmd.spawn()?;
+    #[cfg(windows)]
+    job::adopt(&child);
+    Ok(child)
 }
 
 /// What one run's read-only git commands answered, by the command asked: the
@@ -108,6 +113,8 @@ pub(crate) struct GitMemo {
     batches: Mutex<std::collections::HashMap<PathBuf, Arc<Mutex<CatBatch>>>>,
     /// Combined commands that were refused: their questions run alone.
     refused: Mutex<std::collections::HashSet<Asked>>,
+    /// Files a search could not read while git went on with the others.
+    unreadable: Mutex<std::collections::BTreeSet<String>>,
 }
 
 type Derived = Arc<dyn std::any::Any + Send + Sync>;
@@ -168,6 +175,10 @@ impl Asked {
 }
 
 impl GitMemo {
+    pub(crate) fn unreadable(&self) -> Vec<String> {
+        self.unreadable.lock().unwrap().iter().cloned().collect()
+    }
+
     /// What a computation over this run's repository gave for `key` and the
     /// result's type, the whole of its inputs: a function of git's answers is as constant over
     /// the run as they are. A failure is not kept.
@@ -452,6 +463,14 @@ impl Exec {
         }
     }
 
+    /// A file git could not read in a search it went on with: a loss of the
+    /// run, kept with its memo.
+    pub(crate) fn lose(&self, path: &str) {
+        if let Some(memo) = &self.memo {
+            memo.unreadable.lock().unwrap().insert(path.to_string());
+        }
+    }
+
     /// A prepared command run to completion under the run's limits, whatever
     /// its exit status: the caller reads the status.
     pub(crate) fn output(&self, cmd: Command) -> Result<Output> {
@@ -700,7 +719,7 @@ pub fn git_command(root: &Path) -> Command {
 /// process. One `sh` per process does it from outside, the same on every Unix:
 /// it reads the pids of the supervised children from a pipe and, when the pipe
 /// ends (this process is gone, by any signal), kills the process groups still
-/// listed. Windows has no such guard: a killed run leaves its git running there.
+/// listed. Windows puts each child in a job object instead (`job`).
 #[cfg(unix)]
 mod watchdog {
     use std::io::Write;
@@ -977,6 +996,8 @@ impl Scratch {
     pub(crate) fn new() -> Result<Self> {
         use std::sync::atomic::AtomicU64;
         static SEQ: AtomicU64 = AtomicU64::new(0);
+        static SWEPT: std::sync::Once = std::sync::Once::new();
+        SWEPT.call_once(sweep_dead_scratch);
         for _ in 0..16 {
             let dir = std::env::temp_dir().join(format!(
                 "diffctx-snapshot-{}-{}",
@@ -1002,6 +1023,32 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A run killed before `Drop` (SIGKILL, abort) leaves its directory behind
+/// (fj#212). The first scratch of a run removes the ones untouched for hours:
+/// no run lives that long, so such a directory is a dead run's.
+fn sweep_dead_scratch() {
+    const DEAD_AFTER: Duration = Duration::from_secs(6 * 3600);
+    // The temp dir is not a repository: `Path::read_dir` lists it, where the
+    // clippy ban on `fs::read_dir` guards the repository doors.
+    let Ok(entries) = std::env::temp_dir().read_dir() else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with("diffctx-snapshot-"));
+        // A stat or clock error reads as "not old": the directory stays.
+        let idle = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|stamp| stamp.elapsed().is_ok_and(|age| age > DEAD_AFTER));
+        if ours && idle && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 

@@ -1,0 +1,41 @@
+name: py_type_alias_annotation_through_an_unresolved_module_is_a_gap
+mode: impact
+source: fj#313
+issue_state: open
+tags: [python, type-alias, annotation, relative-import, absence-claim]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/aliases.py: |
+      from typing import Callable, TypeAlias
+
+      Handler: TypeAlias = Callable[[int], int]
+    pkg/boxed.py: |
+      from . import gone
+
+
+      class Box:
+          h: gone.Handler
+    pkg/nested.py: |
+      from .gone import mod
+
+
+      class Cell:
+          h: mod.Handler
+  changed_files:
+    pkg/aliases.py: |
+      from typing import Callable, TypeAlias
+
+      Handler: TypeAlias = Callable[[int], str]
+  commit_message: "aliases: a handler returns a string"
+# Both class bodies annotate with `Handler` through a module their relative
+# import cannot place: the annotation may name the alias, and a class body runs
+# it. The resolver leaves the type use a candidate for a reason other than an
+# unbound name; the answer says the reads are not placed, never that nothing
+# calls the alias.
+expect:
+  changed: [pkg/aliases.py::Handler]
+  partial:
+    pkg/aliases.py::Handler:
+      reads: unlanded
+  never_empty: true

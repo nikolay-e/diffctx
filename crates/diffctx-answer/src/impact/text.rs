@@ -7,6 +7,7 @@
 
 use std::fmt::Write as _;
 
+use diffctx_resolve::vocabulary::Absence;
 use rustc_hash::FxHashMap;
 
 use super::MAX_CALLERS_SHOWN_PER_FILE;
@@ -21,7 +22,7 @@ use crate::answer::v2::{
     Bound, Class, DefRef, Definition, Fold, Gap, GuardState, LocalOf, RangeKind, Row, Spelled,
     Standing,
 };
-use crate::answer::{Answer, Page, RenderCtx};
+use crate::answer::{Answer, Page, RenderCtx, absence_of};
 
 const NOT_ESTABLISHED: &str = "tests not established";
 
@@ -37,7 +38,8 @@ pub(super) fn render(output: &ImpactOutput, compact: bool) -> String {
         label: output.range_name.clone(),
         compact,
     };
-    let answer = Answer::of(&doc, &ctx);
+    let mut answer = Answer::of(&doc, &ctx);
+    answer.tally.named_short = output.named_counts_short;
     let mut out = String::new();
     write_answer(&mut out, &answer);
     if let Some(needed) = doc.fit.least {
@@ -595,6 +597,19 @@ fn write_definition(out: &mut String, a: &Answer, d: &Definition, scope: bool) {
             } else {
                 String::new()
             }
+        );
+    }
+    if a.doc.range.kind == RangeKind::Symbol
+        && !d.removed()
+        && d.rows.is_empty()
+        && d.complete()
+        && d.folded.is_empty()
+        && d.shed.total() == 0
+        && absence_of(&d.path).is_some_and(|s| s < Absence::Stated)
+    {
+        let _ = writeln!(
+            out,
+            "  - no static caller found among the candidates (heuristic model)"
         );
     }
     if d.removed() && d.rows.is_empty() && d.missed_in.is_empty() && d.also_changed.is_empty() {

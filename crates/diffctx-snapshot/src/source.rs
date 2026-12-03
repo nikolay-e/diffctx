@@ -343,12 +343,31 @@ impl Source {
         }
     }
 
-    /// Whether a read of either side failed, however the reader's caller took
+    /// The reads of either side that failed, however the reader's caller took
     /// the error: a failure swallowed on the way is still a loss of the run.
-    pub fn lost_a_read(&self) -> bool {
-        self.view.as_ref().is_some_and(|(analysis, _)| {
-            analysis.ctx.head.has_losses() || analysis.ctx.base.has_losses()
-        })
+    /// A file a search of the run could not read is one too.
+    pub fn lost_reads(&self) -> Vec<snap::Loss> {
+        let Some((analysis, _)) = &self.view else {
+            return Vec::new();
+        };
+        let mut lost = analysis.ctx.head.losses();
+        lost.extend(analysis.ctx.base.losses());
+        lost.retain(|loss| {
+            matches!(
+                loss,
+                snap::Loss::ReadFailed { .. } | snap::Loss::SnapshotChanged { .. }
+            )
+        });
+        let searched = analysis.notes.get().map_or_else(Vec::new, RunNotes::unread);
+        for path in searched {
+            if let Ok(path) = snap::RepoPath::new(&path) {
+                lost.push(snap::Loss::ReadFailed {
+                    path,
+                    side: snap::SideTag::Head,
+                });
+            }
+        }
+        lost
     }
 
     /// The untracked directories the collapsed read of the checkout did not

@@ -274,6 +274,146 @@ pub(super) fn is_public(path: &str, symbol: Option<&str>, content: &str) -> bool
         || head.starts_with("exports.")
 }
 
+/// Visibility a language states by convention instead of a keyword. `path` is
+/// repository-relative; `owner` is the head of the class holding the definition.
+/// - Python: no part of the module path and no part of the qualified name starts with
+///   `_` (a dunder is public), or the definition is re-exported by a package, which
+///   lifts the module's underscore only.
+/// - TypeScript and JavaScript: a member of an exported class that is not
+///   `private`, `protected` or `#`-named.
+pub(super) fn is_public_by_convention(
+    path: &str,
+    symbol: Option<&str>,
+    content: &str,
+    owner: Option<&str>,
+    reexported: bool,
+) -> bool {
+    let ext = Path::new(path).extension().and_then(|e| e.to_str());
+    match ext {
+        Some("py" | "pyi") => {
+            let private = |part: &str| {
+                part.starts_with('_')
+                    && !(part.len() > 4 && part.starts_with("__") && part.ends_with("__"))
+            };
+            let module = Path::new(path).with_extension("");
+            let module_public = !module
+                .components()
+                .any(|c| c.as_os_str().to_str().is_some_and(private));
+            symbol.is_some_and(|s| !base_symbol(s).split('.').any(private))
+                && (module_public || reexported)
+        }
+        Some("ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs") => {
+            let member = content.trim_start();
+            owner.is_some_and(|head| {
+                let head = head.trim_start();
+                head.starts_with("export ")
+                    && head.lines().next().is_some_and(|l| l.contains("class "))
+            }) && !(member.starts_with("private ")
+                || member.starts_with("protected ")
+                || member.starts_with('#'))
+        }
+        _ => false,
+    }
+}
+
+/// A literal a default holds: a boolean, a number or a string.
+#[derive(PartialEq, Debug)]
+enum Literal {
+    Bool(bool),
+    Number(f64),
+    Text(String),
+}
+
+/// A text that fails to parse is a literal of another kind, not a failed read.
+fn number(value: &str) -> Option<Literal> {
+    if !value.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')) {
+        return None;
+    }
+    match value.replace('_', "").parse::<f64>() {
+        Ok(number) => Some(Literal::Number(number)),
+        Err(_) => None,
+    }
+}
+
+fn literal(value: &str) -> Option<Literal> {
+    let value = value.trim();
+    match value {
+        "true" | "True" => return Some(Literal::Bool(true)),
+        "false" | "False" => return Some(Literal::Bool(false)),
+        _ => {}
+    }
+    if let Some(number) = number(value) {
+        return Some(number);
+    }
+    let quote = value
+        .chars()
+        .next()
+        .filter(|q| matches!(q, '"' | '\'' | '`'))?;
+    let inner = value.strip_prefix(quote)?.strip_suffix(quote)?;
+    (!inner.contains(quote) && !inner.contains('\\')).then(|| Literal::Text(inner.to_string()))
+}
+
+/// The `name: literal` and `name = literal` pairs a line spells: keys of an object
+/// or dict, keyword arguments, parameter defaults, annotated or plain assignments.
+fn literal_bindings(line: &str) -> Vec<(&str, Literal)> {
+    let bytes = line.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$';
+    let mut found = Vec::new();
+    for (at, &b) in bytes.iter().enumerate() {
+        let single = match b {
+            b'=' => {
+                at > 0
+                    && !b"=!<>+-*/%&|^:".contains(&bytes[at - 1])
+                    && !matches!(bytes.get(at + 1), Some(b'=' | b'>'))
+            }
+            b':' => bytes.get(at + 1) != Some(&b':') && (at == 0 || bytes[at - 1] != b':'),
+            _ => false,
+        };
+        if !single {
+            continue;
+        }
+        let before = line[..at].trim_end().trim_end_matches(['"', '\'']);
+        let start = before.len()
+            - before
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii() && word(*c as u8))
+                .count();
+        let name = &before[start..];
+        if name.is_empty() {
+            continue;
+        }
+        let rest = line[at + 1..].trim_start();
+        let end = if rest.starts_with(['"', '\'', '`']) {
+            let quote = &rest[..1];
+            rest[1..].find(quote).map_or(rest.len(), |i| i + 2)
+        } else {
+            rest.find([',', ';', ')', '}', ']', '#'])
+                .unwrap_or(rest.len())
+        };
+        let value = rest[..end].split("//").next().unwrap_or("");
+        if let Some(literal) = literal(value) {
+            found.push((name, literal));
+        }
+    }
+    found
+}
+
+/// Whether a run of the hunks changed a literal bound to a name: the same name
+/// holds a different boolean, number or string after the edit.
+pub(super) fn literal_default_flipped(hunks: &[&diffctx_base::changed_lines::HunkText]) -> bool {
+    hunks.iter().any(|h| {
+        let after: Vec<_> = h.added.iter().flat_map(|l| literal_bindings(l)).collect();
+        h.removed
+            .iter()
+            .flat_map(|l| literal_bindings(l))
+            .any(|(name, old)| {
+                after.iter().any(|(n, new)| *n == name && *new != old)
+                    && !after.iter().any(|(n, new)| *n == name && *new == old)
+            })
+    })
+}
+
 /// An added run whose lines, blank ones aside, are a run removed elsewhere in
 /// the same file: the definition moved, its text and indentation did not.
 pub(super) fn moved_verbatim(

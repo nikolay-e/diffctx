@@ -24,6 +24,7 @@ pub struct Solved {
     open_routes: HashMap<DefKey, String>,
     computers: Vec<Computer>,
     serialized: HashSet<DefKey>,
+    metaclass_called: HashSet<DefKey>,
 }
 
 /// A file that reaches a definition by a name it computes (`getattr(obj, name)`,
@@ -98,6 +99,7 @@ impl Solved {
             open_routes: HashMap::new(),
             computers: Vec::new(),
             serialized: HashSet::new(),
+            metaclass_called: HashSet::new(),
         }
     }
 
@@ -127,6 +129,17 @@ impl Solved {
     /// Whether Jackson calls the getter: it is a member of a class it serializes.
     pub fn serialized(&self, key: &DefKey) -> bool {
         self.serialized.contains(key)
+    }
+
+    pub(super) fn with_metaclass_called(mut self, called: HashSet<DefKey>) -> Self {
+        self.metaclass_called = called;
+        self
+    }
+
+    /// Whether a metaclass `__call__` of the repository runs before the Python
+    /// constructor: `Class()` need not reach it.
+    pub fn metaclass_called(&self, key: &DefKey) -> bool {
+        self.metaclass_called.contains(key)
     }
 
     /// How many files that `may_reach` compute a name that could be one of `subjects`': any of
@@ -229,7 +242,13 @@ pub(super) fn gather(
             });
             break;
         }
-        if let Some(file) = facts_of(ctx, side, cache, &entry.path)?.filter(&keeps) {
+        // A file that cannot be read is the snapshot's recorded loss, left to the
+        // searches whose candidates include it; it does not lose the family.
+        let file = match facts_of(ctx, side, cache, &entry.path) {
+            Err(e) if !e.is_interruption() => continue,
+            file => file?,
+        };
+        if let Some(file) = file.filter(&keeps) {
             losses.extend(file.losses());
             read.push(entry.path.clone());
             files.push(file);

@@ -41,8 +41,13 @@ pub enum Gap {
     OutsideScope { files: usize },
     /// `files` of the definition's interaction group could neither be bound by
     /// the cell nor ruled out by the names they spell: a file the cell did not
-    /// read, or read with a loss, that spells one of the names.
-    Unaccounted { reason: Reason, files: usize },
+    /// read, or read with a loss, that spells one of the names. `detail` names
+    /// the manifest and why it failed, for `Reason::Manifest`.
+    Unaccounted {
+        reason: Reason,
+        files: usize,
+        detail: Option<String>,
+    },
     /// Files the run withheld by ignore rules were not read.
     Withheld { files: usize },
     /// Changed code in `files` lies outside every tracked definition (a
@@ -124,14 +129,17 @@ impl std::fmt::Display for Gap {
                     "{files} file(s) outside the run's pathspecs were left out"
                 )
             }
-            Self::Unaccounted { reason, files: 0 } => {
-                write!(f, "no file of its interaction group was read: {reason}")
-            }
-            Self::Unaccounted { reason, files } => {
-                write!(
-                    f,
-                    "{files} file(s) of its interaction group not read: {reason}"
-                )
+            Self::Unaccounted {
+                reason,
+                files,
+                detail,
+            } => {
+                match files {
+                    0 => f.write_str("no file of its interaction group was read: ")?,
+                    n => write!(f, "{n} file(s) of its interaction group not read: ")?,
+                }
+                write!(f, "{reason}")?;
+                detail.iter().try_for_each(|d| write!(f, " ({d})"))
             }
             Self::Withheld { files } => write!(f, "{files} file(s) withheld by ignore rules"),
             Self::Untracked { files } => write!(
@@ -175,6 +183,19 @@ impl std::fmt::Display for Gap {
                 "its name is too short or too common to search as text: a script, a template or a string that spells it was not looked for",
             ),
         }
+    }
+}
+
+/// The most paths a gap names before it counts the rest.
+pub(crate) const MAX_PATHS_NAMED: usize = 10;
+
+/// The paths a gap is about, the first `MAX_PATHS_NAMED` by name, then a count.
+pub(crate) fn named_paths(paths: &[String]) -> String {
+    let shown = paths.iter().take(MAX_PATHS_NAMED);
+    let shown = shown.map(String::as_str).collect::<Vec<_>>().join(", ");
+    match paths.len().saturating_sub(MAX_PATHS_NAMED) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
     }
 }
 

@@ -39,11 +39,12 @@ def make_resolver(*providers: Callable[[str], list[Definition]]) -> Resolver:
     def resolve(path: str, symbol: str | None, lines: str | None) -> str:
         if not symbol:
             return f"{path}::{MODULE}"
-        name = symbol.replace("::", ".").split(".")[-1]
+        name = symbol.replace("::", ".").split(".")[-1].strip("`")
         span = line_span(lines)
         fallback = None
         for provider in providers:
-            named = [d for d in provider(path) if d.name == name]
+            # Kotlin keeps a name's backticks; the engine's symbol drops them.
+            named = [d for d in provider(path) if d.name.strip("`") == name]
             if named:
                 if span:
                     named.sort(key=lambda d: -(max(0, min(span[1], d.end) - max(span[0], d.start) + 1)))
@@ -194,9 +195,14 @@ def unlisted_named(data: dict, resolve: Resolver) -> frozenset[str]:
     return frozenset(_ref_key(ref, resolve) for ref in (item.get("def", item) for item in refs) if ref.get("path"))
 
 
+def _qualname(key: str) -> str:
+    return without_span(key).partition("::")[2]
+
+
 def missing_definition(target: Definition, answer: Answer, unlisted: frozenset[str] = frozenset()) -> dict | None:
     """A changed definition the answer says nothing of: no entry, no fold row naming it, no `unlisted` item naming it, no
-    `also_changed` listing of it, no disclosure that its file went unanalysed or was deleted. None where the answer names it.
+    `also_changed` listing of it, no entry that states it moved there under its name, no disclosure that its file went
+    unanalysed or was deleted. None where the answer names it.
 
     The record holds what classifies it: the answer's entries that may be the same definition under another key (an
     identity mismatch: same file, or the same name elsewhere) and what else the answer says about itself. With none, it is
@@ -209,6 +215,7 @@ def missing_definition(target: Definition, answer: Answer, unlisted: frozenset[s
         or target.path in answer.deleted
         or _in_fold_row(target, answer)
         or target.key in answer.also_changed_named
+        or any(_qualname(key) == target.qualname for key in answer.moved)
     ):
         return None
     named = [key for key in answer.targets if without_span(key).rpartition("::")[2].split(".")[-1] == target.name]

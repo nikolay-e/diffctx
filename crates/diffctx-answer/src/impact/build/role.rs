@@ -8,7 +8,8 @@ use diffctx_base::types::Fragment;
 use diffctx_facts::facts::framework;
 
 use super::super::callers::is_code_file;
-use super::super::cells::cell_unknown;
+use super::super::cells::{cell_unknown, in_typescript};
+use super::super::changes::rel;
 use super::super::dispatch::{base_symbol, dispatch_route, enclosing_class};
 use super::super::entry::{Entered, http_handler_base, is_program_main};
 use super::super::output::{Caller, Unknown};
@@ -20,6 +21,8 @@ pub(super) struct Role {
     pub(super) route: Option<String>,
     pub(super) entry: Option<String>,
     pub(super) linkless_role: bool,
+    /// Run as a script by its own guard: entered by path, never by a name.
+    pub(super) script: bool,
     pub(super) unresolved: Option<Unknown>,
 }
 
@@ -53,12 +56,13 @@ pub(super) fn of(
     // Unless nothing could be resolved: an empty list is then no finding,
     // and silence would read as one. A trait method is reached through
     // its trait, whatever else shares its name (`fmt` in `impl Display`).
-    // A data field or a class is no call target a framework dispatches to.
+    // A data field or a class is no call target a framework dispatches to; a TypeScript
+    // field is redeclared (`override code = …`) in a subclass the way a method is.
     let dispatchable = py.is_none_or(|def| {
         matches!(
             def.kind,
             diffctx_facts::facts::DefKind::Method | diffctx_facts::facts::DefKind::Property
-        )
+        ) || (def.kind == diffctx_facts::facts::DefKind::Field && in_typescript(core.path()))
     });
     let route = (callers.is_empty() && !resolved_in_diff && dispatchable)
         .then(|| {
@@ -82,7 +86,11 @@ pub(super) fn of(
     let entry: Option<String> = if tests.is_test(core) && also_changed.is_empty() {
         Some("test (run by the test runner)".to_string())
     } else if matches!(entered, Some(Entered::Script)) {
-        Some("run as a script (if __name__ == \"__main__\")".to_string())
+        let by = "run as a script (if __name__ == \"__main__\")";
+        Some(match test_link(core) {
+            Some(link) => format!("{by}; {link}"),
+            None => by.to_string(),
+        })
     } else if let Some(by) = registration(core).or_else(|| match &entered {
         Some(Entered::Registered(call)) => Some(call.clone()),
         _ => None,
@@ -179,8 +187,10 @@ pub(super) fn of(
         .map(|gap| cell_unknown(&gap, &shown))
         .or(unresolved);
     // Read after the search: a stop noted while it ran, or before it
-    // began, leaves its callers a lower bound.
-    let stops = state.run.stops();
+    // began, leaves its callers a lower bound. A file of the definition's own group
+    // the run could not read is named by the search's gap, not a stop of it.
+    let file = rel(state, core.path());
+    let stops = state.run.stops(|lost| cx.cells.names_loss_of(&file, lost));
     let unresolved = if stops.is_empty() {
         unresolved
     } else {
@@ -190,6 +200,7 @@ pub(super) fn of(
         route,
         entry,
         linkless_role,
+        script: matches!(entered, Some(Entered::Script)),
         unresolved,
     }
 }

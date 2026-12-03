@@ -1,0 +1,118 @@
+# .github/workflows/plan.yml
+name: Plan
+
+# What a run needs, from the event and the files the change touches
+# (.github/scripts/ci-plan.py). ci.yml and action-smoke.yml call it first and read
+# its outputs in their `if:` and matrices.
+'on':
+  workflow_call:
+    inputs:
+      full:
+        description: 'The caller was asked for the full set (a dispatch with full, cd.yml)'
+        type: boolean
+        default: false
+    outputs:
+      full:
+        value: ${{ jobs.plan.outputs.full }}
+      docs_only:
+        value: ${{ jobs.plan.outputs.docs_only }}
+      rust:
+        value: ${{ jobs.plan.outputs.rust }}
+      python:
+        value: ${{ jobs.plan.outputs.python }}
+      docker:
+        value: ${{ jobs.plan.outputs.docker }}
+      packaging:
+        value: ${{ jobs.plan.outputs.packaging }}
+      site:
+        value: ${{ jobs.plan.outputs.site }}
+      action:
+        value: ${{ jobs.plan.outputs.action }}
+      platform:
+        value: ${{ jobs.plan.outputs.platform }}
+      os:
+        value: ${{ jobs.plan.outputs.os }}
+      test_exclude:
+        value: ${{ jobs.plan.outputs.test_exclude }}
+      test_include:
+        value: ${{ jobs.plan.outputs.test_include }}
+      identity_languages:
+        value: ${{ jobs.plan.outputs.identity_languages }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      docs_only: ${{ steps.plan.outputs.docs_only }}
+      rust: ${{ steps.plan.outputs.rust }}
+      python: ${{ steps.plan.outputs.python }}
+      docker: ${{ steps.plan.outputs.docker }}
+      packaging: ${{ steps.plan.outputs.packaging }}
+      site: ${{ steps.plan.outputs.site }}
+      action: ${{ steps.plan.outputs.action }}
+      platform: ${{ steps.plan.outputs.platform }}
+      os: ${{ steps.plan.outputs.os }}
+      test_exclude: ${{ steps.plan.outputs.test_exclude }}
+      test_include: ${{ steps.plan.outputs.test_include }}
+      identity_languages: ${{ steps.plan.outputs.identity_languages }}
+    steps:
+      # The commit the workflow runs from: for a pull request the merge commit, which carries the
+      # base's scripts and the pull request's edits to them, so a branch cut before a script
+      # existed still plans. The range is still the base and head SHAs, both parents of that merge.
+      # The history without file contents: `base...head` needs the merge base, not the blobs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+
+      # The body is read live, so a re-run after adding `CI: full` sees it; the event's copy is
+      # the fallback when the API does not answer. Anything that goes wrong runs everything.
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          FULL_INPUT: ${{ inputs.full }}
+          EVENT_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          export CI_PLAN_BODY="$EVENT_BODY"
+          if [ "$EVENT" = pull_request ]; then
+            CI_PLAN_BODY=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.body // ""' 2>/dev/null) \
+              || CI_PLAN_BODY="$EVENT_BODY"
+          fi
+          args=(--event "$EVENT" --ref "$REF" --base-ref "$BASE_REF" --base "$BASE" --head "$HEAD"
+            --full-input "$FULL_INPUT")
+          if ! python3 .github/scripts/ci-plan.py "${args[@]}" > plan.out; then
+            echo "::warning::the plan script failed; running the full set"
+            # The same lines the script prints for a dispatch asking for the full set
+            # (tests/test_ci_plan.py holds them equal), written without a second script call.
+            arm='{"os": "ubuntu-22.04-arm", "python-version": "3.13"}'
+            arm+=', {"os": "windows-11-arm", "python-version": "3.13"}'
+            cat > plan.out <<FULL
+          full=true
+          rust=true
+          python=true
+          docker=true
+          packaging=true
+          site=true
+          action=true
+          platform=true
+          docs_only=false
+          os=["ubuntu-latest", "macos-latest", "windows-latest"]
+          test_exclude=[]
+          test_include=[$arm]
+          identity_languages=
+          FULL
+          fi
+          cat plan.out >> "$GITHUB_OUTPUT"

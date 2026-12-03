@@ -43,32 +43,18 @@ static DART_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
 });
 fn extract_refs(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
-    for cap in IMPORT_RE.captures_iter(content) {
-        refs.insert(cap[1].to_string());
-    }
-    for cap in EXPORT_RE.captures_iter(content) {
-        refs.insert(cap[1].to_string());
-    }
-    for cap in PART_RE.captures_iter(content) {
-        refs.insert(cap[1].to_string());
-    }
-    for cap in PART_OF_RE.captures_iter(content) {
-        refs.insert(cap[1].to_string());
-    }
+    refs.extend(base::captures1(&IMPORT_RE, content));
+    refs.extend(base::captures1(&EXPORT_RE, content));
+    refs.extend(base::captures1(&PART_RE, content));
+    refs.extend(base::captures1(&PART_OF_RE, content));
     refs
 }
 
 fn extract_defines(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
-    for cap in CLASS_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
-    for cap in MIXIN_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
-    for cap in EXTENSION_RE.captures_iter(content) {
-        defs.insert(cap[1].to_string());
-    }
+    defs.extend(base::captures1(&CLASS_RE, content));
+    defs.extend(base::captures1(&MIXIN_RE, content));
+    defs.extend(base::captures1(&EXTENSION_RE, content));
     for cap in FUNC_RE.captures_iter(content) {
         let name = &cap[1];
         if !DART_KEYWORDS.contains(name) {

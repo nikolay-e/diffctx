@@ -271,6 +271,7 @@ fn locate_delivery(request: &Request) -> Result<Delivery> {
     let exit = judge(
         output.carries_nothing(),
         &output.coverage.limits,
+        || range_changes_nothing(request),
         || empty_diff_hint(request, &output.inventory.changed.items),
         &mut notes,
     );
@@ -337,6 +338,7 @@ fn pack_delivery(request: &Request, started: Instant) -> Result<Delivery> {
     let exit = judge(
         pack.carries_nothing(),
         limits,
+        || range_changes_nothing(request),
         || empty_diff_hint(request, &pack.inventory.changed.items),
         &mut notes,
     );
@@ -385,11 +387,18 @@ fn lower_cap(pack: &mut DiffContextOutput, cap: u32, asked: Option<i64>) {
 fn judge(
     nothing_found: bool,
     limits: &[LimitReason],
+    range_changes_nothing: impl FnOnce() -> bool,
     hint: impl FnOnce() -> String,
     notes: &mut Vec<Note>,
 ) -> i32 {
     if !nothing_found {
         return 0;
+    }
+    if range_changes_nothing() {
+        notes.push(Note::Warning(
+            "the range changes nothing: both ends hold the same files".to_string(),
+        ));
+        return EXIT_EMPTY_DIFF;
     }
     let stopped: Vec<String> = limits
         .iter()
@@ -416,6 +425,19 @@ fn redactions_note(count: Option<usize>) -> Option<Note> {
     count
         .filter(|&n| n > 0)
         .map(|n| Note::Detail(format!("{n} credential-shaped string(s) redacted")))
+}
+
+/// Whether the request names a range (`A..B`, `A...B`) and git sees no file differ between the fork
+/// point and its head: the same tree, or no commit between the ends. Exit 4 stays (a published
+/// contract), but the message does not blame a clean tree, binary files or the size cap.
+fn range_changes_nothing(request: &Request) -> bool {
+    request.range.as_deref().is_some_and(|range| {
+        let fork = fork_point_form(range);
+        let args = ["diff", "--name-only", fork.as_str(), "--"];
+        range.contains("..")
+            && diffctx_snapshot::snapshot::run_git(&request.root, &args)
+                .is_ok_and(|names| names.trim().is_empty())
+    })
 }
 
 fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
@@ -460,14 +482,18 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
 }
 
 fn range_hint(diff_ref: &str) -> String {
-    // `A..B` is read from the fork point, which is git's `A...B`.
+    format!(
+        "check the range with: git diff --stat {}",
+        fork_point_form(diff_ref)
+    )
+}
+
+/// `A..B` is read from the fork point, which is git's `A...B`.
+fn fork_point_form(diff_ref: &str) -> String {
     if diff_ref.contains("..") && !diff_ref.contains("...") {
-        format!(
-            "check the range with: git diff --stat {}",
-            diff_ref.replacen("..", "...", 1)
-        )
+        diff_ref.replacen("..", "...", 1)
     } else {
-        format!("check the range with: git diff --stat {diff_ref}")
+        diff_ref.to_string()
     }
 }
 

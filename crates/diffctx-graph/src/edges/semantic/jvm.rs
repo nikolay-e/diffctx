@@ -4,7 +4,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
+use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::SEMANTIC_DISCOVERY;
 use diffctx_config::config::extensions::{
     JAVA_EXTENSIONS, JVM_EXTENSIONS, KOTLIN_EXTENSIONS, SCALA_EXTENSIONS,
@@ -13,6 +13,7 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
 use super::super::base::{self, EdgeBuilder, add_edge, add_edges_from_ids};
+use super::dotnet::{extract_member_uses, is_member_def};
 
 /// Same ambiguity bar as `CFamilySemanticWeights::max_files_per_name`: a name
 /// resolving to more files than this names a vocabulary word, not a
@@ -71,7 +72,6 @@ static SCALA_CLASS_RE: Lazy<Regex> = Lazy::new(|| {
 });
 static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
 static ANNOTATION_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"@([A-Z]\w*)").unwrap());
-static MEMBER_USE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\.\s*([a-zA-Z_]\w{2,})").unwrap());
 /// A call with no receiver: `map(x)`, never `.map(x)` or `obj.map(x)`.
 static UNQUALIFIED_CALL_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?:^|[^.\w$])([a-zA-Z_]\w{2,})\s*\(").unwrap());
@@ -370,9 +370,7 @@ fn extract_inheritance(content: &str, path: &Path) -> FxHashSet<String> {
         match scala_facts(content) {
             Some(facts) => refs.extend(facts.inherits),
             None => {
-                for cap in SCALA_EXTENDS_RE.captures_iter(content) {
-                    refs.insert(cap[1].to_string());
-                }
+                refs.extend(base::captures1(&SCALA_EXTENDS_RE, content));
             }
         }
     }
@@ -385,17 +383,6 @@ fn extract_type_refs(content: &str) -> FxHashSet<String> {
 
 fn extract_annotations(content: &str) -> FxHashSet<String> {
     base::captures1(&ANNOTATION_RE, content).collect()
-}
-
-fn extract_member_uses(content: &str) -> FxHashSet<String> {
-    MEMBER_USE_RE
-        .captures_iter(content)
-        .map(|c| c[1].to_lowercase())
-        .collect()
-}
-
-fn is_member_def(f: &Fragment) -> bool {
-    matches!(f.kind, FragmentKind::Function | FragmentKind::Property)
 }
 
 /// The container a member is declared in: the nearest container above it at

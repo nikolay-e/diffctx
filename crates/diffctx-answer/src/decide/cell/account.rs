@@ -66,7 +66,7 @@ impl Cell {
                 {
                     continue;
                 }
-                uses.extend(self.use_of(b));
+                uses.extend(self.use_of(b, &subject.key));
             }
         }
         // What the search could not tell of every relation. A use that landed on
@@ -157,7 +157,7 @@ impl Cell {
             view = view.removed_sites(
                 base.map(Resolver::bindings),
                 &changed.stale,
-                |b| match (self.family, standing_of(&b.resolution)) {
+                |b| match (self.family, standing_of(&b.resolution, None)) {
                     (Family::Python, _) | (_, None) => Standing::Resolved,
                     (_, Some(standing)) => standing,
                 },
@@ -230,6 +230,10 @@ impl Cell {
             consumed_outside: self.consumed_outside(),
             root_module: self.head.root_module(definition.file.as_str()),
             exported: false,
+            metaclass_called: match &self.head {
+                Resolver::Python(python) => python.metaclass_called(&definition.key),
+                _ => false,
+            },
         };
         let accounted = shadow.write_all(
             out,

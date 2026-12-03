@@ -1,0 +1,34 @@
+name: dockerfile_symbol_build_arg_of_a_stage_is_a_definition_in_each_file
+mode: symbol
+source: gh#1052
+issue_state: open
+tags:
+- dockerfile
+- arg
+- symbol
+repo:
+  initial_files:
+    images/app/Dockerfile: |
+      FROM busybox:1.37 AS build
+      ARG IMAGE_VERSION=1.2.3
+      LABEL version=${IMAGE_VERSION}
+    images/worker/Dockerfile: |
+      FROM busybox:1.37 AS build
+      ARG IMAGE_VERSION=2.0.0
+      LABEL version=${IMAGE_VERSION}
+    tools/plan.py: |
+      import re
+
+      ARG = re.compile(r"^ARG IMAGE_VERSION=(\S+)", re.M)
+
+
+      def version(path):
+          return ARG.search(open(path).read()).group(1)
+  commit_message: Add build args
+query:
+  symbol: IMAGE_VERSION
+expect:
+  definitions:
+  - images/app/Dockerfile::build.IMAGE_VERSION
+  - images/worker/Dockerfile::build.IMAGE_VERSION
+  exact: false

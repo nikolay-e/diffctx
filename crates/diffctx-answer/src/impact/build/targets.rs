@@ -11,9 +11,9 @@ use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 
 use super::super::cells::{cell_anchor, is_module_block_binding};
 use super::super::changes::{moved_verbatim, rel, without_decorators};
-use super::super::dispatch::{base_symbol, enclosing_class, indent_of};
+use super::super::dispatch::{base_symbol, enclosing_class, indent_of, is_constructor};
 use super::super::symbol::parse_symbol_query;
-use super::super::unanalysed::{UntracedNamers, left_words, literal_base, spelled_word};
+use super::super::unanalysed::{UntracedNamers, left_words, spelled_name, spelled_word};
 use super::context::{Findings, Impact};
 
 /// The definitions to trace, and what the facts layer says of the ones with no fragment of their own.
@@ -24,6 +24,7 @@ pub(super) struct Targets<'a> {
     pub(super) cell_removed: Vec<decide::changed::Changed>,
     pub(super) cell_untracked: Vec<&'a Fragment>,
     pub(super) cell_unread: Vec<(&'a Fragment, decide::gap::Reason)>,
+    pub(super) cell_unmodelled: Vec<&'a Fragment>,
     pub(super) cell_lost: Vec<&'a Fragment>,
     pub(super) bordering: FxHashSet<&'a FragmentId>,
     pub(super) held: FxHashMap<String, Vec<(u32, u32)>>,
@@ -32,16 +33,21 @@ pub(super) struct Targets<'a> {
 
 /// A hunk inside a function body seeds a nested fragment — a `let`, an
 /// inner block — that nobody calls; the symbol a reader knows, and the one
-/// the callers link to, is the named container around it.
+/// the callers link to, is the named container around it. A queried run chose its cores
+/// itself: one no named container encloses (the stand-in for a definition in a language cut
+/// as text) is kept, never dropped.
 pub(super) fn named_cores<'a>(
     state: &'a ScoredState,
     by_id: &FxHashMap<&FragmentId, &'a Fragment>,
+    symbol_mode: bool,
 ) -> Vec<&'a Fragment> {
     let mut cores: Vec<&Fragment> = state
         .core_ids
         .iter()
         .filter_map(|id| by_id.get(id).copied())
-        .filter_map(|f| named_container_of(f, &state.all_fragments))
+        .filter_map(|f| {
+            named_container_of(f, &state.all_fragments).or_else(|| symbol_mode.then_some(f))
+        })
         .collect();
     cores.sort_by(|a, b| a.id.cmp(&b.id));
     cores.dedup_by(|a, b| a.id == b.id);
@@ -148,8 +154,7 @@ pub(super) fn read<'a>(
                 let constructor = c
                     .symbol_name
                     .as_deref()
-                    .map(base_symbol)
-                    .is_some_and(|s| matches!(s, "__init__" | "constructor"));
+                    .is_some_and(|s| is_constructor(c.path(), s));
                 let class = constructor
                     .then(|| enclosing_class(c, file_of(c)))
                     .flatten();
@@ -177,6 +182,9 @@ pub(super) fn read<'a>(
     // A queried name in a file its cell lost (a syntax error, a read): the
     // definition is not in the facts, and the file's loss is the answer.
     let mut cell_unread: Vec<(&Fragment, decide::gap::Reason)> = Vec::new();
+    // A core of the queried run that no cell stands a definition behind and no loss
+    // explains: said as not modelled, never dropped.
+    let mut cell_unmodelled: Vec<&Fragment> = Vec::new();
     let asked = query
         .and_then(parse_symbol_query)
         .and_then(|(_, segments)| segments.last().copied());
@@ -207,9 +215,10 @@ pub(super) fn read<'a>(
                 if defined.is_empty() && is_module_block_binding(core, file_of(core)) {
                     cell_untracked.push(core);
                 } else if defined.is_empty() {
-                    if let Some(reason) = cell.loss_about(&rel(state, core.path())) {
-                        let core: &Fragment = core;
-                        cell_unread.push((core, reason));
+                    let core: &Fragment = core;
+                    match cell.loss_about(&rel(state, core.path())) {
+                        Some(reason) => cell_unread.push((core, reason)),
+                        None => cell_unmodelled.push(core),
                     }
                 }
                 entries.extend(defined);
@@ -286,7 +295,7 @@ pub(super) fn read<'a>(
                     .iter()
                     .filter(|c| !cell_defs.contains_key(&c.id))
                     .map(|c| {
-                        let name = c.symbol_name.as_deref().map_or("", literal_base);
+                        let name = spelled_name(c).unwrap_or("");
                         (
                             rel(state, c.path()),
                             name.to_string(),
@@ -309,6 +318,7 @@ pub(super) fn read<'a>(
         cell_removed,
         cell_untracked,
         cell_unread,
+        cell_unmodelled,
         cell_lost,
         bordering,
         held,

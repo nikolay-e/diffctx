@@ -1,0 +1,46 @@
+name: ts_a_callback_parameter_is_no_use_of_a_function_a_local_in_another_file_holds
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, alias, local-scope, coverage, decoy]
+repo:
+  initial_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split('&');
+      }
+
+      exports.compile = function compile(kind) {
+        var fn;
+        if (kind === 'simple') {
+          fn = parseQuery;
+        }
+        return fn;
+      };
+    lib/app.js: |
+      exports.mount = function mount(handlers) {
+        handlers.forEach(function (fn) {
+          fn.attach(this);
+        }, this);
+      };
+  changed_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split(';');
+      }
+
+      exports.compile = function compile(kind) {
+        var fn;
+        if (kind === 'simple') {
+          fn = parseQuery;
+        }
+        return fn;
+      };
+  commit_message: "utils: parseQuery splits on semicolons"
+# `fn` is a local of `compile`: the name holds the function only inside that body. The `fn` a
+# callback of another file takes as its parameter is a different variable, so the alias adds no
+# use there and the one use inside `compile` is the whole answer.
+expect:
+  changed: [lib/utils.js::parseQuery]
+  relations:
+    - {from: "lib/utils.js::compile", to: "lib/utils.js::parseQuery", kind: reads, resolution: resolved, site: 8}

@@ -19,6 +19,9 @@ pub struct Known {
     pub root_module: bool,
     /// Another language reaches it by name (`exported` of its [`View`]).
     pub exported: bool,
+    /// A metaclass `__call__` of the repository runs before it (`metaclass_called` of
+    /// its resolver).
+    pub metaclass_called: bool,
 }
 
 /// Where a row looks: the definition's name, its decorators and the words of its
@@ -163,6 +166,9 @@ pub fn implicit_kinds(file: &FileFacts, def: &Def, known: Known) -> Vec<Implicit
     }
     if known.consumed_outside || known.exported {
         found.push(Implicit::Outside);
+    }
+    if known.metaclass_called {
+        found.push(Implicit::Protocol);
     }
     let mut tags = vec![(Part::Name, def.local.name.as_str().to_string())];
     let words = def

@@ -5,11 +5,9 @@ name: diffctx CI
   pull_request:
     branches: ['**']
   push:
-    # A push to relay/arch is the 2.0 migration's head check; a push to probe/**
-    # rehearses it on a branch of its own.
+    # A push to probe/** rehearses the checks on a branch of its own.
     branches:
       - main
-      - relay/arch
       - 'probe/**'
   # The full macOS set: a schedule runs only the default branch's file, so main
   # has the cron; a dispatch with full: true runs it on any other branch.
@@ -37,18 +35,28 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
-# relay/arch is checked by the push to it, which runs the full set; the epoch
-# pull request from it into main would run the same commit again, so every job
-# skips that event (a fork's branch of the same name still runs). A pull_request
-# trigger cannot filter on the head branch: the run exists, every job skipped
-# and no runner taken; `test` is skipped through its need.
 jobs:
+  # ============================================================================
+  # What this run needs (.github/scripts/ci-plan.py, read through plan.yml). A full
+  # run (a push to main, a pull request into main or carrying `CI: full` in its
+  # body, a tag, the nightly, a dispatch, cd.yml) runs every job on every platform.
+  # A working run (a pull request into any other branch, a push to a probe) runs the
+  # areas the change touches on Linux and one interpreter, and the macOS and Windows
+  # jobs only when a file that branches on the platform changed. Pre-commit, the
+  # release-tag check and the class test never wait for it.
+  # ============================================================================
+  plan:
+    uses: ./.github/workflows/plan.yml
+    with:
+      full: ${{ inputs.full || false }}
+    permissions:
+      contents: read
+
   # ============================================================================
   # Pre-commit checks (fast feedback)
   # ============================================================================
   pre-commit:
     name: Pre-commit hooks
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -97,7 +105,6 @@ jobs:
   # ============================================================================
   release-tags:
     name: Release tags are immutable
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -115,7 +122,7 @@ jobs:
           fi
 
       - name: Every release tag has a published release
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/relay/arch'
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -130,19 +137,22 @@ jobs:
   # A fix ships with the test that would have caught its class, red on the pull
   # request's base and green on its head. The base build is cached by the
   # base commit, so a frozen main is built once. The epoch pull request carries
-  # work that was gated stream by stream and is not judged again, and neither
-  # does the architecture migration's integration branch, which is that work
-  # before it is folded; its exemption ends with the branch.
+  # work that was gated stream by stream and is not judged again.
   # ============================================================================
   class-test:
     name: Class test
-    if: github.event_name == 'pull_request' && github.head_ref != 'next' && github.head_ref != 'relay/arch'
+    if: github.event_name == 'pull_request' && github.head_ref != 'next'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
+    # The dev profile, as the Rust test jobs run it: a debug binary writes the identity line the
+    # identity corpus checks, and a release build is the slowest one. No debug info and no
+    # incremental data keep the cached target small; debug assertions stay on.
     env:
       BASE_TARGET_DIR: ${{ github.workspace }}/../class-test-base-target
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -151,6 +161,19 @@ jobs:
 
       - name: Fetch the base
         run: git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
+
+      # The head is judged, the gate is the merge commit's: a branch cut before a change to the
+      # gate is judged by the gate the base carries, and a pull request that edits it by its own edit.
+      - name: Take the gate from the commit the workflow runs from
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/scripts/class-test.sh" > "$RUNNER_TEMP/class-test.sh"
+
+      # Only a pytest witness named in the PR body builds the Python package with it.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          python-version: '3.12'
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -164,21 +187,21 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-rust-${{ runner.os }}-release-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-rust-${{ runner.os }}-release-
+          key: cargo-rust-${{ runner.os }}-debug-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-rust-${{ runner.os }}-debug-
 
       - name: Cache the base build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ env.BASE_TARGET_DIR }}
-          key: class-test-base-${{ github.event.pull_request.base.sha }}
+          key: class-test-base-dev-${{ github.event.pull_request.base.sha }}
 
       - name: Run the class test on the base and on the head
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: bash .github/scripts/class-test.sh
+        run: bash "$RUNNER_TEMP/class-test.sh"
 
   # ============================================================================
   # Rust dependency advisories. Separate job because the pre-commit hook can
@@ -187,7 +210,8 @@ jobs:
   # ============================================================================
   cargo-audit:
     name: Rust dependency advisories
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -214,7 +238,8 @@ jobs:
   # ============================================================================
   cargo-deny:
     name: Rust licenses, sources and layer bans
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -256,7 +281,8 @@ jobs:
   # ============================================================================
   cargo-feature-sets:
     name: Rust builds without default features
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -291,13 +317,14 @@ jobs:
   # the crate ever went through, after PyPI and the GitHub Release had already
   # shipped. The manifest excludes tests/** yet declares a yaml_cases test
   # target; a stray include!() of an excluded file, or a readme path that does
-  # not survive packaging, fails only at publish time without this.
+  # not survive packaging, fails only at publish time without this. The delivery
+  # jobs (this one, docker-build, docs-pwa) run on a full run, and on a working run
+  # only when the change touches what they read.
   # ============================================================================
   cargo-publish-dry-run:
     name: Crate packages for crates.io
-    if: >-
-      github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) &&
-      !(github.base_ref == 'relay/arch')
+    needs: plan
+    if: needs.plan.outputs.packaging == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -340,12 +367,12 @@ jobs:
     runs-on: ubuntu-latest
     # The base images come from dhi.io, which needs a login, and a fork's or Dependabot's PR gets no
     # secrets: its image is built by the push to main after the merge, as the release's is.
+    needs: plan
     if: >-
+      needs.plan.outputs.docker == 'true' &&
       (github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]')) &&
-      !(github.base_ref == 'relay/arch') &&
-      github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner)
+      github.actor != 'dependabot[bot]'))
     permissions:
       contents: read
     steps:
@@ -398,7 +425,8 @@ jobs:
   # ============================================================================
   lint-type-check:
     name: Lint & Type Check
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
+    needs: plan
+    if: needs.plan.outputs.python == 'true' || needs.plan.outputs.docs_only == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -446,6 +474,8 @@ jobs:
   # examples build.
   rust-diffctx-test:
     name: Rust diffctx tests${{ matrix.label }}
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -454,7 +484,6 @@ jobs:
           - {part: "rest:1/3", label: " (ubuntu-latest, 1/3)", cache: debug, save: true}
           - {part: "rest:2/3", label: " (ubuntu-latest, 2/3)", cache: debug}
           - {part: "rest:3/3", label: " (ubuntu-latest, 3/3)", cache: debug}
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
     runs-on: ubuntu-latest
     # tests/git_faults.rs stalls never end on their own (#510): a run its
     # deadline does not end hangs, and this is where it fails.
@@ -515,9 +544,9 @@ jobs:
   # process spawning differ. A run of the binary costs it two to five times
   # what it costs Linux, so the corpus runs in its own parts: the YAML corpus,
   # and the class corpus (`corpus:1/2`, the heavier suite) split by case.
-  # A stream check (a PR into relay/arch, or into any branch but main) runs
-  # Linux only: the account runs 20 jobs at once (5 macOS), and six streams of
-  # ~27 jobs queued for hours.
+  # A working run (a PR into any branch but main) runs it only when a file that
+  # branches on the platform changed: the account runs 20 jobs at once (5 macOS),
+  # and six streams of ~27 jobs queued for hours.
   rust-diffctx-test-cross:
     name: Rust diffctx tests (${{ matrix.os }}, ${{ matrix.label }})
     strategy:
@@ -533,9 +562,8 @@ jobs:
           - {os: windows-latest, part: "corpus:1/2", class_shard: "2/4", label: "class corpus 2/4", cache: release}
           - {os: windows-latest, part: "corpus:1/2", class_shard: "3/4", label: "class corpus 3/4", cache: release}
           - {os: windows-latest, part: "corpus:1/2", class_shard: "4/4", label: "class corpus 4/4", cache: release}
-    if: >-
-      github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) &&
-      !(github.event_name == 'pull_request' && github.base_ref != 'main')
+    needs: plan
+    if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     # The hang guard of #510, no longer the margin of a whole run.
     timeout-minutes: 90
@@ -579,9 +607,9 @@ jobs:
 
   # macOS has five runner slots for the whole account, and GitHub Pro does not
   # raise them. A push (main, a probe) runs the suites whose subject is the
-  # operating system and builds the Intel-Mac binary; the head check of
-  # relay/arch, a PR into main, the nightly and a dispatch with full add the
-  # two corpora. The suites that test only logic (impact, metamorphic, the
+  # operating system and builds the Intel-Mac binary, as does a working run that
+  # changed a platform file; a PR into main, the nightly and a dispatch with full
+  # add the two corpora. The suites that test only logic (impact, metamorphic, the
   # resolvers) run on Linux and Windows. Four macOS Python versions run on the
   # same occasions as the corpora.
   rust-diffctx-test-macos:
@@ -590,16 +618,16 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON((github.event_name == 'push' && github.ref != 'refs/heads/relay/arch'
-            || github.event_name == 'workflow_dispatch' && !inputs.full)
+          ${{ fromJSON((github.event_name == 'push'
+            || github.event_name == 'workflow_dispatch' && !inputs.full
+            || needs.plan.outputs.full != 'true')
             && '[{"part":"platform","label":"platform","cache":"platform-intel","save":true}]'
             || '[{"part":"platform","label":"platform","cache":"platform-intel","save":true},
                  {"part":"corpus:2/2","label":"YAML corpus","cache":"release","save":true},
                  {"part":"corpus:1/2","class_shard":"1/2","label":"class corpus 1/2","cache":"release"},
                  {"part":"corpus:1/2","class_shard":"2/2","label":"class corpus 2/2","cache":"release"}]') }}
-    if: >-
-      github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) &&
-      !(github.event_name == 'pull_request' && github.base_ref != 'main')
+    needs: plan
+    if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
@@ -651,11 +679,79 @@ jobs:
           file "$bin" | grep -q x86_64
           arch -x86_64 "$bin" --version
 
+  # The identity gate of the accounting: every corpus language, whole. The per-language tests
+  # are #[ignore]d (the class test runs one for a pull request that touches a row), so nothing
+  # else reads all 17 groups. A debug binary writes the identity line the suite checks. A working
+  # run reads the groups of the languages whose cases the change touches: a case added without an
+  # account and without its row in identity_without_account.txt fails only there.
+  identity-corpus:
+    name: Identity corpus
+    needs: plan
+    if: >-
+      needs.plan.outputs.rust == 'true'
+      && (needs.plan.outputs.platform == 'true' || needs.plan.outputs.identity_languages != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.0"
+
+      - name: Restore Cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-rust-${{ runner.os }}-debug-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-rust-${{ runner.os }}-debug-
+
+      - name: Run the identity corpus
+        env:
+          PLATFORM: ${{ needs.plan.outputs.platform }}
+          LANGUAGES: ${{ needs.plan.outputs.identity_languages }}
+        run: |
+          set -o pipefail
+          unset DIFFCTX_HOOK_BIN
+          groups=()
+          if [ "$PLATFORM" != true ]; then
+            for language in ${LANGUAGES//,/ }; do groups+=("corpus::${language}"); done
+            groups=(--exact "${groups[@]}")
+          fi
+          cargo test --locked -p diffctx --test identity_corpus -- \
+            --ignored --nocapture ${groups[@]+"${groups[@]}"} 2>&1 \
+            | tee "$RUNNER_TEMP/identity.log"
+
+      - name: Summarize the groups
+        if: always()
+        run: |
+          {
+            echo '## Identity corpus'
+            echo '```'
+            grep -oE 'identity/[a-z]+: .*' "$RUNNER_TEMP/identity.log" | sort || echo 'no group reported'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # ============================================================================
   # Cross-platform Python Testing (diffctx core)
   # ============================================================================
   test:
-    needs: [lint-type-check]
+    needs: [plan, lint-type-check]
+    # A change to Rust reaches Python through the extension and the door contract, so
+    # either area runs it. Lint skipped is not lint failed.
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && needs.lint-type-check.result != 'failure'
+      && (needs.plan.outputs.python == 'true' || needs.plan.outputs.rust == 'true')
     # The repository is public, so hosted macOS/Windows minutes cost nothing;
     # release-time smoke in cd.yml alone let platform bugs land on main first.
     strategy:
@@ -663,28 +759,15 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ['3.11', '3.12', '3.13', '3.14']
-        # A stream check (a PR into relay/arch, or into any branch but main)
-        # runs one Linux interpreter; exclude never drops an include-only
-        # cell, so the ARM legs are an expression too. macOS has five slots:
-        # a push (relay/arch excepted) or a dispatch without full runs one
-        # interpreter there; the head check of relay/arch, a PR into main and
-        # the nightly run the four.
-        exclude: >-
-          ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main')
-            && '[{"os":"macos-latest"},{"os":"windows-latest"},
-                 {"python-version":"3.11"},{"python-version":"3.12"},{"python-version":"3.14"}]'
-            || (github.event_name == 'push' && github.ref != 'refs/heads/relay/arch'
-                || github.event_name == 'workflow_dispatch' && !inputs.full)
-            && '[{"os":"macos-latest","python-version":"3.11"},
-                 {"os":"macos-latest","python-version":"3.12"},
-                 {"os":"macos-latest","python-version":"3.14"}]'
-            || '[]') }}
-        # The ARM legs of the release matrix. Windows on ARM has native
-        # CPython only from 3.11, so one current interpreter each.
-        include: >-
-          ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main') && '[]'
-            || '[{"os":"ubuntu-22.04-arm","python-version":"3.13"},
-                 {"os":"windows-11-arm","python-version":"3.13"}]') }}
+        # The plan picks the cells (.github/scripts/ci-plan.py, tested by
+        # tests/test_ci_plan.py). A working run runs 3.12 on Linux, and on the other two
+        # systems too when a platform file changed; macOS has five slots, so a push or a
+        # dispatch without full runs one interpreter there; a PR into main and the
+        # nightly run the four. `exclude` never drops an include-only cell, so the ARM
+        # legs of the release matrix (native CPython only from 3.11 on Windows) are
+        # an expression too.
+        exclude: ${{ fromJSON(needs.plan.outputs.test_exclude) }}
+        include: ${{ fromJSON(needs.plan.outputs.test_include) }}
 
     runs-on: ${{ matrix.os }}
     # The suite's hang guard (#529): no test carries a per-test timeout, whose
@@ -803,9 +886,8 @@ jobs:
   # ============================================================================
   docs-pwa:
     name: Landing page installs and opens offline
-    if: >-
-      github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) &&
-      !(github.base_ref == 'relay/arch')
+    needs: plan
+    if: needs.plan.outputs.site == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -839,7 +921,8 @@ jobs:
   # ============================================================================
   complexity-checks:
     name: Complexity & Maintainability Analysis
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -880,7 +963,8 @@ jobs:
   # ============================================================================
   architecture-checks:
     name: Architecture & Import Contracts
-    if: ${{ github.event.pull_request.head.label != format('{0}:relay/arch', github.repository_owner) }}
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

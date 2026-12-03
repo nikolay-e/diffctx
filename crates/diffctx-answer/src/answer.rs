@@ -223,6 +223,13 @@ pub struct Tally {
     pub outside_definitions: usize,
     /// What the answer's absence claims rest on; none when it makes none.
     pub(crate) bound: Option<Bound>,
+    /// Files naming a changed file by path or key that the cap emptied of rows while a
+    /// definition still lists one: counted in the trailer, under no heading of their
+    /// own, so they never cost a caller its row (fj#342): those naming a changed path,
+    /// and those naming a changed key or value.
+    pub(crate) named_dropped: (usize, usize),
+    /// The trailer counts those files in the short form: the cap cannot fit its words.
+    pub(crate) named_short: bool,
 }
 
 impl Tally {
@@ -308,6 +315,8 @@ impl Tally {
             not_followed,
             outside_definitions,
             bound: bound_of(doc),
+            named_dropped: named_dropped(doc),
+            named_short: false,
         }
     }
 
@@ -327,6 +336,18 @@ impl Tally {
     }
 }
 
+/// What a named-by section the cap emptied counts, while a definition still lists a
+/// row. With no row listed the count keeps its heading: an answer never says nothing.
+fn named_dropped(doc: &ImpactV2) -> (usize, usize) {
+    if doc.definitions.iter().all(|d| d.rows.is_empty()) {
+        return (0, 0);
+    }
+    let bare = |by: &v2::Listing<crate::impact::output::PathReference>| {
+        if by.items.is_empty() { by.total } else { 0 }
+    };
+    (bare(&doc.named.by_path), bare(&doc.named.by_key))
+}
+
 /// The weakest backing of the files an absence is stated about: the definitions
 /// with no caller and a whole search, listed or apart. A claim the answer makes
 /// of several languages is only as strong as the weakest, and a language no
@@ -342,15 +363,20 @@ fn bound_of(doc: &ImpactV2) -> Option<Bound> {
     let weakest = listed
         .chain(shed)
         .chain(apart)
-        .flat_map(|path| {
-            Relation::ALL.map(|r| vocabulary::absence_strength(path, vocabulary::kind_of_use(r)))
-        })
+        .filter_map(absence_of)
         .min()?;
     Some(if weakest == Absence::Stated {
         Bound::Precise
     } else {
         Bound::Model
     })
+}
+
+/// The weakest backing of an absence stated about one file, over every kind of use.
+pub(crate) fn absence_of(path: &str) -> Option<Absence> {
+    (Relation::ALL.into_iter())
+        .map(|r| vocabulary::absence_strength(path, vocabulary::kind_of_use(r)))
+        .min()
 }
 
 /// One list read a page at a time: the first `cap` of its items, and what is left

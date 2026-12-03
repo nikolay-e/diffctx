@@ -31,7 +31,8 @@ SESSION_MESSAGE = (
     'change, call `diffctx_context(repo_path=..., symbol="NAME")` or run: '
     "UV_ISOLATED=1 uvx diffctx==1.20.0 . --symbol NAME -f md. "
     "Lifecycle hooks also inject this once a git commit/merge/push ran, after "
-    "git diff, and after symbol grep; a commit with no diffctx block is not a "
+    "a git diff that prints the patch (not --stat, --name-only or a piped "
+    "one), and after symbol grep; a commit with no diffctx block is not a "
     "clean result (the hook may not have run), so run the tool yourself. "
     "Sessions that share one checkout cannot tell one another's commits and "
     "edits apart by git alone: give each session its own git worktree."

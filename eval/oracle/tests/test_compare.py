@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from answer import V2
 from compare import compare, make_resolver, missing_definition, parse_answer, silent_loss, unlisted_named
 from model import MODULE, Definition, Relation
 
@@ -624,6 +625,39 @@ def test_a_definition_the_answer_files_in_an_unlisted_list_is_named_and_one_it_n
     assert silent_loss([missing_definition(lost, answered, named)], answered)["silent"] == 1
 
 
+def _layout_only_answer(total):
+    kept = {"path": "shop/report.py", "lines": "1-4"}
+    return {"schema": V2, "unlisted": {"layout_only": {"total": total, "items": [kept]}}}
+
+
+def test_a_layout_only_list_a_cap_trimmed_counts_its_remainder_as_named_nowhere_not_as_silent():
+    resolve = make_resolver(lambda path: DEFS.get(path, []))
+    nothing = parse_answer({"schema": V2}, resolve)
+    lost = [missing_definition(d, nothing) for d in (TARGET, *DEFS["shop/checkout.py"])][:2]
+    assert all(lost)
+
+    trimmed = parse_answer(_layout_only_answer(3), resolve)
+    whole = parse_answer(_layout_only_answer(1), resolve)
+
+    assert (trimmed.unnamed_omitted, silent_loss(lost, trimmed)["silent"]) == (2, 0)
+    assert (whole.unnamed_omitted, silent_loss(lost, whole)["silent"]) == (0, 2)
+
+
+def test_every_unlisted_definition_list_adds_its_remainder_to_the_omitted_one():
+    resolve = make_resolver(lambda path: DEFS.get(path, []))
+    data = {
+        "schema": V2,
+        "omitted": {"definitions": {"total": 2, "items": []}},
+        "unlisted": {
+            "no_caller": {"total": 3, "items": [{"path": "shop/pricing.py", "symbol": "total", "lines": "1-3"}]},
+            "layout_only": {"total": 2, "items": []},
+        },
+    }
+
+    assert parse_answer(data, resolve).unnamed_omitted == 2 + 2 + 2
+    assert parse_answer({"changed": [], "layout_only_omitted": 4}, resolve).unnamed_omitted == 4
+
+
 def test_every_unlisted_list_names_its_items_whether_a_reference_or_one_under_def():
     resolve = make_resolver(lambda path: DEFS.get(path, []))
     data = {
@@ -729,3 +763,36 @@ def test_a_removed_method_is_not_read_as_the_lone_head_method_of_its_name_that_s
     assert (
         resolve("cli.rs", "from_arg_matches", "40-41") == "cli.rs::Exec.from_arg_matches"
     )  # no snapshot holds it: the lone name
+
+
+def _v2(definitions=(), omitted=None):
+    answered = {"schema": V2_DOCUMENT, "definitions": list(definitions), "empty": False, "summary": {"shed": 0}}
+    return {**answered, "omitted": omitted} if omitted else answered
+
+
+def test_a_function_the_answer_names_at_the_path_it_moved_to_is_named_not_lost():
+    """echo bc37a3a792: `proxyHTTP` left proxy.go for the build-tagged proxy_1_11.go (edited) and proxy_1_11_n.go (added)."""
+    gone = Definition("middleware/proxy.go", "function", "proxyHTTP", (), 190, 215, 189, 5, "()", "h", "s")
+    arrived = [Definition(path, "function", "proxyHTTP", (), 12, 24, 11, 5, "()", "h", "s") for path in ("middleware/proxy_1_11.go", "middleware/proxy_1_11_n.go")]  # fmt: skip
+    defs = {"middleware/proxy.go": [gone], **{d.path: [d] for d in arrived}}
+    resolve = make_resolver(lambda path: defs.get(path, []))
+    moved = {"path": "middleware/proxy_1_11.go", "symbol": "proxyHTTP", "lines": "12-24", "change": {"kind": "edited", "origin": "moved"}}  # fmt: skip
+    added = {"path": "middleware/proxy_1_11_n.go", "symbol": "proxyHTTP", "lines": "11-13", "change": {"kind": "added"}}
+
+    assert missing_definition(gone, parse_answer(_v2([moved, added]), resolve)) is None
+    # Another file's same-named definition the answer does not say moved is no sign this one was kept in view.
+    elsewhere = missing_definition(gone, parse_answer(_v2([added]), resolve))
+    assert elsewhere is not None and elsewhere["entries_named_alike"] == ["middleware/proxy_1_11_n.go::proxyHTTP"]
+
+
+def test_a_backtick_named_kotlin_definition_the_answer_names_without_backticks_is_the_same_definition():
+    """kotlinpoet 17c2011001: the test `extension MemberName imported if name clash`, listed shed (default) and whole (uncapped)."""
+    path = "kotlinpoet/src/test/java/com/squareup/kotlinpoet/MemberNameTest.kt"
+    named = Definition(path, "method", "`extension MemberName imported if name clash`", ("MemberNameTest",), 566, 611, 565, 8, "()", "h", "s")  # fmt: skip
+    resolve = make_resolver(lambda file: [named] if file == path else [])
+    ref = {"path": path, "symbol": "extension MemberName imported if name clash", "lines": "566-611"}
+    shed = _v2(omitted={"definitions": {"total": 1, "items": [{"def": ref, "shed": {}, "incomplete": True}]}})
+    whole = _v2([{**ref, "change": {"kind": "edited"}}])
+
+    assert resolve(path, ref["symbol"], ref["lines"]) == named.key
+    assert [missing_definition(named, parse_answer(data, resolve)) for data in (shed, whole)] == [None, None]

@@ -11,6 +11,7 @@ use crate::decide::{self};
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_base::types::Fragment;
+use diffctx_snapshot::snapshot::RepoPath;
 
 use diffctx_occurrence::tokens::occurrence::{Hedge, Reason};
 
@@ -423,8 +424,11 @@ pub fn distinctive(word: &str) -> bool {
 }
 
 fn uncommon(word: &str) -> bool {
-    !diffctx_config::stopwords::CODE_STOPWORDS.contains(&word.to_lowercase())
-        && !ROLE_STEMS.split(' ').any(|r| r == word)
+    !diffctx_config::stopwords::CODE_STOPWORDS.contains(&word.to_lowercase()) && !role_stem(word)
+}
+
+pub(super) fn role_stem(word: &str) -> bool {
+    ROLE_STEMS.split(' ').any(|r| r == word)
 }
 
 /// A name whose spelling in text is searched: one only code would spell, or a plain
@@ -480,9 +484,15 @@ fn unaccounted_reader(path: &str, own: Option<diffctx_resolve::vocabulary::famil
 }
 
 /// The name a reader spells: `var.region` is written `region`, a C++ member
-/// `Engine::open` is written `open`.
-pub(super) fn literal_base(symbol: &str) -> &str {
+/// `Engine::open` is written `open`, a Helm define `app.labels` whole.
+pub(super) fn literal_base<'a>(path: &str, symbol: &'a str) -> &'a str {
     let name = base_symbol(symbol);
+    let posix = diffctx_base::paths::to_posix_display(path.into());
+    let chart = diffctx_facts::facts::Language::from_path(&RepoPath::unchecked(posix))
+        == Some(diffctx_facts::facts::Language::HelmTemplate);
+    if chart {
+        return name;
+    }
     name.rsplit(['.', ':']).next().unwrap_or(name)
 }
 
@@ -490,7 +500,7 @@ pub(super) fn literal_base(symbol: &str) -> &str {
 pub(super) fn left_words(def: &decide::changed::Changed) -> impl Iterator<Item = &str> {
     def.left_names()
         .filter(|_| !def.named_by_its_path())
-        .map(literal_base)
+        .map(|name| literal_base(&def.file, name))
 }
 
 /// The word a reader spells for `def`: none for a script named by its path, whose
@@ -499,14 +509,14 @@ pub(super) fn left_words(def: &decide::changed::Changed) -> impl Iterator<Item =
 pub(super) fn spelled_word(def: &decide::changed::Changed) -> Option<&str> {
     let default = def.name == "default"
         && diffctx_resolve::vocabulary::family::Family::TypeScript.has_path(&def.file);
-    (!def.named_by_its_path() && !default).then(|| literal_base(&def.name))
+    (!def.named_by_its_path() && !default).then(|| literal_base(&def.file, &def.name))
 }
 
 /// The word a reader spells for `core`.
 pub(super) fn spelled_name(core: &Fragment) -> Option<&str> {
     core.symbol_name
         .as_deref()
-        .map(literal_base)
+        .map(|name| literal_base(core.path(), name))
         .filter(|name| !name.is_empty())
 }
 
@@ -550,7 +560,7 @@ fn untraced_needles(
     let mut needles: Vec<String> = cores
         .iter()
         .filter_map(|c| spelled_name(c))
-        .chain(removed.iter().copied().map(literal_base))
+        .chain(removed.iter().copied())
         .chain(left.iter().copied())
         .chain(
             own.iter()
@@ -594,9 +604,8 @@ impl UntracedNamers {
     ) -> Self {
         let literal_names: Vec<&str> = cores
             .iter()
-            .filter_map(|c| c.symbol_name.as_deref())
+            .filter_map(|c| spelled_name(c))
             .chain(removed.iter().copied())
-            .map(literal_base)
             .chain(left.iter().copied())
             .collect();
         let literal =
@@ -717,9 +726,7 @@ impl UntracedNamers {
         );
         for name in spelled_word(def).into_iter().chain(left_words(def)) {
             let assigned = self
-                .naming(literal_base(name), |p| {
-                    sets_variable && extension(p) == "hcl"
-                })
+                .naming(name, |p| sets_variable && extension(p) == "hcl")
                 .into_iter()
                 .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]));
             for file in self.literal_files(name, member).into_iter().chain(assigned) {
@@ -747,6 +754,7 @@ impl UntracedNamers {
                 .with(Some(decide::gap::Gap::Unaccounted {
                     reason: decide::gap::Reason::OtherLanguage,
                     files: spelled.len(),
+                    detail: None,
                 }));
             sym.shed.name += spelled.len().saturating_sub(MAX_UNTRACED_NAMERS);
             sym.missed_in
@@ -770,15 +778,15 @@ impl UntracedNamers {
             return;
         }
         let own = diffctx_resolve::vocabulary::family::Group::of_name(&sym.path);
+        let name = literal_base(&sym.path, name);
         let named: Vec<UnanalysedFile> = self
-            .naming(literal_base(name), |p| unaccounted_reader(p, own))
+            .naming(name, |p| unaccounted_reader(p, own))
             .into_iter()
             .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]))
             .collect();
         if !named.is_empty() {
             Self::disclose(sym, named);
-        } else if !searched_as_text(literal_base(name)) && (quoted || self.unread.could_spell(own))
-        {
+        } else if !searched_as_text(name) && (quoted || self.unread.could_spell(own)) {
             sym.coverage = (sym.coverage.clone()).with(Some(decide::gap::Gap::NameUnsearched));
         }
     }
@@ -786,7 +794,7 @@ impl UntracedNamers {
     /// The files that spell `name`, the name of a `member` or not, as a literal.
     pub(super) fn literal_files(&self, name: &str, member: bool) -> Vec<UnanalysedFile> {
         self.literal
-            .naming(literal_base(name), member)
+            .naming(name, member)
             .into_iter()
             .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]))
             .collect()

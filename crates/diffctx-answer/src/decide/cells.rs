@@ -69,6 +69,9 @@ impl Cells {
         {
             match Cell::open(family, state, range, symbol, Arc::clone(&tokens)) {
                 Ok(cell) => {
+                    // What a file of the family alone could not be read for is the
+                    // gap of the searches it may hold a caller of, not a stop of
+                    // the run, which would stop every definition.
                     for stop in cell.stops() {
                         state.run.note(stop);
                     }
@@ -231,6 +234,14 @@ impl Cells {
             .find(|cell| cell.family.group().has_path(rel))
     }
 
+    /// Whether the search for a definition in `rel` names `lost` in its own gap: a
+    /// file of the group its cell reads. A file the run could not read there leaves
+    /// that search an unaccounted gap, never a stop.
+    pub(crate) fn names_loss_of(&self, rel: &str, lost: &str) -> bool {
+        self.of(rel)
+            .is_some_and(|cell| cell.family.group().has_path(lost))
+    }
+
     /// The cell that answers for `rel`.
     pub(crate) fn of(&self, rel: &str) -> Option<&Cell> {
         self.cells.iter().find(|cell| cell.owns(rel))
@@ -278,8 +289,11 @@ impl Cells {
         };
         match ctx.head.read(&path) {
             Ok(bytes) => bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
-            Err(_) => {
-                state.run.note(LimitReason::ReadFailed);
+            Err(e) => {
+                tracing::warn!("impact: {rel} was not read at the head ({e})");
+                state
+                    .run
+                    .note_file(diffctx_snapshot::resource::reason_for(&e), rel.to_string());
                 None
             }
         }

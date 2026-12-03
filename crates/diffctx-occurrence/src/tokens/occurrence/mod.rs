@@ -25,9 +25,11 @@ use diffctx_facts::facts::{DefKey, DefKind, ModulePath, Name, Scope, Span};
 use diffctx_resolve::resolve::{CandidateReason, Relation, UnresolvedReason};
 use diffctx_snapshot::snapshot::{Loss, RepoPath};
 
+use outcome::stands_in;
+
 pub use diffctx_facts::facts::Lexical;
 pub use implicit::{Known, entered, implicit_kinds};
-pub use local::account_local;
+pub use local::{account_local, account_module};
 pub use outcome::{FileOutcomes, Index, View, admitted, counts_against, outcomes};
 pub use scanner::{Case, Scan, scan};
 pub use seal::{Accounted, Sealed, Settled, Settlement};
@@ -82,7 +84,7 @@ pub enum ValuePlace {
 /// Where a new name of the definition is in force.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum AliasScope {
-    /// The importing file.
+    /// One file: the importing one, or the one that holds a local of a function body.
     File(RepoPath),
     /// Every importer of the re-exporting module.
     Importers(ModulePath),
@@ -391,9 +393,11 @@ pub(crate) struct Account {
     pub(crate) entries: Vec<Entry>,
     pub(crate) unread: Vec<Unread>,
     pub(crate) implicit: Vec<Implicit>,
-    /// The definition's kind admits `calls`: only then a leak stands against it
-    /// (a property is read, never called).
+    /// The definition's kind admits `calls` (a property is read, never called).
     pub(crate) admits_calls: bool,
+    /// The relation a leak of the value stands against: the calls of a callable, the
+    /// instantiations of a Python or TypeScript class, which whoever receives it may build.
+    pub(crate) leaks_into: Option<Relation>,
     /// A tool outside the repository consumes the definition by reading it (a
     /// configuration object, not a Dockerfile stage, which is built by name):
     /// `Outside` then stands against its `reads`.
@@ -411,6 +415,7 @@ impl Account {
             unread: Vec::new(),
             implicit: Vec::new(),
             admits_calls: true,
+            leaks_into: Some(Relation::Calls),
             consumed_by_reading: false,
             alias_bound: None,
             too_common: None,
@@ -425,7 +430,10 @@ impl Account {
                 !matches!(entry.outcome, Outcome::Candidate(_))
                     || counts_against(entry, kind, relation)
             })
-            .cloned()
+            .map(|entry| Entry {
+                relation: stands_in(entry.relation, kind),
+                ..entry.clone()
+            })
             .collect();
         account
     }
@@ -444,7 +452,7 @@ impl Account {
                 | Outcome::NotOurs { .. }
                 | Outcome::Alias(_) => {}
                 Outcome::Leak(place) => {
-                    if self.relation == Relation::Calls && self.admits_calls {
+                    if Some(self.relation) == self.leaks_into {
                         hedges.push(Hedge::Leak {
                             file: at.file.clone(),
                             line: at.line,

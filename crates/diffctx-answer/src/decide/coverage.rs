@@ -9,7 +9,7 @@ use diffctx_occurrence::tokens::occurrence::{
 
 use diffctx_resolve::resolve::{Relation, UnresolvedReason};
 
-use super::gap::{Gap, Reason, Site, Via};
+use super::gap::{Gap, Reason, Site, Via, named_paths};
 use super::losses::{Effect, effect_of};
 use super::verdict::{Verdict, calls_of, reads_of};
 
@@ -52,8 +52,11 @@ pub struct Complete(());
 /// words: a candidate occurrence names its site, a file lost is unaccounted for by
 /// its loss, the rest are routes no model traces.
 fn hedge_gaps(relation: Relation, hedges: &[Hedge], dispatched: bool) -> Vec<Gap> {
-    let (mut common, mut sites) = (0, Vec::new());
-    let (mut lost, mut rest) = (BTreeMap::<Reason, usize>::new(), Vec::new());
+    let (mut common, mut sites, mut unread) = (0, Vec::new(), Vec::<String>::new());
+    let (mut lost, mut rest) = (
+        BTreeMap::<(Reason, Option<String>), usize>::new(),
+        Vec::new(),
+    );
     let mut passed: Option<BTreeSet<String>> = None;
     let reads = matches!(
         relation,
@@ -90,7 +93,11 @@ fn hedge_gaps(relation: Relation, hedges: &[Hedge], dispatched: bool) -> Vec<Gap
             Hedge::Implicit(Implicit::Override | Implicit::Protocol) if dispatched => continue,
             Hedge::Unread { loss, .. } => match effect_of(loss) {
                 Effect::File(reason) | Effect::Subtree(reason, _) => {
-                    *lost.entry(reason).or_default() += 1;
+                    let detail = (reason == Reason::Manifest).then(|| loss.to_string());
+                    *lost.entry((reason, detail)).or_default() += 1;
+                    if reason == Reason::ReadFailed {
+                        unread.extend(loss.path().map(|path| path.as_str().to_string()));
+                    }
                     continue;
                 }
                 Effect::Run(gap) => gap,
@@ -114,9 +121,15 @@ fn hedge_gaps(relation: Relation, hedges: &[Hedge], dispatched: bool) -> Vec<Gap
     rest.extend(passed.map(|to| Gap::PassedAsValue {
         to: to.into_iter().collect(),
     }));
+    unread.sort();
+    unread.dedup();
     let lost = lost
         .into_iter()
-        .map(|(reason, files)| Gap::Unaccounted { reason, files });
+        .map(|((reason, detail), files)| Gap::Unaccounted {
+            reason,
+            files,
+            detail: detail.or_else(|| (reason == Reason::ReadFailed).then(|| named_paths(&unread))),
+        });
     sites.sort();
     sites.dedup();
     let uses = sites.len() + common;
@@ -286,7 +299,8 @@ impl Coverages {
         }
     }
 
-    /// The coverage of a local: its account of the body it lives in, sealed like a definition's.
+    /// The coverage of a local or a module: its account of the body or the files it lives in, sealed
+    /// like a definition's.
     /// `gaps` are the ones the file leaves besides (a name the code computes).
     pub(crate) fn local(seals: &[Sealed; 6], gaps: &[Gap]) -> Self {
         let by_relation = Coverage::close_all(seals, gaps);

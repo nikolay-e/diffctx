@@ -85,7 +85,7 @@ pub(super) const STRUCTURAL_TYPES: &[Family] = &[Family::TypeScript, Family::Go]
 /// count, a member and the overrides below it): they name every callee among that class.
 pub(super) const CLASS_CANDIDATES: &[(Family, CandidateReason)] = &[
     (Family::Java, CandidateReason::Overloaded),
-    (Family::Java, CandidateReason::Dispatch),
+    (Family::Java, CandidateReason::Declared),
 ];
 
 /// Commands whose arguments name no function; `true`: they run the program named (`sudo check`).

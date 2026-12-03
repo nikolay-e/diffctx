@@ -1,0 +1,86 @@
+# Node kinds the fold sweep does not edit: one row per kind, `<kind>` for a kind the host
+# holds no node of and `<definition>/<kind>` for a kind no single-token edit can reach
+# without changing the tree's shape. A row is read, then given its reason.
+anonymous_function  # unhosted: the host holds no node of this kind
+anonymous_initializer  # unhosted: the host holds no node of this kind
+as_expression  # unhosted: the host holds no node of this kind
+backing_field  # unhosted: the host holds no node of this kind
+bin_literal  # unhosted: the host holds no node of this kind
+boolean_literal  # unhosted: the host holds no node of this kind
+callable_reference  # unhosted: the host holds no node of this kind
+character_escape_seq  # unhosted: the host holds no node of this kind
+check_expression  # unhosted: the host holds no node of this kind
+class_body  # unhosted: the host holds no node of this kind
+class_declaration  # unhosted: the host holds no node of this kind
+class_modifier  # unhosted: the host holds no node of this kind
+class_parameter  # unhosted: the host holds no node of this kind
+collection_literal  # unhosted: the host holds no node of this kind
+companion_object  # unhosted: the host holds no node of this kind
+constructor_delegation_call  # unhosted: the host holds no node of this kind
+context_parameter  # unhosted: the host holds no node of this kind
+context_parameters  # unhosted: the host holds no node of this kind
+delegation_specifier  # unhosted: the host holds no node of this kind
+destructuring_declaration  # unhosted: the host holds no node of this kind
+do_while_statement  # unhosted: the host holds no node of this kind
+enum_class_body  # unhosted: the host holds no node of this kind
+enum_entry  # unhosted: the host holds no node of this kind
+explicit_delegation  # unhosted: the host holds no node of this kind
+file_annotation  # unhosted: the host holds no node of this kind
+function_modifier  # unhosted: the host holds no node of this kind
+function_type  # unhosted: the host holds no node of this kind
+function_type_parameters  # unhosted: the host holds no node of this kind
+getter  # unhosted: the host holds no node of this kind
+guard_condition  # unhosted: the host holds no node of this kind
+identifier  # unhosted: the host holds no node of this kind
+import_alias  # unhosted: the host holds no node of this kind
+import_header  # unhosted: the host holds no node of this kind
+import_list  # unhosted: the host holds no node of this kind
+inheritance_modifier  # unhosted: the host holds no node of this kind
+label  # unhosted: the host holds no node of this kind
+member_modifier  # unhosted: the host holds no node of this kind
+multi_variable_declaration  # unhosted: the host holds no node of this kind
+multiline_comment  # unhosted: the host holds no node of this kind
+not_nullable_type  # unhosted: the host holds no node of this kind
+null_literal  # unhosted: the host holds no node of this kind
+object_declaration  # unhosted: the host holds no node of this kind
+object_literal  # unhosted: the host holds no node of this kind
+package_header  # unhosted: the host holds no node of this kind
+parameter_modifier  # unhosted: the host holds no node of this kind
+parameter_modifiers  # unhosted: the host holds no node of this kind
+parameter_with_optional_type  # unhosted: the host holds no node of this kind
+parenthesized_expression  # unhosted: the host holds no node of this kind
+parenthesized_type  # unhosted: the host holds no node of this kind
+parenthesized_user_type  # unhosted: the host holds no node of this kind
+platform_modifier  # unhosted: the host holds no node of this kind
+postfix_expression  # unhosted: the host holds no node of this kind
+primary_constructor  # unhosted: the host holds no node of this kind
+property_delegate  # unhosted: the host holds no node of this kind
+property_modifier  # unhosted: the host holds no node of this kind
+receiver_type  # unhosted: the host holds no node of this kind
+reification_modifier  # unhosted: the host holds no node of this kind
+secondary_constructor  # unhosted: the host holds no node of this kind
+setter  # unhosted: the host holds no node of this kind
+shebang_line  # unhosted: the host holds no node of this kind
+source_file  # unhosted: the host holds no node of this kind
+spread_expression  # unhosted: the host holds no node of this kind
+super_expression  # unhosted: the host holds no node of this kind
+this_expression  # unhosted: the host holds no node of this kind
+total/binding_pattern_kind  # unmutable: no single-token edit keeps the tree's shape
+total/interpolation_expression_end  # unmutable: no single-token edit keeps the tree's shape
+total/interpolation_expression_start  # unmutable: no single-token edit keeps the tree's shape
+total/interpolation_identifier_start  # unmutable: no single-token edit keeps the tree's shape
+total/quest  # unmutable: no single-token edit keeps the tree's shape
+type_alias  # unhosted: the host holds no node of this kind
+type_constraint  # unhosted: the host holds no node of this kind
+type_constraints  # unhosted: the host holds no node of this kind
+type_modifiers  # unhosted: the host holds no node of this kind
+type_parameter  # unhosted: the host holds no node of this kind
+type_parameter_modifiers  # unhosted: the host holds no node of this kind
+type_parameters  # unhosted: the host holds no node of this kind
+type_projection_modifiers  # unhosted: the host holds no node of this kind
+type_test  # unhosted: the host holds no node of this kind
+unsigned_literal  # unhosted: the host holds no node of this kind
+use_site_target  # unhosted: the host holds no node of this kind
+variance_modifier  # unhosted: the host holds no node of this kind
+visibility_modifier  # unhosted: the host holds no node of this kind
+wildcard_import  # unhosted: the host holds no node of this kind

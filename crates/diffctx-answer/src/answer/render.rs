@@ -167,6 +167,21 @@ fn list(out: &mut String, heading: &str, lines: &[String], shown: usize, omitted
     }
 }
 
+/// A named-by section: one the cap emptied of rows keeps no heading while a caller
+/// is listed, its count is in the trailer (fj#342).
+fn named_listed<T>(
+    out: &mut String,
+    a: &Answer,
+    heading: &str,
+    listing: &Listing<T>,
+    shown: usize,
+    line: impl Fn(&T) -> String,
+) {
+    if a.tally.named_dropped == (0, 0) || !listing.items.is_empty() {
+        listed(out, heading, listing, shown, line);
+    }
+}
+
 /// The lines of a listing, formatted, with what it omits.
 fn listed<T>(
     out: &mut String,
@@ -640,35 +655,37 @@ pub fn tail(out: &mut String, a: &Answer) {
     untested_unlisted(out, a);
     listed(
         out,
-        "Still naming a deleted or renamed path:",
+        "Still naming a deleted or renamed path, or spelling a word the change took out:",
         &doc.stale,
         usize::MAX,
         |r| {
-            let kind = match (r.how, &r.to) {
-                (How::Renamed, Some(to)) => format!("renamed to {to}"),
-                _ => "deleted".to_string(),
+            let named = match (r.how, &r.to) {
+                (How::Renamed, Some(to)) => format!("names {} (renamed to {to})", r.target),
+                (How::Removed, Some(word)) => format!("spells {word} (removed from {})", r.target),
+                _ => format!("names {} (deleted)", r.target),
             };
-            format!(
-                "{}:{} names {} ({kind}) [{}]",
-                r.path,
-                r.line,
-                r.target,
-                r.class.name()
-            )
+            format!("{}:{} {named} [{}]", r.path, r.line, r.class.name())
         },
     );
     let (textual, unread) = textual_rows(doc);
+    // A queried name has no diff to be outside of.
+    let outside = if doc.symbol.is_some() {
+        ""
+    } else {
+        " outside the diff"
+    };
     list(
         out,
-        &format!("Named in code outside the diff ({TEXTUAL_MATCH}):"),
+        &format!("Named in code{outside} ({TEXTUAL_MATCH}):"),
         &textual,
         MAX_TEXTUAL_SHOWN,
         a.tally.shed_textual,
     );
     let heading = "Not read, so a use of a changed definition there is not seen:";
     list(out, heading, &unread, MAX_TEXTUAL_SHOWN, 0);
-    listed(
+    named_listed(
         out,
+        a,
         "Named by path outside the diff (a command line, a config, another runtime):",
         &doc.named.by_path,
         usize::MAX,
@@ -682,8 +699,9 @@ pub fn tail(out: &mut String, a: &Answer) {
             )
         },
     );
-    listed(
+    named_listed(
         out,
+        a,
         &format!("Named by a changed key or value outside the diff ({TEXTUAL_MATCH}):"),
         &doc.named.by_key,
         usize::MAX,
@@ -701,7 +719,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         .named
         .key_searches
         .iter()
-        .filter(|k| k.named == 0)
+        .filter(|k| k.named == 0 && k.kept_apart.is_empty())
         .map(|k| format!("{} ({})", k.path, k.keys.join(", ")))
         .collect();
     if !unnamed.is_empty() {
@@ -709,6 +727,41 @@ pub fn tail(out: &mut String, a: &Answer) {
             out,
             "(changed keys and values searched as text; no line outside the diff spells: {})",
             unnamed.join("; ")
+        );
+    }
+    // A file some line reads makes no absence claim for a document to back.
+    for search in doc.named.key_searches.iter().filter(|k| k.named == 0) {
+        // A line the stale section lists is not listed twice.
+        let lines: Vec<String> = search
+            .kept_apart
+            .iter()
+            .filter(|r| {
+                !doc.stale.items.iter().any(|s| {
+                    s.how == How::Removed
+                        && (s.path.as_str(), s.line, s.to.as_deref())
+                            == (r.path.as_str(), r.line, r.key.as_deref())
+                })
+            })
+            .map(|r| {
+                format!(
+                    "{}:{} spells {} [{}]",
+                    r.path,
+                    r.line,
+                    r.key.as_deref().unwrap_or(""),
+                    r.class.name()
+                )
+            })
+            .collect();
+        let heading = format!(
+            "Documents and comments outside the diff that spell a key changed in {} (they read nothing):",
+            search.path
+        );
+        list(
+            out,
+            &heading,
+            &lines,
+            usize::MAX,
+            search.kept_apart_omitted.unwrap_or(0),
         );
     }
     listed(
@@ -732,12 +785,40 @@ pub fn tail(out: &mut String, a: &Answer) {
         },
     );
     // The omitted entry says how many callers it carries and its own budget.
-    if a.tally.shed_from_listed > 0 {
+    let (by_path, by_key) = a.tally.named_dropped;
+    // A count is never zeroed: a cap that cannot fit its words gets it in fewer, and
+    // one that cannot fit those either is a few tokens over, which is honest.
+    let mut trailer = vec![(a.tally.shed_from_listed, "weaker caller(s) omitted")];
+    let mut apart = Vec::new();
+    for (n, words, short) in [
+        (
+            by_path,
+            "that name a changed path not listed",
+            "named by path",
+        ),
+        (by_key, "named only textually not listed", "named by key"),
+    ] {
+        if !a.tally.named_short {
+            trailer.push((n, words));
+        } else if n > 0 {
+            apart.push(format!("({n} {short} not listed)"));
+        }
+    }
+    let omitted: Vec<String> = trailer
+        .into_iter()
+        .filter(|&(n, _)| n > 0)
+        .map(|(n, what)| format!("{n} {what}"))
+        .collect();
+    if !omitted.is_empty() {
+        let omitted = omitted.join(", ");
         let _ = writeln!(
             out,
-            "({} weaker caller(s) omitted to stay under {} tokens; a larger budget (--budget, budget_tokens) lists them)",
-            a.tally.shed_from_listed, doc.fit.cap
+            "({omitted} to stay under {} tokens; a larger budget (--budget, budget_tokens) lists them)",
+            doc.fit.cap
         );
+    }
+    for line in apart {
+        let _ = writeln!(out, "{line}");
     }
     if doc
         .definitions

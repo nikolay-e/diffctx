@@ -3,7 +3,7 @@
 //! Run on real git repositories through the binary.
 
 mod support;
-use support::{commit_all, diffctx_unclocked, init_repo, repo, write};
+use support::{claims, commit_all, diffctx_unclocked, init_repo, repo, write};
 use tempfile::TempDir;
 
 const HANDLERS: &str = "def on_event(e):\n    return e\n";
@@ -178,17 +178,16 @@ const LIB_CHANGED: &str = "def f(a):\n    return a + 1\n";
 const CALLER: &str = "from lib import f\n\n\ndef main():\n    return f(1)\n";
 
 #[test]
-fn a_file_the_run_could_not_read_stops_the_search_for_that_reason() {
+fn a_file_the_run_could_not_read_is_named_by_the_search_it_may_hold_a_caller_of() {
     let tmp = repo(
         &[("lib.py", LIB), ("app.py", CALLER)],
         &[("lib.py", LIB_CHANGED)],
     );
     assert_eq!(
         gaps_under(tmp.path(), "f", &[("DIFFCTX_TEST_LOSS", "read_failed:1")]),
-        [
-            serde_json::json!({"kind": "unaccounted", "reason": "read_failed", "files": 1}),
-            serde_json::json!({"kind": "stopped", "reasons": ["read_failed"]}),
-        ]
+        [serde_json::json!({
+            "kind": "unaccounted", "reason": "read_failed", "files": 1, "detail": "lib.py"
+        })]
     );
 }
 
@@ -553,4 +552,281 @@ fn a_removed_method_names_a_base_read_that_failed_on_its_own_row() {
         file_named,
         "no struck base read left a lost file on the row of `run`"
     );
+}
+
+const PRICING: &str = "def normalize_total(amount):\n    return round(amount, 2)\n";
+const PRICING_EDITED: &str = "def normalize_total(amount):\n    return round(amount, 4)\n";
+const REPORT: &str = "from shop.pricing import normalize_total\n\n\ndef main():\n    print(normalize_total(3.14159))\n\n\nif __name__ == \"__main__\":\n    main()\n";
+
+fn transcript_over_the_size_cap() -> String {
+    let mut text = String::from("{\"text\": \"ran normalize_total on the nightly batch\"}\n");
+    let line = format!("{{\"pad\": \"{}\"}}\n", "a".repeat(100));
+    while text.len() < 5_100_000 {
+        text.push_str(&line);
+    }
+    text
+}
+
+/// A file over the size cap that spells a changed name is listed, not read (fj#205): the
+/// run used to take that for a failed read and answer `partial: read_failed` for a
+/// one-file commit, with no path to act on.
+#[test]
+fn a_namer_over_the_size_cap_is_no_failed_read() {
+    let transcript = transcript_over_the_size_cap();
+    let tmp = repo(
+        &[
+            ("shop/pricing.py", PRICING),
+            ("shop/report.py", REPORT),
+            ("logs/session.jsonl", &transcript),
+        ],
+        &[("shop/pricing.py", PRICING_EDITED)],
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+    assert_eq!(
+        claims(&doc),
+        ["normalize_total <- shop/report.py"],
+        "{doc:#}"
+    );
+    assert!(!doc.to_string().contains("read_failed"), "{doc:#}");
+    assert_eq!(
+        doc["definitions"][0]["coverage"]["calls"]["complete"], true,
+        "{doc:#}"
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("impact text");
+    assert!(!md.contains("read_failed"), "{md}");
+}
+
+#[test]
+fn an_unread_manifest_is_named_with_why_it_failed() {
+    let project = |name: &str| format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    let (core, web) = (project("core"), project("web"));
+    let money = "def total(x):\n    return x\n";
+    let views = "from core_lib.money import total\n\n\ndef show(x):\n    return total(x)\n";
+    let tmp = repo(
+        &[
+            ("libs/core/pyproject.toml", core.as_str()),
+            ("libs/core/core_lib/__init__.py", ""),
+            ("libs/core/core_lib/money.py", money),
+            ("apps/web/pyproject.toml", web.as_str()),
+            ("apps/web/web/__init__.py", ""),
+            ("apps/web/web/views.py", views),
+            (
+                "Dockerfile",
+                "FROM python:3.12\nENV PYTHONPATH=/srv/shared\n",
+            ),
+        ],
+        &[(
+            "libs/core/core_lib/money.py",
+            "def total(x):\n    return x + 0\n",
+        )],
+    );
+    let why = "Dockerfile: PYTHONPATH names /srv/shared, which no COPY places from the repository";
+    let gaps = gaps_of(tmp.path(), "total");
+    let manifest = gaps.iter().find(|gap| gap["reason"] == "manifest");
+    assert_eq!(
+        manifest.map(|gap| gap["detail"].as_str()),
+        Some(Some(why)),
+        "{gaps:?}"
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("impact text");
+    assert!(md.contains(why), "{md}");
+}
+
+/// A repository of `a.py` (two functions), their callers and `locked.py`, `a.py` rewritten in the
+/// working tree.
+#[cfg(unix)]
+fn locked_repo() -> TempDir {
+    let tmp = TempDir::new().expect("tempdir");
+    support::fill_steps(
+        tmp.path(),
+        &[&[
+            (
+                "a.py",
+                "def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n",
+            ),
+            (
+                "ua.py",
+                "from a import alpha\n\n\ndef ua():\n    return alpha()\n",
+            ),
+            (
+                "ub.py",
+                "from a import beta\n\n\ndef ub():\n    return beta()\n",
+            ),
+            ("locked.py", "x = 1\n"),
+        ]],
+    );
+    write(
+        tmp.path(),
+        "a.py",
+        "def alpha():\n    return 10\n\n\ndef beta():\n    return 20\n",
+    );
+    tmp
+}
+
+/// The impact answer of the working tree with `locked.py` unreadable, `None` where the run can read
+/// it anyway (root).
+#[cfg(unix)]
+fn impact_with_locked_file(repo: &std::path::Path) -> Option<serde_json::Value> {
+    use std::os::unix::fs::PermissionsExt;
+    let locked = repo.join("locked.py");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    let readable = std::fs::read(&locked).is_ok();
+    let out = diffctx_unclocked()
+        .current_dir(repo)
+        .args(["--diff", "--mode", "impact", "-q", "-f", "json"])
+        .output()
+        .expect("run diffctx");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    (!readable).then(|| serde_json::from_slice(&out.stdout).expect("impact JSON"))
+}
+
+#[cfg(unix)]
+fn definition_of<'a>(doc: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    doc["definitions"]
+        .as_array()
+        .and_then(|all| all.iter().find(|d| d["symbol"] == name))
+        .unwrap_or_else(|| panic!("no definition {name}: {doc:#}"))
+}
+
+/// One file outside the change that the run cannot read may hold a caller of any Python name, so
+/// each search names it; none is stopped, and the callers the other files hold are found.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops_none() {
+    let tmp = locked_repo();
+    // git would read an unreadable file to see whether it changed, and call it changed when it
+    // cannot; the file is outside the change, so git is told not to look: only `a.py` changes.
+    support::git(
+        tmp.path(),
+        &["update-index", "--assume-unchanged", "locked.py"],
+    );
+    let Some(doc) = impact_with_locked_file(tmp.path()) else {
+        return;
+    };
+    for (name, caller) in [("alpha", "ua.py"), ("beta", "ub.py")] {
+        let definition = definition_of(&doc, name);
+        let rows = definition["rows"].as_array().expect("rows");
+        assert!(rows.iter().any(|r| r["path"] == caller), "{doc:#}");
+        let gaps = definition["gaps"].as_array().expect("gaps");
+        assert!(
+            !gaps.iter().any(|g| g["kind"] == "stopped"),
+            "{name} stopped: {doc:#}"
+        );
+        assert!(
+            gaps.iter().any(|g| g["kind"] == "unaccounted"
+                && g["reason"] == "manifest"
+                && g["detail"] == "locked.py: not read: io error: Permission denied (os error 13)"),
+            "{name} does not name locked.py and the cause: {doc:#}"
+        );
+    }
+}
+
+/// `git grep` keeps searching the other files when it cannot read one, and exits 0 on a match or 1
+/// on none: the search answers either way, from the files it could read. A grep that took the
+/// unreadable file for a failed search would answer "no match" with an error, so the caller of a
+/// name it did not find would read as absent.
+#[cfg(unix)]
+#[test]
+fn a_search_meeting_an_unreadable_file_answers_whether_it_matched_elsewhere_or_not() {
+    use diffctx_snapshot::snapshot::files_with_word;
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = locked_repo();
+    let locked = tmp.path().join("locked.py");
+    let lock = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    };
+    lock(0o000);
+    let readable = std::fs::read(&locked).is_ok();
+    if readable {
+        lock(0o644);
+        return;
+    }
+    let searched: Vec<_> = [("alpha", vec!["a.py", "ua.py"]), ("absent", Vec::new())]
+        .into_iter()
+        .map(|(word, found)| (word, found, files_with_word(tmp.path(), word, &[])))
+        .collect();
+    lock(0o644);
+    for (word, found, files) in searched {
+        assert_eq!(
+            files.as_ref().ok(),
+            Some(&found.iter().map(ToString::to_string).collect::<Vec<_>>()),
+            "{word}: {files:?}"
+        );
+    }
+}
+
+/// A changed file the run cannot read is an honest stop of the whole answer: no definition reads
+/// as complete.
+#[cfg(unix)]
+#[test]
+fn a_changed_file_the_run_cannot_read_leaves_no_definition_complete() {
+    let tmp = locked_repo();
+    let Some(doc) = impact_with_locked_file(tmp.path()) else {
+        return;
+    };
+    for name in ["alpha", "beta"] {
+        let definition = definition_of(&doc, name);
+        assert_eq!(
+            definition["coverage"]["calls"]["complete"], false,
+            "{doc:#}"
+        );
+    }
+}
+
+/// A queried name has no diff: the section that lists the files naming it says nothing about one.
+#[test]
+fn a_symbol_answer_names_its_textual_matches_without_mentioning_a_diff() {
+    let tmp = repo(
+        &[
+            ("pkg/__init__.py", ""),
+            ("pkg/seed.py", "def seed_rows():\n    return [1]\n"),
+            (
+                "scripts/check.sh",
+                "#!/bin/sh\npython3 - <<'PY'\nfrom pkg.seed import seed_rows\nseed_rows()\nPY\n",
+            ),
+        ],
+        &[],
+    );
+    let out = diffctx_unclocked()
+        .current_dir(tmp.path())
+        .args([".", "--symbol", "seed_rows", "-q", "-f", "md"])
+        .output()
+        .expect("run diffctx");
+    let md = String::from_utf8(out.stdout).expect("utf8");
+    assert!(md.contains("scripts/check.sh:2 names seed_rows"), "{md}");
+    assert!(
+        md.contains("Named in code (a textual match, not a resolved binding):"),
+        "{md}"
+    );
+    assert!(!md.contains("outside the diff"), "{md}");
+}
+
+/// `DIFFCTX_DISABLE_BUILDERS` changes what the run selects, so it changes the configuration hash the
+/// answer names; its spelling does not.
+#[test]
+fn a_disabled_builder_is_part_of_the_configuration_hash() {
+    let tmp = repo(
+        &[("a.py", "def f():\n    return 1\n")],
+        &[("a.py", "def f():\n    return 2\n")],
+    );
+    let hash = |disabled: Option<&str>| {
+        let mut cmd = diffctx_unclocked();
+        cmd.current_dir(tmp.path())
+            .args([".", "--diff", "HEAD~1..HEAD", "-q", "-f", "json"]);
+        if let Some(list) = disabled {
+            cmd.env("DIFFCTX_DISABLE_BUILDERS", list);
+        }
+        let out = cmd.output().expect("run diffctx");
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+        doc["provenance"]["effective_config_hash"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{doc:#}"))
+            .to_string()
+    };
+    let plain = hash(None);
+    let python = hash(Some("python"));
+    assert_ne!(plain, python);
+    assert_eq!(python, hash(Some(" Python,, ")));
+    assert_eq!(plain, hash(Some("")));
 }

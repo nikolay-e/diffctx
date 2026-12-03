@@ -1,0 +1,46 @@
+name: ts_a_name_a_function_is_written_to_undeclared_is_a_global_that_keeps_its_calls_open
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [typescript, alias, local-scope, global, coverage]
+repo:
+  initial_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split('&');
+      }
+
+      exports.compile = function compile(kind) {
+        if (kind === 'simple') {
+          fn = parseQuery;
+        }
+      };
+    lib/app.js: |
+      exports.mount = function mount(handlers) {
+        handlers.forEach(function (fn) {
+          fn.attach(this);
+        }, this);
+      };
+  changed_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split(';');
+      }
+
+      exports.compile = function compile(kind) {
+        if (kind === 'simple') {
+          fn = parseQuery;
+        }
+      };
+  commit_message: "utils: parseQuery splits on semicolons"
+# `fn` is written without a declaration, so in sloppy code it is a global every file reads: the
+# alias is not scoped to the body, and the `fn` a callback of another file spells may be it.
+expect:
+  exact: false
+  changed: [lib/utils.js::parseQuery]
+  discloses: true
+  no_negative_claims: true
+  partial:
+    lib/utils.js::parseQuery:
+      calls: unlanded
+      reads: unlanded

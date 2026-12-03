@@ -163,6 +163,17 @@ jobs:
           VERSION: ${{ github.event.inputs.version }}
         run: python scripts/release/tree_version.py describe "$VERSION" | tee -a "$GITHUB_OUTPUT"
 
+      # A stable release needs the gates judged on the laptop (their material
+      # is private) to have passed on this exact commit:
+      # `scripts/release-gate.sh --publish-status` sets `release-gate`.
+      # A candidate and a build-only run skip it.
+      - name: Require the release gate on this commit
+        if: steps.kind.outputs.prerelease != 'true' && !inputs.build_only
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: bash scripts/release-gate.sh --sha "$RELEASE_SHA" --require-status
+
       - name: Check version is not already set
         env:
           VERSION: ${{ github.event.inputs.version }}

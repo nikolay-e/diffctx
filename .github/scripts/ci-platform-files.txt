@@ -1,0 +1,94 @@
+# Files whose behavior branches on the platform, and the packaging and build files
+# that decide what ships to each one: a working run that changes one also runs the
+# macOS and Windows jobs (.github/scripts/ci-plan.py). One glob per line.
+#
+# The first block is read off the tree; tests/test_ci_plan.py runs the same grep and
+# fails on a hit this file does not name, so a new platform branch cannot slip in:
+#   git grep -l -E 'sys\.platform|os\.name|platform\.system|cfg\((not\()?(windows|unix)|cfg\(target_os|cfg_attr\((windows|unix|target_os)|target_family|cfg!\((windows|unix|target_os)' -- . ':!tests/cases' ':!datasets' ':!*.md' ':!*.lock' ':!tests/test_ci_plan.py' ':!.github/scripts/ci-platform-files.txt'
+crates/diffctx-answer/src/render.rs
+crates/diffctx-base/src/paths.rs
+crates/diffctx-base/src/peak_rss.rs
+crates/diffctx-facts/src/facts/cache.rs
+crates/diffctx-graph/src/token_corpus.rs
+crates/diffctx-native/src/hook.rs
+crates/diffctx-native/tests/deadline_answer.rs
+crates/diffctx-native/tests/facts_rust.rs
+crates/diffctx-native/tests/gap_reasons.rs
+crates/diffctx-native/tests/git_faults.rs
+crates/diffctx-native/tests/git_together.rs
+crates/diffctx-native/tests/grep_dialect_fallback.rs
+crates/diffctx-native/tests/hook_property.rs
+crates/diffctx-native/tests/hook.rs
+crates/diffctx-native/tests/impact.rs
+crates/diffctx-native/tests/lane_ts.rs
+crates/diffctx-native/tests/native_cli.rs
+crates/diffctx-native/tests/needle_rows.rs
+crates/diffctx-native/tests/orphan_children.rs
+crates/diffctx-native/tests/orphan_children_windows.rs
+crates/diffctx-native/tests/reaping.rs
+crates/diffctx-native/tests/resolve_typescript.rs
+crates/diffctx-native/tests/snapshot_admission.rs
+crates/diffctx-native/tests/snapshot_fixture/mod.rs
+crates/diffctx-native/tests/snapshot_losses.rs
+crates/diffctx-native/tests/snapshot_ranges.rs
+crates/diffctx-native/tests/staged.rs
+crates/diffctx-native/tests/support/mod.rs
+crates/diffctx-native/tests/workspace.rs
+crates/diffctx-native/tests/yaml_cases.rs
+crates/diffctx-snapshot/src/diff_parse.rs
+crates/diffctx-snapshot/src/snapshot/git.rs
+crates/diffctx-snapshot/src/snapshot/git/job.rs
+crates/diffctx-snapshot/src/snapshot/reader.rs
+crates/diffctx-snapshot/src/source.rs
+eval/harness/adapters/splits.py
+eval/oracle/bench.py
+eval/oracle/corpus.py
+eval/oracle/tests/test_judge_recall.py
+plugins/diffctx/scripts/diffctx-hook.py
+src/diffctx/clipboard.py
+tests/conftest.py
+tests/test_basic.py
+tests/test_ci_runs_every_suite.py
+tests/test_class_test_gate.py
+tests/test_clipboard.py
+tests/test_complete_coverage.py
+tests/test_concurrent_deadlines.py
+tests/test_coverage_gaps.py
+tests/test_e2e_cli_scenarios.py
+tests/test_edge_cases.py
+tests/test_epoch_push.py
+tests/test_errors.py
+tests/test_excluded_changes_visibility.py
+tests/test_git_env_gate.py
+tests/test_ignore.py
+tests/test_latency_accounting.py
+tests/test_mcp_path_jail_fuzz.py
+tests/test_mcp.py
+tests/test_output_special_targets.py
+tests/test_pack_consumers.py
+tests/test_plugin_hook.py
+tests/test_publishing_manifests.py
+tests/test_read_only_surfaces.py
+tests/test_release_gate.py
+tests/test_release_tags.py
+tests/test_repo_shapes.py
+tests/test_stdout_output.py
+
+# Packaging and build files
+pyproject.toml
+uv.lock
+Cargo.toml
+Cargo.lock
+crates/*/Cargo.toml
+crates/*/build.rs
+rust-toolchain.toml
+.cargo/**
+action.yml
+packaging/**
+bucket/**
+
+# Crates whose paths reach every answer: a fragment path is a native string on Windows
+# and code that compares it, or splits it on `/`, has no cfg(windows) to name it above
+# (fj#383). A change under either runs the Windows corpus.
+crates/diffctx-answer/**
+crates/diffctx-graph/**

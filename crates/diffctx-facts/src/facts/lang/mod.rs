@@ -8,11 +8,26 @@ use std::sync::{Arc, OnceLock};
 
 use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree};
 
+use crate::facts::config::syntax::{lines_of, span};
 use crate::facts::extractor::{Extractor, Registry};
 use crate::facts::hash::Hasher;
 use crate::facts::language::Language;
 use crate::facts::{BlobFacts, Span, expired};
 use diffctx_snapshot::snapshot::RunBudget;
+
+/// Runs the tree walker `$make` makes over `$root` and records what it read in `$blob`: the
+/// facts, the deadline and the depth limit (the walker's `$too_deep` field, read as written).
+macro_rules! walked_by {
+    ($blob:expr, $root:expr, $make:expr, $($too_deep:tt)+) => {{
+        let mut walker = $make;
+        walker.run($root);
+        $blob.walked(
+            std::mem::take(&mut walker.facts),
+            walker.halted,
+            walker.$($too_deep)+,
+        );
+    }};
+}
 
 #[macro_use]
 mod walker;
@@ -219,6 +234,34 @@ fn parse_tree(language: Language, text: &[u8], budget: &RunBudget) -> Option<Tre
     })
 }
 
+/// The hash of a doc comment's words, comment markers trimmed: equal docs hash alike.
+pub(super) fn doc_hash(doc: Option<&str>) -> Option<u64> {
+    let mut hasher = Hasher::new();
+    for word in doc?.split_whitespace() {
+        hasher.token(word.trim_matches(|c| c == '/' || c == '*').as_bytes());
+    }
+    hasher.finish()
+}
+
+/// The tree of the text; when there is none, the loss it names is the blob's: the deadline or
+/// an unsupported text.
+fn parse_or_lose(
+    blob: &mut BlobFacts,
+    grammar: Language,
+    text: &[u8],
+    budget: &RunBudget,
+) -> Option<Tree> {
+    let tree = parse_tree(grammar, text, budget);
+    if tree.is_none() {
+        if expired(budget) {
+            blob.deadline();
+        } else {
+            blob.unsupported();
+        }
+    }
+    tree
+}
+
 /// What the extractors that parse a tree and walk it do around their walk: a blob that
 /// is the deadline or an unsupported text, the unread lines, the walk, the lexical spans.
 fn read_tree(
@@ -230,12 +273,7 @@ fn read_tree(
     walk: impl FnOnce(Node, &mut BlobFacts),
 ) -> BlobFacts {
     let mut blob = BlobFacts::new(language);
-    let Some(tree) = parse_tree(grammar, text, budget) else {
-        if expired(budget) {
-            blob.deadline();
-        } else {
-            blob.unsupported();
-        }
+    let Some(tree) = parse_or_lose(&mut blob, grammar, text, budget) else {
         return blob;
     };
     let root = tree.root_node();
@@ -246,17 +284,6 @@ fn read_tree(
     blob.record_lexical(root);
     blob.in_source_order();
     blob
-}
-
-fn lines_of(node: Node) -> (u32, u32) {
-    let start = node.start_position();
-    let end = node.end_position();
-    let first = start.row as u32 + 1;
-    let mut last = end.row as u32 + 1;
-    if end.column == 0 && end.row > start.row {
-        last -= 1;
-    }
-    (first, last.max(first))
 }
 
 /// How many ranges of unread lines a file's facts keep.
@@ -274,13 +301,6 @@ pub(crate) fn merge_ranges(mut ranges: Vec<(u32, u32)>, keep: usize) -> Vec<(u32
     }
     merged.truncate(keep);
     merged
-}
-
-fn span(node: Node) -> Span {
-    Span {
-        bytes: node.start_byte() as u32..node.end_byte() as u32,
-        lines: lines_of(node),
-    }
 }
 
 /// Where each line of a text starts, for the readers that take spans off byte ranges.

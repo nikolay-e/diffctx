@@ -1,0 +1,45 @@
+name: ts_class_registered_then_built_through_the_value_stays_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, ext, passes-as-value, class-as-value, absence-claim]
+# `register(Foo)` keeps the class in a module variable and `make` builds it with `new made()`.
+# The only row is the argument of `register`: the construction through the value is an open
+# route, so the calls of the class are not complete.
+repo:
+  initial_files:
+    foo.ts: |
+      export class Foo {
+        n: number;
+        constructor() {
+          this.n = 1;
+        }
+      }
+    main.ts: |
+      import { Foo } from "./foo";
+
+      let made: new () => Foo;
+
+      export function register(kind: new () => Foo) {
+        made = kind;
+      }
+
+      export function make() {
+        return new made();
+      }
+
+      register(Foo);
+  changed_files:
+    foo.ts: |
+      export class Foo {
+        n: number;
+        constructor() {
+          this.n = 2;
+        }
+      }
+  commit_message: "foo: start at two"
+expect:
+  exact: false
+  coverage:
+    foo.ts::Foo:
+      calls: partial

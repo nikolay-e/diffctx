@@ -438,6 +438,11 @@ fn untouched(fixture: &Fixture, node: &Node, changed: &Changed) -> bool {
 fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     for named in definitions_of(fixture, node) {
+        // Like the answer: a `Declared` call is resolved on its declaration if that is changed.
+        let declared = std::ptr::eq(named.resolver, &fixture.head)
+            && changed
+                .0
+                .contains(&(named.file.clone(), dotted(&named.key.local)));
         for binding in named.resolver.references_to(&named.key) {
             // A type use is its own relation, never a read of the type it names.
             let relation = binding.relation;
@@ -449,8 +454,12 @@ fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
             {
                 continue;
             }
-            let resolution = match binding.resolution {
+            let resolution = match &binding.resolution {
                 Resolution::Resolved { .. } => "resolved",
+                Resolution::Candidate {
+                    targets,
+                    reason: CandidateReason::Declared,
+                } if declared && targets.first() == Some(&named.key) => "resolved",
                 Resolution::Candidate { .. } => "candidate",
                 _ => continue,
             };
@@ -831,6 +840,10 @@ const RED: &[(&str, &str)] = &[
         "impact/typescript/ts_namespace_merged_into_a_class_in_another_file_reads_its_member_bare",
         "a namespace merged into a class in another file: the bare read of its member there is \
          left as a read through a receiver the binding model cannot type, a hedge not a binding",
+    ),
+    (
+        "impact/typescript/ts_default_flip_is_read_through_a_typed_chain",
+        "the read through a typed chain (OBJKEY) is not built",
     ),
     (
         "impact/typescript/au_ts_plain_name_as_an_index_key_is_named_not_empty",
@@ -1315,7 +1328,7 @@ fn interface_dispatch_is_a_candidate_on_every_implementation() {
     ]);
     assert_eq!(
         fx.lands_at("src/use.ts", "setQueue", 4),
-        "candidate(UntypedReceiver) src/engine.ts::Engine.setQueue, \
+        "candidate(Declared) src/engine.ts::Engine.setQueue, \
          src/engine.ts::NativeEngine.setQueue, src/engine.ts::WebEngine.setQueue"
     );
     assert_eq!(
@@ -1348,7 +1361,7 @@ fn self_super_abstract_members_and_overrides_follow_the_bases() {
     );
     assert_eq!(
         fx.lands_at("src/shapes.ts", "area", 10),
-        "candidate(UntypedReceiver) src/shapes.ts::Base.area, src/shapes.ts::Child.area"
+        "candidate(Declared) src/shapes.ts::Base.area, src/shapes.ts::Child.area"
     );
     assert_eq!(
         fx.lands_at("src/shapes.ts", "helper", 11),

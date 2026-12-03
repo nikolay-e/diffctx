@@ -14,7 +14,7 @@ use super::super::coverage::{absence, search_coverage};
 use super::super::dispatch::enclosing_class;
 use super::super::output::{Caller, ChangedSymbol, UnanalysedFile, Unknown};
 use super::super::unanalysed::{
-    MAX_UNTRACED_NAMERS, callable_by_name, left_words, searched_as_text, spelled_name,
+    MAX_UNTRACED_NAMERS, callable_by_name, left_words, role_stem, searched_as_text, spelled_name,
     unaccounted_rows,
 };
 
@@ -66,6 +66,7 @@ pub(super) fn settle(
         route,
         entry,
         linkless_role,
+        script,
         unresolved,
     } = role;
     // A method only dispatch reaches is reached through its class: a test
@@ -119,12 +120,15 @@ pub(super) fn settle(
             Some("bash" | "ruby")
         ) && (!name.contains('.') || matches!(extension(name).as_str(), "yml" | "yaml" | "rake"))
     };
+    // A script's entry named `main` is run by its path, which the answer's
+    // named-by-path rows carry: its name spelled in a config (`targetRevision:
+    // main`) is the name of something else.
+    let by_path_only = script && spelled_name(core).is_some_and(role_stem);
     let left = || py.into_iter().flat_map(left_words);
-    let spelled = core
-        .symbol_name
-        .iter()
-        .map(String::as_str)
+    let spelled = spelled_name(core)
+        .into_iter()
         .chain(left())
+        .filter(|_| !by_path_only)
         .flat_map(|n| untraced.literal_files(n, member))
         .map(|file| (file, true));
     // The linker exports a non-static C function, and cgo a `//export`ed Go one:
@@ -137,7 +141,7 @@ pub(super) fn settle(
     let named = untraced
         .of(state, core, left(), linked)
         .into_iter()
-        .filter(|f| nothing_known || runs_script(f))
+        .filter(|f| !by_path_only && (nothing_known || runs_script(f)))
         .map(|file| (file, false))
         .chain(spelled);
     // A config that spells the name is no test: only a test file that does

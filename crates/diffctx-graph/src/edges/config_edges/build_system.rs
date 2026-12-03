@@ -1,14 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::edge_weights::BUILD_SYSTEM;
 
 use super::super::EdgeDict;
-use super::super::base::{self, EdgeBuilder, FragmentIndex, link_by_name};
+use super::super::base::{self, EdgeBuilder, FragmentIndex, discover_by_refs, link_by_name};
 
 static MAKE_INCLUDE_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?m)^(?:-)?include\s+(.+)$").unwrap());
@@ -141,20 +141,9 @@ impl EdgeBuilder for BuildSystemEdgeBuilder {
         edges
     }
 
-    fn discover_related_files(
-        &self,
-        changed: &[PathBuf],
-        candidates: &[PathBuf],
-        repo_root: Option<&Path>,
-        file_cache: Option<&FxHashMap<PathBuf, String>>,
-    ) -> Vec<PathBuf> {
-        base::discover_by_extracted_path_refs(
-            changed,
-            candidates,
-            repo_root,
-            file_cache,
-            |p| is_build_file(p),
-            |p, c| extract_refs(p, c),
-        )
-    }
+    discover_by_refs!(
+        discover_by_extracted_path_refs,
+        |p| is_build_file(p),
+        |p, c| extract_refs(p, c)
+    );
 }

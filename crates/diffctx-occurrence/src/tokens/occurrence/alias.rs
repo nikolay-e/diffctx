@@ -5,10 +5,10 @@
 use std::ops::Range;
 
 use super::rows::STATEMENT_KEYWORDS;
-use super::{Alias, AliasBound, AliasScope, Basis, Outcome, Reason, ValuePlace};
+use super::{Alias, AliasBound, AliasScope, Basis, Entry, Outcome, Reason, ValuePlace, Witness};
 use diffctx_facts::facts::config::UseOf;
 use diffctx_facts::facts::{
-    DefKind, Fact, FileFacts, Language, LocalKey, LocalKind, Name, Scope, UseKind,
+    DefKey, DefKind, Fact, FileFacts, Language, LocalKey, LocalKind, Name, Scope, UseKind,
 };
 use diffctx_resolve::resolve::Relation;
 
@@ -69,6 +69,44 @@ const ARGUMENT_FAMILIES: [Language; 8] = [
 /// Families whose extractors read the shorthand of an object pattern at the span of the local it binds.
 const PATTERN_FAMILIES: [Language; 2] = [Language::JavaScript, Language::TypeScript];
 
+/// Families whose extractors bind a local inside its function body only (a Python
+/// `global` is read as a local, so Python is left out).
+const FUNCTION_SCOPED_FAMILIES: [Language; 2] = [Language::JavaScript, Language::TypeScript];
+
+/// Where `name` bound in `scope` is in force: the file that declares it when it is a
+/// local of a function body or a callback, else the scope's reach (module level is
+/// exported, and a write to an undeclared name makes a global).
+fn scope_of(file: &FileFacts, name: &Name, scope: Scope) -> AliasScope {
+    let function = match &scope {
+        Scope::Def(key) => file.defs().any(|def| {
+            def.local == *key
+                && matches!(
+                    def.kind,
+                    DefKind::Function
+                        | DefKind::Method
+                        | DefKind::Constructor
+                        | DefKind::Variable
+                        | DefKind::Constant
+                        | DefKind::Property
+                        | DefKind::Field
+                )
+        }),
+        Scope::Callback { .. } => true,
+        Scope::Module => false,
+    };
+    let declared = FUNCTION_SCOPED_FAMILIES.contains(&file.language())
+        && function
+        && file.blob.facts.iter().any(|fact| {
+            matches!(fact, Fact::LocalBinding(local)
+                if local.name == *name && local.enclosing == scope)
+        });
+    if declared {
+        AliasScope::File(file.path.clone())
+    } else {
+        AliasScope::Declared(scope)
+    }
+}
+
 /// The scope a definition is declared in; a container no definition names reads
 /// as the module (wider).
 fn declared_in(file: &FileFacts, local: &LocalKey) -> Scope {
@@ -78,6 +116,90 @@ fn declared_in(file: &FileFacts, local: &LocalKey) -> Scope {
     file.defs()
         .find(|def| def.local.name == *owner && def.local.container.as_slice() == outer)
         .map_or(Scope::Module, |def| Scope::Def(def.local.clone()))
+}
+
+/// Whether the occurrence `entry` of the alias `name` is a use of the alias: a name the resolver
+/// bound to a variable, or to a local of the scope the alias was declared in, which is the same
+/// variable bound twice. What a function declares is in force inside that function only. A
+/// function or a class of the same name is another definition, whatever file holds it.
+pub(super) fn alias_use(
+    files: &[FileFacts],
+    file: &FileFacts,
+    text: &[u8],
+    name: &Name,
+    scope: &AliasScope,
+    entry: &Entry,
+) -> bool {
+    let declared = match scope {
+        AliasScope::Declared(declared) => Some(declared),
+        _ => None,
+    };
+    match &entry.outcome {
+        Outcome::NotOurs {
+            witness: Witness::OtherDefinition(other),
+        } => {
+            holds_value(files, other)
+                && declared.is_none_or(|declared| {
+                    in_force(file, text, name, declared, &entry.occurrence.bytes)
+                })
+        }
+        Outcome::NotOurs {
+            witness: Witness::Local(site),
+        } => declared.is_some_and(|declared| {
+            (file.blob.facts.iter()).any(|fact| {
+                matches!(fact, Fact::LocalBinding(local)
+                    if local.site == *site && local.enclosing == *declared)
+            })
+        }),
+        _ => false,
+    }
+}
+
+/// Whether `key` is a binding that holds another definition (a variable, a constant, a field).
+/// A definition no file read says nothing, and stays one.
+fn holds_value(files: &[FileFacts], key: &DefKey) -> bool {
+    let kind = (files.iter())
+        .filter(|file| {
+            file.module == key.module
+                && file.project == key.project
+                && file.language() == key.language
+        })
+        .flat_map(FileFacts::defs)
+        .find(|def| def.local == key.local)
+        .map(|def| def.kind);
+    kind.is_none_or(|kind| {
+        matches!(
+            kind,
+            DefKind::Variable | DefKind::Constant | DefKind::Property | DefKind::Field
+        )
+    })
+}
+
+/// Whether a name declared in `declared` is in force at `at`. Only a function bounds its names; a
+/// body that rebinds the name outer (`global`, `nonlocal`) bounds nothing.
+fn in_force(file: &FileFacts, text: &[u8], name: &Name, declared: &Scope, at: &Range<u32>) -> bool {
+    let Scope::Def(key) = declared else {
+        return true;
+    };
+    let function = file.defs().find(|def| {
+        def.local == *key
+            && matches!(
+                def.kind,
+                DefKind::Function | DefKind::Method | DefKind::Constructor
+            )
+    });
+    let Some(body) = function.map(|def| &def.span.bytes) else {
+        return true;
+    };
+    let lines = (text.get(body.start as usize..body.end as usize)).unwrap_or_default();
+    (body.start <= at.start && at.end <= body.end)
+        || lines.split(|byte| *byte == b'\n').any(|line| {
+            let line = line.trim_ascii_start();
+            (line.starts_with(b"global ") || line.starts_with(b"nonlocal "))
+                && (line.split(|byte| !(byte.is_ascii_alphanumeric() || *byte == b'_')))
+                    .skip(1)
+                    .any(|word| word == name.as_str().as_bytes())
+        })
 }
 
 fn byte_before(text: &[u8], start: u32) -> Option<u8> {
@@ -227,6 +349,64 @@ fn element_of(text: &[u8], at: &Range<u32>) -> bool {
         && callee_of(text, at).is_none()
 }
 
+/// Callees that take a class and go no further with it: they read it (`type(Point)`,
+/// `pytest.raises(Error)`, `expect(x).toBeInstanceOf(Point)`) or build it on the spot, in the
+/// caller's frame (`map(Point, rows)`).
+const CLASS_TAKERS: &[&str] = &[
+    "isinstance",
+    "issubclass",
+    "super",
+    "type",
+    "id",
+    "hash",
+    "repr",
+    "raises",
+    "map",
+    "filter",
+    "sorted",
+    "min",
+    "max",
+    "reduce",
+    "toBeInstanceOf",
+    "toThrow",
+    "toThrowError",
+];
+
+/// Whether a Python class at `at` is built by no one later: it is raised or caught (`raise Error`,
+/// `except Error`), compared (`is`), or subscripted (`Box[int]`, a type, or the call that follows).
+fn class_inert(text: &[u8], at: &Range<u32>) -> bool {
+    let before = (text.get(..at.start as usize))
+        .unwrap_or_default()
+        .trim_ascii_end();
+    let word = (before.rsplit(|byte| !(byte.is_ascii_alphanumeric() || *byte == b'_'))).next();
+    let subscripted = text
+        .get(at.end as usize..)
+        .and_then(|rest| rest.iter().find(|byte| !byte.is_ascii_whitespace()))
+        == Some(&b'[');
+    subscripted || matches!(word, Some(b"raise" | b"except" | b"is"))
+}
+
+/// Whether the occurrence at `at` is metadata of an `Annotated[type, metadata, ...]`: past the first
+/// top-level comma of an unclosed `Annotated[`. The runtime hands the metadata back as values.
+fn annotated_metadata(text: &[u8], at: &Range<u32>) -> bool {
+    const REACH: usize = 2000;
+    let start = (at.start as usize).min(text.len());
+    let (mut depth, mut comma) = (0usize, false);
+    for index in (start.saturating_sub(REACH)..start).rev() {
+        match text[index] {
+            b')' | b']' | b'}' => depth += 1,
+            b',' if depth == 0 => comma = true,
+            b'(' | b'{' if depth == 0 => return false,
+            b'[' if depth == 0 => {
+                return comma && text[..index].trim_ascii_end().ends_with(b"Annotated");
+            }
+            b'(' | b'[' | b'{' => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// What the `ours` occurrence at `at` (a byte range of `text`) of a definition of
 /// `kind` is where the definition is not called: an alias, a leak at a place the
 /// facts tell, or, for a callable, a candidate; `None` leaves it `ours`. The
@@ -251,10 +431,15 @@ pub fn value_use(
         if member_of(text, at).is_some_and(|member| !CALLING_MEMBERS.contains(&member)) {
             return None;
         }
-        let callable = matches!(
-            kind,
-            DefKind::Function | DefKind::Method | DefKind::Constructor
-        );
+        let python_class = kind == DefKind::Class
+            && file.language() == Language::Python
+            && relation != Some(Relation::TypeUses)
+            && !class_inert(text, at);
+        let callable = python_class
+            || matches!(
+                kind,
+                DefKind::Function | DefKind::Method | DefKind::Constructor
+            );
         let placed = if file.language() == Language::Python && element_of(text, at) {
             (Outcome::Leak(ValuePlace::Element), Basis::ValuePosition)
         } else {
@@ -288,8 +473,7 @@ pub fn value_use(
     ) {
         return None;
     }
-    let alias = |name: &Name, scope: Scope, basis| {
-        let scope = AliasScope::Declared(scope);
+    let alias = |name: &Name, scope: AliasScope, basis| {
         let alias = Alias {
             name: name.clone(),
             scope,
@@ -311,12 +495,18 @@ pub fn value_use(
     if let Some(def) = aliased {
         return alias(
             &def.local.name,
-            declared_in(file, &def.local),
+            AliasScope::Declared(declared_in(file, &def.local)),
             Basis::TypeAlias,
         );
     }
     if use_kind == UseKind::TypeUse {
-        return None;
+        let metadata = file.language() == Language::Python
+            && matches!(
+                kind,
+                DefKind::Function | DefKind::Method | DefKind::Constructor
+            )
+            && annotated_metadata(text, at);
+        return metadata.then_some((Outcome::Leak(ValuePlace::Element), Basis::ValuePosition));
     }
     // A shorthand in an object pattern is the read of the member and the name it goes by.
     let shorthand = file.blob.facts.iter().find_map(|fact| match fact {
@@ -334,16 +524,28 @@ pub fn value_use(
         _ => None,
     });
     if let Some((name, scope)) = shorthand.filter(|_| PATTERN_FAMILIES.contains(&file.language())) {
-        return alias(&name, scope, Basis::Assignment);
+        return alias(&name, scope_of(file, &name, scope), Basis::Assignment);
     }
     if let Some((name, scope, store)) = assigned_to(file, text, at) {
         return if store {
             Some((Outcome::Leak(ValuePlace::Store), Basis::ValuePosition))
         } else {
-            alias(&name, scope, Basis::Assignment)
+            alias(&name, scope_of(file, &name, scope), Basis::Assignment)
         };
     }
     if use_kind == UseKind::PassAsValue && ARGUMENT_FAMILIES.contains(&file.language()) {
+        let taken = kind == DefKind::Class
+            && matches!(
+                file.language(),
+                Language::Python | Language::JavaScript | Language::TypeScript
+            )
+            && callee_of(text, at).is_some_and(|callee| {
+                (callee.as_str().rsplit('.').next())
+                    .is_some_and(|last| CLASS_TAKERS.contains(&last))
+            });
+        if taken {
+            return None;
+        }
         return Some((Outcome::Leak(ValuePlace::Argument), Basis::ValuePosition));
     }
     unplaced()

@@ -343,6 +343,12 @@
               "type": "integer",
               "format": "uint",
               "minimum": 0
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -1659,7 +1665,7 @@
       ]
     },
     "StaleRef": {
-      "description": "A line that still names a path the change deleted or renamed.",
+      "description": "A line that still names a path the change deleted or renamed, or a word it\ntook out of a changed file.",
       "type": "object",
       "properties": {
         "path": {
@@ -1677,6 +1683,7 @@
           "$ref": "#/$defs/How"
         },
         "to": {
+          "description": "The new path of a renamed `target`, or the word a removal took out of it.",
           "type": [
             "string",
             "null"
@@ -1699,7 +1706,8 @@
       "type": "string",
       "enum": [
         "deleted",
-        "renamed"
+        "renamed",
+        "removed"
       ]
     },
     "Class2": {
@@ -1828,6 +1836,22 @@
         "named": {
           "description": "The lines outside the diff naming any of them.",
           "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "kept_apart": {
+          "description": "Documents, comments and tables that spell one of them: no reader, and not an absence.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PathReference"
+          }
+        },
+        "kept_apart_omitted": {
+          "description": "Lines of that kind beyond those listed.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint",
           "minimum": 0
         }

@@ -1,0 +1,54 @@
+name: ts_field_decorator_edit_names_the_field_and_its_readers
+mode: impact
+source: fj#346
+issue_state: open
+tags: [typescript, decorator, field, silent-loss]
+repo:
+  initial_files:
+    package.json: |
+      {"name":"app","version":"1.0.0"}
+    tsconfig.json: |
+      {"compilerOptions":{"strict":true,"experimentalDecorators":true}}
+    src/deco.ts: |
+      export function Input(_options: { required: boolean }) {
+        return (_target: object, _key: string) => {};
+      }
+    src/a.ts: |
+      import { Input } from './deco.js';
+
+      export class S {
+        @Input({ required: true })
+        name: string = '';
+      }
+    src/main.ts: |
+      import { S } from './a.js';
+
+      export function run(s: S): string {
+        return s.name;
+      }
+    src/other.ts: |
+      export class Other {
+        name: string = '';
+      }
+
+      export function probe(o: Other): string {
+        return o.name;
+      }
+  changed_files:
+    src/a.ts: |
+      import { Input } from './deco.js';
+
+      export class S {
+        @Input({ required: false })
+        name: string = '';
+      }
+  commit_message: "a: the name is optional"
+expect:
+  # The decorator argument is the field's only change, and a framework reads
+  # it: the field is changed code with readers, never a formatting-only edit.
+  exact: false
+  changed: [src/a.ts::S.name]
+  relations:
+    - {from: src/main.ts::run, to: src/a.ts::S.name, kind: reads}
+  decoys:
+    src/a.ts::S.name: [src/other.ts]

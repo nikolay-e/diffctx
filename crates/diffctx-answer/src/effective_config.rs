@@ -314,14 +314,29 @@ impl EffectiveConfigV1 {
     }
 
     /// 16 hex digits of FNV-1a over the canonical JSON of everything except
-    /// `overrides`. Stable across processes and platforms — serde_json orders
-    /// map keys and prints floats deterministically — so the same effective
-    /// configuration hashes the same on every machine.
+    /// `overrides`, then the builders `DIFFCTX_DISABLE_BUILDERS` switched off
+    /// (the one semantic name no field resolves), by name, sorted. Stable across
+    /// processes and platforms — serde_json orders map keys and prints floats
+    /// deterministically — so the same effective configuration hashes the same
+    /// on every machine.
     pub fn hash(&self) -> String {
         let mut canonical = self.clone();
         canonical.overrides.clear();
-        let json = serde_json::to_string(&canonical).expect("effective config serializes");
-        format!("{:016x}", fnv1a64(json.as_bytes()))
+        let mut bytes = serde_json::to_vec(&canonical).expect("effective config serializes");
+        let disabled: BTreeSet<String> = self
+            .overrides
+            .get("DIFFCTX_DISABLE_BUILDERS")
+            .map(|list| {
+                list.split(',')
+                    .map(|name| name.trim().to_ascii_lowercase())
+                    .filter(|name| !name.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !disabled.is_empty() {
+            bytes.extend(format!("|disabled_builders={disabled:?}").bytes());
+        }
+        format!("{:016x}", fnv1a64(&bytes))
     }
 }
 
@@ -400,6 +415,20 @@ mod tests {
             .insert("DIFFCTX_OP_GRAPH_DEPTH".into(), "2".into());
         assert_eq!(a.hash(), b.hash());
         assert_eq!(a.hash().len(), 16);
+    }
+
+    #[test]
+    fn a_disabled_builder_changes_the_hash_whatever_its_spelling() {
+        let with = |list: &str| {
+            let mut c = config();
+            c.overrides
+                .insert("DIFFCTX_DISABLE_BUILDERS".into(), list.into());
+            c.hash()
+        };
+        assert_ne!(config().hash(), with("python"));
+        assert_ne!(with("python"), with("python,tags"));
+        assert_eq!(with("python,tags"), with(" Tags,,python "));
+        assert_eq!(config().hash(), with(" , "));
     }
 
     #[test]

@@ -592,6 +592,29 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             failures.push(format!("`{path}` is listed as naming a changed file"));
         }
     }
+    for path in &expect.key_spelled_in {
+        if !answer.key_spelled_in.contains(path) {
+            failures.push(format!(
+                "`{path}` spells a changed key and the key search does not list it"
+            ));
+        }
+    }
+    for path in &expect.not_folded {
+        if let Some((row, rule)) = answer.folded.iter().find(|(r, _)| r.from.path == *path) {
+            failures.push(format!(
+                "the answer folds {} as not affected ({rule})",
+                row.show()
+            ));
+        }
+    }
+    if !expect.key_spelled_in.is_empty()
+        && answer
+            .markdown
+            .as_deref()
+            .is_some_and(|md| md.contains("no line outside the diff spells"))
+    {
+        failures.push("the text says no line outside the diff spells the key".to_string());
+    }
     for path in &expect.contracts {
         if !answer.contracts.iter().any(|c| c.path == *path) {
             failures.push(format!("`{path}` is not listed as a changed contract"));
@@ -636,6 +659,23 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
+    if let Some(expected) = expect.not_listed {
+        let counted = answer.markdown.as_deref().map(named_by_path_not_listed);
+        if counted != Some(expected) {
+            failures.push(format!(
+                "the text counts {counted:?} consumers named by path it does not list; \
+                 {expected} are shed"
+            ));
+        }
+    }
+    if let Some(expected) = expect.omitted_unnamed {
+        if answer.omitted_unnamed != expected {
+            failures.push(format!(
+                "the answer counts {} shed definition(s) it does not name; {expected} are shed",
+                answer.omitted_unnamed
+            ));
+        }
+    }
     if expect.no_negative_claims {
         let claims = answer
             .markdown
@@ -649,6 +689,50 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
+}
+
+const NAMED_BY_PATH_HEADING: &str = "Named by path outside the diff";
+
+/// The consumers named by path that the text counts without listing: the
+/// heading's "N not listed", the closing "and N more" of its rows, or, where the
+/// cap left the heading none, the trailer's "N that name a changed path" or, when the
+/// cap cannot fit that, "(N named by path not listed)".
+fn named_by_path_not_listed(markdown: &str) -> usize {
+    let mut lines = markdown
+        .lines()
+        .skip_while(|line| !line.starts_with(NAMED_BY_PATH_HEADING));
+    let heading = lines.next().unwrap_or("");
+    let counted_in_heading = heading
+        .strip_suffix(" not listed")
+        .and_then(|rest| rest.rsplit(' ').next())
+        .and_then(|n| n.parse().ok());
+    counted_in_heading.unwrap_or_else(|| {
+        lines
+            .take_while(|line| line.starts_with("  - "))
+            .find_map(|line| {
+                line.strip_prefix("  - and ")?
+                    .strip_suffix(" more")?
+                    .parse()
+                    .ok()
+            })
+            .or_else(|| {
+                // The trailer's words, long and short: the cap picks them.
+                [
+                    " that name a changed path not listed",
+                    " named by path not listed",
+                ]
+                .iter()
+                .find_map(|words| {
+                    let (before, _) = markdown.split_once(words)?;
+                    before
+                        .rsplit(|c: char| c.is_whitespace() || c == '(')
+                        .next()?
+                        .parse()
+                        .ok()
+                })
+            })
+            .unwrap_or(0)
+    })
 }
 
 /// The text form must say what the JSON says: the header's count of callers

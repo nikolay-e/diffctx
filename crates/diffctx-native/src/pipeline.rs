@@ -549,21 +549,25 @@ fn resolve_change_set(
     )?;
     let secret_excluded_paths = withhold_secret_hunks(root_dir, &source, &mut hunks);
 
+    let hunkless =
+        |lockfile_changes, ignored_changes, policy_excluded_count| -> Result<ChangeSet> {
+            Ok(ChangeSet::Empty {
+                changed_files: hunkless_changed_files(
+                    root_dir,
+                    &source,
+                    diff_range,
+                    pathspec,
+                    untracked_files.clone(),
+                    Some(run),
+                )?,
+                untracked_files: untracked_files.clone(),
+                lockfile_changes,
+                ignored_changes,
+                policy_excluded_count,
+            })
+        };
     if hunks.is_empty() {
-        return Ok(ChangeSet::Empty {
-            changed_files: hunkless_changed_files(
-                root_dir,
-                &source,
-                diff_range,
-                pathspec,
-                untracked_files.clone(),
-                Some(run),
-            )?,
-            untracked_files,
-            lockfile_changes: Vec::new(),
-            ignored_changes: Vec::new(),
-            policy_excluded_count: secret_excluded_paths.len(),
-        });
+        return hunkless(Vec::new(), Vec::new(), secret_excluded_paths.len());
     }
 
     // gitignore-excluded changed files are listed by path; `.diffctx/ignore`
@@ -585,20 +589,7 @@ fn resolve_change_set(
     hunks.retain(|h| !is_lockfile_path(Path::new(&*h.path)));
 
     if hunks.is_empty() {
-        return Ok(ChangeSet::Empty {
-            changed_files: hunkless_changed_files(
-                root_dir,
-                &source,
-                diff_range,
-                pathspec,
-                untracked_files.clone(),
-                Some(run),
-            )?,
-            untracked_files,
-            lockfile_changes: lockfile_display,
-            ignored_changes: ignored_display,
-            policy_excluded_count: policy_excluded,
-        });
+        return hunkless(lockfile_display, ignored_display, policy_excluded);
     }
 
     let diff_text = diff_parse::get_diff_text(root_dir, diff_range, pathspec)?;
@@ -1311,7 +1302,7 @@ fn resolve_symbol_change_set(
             String::new()
         };
         // A run that stopped looking has not found there is none.
-        let stops = run.stops();
+        let stops = run.stops(|_| false);
         let unread_files = unanalysed_namers(root_dir, &files, &fragments, run);
         let unread = format!(
             "{}{}",
@@ -3167,6 +3158,8 @@ mod secret_path_tests {
             "home/.ssh/id_ed25519_sk",
             "home/.ssh/id_ecdsa_sk",
             "certs/server.pem",
+            "certs/server.crt",
+            "certs/ca.cer",
             "certs/server.key",
             "certs/bundle.pfx",
             "certs/bundle.p12",
@@ -3193,7 +3186,6 @@ mod secret_path_tests {
             "home/.ssh/id_rsa.pub",
             "home/.ssh/id_ed25519.pub",
             "home/.ssh/authorized_keys",
-            "certs/server.crt",
         ] {
             assert!(!secret(path), "wrongly excluded: {path}");
         }

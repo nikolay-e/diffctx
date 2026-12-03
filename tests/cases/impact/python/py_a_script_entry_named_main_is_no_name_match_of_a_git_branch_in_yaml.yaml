@@ -1,0 +1,133 @@
+name: py_a_script_entry_named_main_is_no_name_match_of_a_git_branch_in_yaml
+mode: impact
+source: fj#342
+issue_state: open
+tags: [python, entry-point, textual, git-branch]
+repo:
+  initial_files:
+    scripts/sync.py: |
+      import sys
+
+
+      def helper(args):
+          return len(args)
+
+
+      def main():
+          return helper(sys.argv)
+
+
+      if __name__ == "__main__":
+          sys.exit(main())
+    infra/cron/sync.yaml: |
+      kind: CronWorkflow
+      spec:
+        schedule: "0 3 * * *"
+        workflowSpec:
+          templates:
+            - name: sync
+              container:
+                command: [python, scripts/sync.py]
+    .github/workflows/gate.yml: |
+      on:
+        push:
+          branches: [main]
+      jobs:
+        gate:
+          runs-on: ubuntu-latest
+          steps:
+            - run: python scripts/sync.py
+    deploy/app1.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app1
+    deploy/app2.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app2
+    deploy/app3.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app3
+    deploy/app4.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app4
+    deploy/app5.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app5
+    deploy/app6.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app6
+    deploy/app7.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app7
+    deploy/app8.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app8
+    deploy/app9.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app9
+    deploy/app10.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app10
+    deploy/app11.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app11
+    deploy/app12.yaml: |
+      spec:
+        source:
+          targetRevision: main
+          path: deploy/app12
+  changed_files:
+    scripts/sync.py: |
+      import sys
+
+
+      def helper(args):
+          return len(args)
+
+
+      def main():
+          return helper(sys.argv[1:])
+
+
+      if __name__ == "__main__":
+          sys.exit(main())
+  commit_message: Change the entry point of a script that twelve files name as a branch
+expect:
+  changed: [scripts/sync.py::main]
+  named_by: [infra/cron/sync.yaml, .github/workflows/gate.yml]
+  decoys:
+    main:
+      - deploy/app1.yaml
+      - deploy/app2.yaml
+      - deploy/app3.yaml
+      - deploy/app4.yaml
+      - deploy/app5.yaml
+      - deploy/app6.yaml
+      - deploy/app7.yaml
+      - deploy/app8.yaml
+      - deploy/app9.yaml
+      - deploy/app10.yaml
+      - deploy/app11.yaml
+      - deploy/app12.yaml
+  exact: false

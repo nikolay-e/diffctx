@@ -90,6 +90,8 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
             gone.unresolved = gone.unresolved or SHED
             gone.callers_omitted += _shed_total(item.get("shed", {}))
     unlisted = data.get("unlisted", {})
+    # Every listing of definitions counts its whole total and names the first items: the rest is counted, named nowhere.
+    unnamed += sum(max(0, int(listing["total"]) - len(listing["items"])) for listing in unlisted.values() if listing)
     # A definition the answer files under a role or a layout-only change says what it does not trace: it claims no
     # absence of callers.
     for entered in unlisted.get("entered_by", {}).get("items", []):
@@ -106,11 +108,14 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
     spans: dict[str, list[tuple[int, int, bool]]] = {}
     listed: set[str] = set()
     renamed: dict[str, int] = {}
+    moved: set[str] = set()
     for definition in data.get("definitions", []):
         removed = (definition.get("change") or {}).get("kind") == "removed"
         _note_span(spans, definition, removed)
         if (definition.get("change") or {}).get("origin") == "renamed":
             renamed[definition["path"]] = renamed.get(definition["path"], 0) + 1
+        if (definition.get("change") or {}).get("origin") == "moved":
+            moved.add(_ref_key(definition, resolve))
         for ref in (*definition.get("also_changed", []), *definition.get("possibly_also_changed", [])):
             _note_span(spans, ref, False)
             if ref.get("symbol"):
@@ -132,4 +137,5 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
         also_changed_named=listed,
         named_spans=spans,
         renamed=renamed,
+        moved=moved,
     )

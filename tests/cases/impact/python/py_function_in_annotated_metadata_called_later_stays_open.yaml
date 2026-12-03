@@ -1,0 +1,47 @@
+name: py_function_in_annotated_metadata_called_later_stays_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, annotated, passes-as-value, absence-claim]
+# `Annotated[int, positive]` stores `positive` as a value that `get_type_hints` hands
+# back, and the loop calls it. The annotation is the only row, a type use: the call
+# through the metadata is an open route.
+repo:
+  initial_files:
+    main.py: |
+      from typing import Annotated, get_type_hints
+
+
+      def positive(value):
+          return value > 0
+
+
+      def set_price(price: Annotated[int, positive]):
+          pass
+
+
+      hints = get_type_hints(set_price, include_extras=True)
+      for check in hints["price"].__metadata__:
+          check(5)
+  changed_files:
+    main.py: |
+      from typing import Annotated, get_type_hints
+
+
+      def positive(value):
+          return value >= 0
+
+
+      def set_price(price: Annotated[int, positive]):
+          pass
+
+
+      hints = get_type_hints(set_price, include_extras=True)
+      for check in hints["price"].__metadata__:
+          check(5)
+  commit_message: "positive: zero is allowed"
+expect:
+  exact: false
+  coverage:
+    main.py::positive:
+      calls: partial

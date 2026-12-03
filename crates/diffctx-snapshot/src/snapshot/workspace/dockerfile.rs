@@ -1,6 +1,8 @@
 //! A `Dockerfile`'s `ENV PYTHONPATH`: the directories of the repository the
 //! image puts on the import path, read through the `COPY` that places them.
 
+use std::collections::HashMap;
+
 use super::{Draft, Files, Result, dir_of, join, name_of};
 
 pub(super) fn python_path(files: &Files, draft: &mut Draft) -> Result<()> {
@@ -49,10 +51,28 @@ impl Image {
     fn read(text: &str) -> Self {
         let mut image = Self::default();
         let mut workdir = String::new();
+        // The working directory each named stage ends in: `FROM stage` starts there.
+        let mut stages = HashMap::<String, String>::new();
+        let mut stage: Option<String> = None;
         for line in logical_lines(text) {
             let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((&line, ""));
             match word.to_ascii_uppercase().as_str() {
-                "FROM" => workdir.clear(),
+                "FROM" => {
+                    let args: Vec<String> = words(rest)
+                        .into_iter()
+                        .filter(|w| !w.starts_with("--"))
+                        .collect();
+                    // A base image that is no earlier stage starts at the image root.
+                    workdir = (args.first())
+                        .and_then(|base| stages.get(&base.to_ascii_lowercase()))
+                        .map_or_else(String::new, Clone::clone);
+                    stage = match args.as_slice() {
+                        [_, keyword, name, ..] if keyword.eq_ignore_ascii_case("as") => {
+                            Some(name.to_ascii_lowercase())
+                        }
+                        _ => None,
+                    };
+                }
                 "WORKDIR" => {
                     if let Some(dir) = image_path(&workdir, rest.trim()) {
                         workdir = dir;
@@ -67,6 +87,9 @@ impl Image {
                 }
                 "COPY" | "ADD" => image.copy(&workdir, rest),
                 _ => {}
+            }
+            if let Some(name) = &stage {
+                stages.insert(name.clone(), workdir.clone());
             }
         }
         image
