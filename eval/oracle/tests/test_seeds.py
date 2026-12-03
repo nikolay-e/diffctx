@@ -162,6 +162,40 @@ def test_a_language_reads_further_tranches_until_enough_are_feasible(monkeypatch
     assert len(judged) == len(set(judged)) == 30
 
 
+def test_an_extension_keeps_every_earlier_entry_and_judges_only_the_new_ones(monkeypatch):
+    monkeypatch.setattr(seeds, "POOL_SIZE", 10)
+    monkeypatch.setattr(seeds, "POOL_LIMIT", 40)
+    items = [repository(f"o{n}/r{n}", 1000 - n, language="Go") for n in range(35)]
+    earlier = [{**seeds.candidate(item, "MIT"), "feasible": False, "reason": "out"} for item in items[:10]]
+    judged: list[str] = []
+
+    def judge(api, language, candidate, history):
+        judged.append(candidate["full_name"])
+        return None if candidate["stars"] in (985, 975) else "out"
+
+    monkeypatch.setattr(seeds, "judge", judge)
+
+    found = seeds.read_pool(Github(items), "go", AS_OF, set(), 800, 2, earlier, read="2026-12-03")
+
+    assert [e for e in found if e["full_name"] in {i["full_name"] for i in items[:10]}] == earlier
+    assert not set(judged) & {e["full_name"] for e in earlier} and len(judged) == len(set(judged)) == 20
+    assert {e["read"] for e in found if "read" in e} == {"2026-12-03"} and sum(e["feasible"] for e in found) == 2
+    assert [e["stars"] for e in found] == sorted((e["stars"] for e in found), reverse=True)
+
+
+def test_a_set_draws_only_entries_read_on_or_before_its_pool_date():
+    pool = pools()
+    late = {**entry("o9/python-late"), "read": "2026-12-03"}
+    pool["languages"]["python"].append(late)
+
+    before = seeds.draw_set(pool, 5, {"python": 9}, set())["python"]
+    after = seeds.draw_set(pool, 5, {"python": 10}, set(), "2026-12-03")["python"]
+
+    assert late not in before and late in after
+    with pytest.raises(SystemExit, match="python"):
+        seeds.draw_set(pool, 5, {"python": 10}, set())
+
+
 def test_a_language_that_never_has_enough_stops_at_the_limit(monkeypatch):
     monkeypatch.setattr(seeds, "POOL_SIZE", 10)
     monkeypatch.setattr(seeds, "POOL_LIMIT", 30)

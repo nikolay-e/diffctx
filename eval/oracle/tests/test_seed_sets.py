@@ -4,6 +4,7 @@ import tomllib
 
 import pytest
 
+import plan
 import seeds
 from corpus import LANGUAGES, ROOT, load_corpus
 
@@ -22,12 +23,18 @@ def full_name(repo) -> str:
     return "/".join(repo.url.removesuffix(".git").split("/")[3:5])
 
 
-def test_there_are_three_sets_each_as_large_per_language_as_corpus_toml():
-    assert sorted(SETS) == [2, 3, 4]
+def test_there_are_five_sets_each_as_large_per_language_as_corpus_toml():
+    assert sorted(SETS) == [2, 3, 4, 5, 6]
     for loaded in SETS.values():
         for language in LANGUAGES:
             assert [r.language for r in loaded.repos].count(language) == [r.language for r in CORPUS.repos].count(language)
         assert [r.fast for r in loaded.repos].count(True) == len(LANGUAGES)
+
+
+def test_every_holdout_set_is_planned_blind_whatever_the_round_asks_and_seed_2_is_not():
+    for number in SETS:
+        planned = plan.round_plan([f"seeds/seed-{number}.toml"], "full", blind=False)
+        assert planned["blind"] is (number != 2), number
 
 
 def test_no_repository_or_owner_is_shared_between_sets_or_with_corpus_toml():
@@ -57,8 +64,17 @@ def test_the_set_seeds_are_distinct_recorded_with_their_date_and_never_an_earlie
     assert len(set(recorded)) == len(recorded) and not {*EARLIER_SEEDS, CORPUS.sampling.seed} & set(recorded)
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry["drawn"]) for entry in PLAN["set"])
     assert {n: loaded.sampling.seed for n, loaded in SETS.items()} == {e["number"]: e["seed"] for e in PLAN["set"]}
-    assert {n: loaded.holdout for n, loaded in SETS.items()} == {2: False, 3: True, 4: True}
+    assert {n: loaded.holdout for n, loaded in SETS.items()} == {2: False, 3: True, 4: True, 5: True, 6: True}
     assert all(loaded.spent == {} and loaded.tools == CORPUS.tools for loaded in SETS.values())
+
+
+def test_seeds_5_and_6_were_drawn_after_the_pool_was_extended_and_no_earlier_set_can_see_the_extension():
+    extension = {e["read"] for entries in POOLS["languages"].values() for e in entries if "read" in e}
+    later = [entry for entry in PLAN["set"] if entry["number"] >= 5]
+
+    assert extension and min(extension) > POOLS["as_of"] and seeds.SET_COUNT == len(PLAN["set"])
+    assert all(entry["pool"] >= max(extension) and entry["drawn"] >= entry["pool"] for entry in later)
+    assert not [entry for entry in PLAN["set"] if entry["number"] < 5 and entry.get("pool", POOLS["as_of"]) != POOLS["as_of"]]
 
 
 def test_drawing_again_from_the_frozen_pool_and_seeds_gives_the_recorded_sets():

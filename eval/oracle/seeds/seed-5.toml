@@ -1,0 +1,128 @@
+# Seed set 5 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 428300008
+# (one draw of the operating system's CSPRNG on 2026-12-03). Pins read with `git ls-remote <url> HEAD` on 2026-12-03;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 428300008
+
+[[repo]]
+name = "scrapy--scrapy"
+url = "https://github.com/scrapy/scrapy.git"
+language = "python"
+license = "BSD-3-Clause"
+sha = "d890731bd74d2da560df5d1e77e7004400fc1e82"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "TheAlgorithms--Python"
+url = "https://github.com/TheAlgorithms/Python.git"
+language = "python"
+license = "MIT"
+sha = "30507bbe41397065728167fb09aa820f9fce8dc7"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "fastapi--fastapi"
+url = "https://github.com/fastapi/fastapi.git"
+language = "python"
+license = "MIT"
+sha = "1cdd87318767c3737a9d3afe8bea346f2892738a"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "pmndrs--react-three-fiber"
+url = "https://github.com/pmndrs/react-three-fiber.git"
+language = "typescript"
+license = "MIT"
+sha = "d74622ea8ed717f7212d7e19d65ff3e325508389"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "DayuanJiang--next-ai-draw-io"
+url = "https://github.com/DayuanJiang/next-ai-draw-io.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "f89e9c60a9c092281767e7c0db05baec7ac3927c"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "streamich--react-use"
+url = "https://github.com/streamich/react-use.git"
+language = "typescript"
+license = "Unlicense"
+sha = "fbe99c6327e6af94df03bc8bd6ecc5e3ff04fbcc"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "iced-rs--iced"
+url = "https://github.com/iced-rs/iced.git"
+language = "rust"
+license = "MIT"
+sha = "280cd8f8a6e6478417872597800131e8cbd2bfa6"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "rust-lang--rustlings"
+url = "https://github.com/rust-lang/rustlings.git"
+language = "rust"
+license = "MIT"
+sha = "ba42550039291fd76ac538bae950c6711260059e"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "pact-foundation--pact-jvm"
+url = "https://github.com/pact-foundation/pact-jvm.git"
+language = "kotlin"
+license = "Apache-2.0"
+sha = "de0bce185672e2e9d8c62db4e66a80adba122c26"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "six2dez--burp-ai-agent"
+url = "https://github.com/six2dez/burp-ai-agent.git"
+language = "kotlin"
+license = "MIT"
+sha = "b1738c0ef310faee85c59df45827555a6345376a"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "junegunn--fzf"
+url = "https://github.com/junegunn/fzf.git"
+language = "go"
+license = "MIT"
+sha = "4ed1e6e8ce1d92845c2639cd7a6c7d8246f46238"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "apache--casbin"
+url = "https://github.com/apache/casbin.git"
+language = "go"
+license = "Apache-2.0"
+sha = "fa4023fd7d02d9b7d023515e76b19b3be637f613"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "samber--lo"
+url = "https://github.com/samber/lo.git"
+language = "go"
+license = "MIT"
+sha = "3eb49e090f5603768a8de5f1caeae31b5db94d84"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "apache--seatunnel"
+url = "https://github.com/apache/seatunnel.git"
+language = "java"
+license = "Apache-2.0"
+sha = "58d0640d381f512fde42eec33450daab797105eb"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "alibaba--Sentinel"
+url = "https://github.com/alibaba/Sentinel.git"
+language = "java"
+license = "Apache-2.0"
+sha = "a3f40ba8e900c8489bd520274739f17235a7721c"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "alibaba--arthas"
+url = "https://github.com/alibaba/arthas.git"
+language = "java"
+license = "Apache-2.0"
+sha = "f320dddd3a7041135834aa6cc208a60bf6d4b8dc"  # pragma: allowlist secret gitleaks:allow

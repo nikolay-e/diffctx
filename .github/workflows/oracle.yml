@@ -22,9 +22,9 @@ name: oracle
 # the toolchains name come from actions/setup-java and reach the container by read-only mount.
 #
 # The corpus is corpus.toml unless the round names another (`corpus` input, or a label on a pull request). The seed
-# sets in eval/oracle/seeds are blind oracle sets drawn by a written rule (eval/oracle/seeds.py): `oracle:seed-2`,
-# `oracle:seed-3` and `oracle:seed-4` measure one, and `oracle:index-seeds` only builds and caches the indexes of all
-# three (no engine, no measuring). A holdout (seed-3, seed-4) is always blind, and `blind` makes any round so: the
+# sets in eval/oracle/seeds are blind oracle sets drawn by a written rule (eval/oracle/seeds.py): `oracle:seed-2` to
+# `oracle:seed-6` measure one, and `oracle:index-seeds` only builds and caches the indexes of all
+# five (no engine, no measuring). A holdout (seed-3 to seed-6) is always blind, and `blind` makes any round so: the
 # measure jobs write only counters (incomplete_complete, false_fold, silent_loss per language, mode and budget;
 # coverage counts), print no commit and no row, and upload only the counters; the parts with their rows never leave
 # the runner.
@@ -55,7 +55,13 @@ name: oracle
         required: false
         default: corpus.toml
         type: choice
-        options: [corpus.toml, seeds/seed-2.toml, seeds/seed-3.toml, seeds/seed-4.toml]
+        options:
+          - corpus.toml
+          - seeds/seed-2.toml
+          - seeds/seed-3.toml
+          - seeds/seed-4.toml
+          - seeds/seed-5.toml
+          - seeds/seed-6.toml
       blind:
         description: 'only counters: no row in the report, the job logs or any artifact'
         required: false
@@ -90,6 +96,8 @@ jobs:
       || contains(github.event.pull_request.labels.*.name, 'oracle:seed-2')
       || contains(github.event.pull_request.labels.*.name, 'oracle:seed-3')
       || contains(github.event.pull_request.labels.*.name, 'oracle:seed-4')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-5')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-6')
       || contains(github.event.pull_request.labels.*.name, 'oracle:index-seeds')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -130,11 +138,11 @@ jobs:
           case "$GITHUB_EVENT_NAME" in schedule | push) scope=full ;; esac
           [ "$REQUESTED_BLIND" = true ] && flags+=(--blind)
           [ "$REQUESTED_INDEX_ONLY" = true ] && flags+=(--index-only)
-          for number in 2 3 4; do
+          for number in 2 3 4 5 6; do
             if labelled "oracle:seed-$number"; then corpora=("seeds/seed-$number.toml"); scope=full; fi
           done
           if labelled oracle:index-seeds; then
-            corpora=(seeds/seed-2.toml seeds/seed-3.toml seeds/seed-4.toml)
+            corpora=(seeds/seed-2.toml seeds/seed-3.toml seeds/seed-4.toml seeds/seed-5.toml seeds/seed-6.toml)
             flags+=(--index-only)
             scope=full
           fi

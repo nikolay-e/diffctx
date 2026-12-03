@@ -1,0 +1,128 @@
+# Seed set 6 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 1385170412
+# (one draw of the operating system's CSPRNG on 2026-12-03). Pins read with `git ls-remote <url> HEAD` on 2026-12-03;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 1385170412
+
+[[repo]]
+name = "mitmproxy--mitmproxy"
+url = "https://github.com/mitmproxy/mitmproxy.git"
+language = "python"
+license = "MIT"
+sha = "a8e2fe536f4967c3a85c7cebe6fd8ff5953e938d"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "psf--black"
+url = "https://github.com/psf/black.git"
+language = "python"
+license = "MIT"
+sha = "70fef343170b74d2984c372f4ec221c4fe6c859e"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "microsoft--qlib"
+url = "https://github.com/microsoft/qlib.git"
+language = "python"
+license = "MIT"
+sha = "54355232463878d2eebb91fe0ee5fa7fa1f5976c"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "ant-design--ant-design-pro"
+url = "https://github.com/ant-design/ant-design-pro.git"
+language = "typescript"
+license = "MIT"
+sha = "c70e0d89525933c4dab373143d486c93331392fb"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "lyswhut--lx-music-desktop"
+url = "https://github.com/lyswhut/lx-music-desktop.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "84b463818107c13933505d937519f3554225f537"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "Crosstalk-Solutions--project-nomad"
+url = "https://github.com/Crosstalk-Solutions/project-nomad.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "8dcb8ea2f05e7edda7292b15d565b77f6b9b14ad"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "yewstack--yew"
+url = "https://github.com/yewstack/yew.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "5ee55894001d8671f10f5019bada02fe54400861"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "firecracker-microvm--firecracker"
+url = "https://github.com/firecracker-microvm/firecracker.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "3b59f4b0b6926cfe9367d91fe357017fb6fcb9fc"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "cbeust--klaxon"
+url = "https://github.com/cbeust/klaxon.git"
+language = "kotlin"
+license = "Apache-2.0"
+sha = "1173bdc568a6d339b45cf24a6a9c5c2f6847f42d"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "JetBrains--kotlin-wrappers"
+url = "https://github.com/JetBrains/kotlin-wrappers.git"
+language = "kotlin"
+license = "Apache-2.0"
+sha = "e0a48a3a509f540a954230688cff1b2af839f23b"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "pion--webrtc"
+url = "https://github.com/pion/webrtc.git"
+language = "go"
+license = "MIT"
+sha = "090faf38cd73d5526fa2e3d8d4396619d47779ff"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "go-chi--chi"
+url = "https://github.com/go-chi/chi.git"
+language = "go"
+license = "MIT"
+sha = "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "iawia002--lux"
+url = "https://github.com/iawia002/lux.git"
+language = "go"
+license = "MIT"
+sha = "dd00f6d258d80b6684a0b9402d7124e5c18ef42f"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "langchain4j--langchain4j"
+url = "https://github.com/langchain4j/langchain4j.git"
+language = "java"
+license = "Apache-2.0"
+sha = "feb8e338837e84281b3b3d70cd724912226cdf32"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "alibaba--canal"
+url = "https://github.com/alibaba/canal.git"
+language = "java"
+license = "Apache-2.0"
+sha = "310882cb09ec9bf0fe55f41fc5b539a2a373e609"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "code4craft--webmagic"
+url = "https://github.com/code4craft/webmagic.git"
+language = "java"
+license = "Apache-2.0"
+sha = "67816a19d68a4fec4657bf1336227e046e251df2"  # pragma: allowlist secret gitleaks:allow
