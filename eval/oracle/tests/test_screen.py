@@ -48,6 +48,9 @@ def screening(refused: set[str] = frozenset(), absent: set[str] = frozenset()) -
     return {"screened": "2026-12-09", "repos": repos}
 
 
+AT_LIMIT = {**pools(), "pool_limit": PER_LANGUAGE}
+
+
 def planned(number: int, seed: int, **more) -> dict:
     return {"number": number, "seed": seed, "drawn": "2026-12-09", "holdout": True, **more}
 
@@ -123,11 +126,12 @@ def test_a_screened_set_without_a_screening_file_is_refused_before_a_file_is_wri
         drawn_names({"set": [planned(5, 11, screened=True)]}, None)
 
 
-def test_a_screened_pool_that_runs_short_stops_the_draw_unless_the_set_records_fewer():
+def test_a_screened_pool_that_runs_short_stops_the_draw_unless_the_set_records_fewer(monkeypatch):
+    monkeypatch.setattr(seeds, "POOL_LIMIT", PER_LANGUAGE)
     python = pools()["languages"]["python"]
     refused = {e["full_name"] for e in python[: PER_LANGUAGE - 1]}
     stopped = {"set": [planned(9, 11, screened=True)]}
-    fewer = [{"language": "python", "count": 0, "reason": "one screened repository left"}]
+    fewer = [{"language": "python", "count": 1, "reason": "pool at its limit, one screened repository left"}]
     recorded = {"set": [planned(9, 11, screened=True, fewer=fewer)]}
 
     with pytest.raises(SystemExit, match="python"):
@@ -146,13 +150,53 @@ def test_a_screened_pool_that_runs_short_stops_the_draw_unless_the_set_records_f
 )
 def test_fewer_needs_a_language_a_count_below_corpus_toml_and_a_reason(fewer: dict):
     with pytest.raises(SystemExit, match="fewer"):
-        seeds.counts_of({"number": 9, "fewer": [fewer]}, COUNTS)
+        seeds.counts_of({"number": 9, "fewer": [fewer]}, COUNTS, AT_LIMIT)
 
 
 def test_fewer_lowers_only_its_language():
-    counts = seeds.counts_of({"number": 9, "fewer": [{"language": "go", "count": 1, "reason": "r"}]}, COUNTS)
+    counts = seeds.counts_of({"number": 6, "fewer": [{"language": "go", "count": 1, "reason": "r"}]}, COUNTS, AT_LIMIT)
 
     assert counts == {**COUNTS, "go": 1}
+
+
+def test_a_counting_set_never_records_fewer():
+    with pytest.raises(SystemExit, match="counting set"):
+        seeds.counts_of({"number": 3, "fewer": [{"language": "go", "count": 1, "reason": "r"}]}, COUNTS, AT_LIMIT)
+
+
+def test_fewer_is_refused_for_a_language_whose_pool_is_not_at_its_limit():
+    with pytest.raises(SystemExit, match="not at its limit"):
+        seeds.counts_of({"number": 6, "fewer": [{"language": "go", "count": 1, "reason": "r"}]}, COUNTS, pools())
+
+
+def test_fewer_is_refused_while_screened_repositories_are_left(monkeypatch):
+    monkeypatch.setattr(seeds, "POOL_LIMIT", PER_LANGUAGE)
+    plan = {"set": [planned(6, 11, screened=True, fewer=[{"language": "python", "count": 1, "reason": "r"}])]}
+
+    with pytest.raises(SystemExit, match="screened repositories are left"):
+        drawn_names(plan, screening())
+
+
+def test_screening_skips_what_an_earlier_screening_has_a_result_for():
+    pool = pools()
+
+    found = {e["full_name"] for e in seeds.candidates(pool, {"set": []}, set(), {"o0/go-0", "o1/go-1"})}
+
+    assert not found & {"o0/go-0", "o1/go-1"} and "o2/go-2" in found
+
+
+def test_the_merge_keeps_an_earlier_result_for_the_same_name(tmp_path: Path):
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "a.json").write_text(json.dumps({"full_name": "o/a", "result": "error", "seconds": 1.0, "sha": "b" * 40}))
+    (parts / "b.json").write_text(json.dumps({"full_name": "o/b", "result": "complete", "seconds": 1.0, "sha": "c" * 40}))
+    earlier = tmp_path / "earlier.json"
+    earlier.write_text(json.dumps({"repos": {"o/a": {"result": "complete", "seconds": 2.0, "sha": "a" * 40}}}))
+
+    merged = screen.merge_parts(parts, "2026-12-09", earlier)
+
+    assert merged["repos"]["o/a"]["result"] == "complete" and set(merged["repos"]) == {"o/a", "o/b"}
+    assert screen.merge_parts(parts, "2026-12-09", tmp_path / "none.json")["repos"]["o/a"]["result"] == "error"
 
 
 def test_screening_candidates_are_the_feasible_pool_less_replaced_and_less_what_unscreened_sets_hold():

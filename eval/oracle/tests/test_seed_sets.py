@@ -39,7 +39,7 @@ def test_every_drawn_set_is_as_large_per_language_as_corpus_toml_less_what_it_re
     corpus_counts = {language: [r.language for r in CORPUS.repos].count(language) for language in LANGUAGES}
     for entry in DRAWN_PLAN["set"]:
         loaded = SETS[entry["number"]]
-        expected = seeds.counts_of(entry, corpus_counts)
+        expected = seeds.counts_of(entry, corpus_counts, POOLS)
         assert {language: [r.language for r in loaded.repos].count(language) for language in LANGUAGES} == expected
         assert [r.fast for r in loaded.repos].count(True) == sum(count > 0 for count in expected.values())
 

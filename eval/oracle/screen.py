@@ -13,7 +13,7 @@ seed, not the set's own), so a repository whose build breaks on more of its samp
 replaced later by the rule's `replaced` clause when the set's index round finds out.
 
   python run.py screen run --full-name O/N --name O--N --url URL --language L --sha SHA --job DIR --out part.json
-  python run.py screen merge --parts DIR --out seeds/screening.json
+  python run.py screen merge --parts DIR [--earlier seeds/screening.json] --out seeds/screening.json
 """
 
 from __future__ import annotations
@@ -111,16 +111,19 @@ def run(options: argparse.Namespace) -> int:
     return 0
 
 
-def merge_parts(parts: Path, screened_on: str) -> dict:
+def merge_parts(parts: Path, screened_on: str, earlier: Path | None = None) -> dict:
+    """The verdicts of `parts` joined with those of `earlier`, which win for the same name: a result is final for its sha."""
     repos = {}
     for path in sorted(parts.rglob("*.json")):
         part = json.loads(path.read_text(encoding="utf-8"))
         repos[part.pop("full_name")] = part
+    if earlier is not None and earlier.exists():
+        repos |= json.loads(earlier.read_text(encoding="utf-8"))["repos"]
     return {"screened": screened_on, "repos": repos}
 
 
 def merge(options: argparse.Namespace) -> int:
-    merged = merge_parts(options.parts, datetime.date.today().isoformat())
+    merged = merge_parts(options.parts, datetime.date.today().isoformat(), options.earlier)
     options.out.write_text(json.dumps(merged, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     counts = {key: sum(r["result"] == key for r in merged["repos"].values()) for key in (COMPLETE, TIMEOUT, ERROR)}
     print(f"{len(merged['repos'])} screened: {counts}", file=sys.stderr)
@@ -138,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     one.set_defaults(handler=run)
     joined = commands.add_parser("merge")
     joined.add_argument("--parts", type=Path, required=True)
+    joined.add_argument("--earlier", type=Path, help="an earlier screening.json whose results are kept")
     joined.add_argument("--out", type=Path, required=True)
     joined.set_defaults(handler=merge)
     options = parser.parse_args(argv)
