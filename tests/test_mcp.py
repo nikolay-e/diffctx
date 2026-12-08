@@ -431,10 +431,16 @@ class TestToolDeadline:
     async def test_tool_call_fails_when_the_deadline_passes(self, server, mcp_repo, monkeypatch):
         from diffctx.mcp import server as server_module
 
+        released = threading.Event()
         monkeypatch.setattr(server_module, "_DEFAULT_TIMEOUT_SECONDS", 0)
+        monkeypatch.setattr(server_module, "_ENGINE_GRACE_SECONDS", 0)
+        monkeypatch.setattr(server_module, "deliver", lambda **_: released.wait())
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD"}
-        with pytest.raises(ToolError, match="exceeded the 0s deadline"):
-            await server.call_tool("diffctx_context", args)
+        try:
+            with pytest.raises(ToolError, match="exceeded the 0s deadline"):
+                await server.call_tool("diffctx_context", args)
+        finally:
+            released.set()
 
     @pytest.mark.asyncio
     async def test_every_tool_warns_that_repo_content_is_untrusted(self, server):
@@ -743,12 +749,18 @@ class TestConcurrencyAndTimeoutRecovery:
     async def test_server_stays_responsive_after_a_timed_out_call(self, server, mcp_repo, monkeypatch):
         from diffctx.mcp import server as server_module
 
-        monkeypatch.setattr(server_module, "_DEFAULT_TIMEOUT_SECONDS", 0)
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate"}
-        with pytest.raises(ToolError, match="exceeded the 0s deadline"):
-            await server.call_tool("diffctx_context", args)
+        released = threading.Event()
+        with monkeypatch.context() as stuck:
+            stuck.setattr(server_module, "_DEFAULT_TIMEOUT_SECONDS", 0)
+            stuck.setattr(server_module, "_ENGINE_GRACE_SECONDS", 0)
+            stuck.setattr(server_module, "deliver", lambda **_: released.wait())
+            try:
+                with pytest.raises(ToolError, match="exceeded the 0s deadline"):
+                    await server.call_tool("diffctx_context", args)
+            finally:
+                released.set()
 
-        monkeypatch.setattr(server_module, "_DEFAULT_TIMEOUT_SECONDS", 300)
         result = await server.call_tool("diffctx_context", args)
         assert "calc.py" in _get_text(result)
 
