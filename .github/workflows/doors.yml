@@ -6,9 +6,11 @@ name: doors
 # spelling of the repository path, held to the answer of the reference cell. The doors are installed the way they
 # ship, from PyPI and from the release assets of one version, never built here, so the run measures what users run.
 #
-# It runs only on workflow_dispatch (GitHub fires it for a workflow file on the default branch): the version inputs
-# name the release. The counts JSON (cases x doors x spellings, divergences by class and by door and spelling, a few
-# examples each) is the `doors-counts` artifact; each shard's divergence rows are `doors-shard-N`.
+# Run it by dispatching the workflow (the version inputs name the release) or by labelling a pull request `doors`,
+# which uses the defaults below: GitHub dispatches only a workflow file on the default branch, the label event runs
+# the file of the pull request, so the sweep runs before its workflow reaches main.
+# The counts JSON (cases x doors x spellings, divergences by class and by door and spelling, a few examples each) is
+# the `doors-counts` artifact; each shard's divergence rows are `doors-shard-N`.
 
 'on':
   workflow_dispatch:
@@ -25,6 +27,13 @@ name: doors
         description: 'number of corpus shards'
         required: false
         default: '20'
+  pull_request:
+    types: [labeled]
+
+# A label other than `doors` starts a run whose jobs are all skipped: it must not cancel a sweep.
+concurrency:
+  group: doors-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -32,6 +41,7 @@ permissions:
 jobs:
   plan:
     name: Plan
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'doors'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -40,7 +50,7 @@ jobs:
       - name: List the shards
         id: matrix
         env:
-          SHARDS: ${{ inputs.shards }}
+          SHARDS: ${{ inputs.shards || '20' }}
         run: |
           set -euo pipefail
           [[ "$SHARDS" =~ ^[1-9][0-9]?$ ]] || { echo "shards must be 1-99" >&2; exit 1; }
@@ -56,9 +66,9 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
-      PYPI_VERSION: ${{ inputs.pypi_version }}
-      RELEASE: ${{ inputs.release }}
-      SHARDS: ${{ inputs.shards }}
+      PYPI_VERSION: ${{ inputs.pypi_version || '2.0.0rc2' }}
+      RELEASE: ${{ inputs.release || '2.0.0-rc.2' }}
+      SHARDS: ${{ inputs.shards || '20' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
