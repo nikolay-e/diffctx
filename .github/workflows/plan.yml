@@ -55,11 +55,10 @@ jobs:
       site: ${{ steps.plan.outputs.site }}
       action: ${{ steps.plan.outputs.action }}
       platform: ${{ steps.plan.outputs.platform }}
-      # A probe PR (head `ci/*`) never takes a macOS runner: the account has five slots,
-      # and a dozen probes queued ahead of the epoch's PR for hours.
+      # A probe PR (head `ci/*`) runs Linux only: a dozen probes with Windows corpus
+      # shards queued ~16 h ahead of the epoch's PR (2026-12-09).
       os: >-
-        ${{ startsWith(github.head_ref || '', 'ci/') && contains(steps.plan.outputs.os, 'macos')
-        && '["ubuntu-latest","windows-latest"]' || steps.plan.outputs.os }}
+        ${{ startsWith(github.head_ref || '', 'ci/') && '["ubuntu-latest"]' || steps.plan.outputs.os }}
       test_exclude: ${{ steps.plan.outputs.test_exclude }}
       test_include: ${{ steps.plan.outputs.test_include }}
       identity_languages: ${{ steps.plan.outputs.identity_languages }}
