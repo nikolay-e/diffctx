@@ -942,7 +942,6 @@
       "required": [
         "path",
         "lines",
-        "change",
         "rows",
         "coverage",
         "shed"

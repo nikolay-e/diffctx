@@ -2109,6 +2109,13 @@ fn a_symbol_query_claims_no_change_and_exits_zero() {
         assert!(d.get("change").is_some_and(|c| c.is_null()), "{d}");
     }
 
+    // A diff lists a changed definition only when it has a caller, so change `add`, which `main` calls.
+    std::fs::write(
+        tmp.path().join("util.py"),
+        "def add(a, b):\n    return b + a\n\n\ndef sub(a, b):\n    return a - b\n",
+    )
+    .expect("write");
+    commit_all(tmp.path(), "change add");
     let diff = run(
         tmp.path(),
         &[
