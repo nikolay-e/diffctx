@@ -14,11 +14,11 @@ against_order_edges = 0
 public_items.diffctx-base = 220
 public_items.diffctx-answer = 939
 public_items.diffctx-select = 32
-public_items.diffctx-graph = 136
+public_items.diffctx-graph = 135
 public_items.diffctx-occurrence = 164
 public_items.diffctx-resolve = 186
 public_items.diffctx-facts = 312
-public_items.diffctx-snapshot = 292
+public_items.diffctx-snapshot = 289
 public_items.diffctx-config = 366
 
 [big_files]

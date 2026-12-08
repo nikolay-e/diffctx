@@ -41,7 +41,6 @@ fragmentation::changed_text fn (file_path: &Path, root_dir: &Path, source: &Sour
 fragmentation::create_whole_file_fragment fn ( path: &Path, root_dir: &Path, source: &Source, ) -> Option<Fragment>
 fragmentation::fragment_files fn ( files: &[PathBuf], root_dir: &Path, seen_frag_ids: &mut FxHashSet<FragmentId>, is_changed: bool, ctx: &diffctx_snapshot::resource::RunContext, hunks: &[diffctx_base::types::DiffHunk], ) -> Vec<Fragment>
 fragmentation::is_generated_file fn (path: &Path, content: &str) -> bool
-fragmentation::looks_binary fn (bytes: &[u8]) -> bool
 fragmentation::process_files_for_fragments fn ( files: &[PathBuf], root_dir: &Path, seen_frag_ids: &mut FxHashSet<FragmentId>, is_changed: bool, ctx: &diffctx_snapshot::resource::RunContext, ) -> Vec<Fragment>
 graph mod
 graph::CappedEdges struct

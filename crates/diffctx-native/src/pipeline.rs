@@ -302,7 +302,7 @@ fn count_text_lines(source: &Source, path: &Path) -> Option<u32> {
     const CHUNK: usize = 64 * 1024;
 
     let bytes = source.read_bytes(path)?;
-    if diffctx_graph::fragmentation::looks_binary(&bytes[..bytes.len().min(CHUNK)]) {
+    if diffctx_snapshot::resource::looks_binary(&bytes[..bytes.len().min(CHUNK)]) {
         return None;
     }
     let newlines = bytes.iter().filter(|b| **b == b'\n').count() as u32;

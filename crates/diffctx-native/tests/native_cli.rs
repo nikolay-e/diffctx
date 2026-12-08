@@ -1037,10 +1037,12 @@ fn a_non_utf8_changed_file_is_decoded_and_disclosed() {
 }
 
 /// `--symbol helper` also owes the locals other definitions give the name. The file
-/// that holds one is read as text for that search: one that is no UTF-8 was skipped,
-/// and the answer stayed whole over a file nobody read.
+/// that holds one is read as text for that search, and one in another encoding is
+/// read lossily, as the fragmenter reads it: the local is found and nothing is
+/// hedged. A file that cannot be read at all is the failed read of
+/// `an_unreadable_file_is_a_disclosed_loss_not_the_end_of_the_run`.
 #[test]
-fn a_sibling_file_that_is_no_utf8_is_a_failed_read_the_symbol_answer_names() {
+fn a_sibling_file_that_is_no_utf8_is_read_lossily_by_the_symbol_answer() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     init_repo(repo);
@@ -1057,9 +1059,10 @@ fn a_sibling_file_that_is_no_utf8_is_a_failed_read_the_symbol_answer_names() {
     commit_all(repo, "initial");
     let doc = json_doc(&run(repo, &[".", "--symbol", "helper", "-f", "json", "-q"]));
     assert!(
-        limit_reasons(&doc).contains(&"read_failed".to_string()),
+        !limit_reasons(&doc).contains(&"read_failed".to_string()),
         "{doc}"
     );
+    assert!(doc.to_string().contains("outer.py"), "{doc}");
 }
 
 /// A Latin-1 caller file is read lossily, as the fragmenter reads it: the impact

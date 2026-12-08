@@ -475,11 +475,8 @@ impl Source {
             Ok(text) => Some(text),
             Err(e) => {
                 let bytes = e.as_bytes();
-                let window = bytes.len().min(
-                    diffctx_config::config::fragmentation::FRAGMENTATION
-                        .binary_detection_buffer_size,
-                );
-                (!bytes[..window].contains(&0)).then(|| String::from_utf8_lossy(bytes).into_owned())
+                (!crate::resource::looks_binary(bytes))
+                    .then(|| String::from_utf8_lossy(bytes).into_owned())
             }
         }
     }

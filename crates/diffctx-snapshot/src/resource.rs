@@ -101,10 +101,20 @@ pub struct ResourceBudget {
     pub max_needs: usize,
 }
 
-pub const DEFAULT_MAX_NEEDS: usize = 4_000;
-pub const DEFAULT_MAX_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
-pub const DEFAULT_MAX_CANDIDATE_FILES: usize = 200_000;
-pub const DEFAULT_MAX_EDGE_CONTRIBUTIONS: u64 = 20_000_000;
+const DEFAULT_MAX_NEEDS: usize = 4_000;
+const DEFAULT_MAX_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
+const DEFAULT_MAX_CANDIDATE_FILES: usize = 200_000;
+const DEFAULT_MAX_EDGE_CONTRIBUTIONS: u64 = 20_000_000;
+
+/// A NUL in the leading window is the binary test every reader shares — the
+/// untracked line counter, the blob reader and the working-tree reader — so
+/// the same file is text or binary whichever store it is read from.
+pub fn looks_binary(bytes: &[u8]) -> bool {
+    let window = bytes
+        .len()
+        .min(diffctx_config::config::fragmentation::FRAGMENTATION.binary_detection_buffer_size);
+    bytes[..window].contains(&0)
+}
 
 /// Test hook: the compute deadline is spent before the first poll, so every
 /// phase takes its cooperative exit on a deterministic, tiny input. The git

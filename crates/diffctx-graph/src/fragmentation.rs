@@ -13,6 +13,7 @@ use diffctx_config::config::limits::LIMITS;
 use diffctx_config::config::tokenization::TOKENIZATION;
 use diffctx_facts::parsers::fragment_file;
 use diffctx_snapshot::candidate_files::normalize_path;
+use diffctx_snapshot::resource::looks_binary;
 use diffctx_snapshot::source::Source;
 
 // Content reaching here is already-decoded UTF-8 text, so the only reliable
@@ -76,14 +77,6 @@ static KNOWN_BINARY_EXTENSIONS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
     .into_iter()
     .collect()
 });
-
-/// A NUL in the leading window is the binary test every reader shares — the
-/// untracked line counter, the blob reader and the working-tree reader — so
-/// the same file is text or binary whichever store it is read from.
-pub fn looks_binary(bytes: &[u8]) -> bool {
-    let window = bytes.len().min(FRAGMENTATION.binary_detection_buffer_size);
-    bytes[..window].contains(&0)
-}
 
 fn has_generated_filename(name: &str) -> bool {
     GENERATED_FILENAME_PATTERNS
