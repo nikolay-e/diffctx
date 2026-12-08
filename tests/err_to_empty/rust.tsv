@@ -148,7 +148,6 @@ crates/diffctx-native/src/hook/transcript.rs	session_writes	err-arm-empty	Err(_)
 crates/diffctx-native/src/hook/transcript.rs	session_writes	if-let-ok-no-else	if let Ok(entry) = serde_json::from_str(text) {
 crates/diffctx-native/src/main.rs	run_hook	let-discard	let _ = io::Read::read_to_string(&mut io::stdin().lock(), &mut input);
 crates/diffctx-native/src/main.rs	run_hook	let-discard	let _ = write_stdout(&format!("{json}\n"));
-crates/diffctx-native/src/pipeline.rs	resolve_symbol_change_set	if-let-ok-no-else	if let Ok(folded) =
 crates/diffctx-native/src/pipeline.rs	resolve_symbol_change_set	let-discard	let _ = write!(
 crates/diffctx-native/src/pybridge.rs	py_to_json	if-let-ok-no-else	if let Ok(b) = value.cast::<PyBool>() {
 crates/diffctx-native/src/pybridge.rs	py_to_json	if-let-ok-no-else	if let Ok(dict) = value.cast::<PyDict>() {

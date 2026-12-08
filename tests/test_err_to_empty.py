@@ -1,6 +1,7 @@
 """An error never becomes an empty answer unseen: the forms clippy cannot name, listed and held by baselines.
 
-Rust: `let _ = <expr>;`, `Err(_) => <empty>` and `if let Ok(..) = .. { }` without an else, outside test code.
+Rust: `let _ = <expr>;`, `Err(_) => <empty>` and `if let Ok(..) = .. { }` without an else, outside test code;
+an `if let Ok(..) = <expr>.inspect_err(|e| <run>.note(..))` records its failure and is not a site.
 Python: an `except` handler under `src/diffctx` that ends in nothing (`pass`, `continue`, `return []/{}/None/0`, an empty assignment).
 Each baseline (`tests/err_to_empty/`) lists today's sites and is read both ways: a new site fails, and so does a listed
 site that is gone. Fix a site by making its failure a named gap, then delete its row; regenerate with
@@ -20,6 +21,7 @@ LITERALS = re.compile(r"""r(?P<h>\#*)"(?:.|\n)*?"(?P=h)|"(?:\\.|[^"\\])*"|'(?:\\
 LET_DISCARD = re.compile(r"\blet\s+_\s*(?::[^=;]+)?=(?!=)")
 ERR_ARM = re.compile(r"\bErr\(\s*\w*\s*\)\s*=>")
 IF_LET_OK = re.compile(r"\bif\s+let\s+Ok\(")
+NOTED_ERR = re.compile(r"\.inspect_err\(\s*\|[^|]*\|[^;{}]*\.note\(")
 CFG_TEST = re.compile(r"#\[cfg\((?:test|all\(test)")
 FN_NAME = re.compile(r"\bfn\s+(\w+)")
 EMPTY_VALUE = re.compile(
@@ -111,7 +113,8 @@ def rust_sites(path: str, source: str) -> list[str]:
             add("err-arm-empty", m.start())
     for m in IF_LET_OK.finditer(text):
         block = _first_block(text, m.end() - 1)
-        if not text[_match(text, block) :].lstrip().startswith("else"):
+        noted = NOTED_ERR.search(text, m.end(), block)
+        if not noted and not text[_match(text, block) :].lstrip().startswith("else"):
             add("if-let-ok-no-else", m.start())
     return sites
 
@@ -235,6 +238,8 @@ fn read(p: &Path) -> Vec<u8> {
 """
     forms = [s.split("\t")[2] for s in rust_sites("a.rs", planted)]
     assert sorted(forms) == ["err-arm-empty", "err-arm-empty", "if-let-ok-no-else", "let-discard"]
+    unnoted = "fn f(p: &Path) { if let Ok(m) = std::fs::metadata(p).inspect_err(|e| drop(e)) { touch(m); } }"
+    assert [s.split("\t")[2] for s in rust_sites("c.rs", unnoted)] == ["if-let-ok-no-else"]
     safe = """
 fn read(p: &Path) -> Result<Vec<u8>, Error> {
     let bytes = match std::fs::read(p) {
@@ -242,6 +247,7 @@ fn read(p: &Path) -> Result<Vec<u8>, Error> {
         Err(_) => return Err(Error::Unread),
     };
     if let Ok(meta) = std::fs::metadata(p) { touch(meta); } else { note_gap(p); }
+    if let Ok(meta) = std::fs::metadata(p).inspect_err(|e| run.note(reason_for(e))) { touch(meta); }
     // let _ = commented(p);
     let text = "let _ = quoted(p);";
     let _x = 1;
