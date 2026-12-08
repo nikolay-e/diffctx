@@ -39,7 +39,17 @@ pub(super) fn read_or_note<T: Default>(
     state: &ScoredState,
     read: diffctx_snapshot::snapshot::Result<T>,
 ) -> T {
-    noted(state, read.map_err(anyhow::Error::from)).unwrap_or_default()
+    noted_or_default(state, read.map_err(anyhow::Error::from))
+}
+
+/// `noted`, with the empty value in place of `None`: for a caller that has
+/// nothing to add when the read failed, because the run is already marked.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "noted() has marked the run ReadFailed or Deadline before the empty value is used, so the answer is hedged: the empty only stands in for the unread value"
+)]
+pub(crate) fn noted_or_default<T: Default>(state: &ScoredState, read: anyhow::Result<T>) -> T {
+    noted(state, read).unwrap_or_default()
 }
 
 /// A read or resolution the answer depends on, or `None` with the run marked:
