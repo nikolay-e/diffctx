@@ -110,9 +110,9 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool, symbol_query: boo
         lines: c.lines.clone(),
         kind: (!matches!(c.kind.as_str(), "removed" | "local" | "omitted")).then(|| c.kind.clone()),
         // The cell's own reading where there is one; a removal read off the text has
-        // only its kind.
-        change: c.change.clone().or_else(|| {
-            (!symbol_query).then_some(Change {
+        // only its kind. A symbol query analyses no change, whatever the cell read.
+        change: (!symbol_query).then(|| {
+            c.change.clone().unwrap_or(Change {
                 kind: if removed {
                     ChangeKind::Removed
                 } else {

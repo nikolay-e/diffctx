@@ -103,7 +103,7 @@ answer::v2::DefRef::holds fn (&self, path: &str, line: u32) -> bool
 answer::v2::DefRef::parse fn (text: &str) -> Self
 answer::v2::Definition struct derive(Clone, Debug, JsonSchema, Serialize)
 answer::v2::Definition.also_changed field Vec<DefRef>
-answer::v2::Definition.change field Change
+answer::v2::Definition.change field Option<Change>
 answer::v2::Definition.commits field usize
 answer::v2::Definition.coverage field Searched
 answer::v2::Definition.entry field Option<String>
