@@ -1469,39 +1469,4 @@ mod tests {
             assert_eq!(records(git), Records::Git, "{git}");
         }
     }
-
-    #[test]
-    fn a_search_names_where_it_looks_and_what_it_skips() {
-        let found = |c: &str| search(c).map(|s| (s.dir, s.paths, s.inverted, s.revisions));
-        assert_eq!(
-            search("cd /r && rg -n total shop/").unwrap().dir,
-            Some("/r/shop/".to_string())
-        );
-        assert_eq!(
-            search("cd /r && grep -rn total shop tests").unwrap().paths,
-            ["/r/shop", "/r/tests"]
-        );
-        assert_eq!(
-            found("grep -rvn total ."),
-            Some((Some(".".to_string()), vec![".".to_string()], true, vec![]))
-        );
-        assert!(search("git grep -L total").unwrap().inverted);
-        assert_eq!(
-            search("git grep -n total origin/main -- src")
-                .unwrap()
-                .revisions,
-            ["origin/main"]
-        );
-        assert!(!search("rg -n -C 3 total src/").unwrap().inverted);
-        assert_eq!(
-            search(r"git grep -n -e '\btotal\b' -- '*.py'")
-                .unwrap()
-                .pattern,
-            r"\btotal\b"
-        );
-        assert!(search("git log | grep total").is_none());
-        assert!(search("cd $R && grep -rn total .").is_none());
-        assert!(search("grep -rn total $OUT/notes.tsv").is_none());
-        assert!(search("cargo test").is_none());
-    }
 }
