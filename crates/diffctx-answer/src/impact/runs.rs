@@ -21,7 +21,7 @@ use super::changes::{Search, announce, changed_rels, rel, spelled_lines};
 use super::dispatch::base_symbol;
 use super::keys::quoted_spans;
 use super::mentions::{Naming, basename_of, commented, naming, path_search, starts_a_program};
-use super::removed::{noted, read_or_note};
+use super::removed::{noted_or_default, read_or_note};
 use super::rust;
 use super::{Cells, Fragment, ScoredState, names_word};
 
@@ -914,11 +914,10 @@ pub(super) fn route_readers(
     let Some(cell) = cells.of(&shown) else {
         return Vec::new();
     };
-    let served = noted(
+    let served = noted_or_default(
         state,
         cell.framework_entries_at(&shown, name, (core.start_line(), core.end_line())),
-    )
-    .unwrap_or_default();
+    );
     let routes: Vec<(Option<&str>, &str)> = served
         .iter()
         .filter(|(kind, _)| *kind == EntryKind::Route)
@@ -1006,12 +1005,10 @@ fn framework_runs<'a>(
         let Some(cell) = cells.of(&shown) else {
             continue;
         };
-        for (kind, framework) in noted(
+        for (kind, framework) in noted_or_default(
             state,
             cell.framework_entries_at(&shown, name, (f.start_line(), f.end_line())),
-        )
-        .unwrap_or_default()
-        {
+        ) {
             // A job's key is its function: the expression it runs on says when,
             // not which.
             let key = if kind == EntryKind::Scheduled {

@@ -23,7 +23,7 @@ use super::super::changes::{BaseTexts, commit_bounds, lines_of, rel, runtime_tag
 use super::super::dispatch::base_symbol;
 use super::super::entry::{is_jvm_path, jvm_entry_point, registering_decorator, scala_imports};
 use super::super::output::{Caller, ChangedSymbol, Contract};
-use super::super::removed::noted;
+use super::super::removed::{noted, noted_or_default};
 use super::super::tests_reach::TestsReach;
 
 /// The run as the impact answer reads it: nothing here changes while the definitions are traced.
@@ -306,7 +306,7 @@ impl<'a> Impact<'a> {
                     })
                     .clone()
             } else {
-                Rc::new(noted(state, cells.imports_at(path)).unwrap_or_default())
+                Rc::new(noted_or_default(state, cells.imports_at(path)))
             };
             jvm_entry_point(f, imports.as_slice(), stated.as_deref()).or_else(|| {
                 let name = f.symbol_name.as_deref().map(base_symbol)?;
