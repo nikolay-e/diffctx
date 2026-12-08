@@ -421,3 +421,14 @@ def test_a_replacement_needs_a_pool_name_and_a_reason():
             pools(), {"set": [{"number": 2, "seed": 1, "replaced": [{"name": "x/unknown", "reason": "timeout"}]}]}
         )
     assert seeds.replaced_names(pools(), {"set": [{"number": 2, "seed": 1}]}) == set()
+
+
+def test_a_pool_at_the_limit_is_not_read_further(monkeypatch):
+    monkeypatch.setattr(seeds, "POOL_SIZE", 10)
+    monkeypatch.setattr(seeds, "POOL_LIMIT", 40)
+    items = [repository(f"o{n}/r{n}", 1000 - n, language="Go") for n in range(100)]
+    earlier = [{**seeds.candidate(item, "MIT"), "feasible": False, "reason": "out"} for item in items[:45]]
+    api = Github(items)
+
+    assert seeds.read_pool(api, "go", AS_OF, set(), 800, 9, earlier) == earlier and not api.paths
+    assert len(seeds.read_pool(Github(items), "go", AS_OF, set(), 800, 9, earlier[:35], read="2026-12-09")) <= 40

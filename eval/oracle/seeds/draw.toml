@@ -7,7 +7,8 @@
 # is written only by `seeds.py draw --screening` after that run. Seeds 5 and 6 were drawn on 2026-12-03 and their first
 # repositories, drawn unscreened and never measured, were withdrawn: they are drawn again from the screened pool.
 # A set's `fewer = [{ language, count, reason }]` lowers a language's count below corpus.toml's where the screened pool
-# runs short; only a reserve set (9, 10) does, and only after a screened draw has shown the shortfall.
+# runs short; only a set after the counting sets (5 and later; never 2 to 4) does, only for a language whose pool is at
+# `POOL_LIMIT` and whose screened `complete` entries are all drawn, and the reason names both.
 # A set's `replaced = [{ name, reason }]` names a drawn repository the indexers cannot index (the rule at the top of
 # seeds.py) and why.
 

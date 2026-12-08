@@ -5,11 +5,13 @@ name: screen
 # pool entry indexes its pinned head and four sampled commits with the indexer's own timeout and keeps
 # {result, seconds, sha, snapshots, failed} (each failed snapshot's sha and reason), never a row. The artifact
 # `screening` is seeds/screening.json, which `seeds.py draw` reads: a screened set draws only repositories found
-# `complete`.
+# `complete`. The merge keeps the earlier seeds/screening.json: a result there is final for its sha and is not
+# screened again.
 #
-# The candidates are `seeds.py candidates`: the pool's feasible entries that no unscreened set holds, each pinned at its
-# head now. Run it by labelling a pull request `screen` (workflow_dispatch fires only for a workflow file on the default
-# branch), or by dispatching it there; either reads eval/oracle/seeds/pool.json of the checked-out head.
+# The candidates are `seeds.py candidates`: the pool's feasible entries that no unscreened set holds and the earlier
+# screening has no result for, each pinned at its head now. Run it by labelling a pull request `screen`
+# (workflow_dispatch fires only for a workflow file on the default branch), or by dispatching it there; either reads
+# eval/oracle/seeds/pool.json of the checked-out head.
 
 'on':
   workflow_dispatch:
@@ -173,9 +175,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           uv run --frozen --directory eval/oracle python run.py screen merge \
-            --parts "$RUNNER_TEMP/parts" --out "$RUNNER_TEMP/out/screening.json" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+            --parts "$RUNNER_TEMP/parts" --earlier seeds/screening.json --out "$RUNNER_TEMP/out/screening.json" 2>&1 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
           expected="$(jq '.include | length' <<< "$CANDIDATES")"
-          found="$(jq '.repos | length' "$RUNNER_TEMP/out/screening.json")"
+          found="$(jq --argjson c "$CANDIDATES" '. as $s | [$c.include[] | select($s.repos[.full_name])] | length' \
+            "$RUNNER_TEMP/out/screening.json")"
           echo "${found} of ${expected} candidates have a verdict (a job that died leaves none: not admitted)" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
