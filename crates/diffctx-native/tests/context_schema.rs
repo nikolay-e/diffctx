@@ -421,10 +421,18 @@ fn the_shed_ledger_is_filled_where_rows_are_shed() {
     let edited = whole
         .definitions
         .iter()
-        .find(|d| d.change.kind == ChangeKind::Edited)
+        .find(|d| {
+            d.change
+                .as_ref()
+                .is_some_and(|c| c.kind == ChangeKind::Edited)
+        })
         .expect("an edited definition");
     assert!(
-        edited.change.delta.is_some_and(|d| d.body && !d.signature),
+        edited
+            .change
+            .as_ref()
+            .and_then(|c| c.delta)
+            .is_some_and(|d| d.body && !d.signature),
         "{:?}",
         edited.change
     );
