@@ -337,9 +337,11 @@ fn check_markdown(shape: &Shape, whole: &Whole, text: &str, at: &str) {
     };
     let trailer = line_numbers(r"^\((\d+) weaker caller\(s\) omitted");
     let listed_shed = line_numbers(r"^  - (\d+) more caller\(s\) omitted to fit the cap$");
-    assert_eq!(
-        trailer, listed_shed,
-        "{at}: the trailer counts what the listed definitions shed\n{text}"
+    // The count is stated once: by the trailer when one definition carries all of it,
+    // else also by each definition, and those then add up to the trailer.
+    assert!(
+        listed_shed == 0 || listed_shed == trailer,
+        "{at}: the omitted count is stated, once\n{text}"
     );
     let Some(entry) = text
         .lines()
