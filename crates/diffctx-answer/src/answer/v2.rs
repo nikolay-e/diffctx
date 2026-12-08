@@ -809,7 +809,6 @@ pub struct Definition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// What the range did to it; null for a symbol query, which analyses no change.
-    #[schemars(required)]
     pub change: Option<Change>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_of: Option<LocalOf>,
