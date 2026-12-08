@@ -1,0 +1,128 @@
+# Seed set 5 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 428300008
+# (one draw of the operating system's CSPRNG on 2026-12-03). Pins read with `git ls-remote <url> HEAD` on 2026-12-09;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 428300008
+
+[[repo]]
+name = "tirth8205--code-review-graph"
+url = "https://github.com/tirth8205/code-review-graph.git"
+language = "python"
+license = "MIT"
+sha = "bbdda4b9e4b4818a9f04d7ef96ac0e50da13f208"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "scrapy--scrapy"
+url = "https://github.com/scrapy/scrapy.git"
+language = "python"
+license = "BSD-3-Clause"
+sha = "d890731bd74d2da560df5d1e77e7004400fc1e82"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "hankcs--HanLP"
+url = "https://github.com/hankcs/HanLP.git"
+language = "python"
+license = "Apache-2.0"
+sha = "959a6966f6e7e26d2e89c4112ca9bafbe32eb743"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "oldj--SwitchHosts"
+url = "https://github.com/oldj/SwitchHosts.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "ea0e23600d081aab824ab27a6faefeb509312b19"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "tailwindlabs--headlessui"
+url = "https://github.com/tailwindlabs/headlessui.git"
+language = "typescript"
+license = "MIT"
+sha = "eea57cf46fd6767ed1059012f7073b88eb159fba"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "pmndrs--react-three-fiber"
+url = "https://github.com/pmndrs/react-three-fiber.git"
+language = "typescript"
+license = "MIT"
+sha = "d23a8b4b6415ba8df3516a37d379c076c5343e28"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "iced-rs--iced"
+url = "https://github.com/iced-rs/iced.git"
+language = "rust"
+license = "MIT"
+sha = "2603a80a0cf376d22d1475fb9da548607d0580ac"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "gitui-org--gitui"
+url = "https://github.com/gitui-org/gitui.git"
+language = "rust"
+license = "MIT"
+sha = "d7214eccb3cac52ce3f8d9ca18f218671821eeee"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "bayang--jelu"
+url = "https://github.com/bayang/jelu.git"
+language = "kotlin"
+license = "MIT"
+sha = "5d5ac6b7f37f21246b28e705b625ac526a29a72c"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "sksamuel--hoplite"
+url = "https://github.com/sksamuel/hoplite.git"
+language = "kotlin"
+license = "Apache-2.0"
+sha = "dc9bef8b11b841de082579cbce7b3a89212b0701"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "expr-lang--expr"
+url = "https://github.com/expr-lang/expr.git"
+language = "go"
+license = "MIT"
+sha = "c4b0946adf1fa530dddc5c0946f7cf74bfd680bb"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "brianvoe--gofakeit"
+url = "https://github.com/brianvoe/gofakeit.git"
+language = "go"
+license = "MIT"
+sha = "9455fa5ce01eef60faa0094717784ccfb1c485e0"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "bwmarrin--discordgo"
+url = "https://github.com/bwmarrin/discordgo.git"
+language = "go"
+license = "BSD-3-Clause"
+sha = "f43dd94faaacd5b163e9e783f14b5bd8be639fc9"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "dromara--liteflow"
+url = "https://github.com/dromara/liteflow.git"
+language = "java"
+license = "Apache-2.0"
+sha = "26f79dcb85a39cfb11d623abfe59ffcb9f2bda61"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "pig-mesh--pig"
+url = "https://github.com/pig-mesh/pig.git"
+language = "java"
+license = "Apache-2.0"
+sha = "0d57d08ff047ee7ec2c224f6e5702c23851949c7"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "648540858--wvp-GB28181-pro"
+url = "https://github.com/648540858/wvp-GB28181-pro.git"
+language = "java"
+license = "MIT"
+sha = "145af45c4c897a9d05674fc7df7dc72822be8076"  # pragma: allowlist secret gitleaks:allow

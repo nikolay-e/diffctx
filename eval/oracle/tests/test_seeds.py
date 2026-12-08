@@ -370,6 +370,17 @@ def test_a_seed_file_loads_through_extends_with_its_own_seed_and_repositories(tm
     assert all(r.sha == "a" * 40 and r.url.endswith(".git") for r in loaded.repos)
 
 
+def test_a_seed_file_header_names_a_language_the_set_took_fewer_of_and_why():
+    chosen = {lang: [entry(f"o/{lang}-1")] for lang in LANGUAGES if lang != "kotlin"} | {"kotlin": []}
+    pins = {e["full_name"]: "a" * 40 for group in chosen.values() for e in group}
+    fewer = [{"language": "kotlin", "count": 0, "reason": "two complete repositories, both in set 5"}]
+    text = seeds.seed_file(6, 99, "2026-12-09", True, "2026-11-27", chosen, "2026-12-09", pins, fewer)
+
+    assert "# kotlin is short, 0 repositories: two complete repositories, both in set 5.\n" in text
+    assert "is short" not in seeds.seed_file(6, 99, "2026-12-09", True, "2026-11-27", chosen, "2026-12-09", pins)
+    assert tomllib.loads(text)["sampling"]["seed"] == 99
+
+
 def test_the_subprojects_a_settings_file_includes_are_read_for_the_plugins_the_root_build_does_not_name():
     settings = {"settings.gradle.kts": 'rootProject.name = "x"\ninclude(":app", ":libs:core")\ninclude "docs"\n'}
 

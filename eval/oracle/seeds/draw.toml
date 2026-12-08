@@ -45,6 +45,7 @@ drawn = "2026-12-03"
 pool = "2026-12-09"
 screened = true
 holdout = true
+fewer = [{ language = "kotlin", count = 0, reason = "two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn" }]
 
 [[set]]
 number = 7
@@ -53,6 +54,7 @@ drawn = "2026-12-09"
 pool = "2026-12-09"
 screened = true
 holdout = true
+fewer = [{ language = "kotlin", count = 0, reason = "two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn" }]
 
 [[set]]
 number = 8
@@ -61,6 +63,7 @@ drawn = "2026-12-09"
 pool = "2026-12-09"
 screened = true
 holdout = true
+fewer = [{ language = "kotlin", count = 0, reason = "two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn" }]
 
 [[set]]
 number = 9
@@ -69,6 +72,7 @@ drawn = "2026-12-09"
 pool = "2026-12-09"
 screened = true
 holdout = true
+fewer = [{ language = "kotlin", count = 0, reason = "two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn" }]
 
 [[set]]
 number = 10
@@ -77,3 +81,4 @@ drawn = "2026-12-09"
 pool = "2026-12-09"
 screened = true
 holdout = true
+fewer = [{ language = "kotlin", count = 0, reason = "two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn" }]

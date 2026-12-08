@@ -51,7 +51,7 @@ import subprocess
 import sys
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -339,7 +339,15 @@ def pin(url: str) -> str:
 
 
 def seed_file(
-    number: int, seed: int, drawn: str, holdout: bool, as_of: str, chosen: dict[str, list[dict]], pinned: str, pins: dict
+    number: int,
+    seed: int,
+    drawn: str,
+    holdout: bool,
+    as_of: str,
+    chosen: dict[str, list[dict]],
+    pinned: str,
+    pins: dict,
+    fewer: Sequence[dict] = (),
 ) -> str:
     kind = "holdout: its rows are never read, only counters" if holdout else "working set: its rows may be read"
     lines = [
@@ -347,6 +355,7 @@ def seed_file(
         f"# Drawn by `seeds.py draw` from seeds/pool.json (read {as_of}) under the rule at the top of seeds.py, with seed {seed}",
         f"# (one draw of the operating system's CSPRNG on {drawn}). Pins read with `git ls-remote <url> HEAD` on {pinned};",
         "# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.",
+        *(f"# {item['language']} is short, {item['count']} repositories: {item['reason']}." for item in fewer),
         "",
         'extends = "../corpus.toml"',
         *(["holdout = true"] if holdout else []),
@@ -443,7 +452,15 @@ def draw(as_of_pools: dict, plan: dict, pins: Callable[[str], str], today: str, 
         taken |= names_of(chosen)
         pinned = {e["full_name"]: pins(e["url"]) for group in chosen.values() for e in group}
         text = seed_file(
-            entry["number"], entry["seed"], entry["drawn"], entry["holdout"], as_of_pools["as_of"], chosen, today, pinned
+            entry["number"],
+            entry["seed"],
+            entry["drawn"],
+            entry["holdout"],
+            as_of_pools["as_of"],
+            chosen,
+            today,
+            pinned,
+            entry.get("fewer", []),
         )
         written[SEEDS / f"seed-{entry['number']}.toml"] = text
     return written

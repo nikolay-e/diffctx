@@ -54,6 +54,22 @@
    "sha": "0ce9f1703526bdea7550d8557aa2b5ec7a55ca85",
    "snapshots": 5
   },
+  "BlueMap-Minecraft/BlueMap": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: Execution failed for task ':buildSrc:scipKotlinConfigs' (registered by plugin class 'org.scip_code.scip_java.gradle.ScipGradlePlugin').",
+     "sha": "45787f7d6dc5d2e461a6c188eb5effc5d281b56b"
+    },
+    {
+     "reason": "indexer exited 1: Execution failed for task ':buildSrc:scipKotlinConfigs' (registered by plugin class 'org.scip_code.scip_java.gradle.ScipGradlePlugin').",
+     "sha": "8729de707f5ec90f02bd48d7ce7abb729f1a847d"
+    }
+   ],
+   "result": "error",
+   "seconds": 142.1,
+   "sha": "45787f7d6dc5d2e461a6c188eb5effc5d281b56b",
+   "snapshots": 5
+  },
   "BurntSushi/ripgrep": {
    "failed": [
     {
@@ -106,6 +122,22 @@
    "result": "complete",
    "seconds": 91.9,
    "sha": "ae7c28d916447db080e7ad173e8a5778ac4eb39a",
+   "snapshots": 5
+  },
+  "FabricMC/fabric-api": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: A problem occurred configuring root project 'fabric-api'.",
+     "sha": "4fffd971c6ff0fe9b73b3dab4581ffa1d39c7cd4"
+    },
+    {
+     "reason": "indexer exited 1: Execution failed for task ':fabric-biome-api-v1:compileJava' (registered by plugin class 'org.gradle.api.plugins.JavaBasePlugin').",
+     "sha": "0ae6f91107bfea2ab3780014b694028d26ff015f"
+    }
+   ],
+   "result": "error",
+   "seconds": 118.7,
+   "sha": "4fffd971c6ff0fe9b73b3dab4581ffa1d39c7cd4",
    "snapshots": 5
   },
   "Flank/flank": {
@@ -184,6 +216,22 @@
    "sha": "4b6948078684bee394e09dd8e7cdc2d7f89e0fad",
    "snapshots": 5
   },
+  "JetBrains/fernflower": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "6410e08a14f912c3b5e59f97a7a4d18ed7190161"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "277198ff0ae1e52c2dd53cf5fb4c05b3fe5e89a3"
+    }
+   ],
+   "result": "error",
+   "seconds": 62.0,
+   "sha": "6410e08a14f912c3b5e59f97a7a4d18ed7190161",
+   "snapshots": 5
+  },
   "JetBrains/kotlin-wrappers": {
    "failed": [
     {
@@ -198,6 +246,22 @@
    "result": "error",
    "seconds": 84.6,
    "sha": "b2022c88f88e5109cc67b741e83273c8ae97b7fc",
+   "snapshots": 5
+  },
+  "Kong/unirest-java": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] The build could not read 1 project -> [Help 1]",
+     "sha": "f540130678d123b6575f412e6d29b11cce5c6680"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] The build could not read 1 project -> [Help 1]",
+     "sha": "2d7d941777320c9123b30762e0b4d48ac2eac45c"
+    }
+   ],
+   "result": "error",
+   "seconds": 75.8,
+   "sha": "f540130678d123b6575f412e6d29b11cce5c6680",
    "snapshots": 5
   },
   "ManimCommunity/manim": {
@@ -244,6 +308,54 @@
    "sha": "f6b464f360431181f65564fb7018865f37d8e8d6",
    "snapshots": 5
   },
+  "Netflix/ribbon": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: A problem occurred configuring root project 'ribbon'.",
+     "sha": "2a55b5da9749cd416350193b0ea739d7cd6b2a2e"
+    },
+    {
+     "reason": "indexer exited 1: Unable to make field private int java.io.FileDescriptor.fd accessible: module java.base does not \"opens java.io\" to unnamed module @3406472c",
+     "sha": "7d8f3ee35e3d4c6c5dbee8e38685578a7cf4b767"
+    }
+   ],
+   "result": "error",
+   "seconds": 38.8,
+   "sha": "2a55b5da9749cd416350193b0ea739d7cd6b2a2e",
+   "snapshots": 5
+  },
+  "OpenHFT/Chronicle-Map": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] The build could not read 1 project -> [Help 1]",
+     "sha": "eb1f7fccec6731e17ed047548b62ae7a8d5df749"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] The build could not read 1 project -> [Help 1]",
+     "sha": "0cfd990a50798ffdbc63f8bc656430c9837c8f5c"
+    }
+   ],
+   "result": "error",
+   "seconds": 74.8,
+   "sha": "eb1f7fccec6731e17ed047548b62ae7a8d5df749",
+   "snapshots": 5
+  },
+  "OpenHFT/Chronicle-Queue": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: warnings found and -Werror specified",
+     "sha": "27e3f89171132e7047fd9c27468c5320835b95cc"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] The build could not read 1 project -> [Help 1]",
+     "sha": "624df33a263cf7033520dffd3cafe226645e328f"
+    }
+   ],
+   "result": "error",
+   "seconds": 80.8,
+   "sha": "27e3f89171132e7047fd9c27468c5320835b95cc",
+   "snapshots": 5
+  },
   "PowerJob/PowerJob": {
    "failed": [
     {
@@ -267,6 +379,54 @@
    "sha": "a7e9acc4341a6446184152088e8a6ef52bb92ee6",
    "snapshots": 5
   },
+  "Querz/mcaselector": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: /work/src/test/java/net/querz/mcaselector/filter/GroupFilterTest.java:64: error: constructor CircleFilter in class CircleFilter cannot be applied to given types;",
+     "sha": "cb7a6b4d133d09b9cc60d418842d68f554159512"
+    },
+    {
+     "reason": "indexer exited 1: Could not compile initialization script '/tmp/scip-java259584894692428240/init-script.gradle'.",
+     "sha": "e54034850454be06d41cb114f6529e2e1c4b2867"
+    }
+   ],
+   "result": "error",
+   "seconds": 107.5,
+   "sha": "b93e15ba47c2f8ef04fdfd8ca27a05e0d398b80c",
+   "snapshots": 5
+  },
+  "RipMeApp/ripme": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: Execution failed for task ':compileJava' (registered by plugin class 'org.gradle.api.plugins.JavaBasePlugin').",
+     "sha": "3810204bb0fab85d7e09bec9465e4a5733d0485f"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] /work/src/main/java/com/rarchives/ripme/ripper/rippers/InstagramRipper.java:[6,30] error: package jdk.nashorn.internal.ir does not exist",
+     "sha": "f639758a74bd1f06efa5d0eab2ae619df8d745bc"
+    }
+   ],
+   "result": "error",
+   "seconds": 151.3,
+   "sha": "3810204bb0fab85d7e09bec9465e4a5733d0485f",
+   "snapshots": 5
+  },
+  "RoaringBitmap/RoaringBitmap": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: Could not compile initialization script '/tmp/scip-java9531939471489675973/init-script.gradle'.",
+     "sha": "cca90c986d5c0096bbeabb5f968833bf12c28c0e"
+    },
+    {
+     "reason": "indexer exited 1: Could not compile initialization script '/tmp/scip-java15790361738241201709/init-script.gradle'.",
+     "sha": "38ee8af17a7f954ef931c12c9fc72b4d332ba1f0"
+    }
+   ],
+   "result": "error",
+   "seconds": 113.3,
+   "sha": "d38b8c2857cadd03fb0dc55b7793c509edaf98e4",
+   "snapshots": 5
+  },
   "ScrapeGraphAI/Scrapegraph-ai": {
    "failed": [],
    "result": "complete",
@@ -279,6 +439,22 @@
    "result": "complete",
    "seconds": 346.8,
    "sha": "9059f70e80e3be3c987b9e7c20d63f5053b0d440",
+   "snapshots": 5
+  },
+  "Vineflower/vineflower": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "b8273988af850e8cfb234ca08d129058502b032f"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "b9004834c310cacf48bfe0d8e1f6c42d20696eae"
+    }
+   ],
+   "result": "error",
+   "seconds": 94.6,
+   "sha": "b8273988af850e8cfb234ca08d129058502b032f",
    "snapshots": 5
   },
   "YunaiV/yudao-cloud": {
@@ -376,6 +552,22 @@
    "sha": "966f93a352aefc06ab26de9f34a5e85ab0e77a8a",
    "snapshots": 5
   },
+  "alibaba/QLExpress": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-javadoc-plugin:2.1:jar (attach-javadocs) on project QLExpress4: Execution attach-javadocs of goal org.apache.maven.plugins:maven-javadoc-plugin:2.1:jar failed: An API incompatibility was encountered while executing org.apache.maven.plugins:maven-javadoc-plugin:2.1:jar: java.lang.ExceptionInInitializerError: null",
+     "sha": "737795eb8b3e0cde7911c7f82235599c5d545b73"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-javadoc-plugin:2.1:jar (attach-javadocs) on project QLExpress: Execution attach-javadocs of goal org.apache.maven.plugins:maven-javadoc-plugin:2.1:jar failed: An API incompatibility was encountered while executing org.apache.maven.plugins:maven-javadoc-plugin:2.1:jar: java.lang.ExceptionInInitializerError: null",
+     "sha": "7afd5c0ac039fa02c0d777c0c46f542616383ea5"
+    }
+   ],
+   "result": "error",
+   "seconds": 58.7,
+   "sha": "5007e46d2ad6f34eb37152d028315175ddf41127",
+   "snapshots": 5
+  },
   "alibaba/Sentinel": {
    "failed": [
     {
@@ -420,6 +612,22 @@
    "sha": "310882cb09ec9bf0fe55f41fc5b539a2a373e609",
    "snapshots": 5
   },
+  "alibaba/jetcache": {
+   "failed": [
+    {
+     "reason": "indexer exited 0: [ERROR] Error fetching link: /work/jetcache-starter/jetcache-starter-redisson/target/apidocs. Ignored it.",
+     "sha": "1854aae286ccc9e2d3615074e7f0c3bb79f24fab"
+    },
+    {
+     "reason": "indexer exited 0: [ERROR] MavenInvocationException: Error when invoking Maven, consult the invoker log file: /work/jetcache-test/target/invoker/maven-javadoc-plugin834467883.txt",
+     "sha": "1f15a26be4be444a0f0761ea24a9374a670d5a72"
+    }
+   ],
+   "result": "error",
+   "seconds": 158.9,
+   "sha": "1854aae286ccc9e2d3615074e7f0c3bb79f24fab",
+   "snapshots": 5
+  },
   "alibaba/page-agent": {
    "failed": [],
    "result": "complete",
@@ -455,6 +663,54 @@
    "result": "error",
    "seconds": 17.3,
    "sha": "7f441afd5d9c1378fd9cfb2bb5935fd693b0fb75",
+   "snapshots": 5
+  },
+  "apache/curator": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "3f7b610ad5c5a0c6a7b0331f02294bd433a54554"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "bd8fb6609601f399e7d3ffa0a6b60c658686a4d7"
+    }
+   ],
+   "result": "error",
+   "seconds": 101.8,
+   "sha": "0d09f025051f3a4def75bdeb472b0e7a20a0b12b",
+   "snapshots": 5
+  },
+  "apache/dubbo-samples": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Non-resolvable import POM: Could not find artifact org.apache.dubbo:dubbo-bom:pom:3.3.7-SNAPSHOT in apache.snapshots (https://repository.apache.org/snapshots) @ line 75, column 25",
+     "sha": "6687cb84631f56fb22e7643f4b04e235bdbf8763"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Non-resolvable import POM: Could not find artifact org.apache.dubbo:dubbo-bom:pom:3.3.0-beta.2-SNAPSHOT in apache.snapshots (https://repository.apache.org/snapshots) @ line 80, column 25",
+     "sha": "0d8ed8eb74e80a8eed41599edcf9f584a2fbf3a8"
+    }
+   ],
+   "result": "error",
+   "seconds": 55.5,
+   "sha": "6687cb84631f56fb22e7643f4b04e235bdbf8763",
+   "snapshots": 5
+  },
+  "apache/logging-flume": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Apache Flume Project ............................... FAILURE [  1.640 s]",
+     "sha": "0799ab41befdf29f922a173d7f948028e45bc1b7"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: error reading /root/.m2/repository/org/jdom/jdom/1.1.3/jdom-1.1.3.jar; zip END header not found",
+     "sha": "9bcd2716d8ce8c12a1467fdaf844b4f1c86f70e0"
+    }
+   ],
+   "result": "error",
+   "seconds": 1795.6,
+   "sha": "0799ab41befdf29f922a173d7f948028e45bc1b7",
    "snapshots": 5
   },
   "apache/seatunnel": {
@@ -496,11 +752,43 @@
    "sha": "38bfe6814ef48dd9b8787b5f851a3c18236848ef",
    "snapshots": 5
   },
+  "atomashpolskiy/bt": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal on project bt-upnp: Could not collect dependencies for project com.github.atomashpolskiy:bt-upnp:jar:1.11-SNAPSHOT",
+     "sha": "579bb85fef7827d82e51db5d24b1019d7a7afba2"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal on project bt-upnp: Could not collect dependencies for project com.github.atomashpolskiy:bt-upnp:jar:1.8-SNAPSHOT",
+     "sha": "a557469a093c1d62ebc8ef43377a5ddd376c79e2"
+    }
+   ],
+   "result": "error",
+   "seconds": 95.5,
+   "sha": "579bb85fef7827d82e51db5d24b1019d7a7afba2",
+   "snapshots": 5
+  },
   "atuinsh/atuin": {
    "failed": [],
    "result": "complete",
    "seconds": 320.8,
    "sha": "c9e63c69c97ed06e4005f68339c7171572cbb8c4",
+   "snapshots": 5
+  },
+  "awaitility/awaitility": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] An internal error occurred",
+     "sha": "8921d0c95dfd5c420f85a0072b2f329016f773b8"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] An internal error occurred",
+     "sha": "0854fb28478eb31c38bde9bb6eaf9151520d4d9c"
+    }
+   ],
+   "result": "error",
+   "seconds": 122.3,
+   "sha": "de1b9cde1bb52360089403130ec0f6c7b8966155",
    "snapshots": 5
   },
   "bayang/jelu": {
@@ -533,6 +821,43 @@
    "sha": "1a809329cab12fde5f11ed28f5f4999de07fcdfd",
    "snapshots": 5
   },
+  "bfenetworks/bfe": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 127.2,
+   "sha": "289a7c046259a8fd4b019b7cc596f18e5c86a56d",
+   "snapshots": 5
+  },
+  "bladejava/blade": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.1:compile (default-compile) on project blade-kit: Compilation failure -> [Help 1]",
+     "sha": "a72ffec68a3528c6ec8081b36ff7c7db0458e575"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.1:compile (default-compile) on project blade-kit: Compilation failure -> [Help 1]",
+     "sha": "82966f92cc17cd8b0cb624ad36b57f446e39ea0a"
+    }
+   ],
+   "result": "error",
+   "seconds": 22.2,
+   "sha": "a72ffec68a3528c6ec8081b36ff7c7db0458e575",
+   "snapshots": 5
+  },
+  "bonigarcia/webdrivermanager": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 106.2,
+   "sha": "cdade9ddd676c11d342192185cfe396f00ccd5f5",
+   "snapshots": 5
+  },
+  "brianvoe/gofakeit": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 22.0,
+   "sha": "9455fa5ce01eef60faa0094717784ccfb1c485e0",
+   "snapshots": 5
+  },
   "browser-use/browser-use": {
    "failed": [],
    "result": "complete",
@@ -554,6 +879,29 @@
    "result": "error",
    "seconds": 92.9,
    "sha": "23619e6eeb16dbf15e9a928b31c1c7d7190e1add",
+   "snapshots": 5
+  },
+  "bucket4j/bucket4j": {
+   "failed": [
+    {
+     "reason": "indexer exited 0: t4j ........................................... SUCCESS [  0.089 s] | [INFO] ------------------------------------------------------------------------ | [INFO] BUILD SUCCESS | [INFO] ------------------------------------------------------------------------ | [INFO] Total time:  04:10 min | [INFO] Finished at: 2026-12-09T11:58:45Z | [INFO] ------------------------------------------------------------------------",
+     "sha": "64dd5917e5b66ebf9294de77c7aba5b64b7bffd1"
+    },
+    {
+     "reason": "indexer exited 0: t4j ........................................... SUCCESS [  0.058 s] | [INFO] ------------------------------------------------------------------------ | [INFO] BUILD SUCCESS | [INFO] ------------------------------------------------------------------------ | [INFO] Total time:  01:24 min | [INFO] Finished at: 2026-12-09T12:00:11Z | [INFO] ------------------------------------------------------------------------",
+     "sha": "043b872a4cc411ac9b7fd10d0b1528ca8b9be04d"
+    }
+   ],
+   "result": "error",
+   "seconds": 351.5,
+   "sha": "64dd5917e5b66ebf9294de77c7aba5b64b7bffd1",
+   "snapshots": 5
+  },
+  "bwmarrin/discordgo": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 17.6,
+   "sha": "f43dd94faaacd5b163e9e783f14b5bd8be639fc9",
    "snapshots": 5
   },
   "cayleygraph/cayley": {
@@ -648,11 +996,59 @@
    "sha": "2f2b2d3a625c71ddca9eaa82bcc57ae9b18a935f",
    "snapshots": 5
   },
+  "commonmark/commonmark-java": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "01a52bce23dd7efb1a31a772d086b34fd9930b0d"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "8fed49c21ef8630cab03f556c73ba1835d8419dc"
+    }
+   ],
+   "result": "error",
+   "seconds": 110.7,
+   "sha": "fd2b643e689da66cfb36e77e7ccfd7f437c1d676",
+   "snapshots": 5
+  },
+  "containernetworking/cni": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "f208f19fd3c50dd8fd6a5f877cf9b366ee19a5da"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "cc6e8afa5ac53efcb4d3bb98251c4ce68ba50e49"
+    }
+   ],
+   "result": "error",
+   "seconds": 23.7,
+   "sha": "42e11794c073c4a7f3db324a33d266bdd0344e58",
+   "snapshots": 5
+  },
   "cookiecutter/cookiecutter": {
    "failed": [],
    "result": "complete",
    "seconds": 15.8,
    "sha": "c88fbe921c97c58b65f1883ba90a0ab53cc91b34",
+   "snapshots": 5
+  },
+  "cucumber/cucumber-jvm": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Archetype IT 'should-generate-project' failed: Execution failure: exit code = 1",
+     "sha": "bb0f9d27c943a460782bd38a9164978007e7156a"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Archetype IT 'should-generate-project' failed: Execution failure: exit code = 1",
+     "sha": "0919bb6a8add8e9b2931be3e9148a65ff8f0f428"
+    }
+   ],
+   "result": "error",
+   "seconds": 119.5,
+   "sha": "bb0f9d27c943a460782bd38a9164978007e7156a",
    "snapshots": 5
   },
   "dandavison/delta": {
@@ -695,11 +1091,115 @@
    "sha": "78b99b8b0f014b539455186404697a0ff58c55f2",
    "snapshots": 5
   },
+  "docker-java/docker-java": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.8.1:compile (default-compile) on project docker-java-api: Compilation failure -> [Help 1]",
+     "sha": "38ee502e0cda73eaec9dcaa1054356ddf117d23d"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.8.1:compile (default-compile) on project docker-java-api: Compilation failure -> [Help 1]",
+     "sha": "a94e4d574f7d81e2accc00b4ff9b1677f4d475bc"
+    }
+   ],
+   "result": "error",
+   "seconds": 264.6,
+   "sha": "bd959d421a169491005ec1b9317056e0f918ec1a",
+   "snapshots": 5
+  },
+  "dreamhead/moco": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 161.6,
+   "sha": "905c546e2276d6ad27eb67940dd098602d4195f2",
+   "snapshots": 5
+  },
+  "dromara/RuoYi-Vue-Plus": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 1815.5,
+   "sha": "835246ebeb7b70ee9b5c9b8dd20c935f736be4d2",
+   "snapshots": 5
+  },
+  "dromara/carbon": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 34.5,
+   "sha": "df2834d969a0416f553bd0254ac3f42504af00d3",
+   "snapshots": 5
+  },
+  "dromara/dynamic-tp": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Exit code: 1 - Loading source files for package org.dromara.dynamictp.common.util...",
+     "sha": "e304f1832db7afc2a83bd7440b1b95018c0562c5"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Exit code: 1 - Loading source files for package org.dromara.dynamictp.common.util...",
+     "sha": "d6080c495d0110f1755a0cef3e1f893d3a4b141c"
+    }
+   ],
+   "result": "error",
+   "seconds": 54.3,
+   "sha": "e304f1832db7afc2a83bd7440b1b95018c0562c5",
+   "snapshots": 5
+  },
+  "dromara/lamp-cloud": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] The build could not read 1 project -> [Help 1]",
+     "sha": "d61184d7d402023fc3ea63b6bdbd7a1bfdb8ce92"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.8.1:compile (default-compile) on project lamp-common: Compilation failure -> [Help 1]",
+     "sha": "9577947b21b17c7e6f028ad1f28f3fe88d707676"
+    }
+   ],
+   "result": "error",
+   "seconds": 160.8,
+   "sha": "d61184d7d402023fc3ea63b6bdbd7a1bfdb8ce92",
+   "snapshots": 5
+  },
+  "dromara/liteflow": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] /work/liteflow-react-agent/liteflow-react-agent-gemini/src/main/java/com/yomahub/liteflow/agent/gemini/GeminiSpec.java:[7,31] cannot find symbol",
+     "sha": "588b588fa45d1b71fadb2ad9981e36b9935ce076"
+    }
+   ],
+   "result": "complete",
+   "seconds": 1019.0,
+   "sha": "26f79dcb85a39cfb11d623abfe59ffcb9f2bda61",
+   "snapshots": 5
+  },
   "dtm-labs/dtm": {
    "failed": [],
    "result": "complete",
    "seconds": 279.1,
    "sha": "18146ee53bafbf094b1a5f12ca7e8a29bdb57edd",
+   "snapshots": 5
+  },
+  "duke-git/lancet": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 34.8,
+   "sha": "976dd9eadf74e91ec11193170a3faaef387eba5f",
+   "snapshots": 5
+  },
+  "eirslett/frontend-maven-plugin": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "c466057a41b94af3b548e194a172211af1476001"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 6 is no longer supported. Use 8 or later.",
+     "sha": "de8f77892c6c532c35986dd8eaf2bfe73b2a2e94"
+    }
+   ],
+   "result": "error",
+   "seconds": 44.0,
+   "sha": "9322a2dffec2f8ce83bf5dea5c7fbcbeb4f404b4",
    "snapshots": 5
   },
   "electron-react-boilerplate/electron-react-boilerplate": {
@@ -716,6 +1216,29 @@
    "result": "error",
    "seconds": 33.1,
    "sha": "e5b8242d8b21a4290c3a1f18ae3b64167e9de04a",
+   "snapshots": 5
+  },
+  "elves/elvish": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 64.9,
+   "sha": "26a8bd5c4ee1eb5c0a2d53578d0368de2b8b3274",
+   "snapshots": 5
+  },
+  "emicklei/go-restful": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "8b4894ea33dcc5a7e032c859aac83c73ada31e02"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "3ec53dfadc8b0bcf1638e9f57ede995286da1ad5"
+    }
+   ],
+   "result": "error",
+   "seconds": 13.0,
+   "sha": "8b4894ea33dcc5a7e032c859aac83c73ada31e02",
    "snapshots": 5
   },
   "emilk/egui": {
@@ -839,6 +1362,18 @@
    "sha": "7a71d40988a63728d8a700c0667325ed29fd3933",
    "snapshots": 5
   },
+  "go-pg/pg": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "20a615df88c79577ba8fb2e8aa0120a4c4e07c9f"
+    }
+   ],
+   "result": "complete",
+   "seconds": 35.5,
+   "sha": "b919bbb74858ecd5616be6acd72a306ad6f6fa55",
+   "snapshots": 5
+  },
   "golang/protobuf": {
    "failed": [
     {
@@ -887,6 +1422,22 @@
    "sha": "c60e599cb24a9b47c5a11ada704aa1e573a869f2",
    "snapshots": 5
   },
+  "gopl-zh/gopl-zh.github.com": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "e94fc341de258a476eb5daf9ffa462ff25f21b91"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "d4898e6b03eee6865098059423727faae3282941"
+    }
+   ],
+   "result": "error",
+   "seconds": 1.6,
+   "sha": "376c9817c774ff57dea0ff09b0c23dfd2e418e5a",
+   "snapshots": 5
+  },
   "graphql-go/graphql": {
    "failed": [
     {
@@ -901,6 +1452,22 @@
    "result": "error",
    "seconds": 13.6,
    "sha": "6acef3563ff762c0f5cd14b759ed2cca405ac8fa",
+   "snapshots": 5
+  },
+  "grpc-ecosystem/grpc-spring": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: error: plug-in not found: scip",
+     "sha": "b83afe68cef63edc7dfeec694bc279956bbc8c3d"
+    },
+    {
+     "reason": "indexer exited 1: error: plug-in not found: scip",
+     "sha": "a8bbe07c5415f4a18c6cf22a2433d8a6abe72cbe"
+    }
+   ],
+   "result": "error",
+   "seconds": 144.8,
+   "sha": "b83afe68cef63edc7dfeec694bc279956bbc8c3d",
    "snapshots": 5
   },
   "halfrost/LeetCode-Go": {
@@ -938,6 +1505,22 @@
    "result": "error",
    "seconds": 28.1,
    "sha": "b40eda466caf5df82a2a1f89a35fdb4541c92e90",
+   "snapshots": 5
+  },
+  "hierynomus/sshj": {
+   "failed": [
+    {
+     "reason": "rate-limited",
+     "sha": "94279240a265dedc9a007b94fe47026d64e70b32"
+    },
+    {
+     "reason": "indexer exited 1: Could not determine java version from '17.0.21'.",
+     "sha": "2b62492cafa1cce834f72ba5efea8dd2d94f3589"
+    }
+   ],
+   "result": "error",
+   "seconds": 439.9,
+   "sha": "94279240a265dedc9a007b94fe47026d64e70b32",
    "snapshots": 5
   },
   "homebridge/homebridge": {
@@ -987,6 +1570,45 @@
    "sha": "2603a80a0cf376d22d1475fb9da548607d0580ac",
    "snapshots": 5
   },
+  "itwanger/paicoding": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: piler.executable=/tmp/scip-java3754421412450799644/bin/javac -Dmaven.compiler.fork=true --batch-mode clean verify -DskipTests -Dmaven.test.skip.exec=true -Ddocker.skip=true -Dspotless.check.skip=true -Dspotbugs.skip=true -Dgpg.skip=true -Dmaven.gitcommitid.skip=true -Dskip.npm=true -Dskip.installnodenpm=true -Dskip.yarn=true -Dskip.installnodeyarn=true -Dskip.pnpm=true -Dskip.installnodepnpm=true",
+     "sha": "6b79f8fed9ab049ceb806d9c3943315965f0bb15"
+    },
+    {
+     "reason": "indexer exited 1: iler.executable=/tmp/scip-java13216501349102450520/bin/javac -Dmaven.compiler.fork=true --batch-mode clean verify -DskipTests -Dmaven.test.skip.exec=true -Ddocker.skip=true -Dspotless.check.skip=true -Dspotbugs.skip=true -Dgpg.skip=true -Dmaven.gitcommitid.skip=true -Dskip.npm=true -Dskip.installnodenpm=true -Dskip.yarn=true -Dskip.installnodeyarn=true -Dskip.pnpm=true -Dskip.installnodepnpm=true",
+     "sha": "a038ceabef11b02bfe350f98c07cbbfdd033b114"
+    }
+   ],
+   "result": "error",
+   "seconds": 13.1,
+   "sha": "6b79f8fed9ab049ceb806d9c3943315965f0bb15",
+   "snapshots": 5
+  },
+  "jankotek/mapdb": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 6 is no longer supported. Use 8 or later.",
+     "sha": "68ee738f4d88781da16a6ed7d27988b3727295c7"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 6 is no longer supported. Use 8 or later.",
+     "sha": "bc8db3660b45e122e4501bd0ac101f4c4d0161f6"
+    }
+   ],
+   "result": "error",
+   "seconds": 97.5,
+   "sha": "cb70715fdc510e4ed01a1723ef479f6da1441bc9",
+   "snapshots": 5
+  },
+  "jenkinsci/configuration-as-code-plugin": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 526.8,
+   "sha": "19094c26f825e6c3b71ecb9dc056f0300bc34171",
+   "snapshots": 5
+  },
   "jetlinks/jetlinks-community": {
    "failed": [
     {
@@ -1001,6 +1623,22 @@
    "result": "error",
    "seconds": 633.6,
    "sha": "5b7dc8410b486ca65c74ac2d10b0561bccd88f63",
+   "snapshots": 5
+  },
+  "jfinal/jfinal": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] /work/src/main/java/com/jfinal/core/paragetter/JsonRequest.java:[50,29] error: package com.alibaba.fastjson does not exist",
+     "sha": "ca830654b77dc8b6fc9b914d5dbdf5ae39640f0b"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] /work/src/main/java/com/jfinal/plugin/activerecord/Record.java:[31,7] error: Record is not abstract and does not override abstract method <T>get(String,T,Function<Object,T>) in IRow",
+     "sha": "6641eb8d1352f3c4f11589369cde16b79637befb"
+    }
+   ],
+   "result": "error",
+   "seconds": 66.1,
+   "sha": "95379d897af29b8bcab8a2d1bbb01f4667f9b1c9",
    "snapshots": 5
   },
   "jquense/yup": {
@@ -1024,6 +1662,22 @@
    "result": "error",
    "seconds": 56.4,
    "sha": "62a4c9f0f65ba3f625aa0867d64c528ba72d09ec",
+   "snapshots": 5
+  },
+  "jtablesaw/tablesaw": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal com.cosium.code:git-code-format-maven-plugin:5.3:install-hooks (install-formatter-hook) on project tablesaw-parent: One of setGitDir or setWorkTree must be called. -> [Help 1]",
+     "sha": "6ba02a90447ae9f5a0a0232362df283d5bfe6bc9"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal com.cosium.code:git-code-format-maven-plugin:2.4:install-hooks (install-formatter-hook) on project tablesaw-parent: One of setGitDir or setWorkTree must be called. -> [Help 1]",
+     "sha": "8dd3ea42fe6f592b015d6ed8717c0906ed582f73"
+    }
+   ],
+   "result": "error",
+   "seconds": 24.8,
+   "sha": "6ba02a90447ae9f5a0a0232362df283d5bfe6bc9",
    "snapshots": 5
   },
   "junegunn/fzf": {
@@ -1054,6 +1708,18 @@
    "result": "complete",
    "seconds": 328.4,
    "sha": "6ea13aa10b638e719543fa97746d91b9c7749b62",
+   "snapshots": 5
+  },
+  "komoot/photon": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.1:compile (default-compile) on project photon: Compilation failure -> [Help 1]",
+     "sha": "05d3f15ed1471f8c8ee8d263797fface03d44bac"
+    }
+   ],
+   "result": "complete",
+   "seconds": 213.1,
+   "sha": "bca194dd74781ab9980ae236dce783c17ef5a374",
    "snapshots": 5
   },
   "kubernetes-sigs/kind": {
@@ -1093,6 +1759,22 @@
    "sha": "fbd06b35ba353d19e09a211509d902a2eb3ca294",
    "snapshots": 5
   },
+  "leibnitz27/cfr": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 6 is no longer supported. Use 8 or later.",
+     "sha": "c4145259dfcd8ad3e99004e4d9ecb0aed55dcc5a"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 6 is no longer supported. Use 8 or later.",
+     "sha": "b460b36648f9ebe4aaaf23fcff98076ee5a513aa"
+    }
+   ],
+   "result": "error",
+   "seconds": 23.0,
+   "sha": "c4145259dfcd8ad3e99004e4d9ecb0aed55dcc5a",
+   "snapshots": 5
+  },
   "leptos-rs/leptos": {
    "failed": [
     {
@@ -1130,6 +1812,22 @@
    "result": "error",
    "seconds": 23.4,
    "sha": "a72ffec68a3528c6ec8081b36ff7c7db0458e575",
+   "snapshots": 5
+  },
+  "lilishop/lilishop": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal on project framework: Could not collect dependencies for project cn.lili:framework:jar:4.3",
+     "sha": "56d9dbee5b56aa7ebff1cd76c9cccdc2fa92f43e"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] /work/framework/src/main/java/cn/lili/modules/im/serviceimpl/ImTalkServiceImpl.java:[36,42] error: cannot find symbol",
+     "sha": "39e22f55612c2e6116695570c09b1fe3383a9600"
+    }
+   ],
+   "result": "error",
+   "seconds": 860.5,
+   "sha": "9fc80de21e129a47654534b130497b084fdd4555",
    "snapshots": 5
   },
   "line/kotlin-jdsl": {
@@ -1192,6 +1890,22 @@
    "sha": "84b463818107c13933505d937519f3554225f537",
    "snapshots": 5
   },
+  "markbates/goth": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "816910731248fb0499460f816c5962f9774e386f"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "29795cc888d95fd0b1693adaddcd02a56a4c77aa"
+    }
+   ],
+   "result": "error",
+   "seconds": 40.2,
+   "sha": "9c7a2826a6e2a481a2947b6746ab454d0f82a565",
+   "snapshots": 5
+  },
   "markdown-it/markdown-it": {
    "failed": [],
    "result": "complete",
@@ -1206,6 +1920,22 @@
    "sha": "8a165037314818e6d6b93dc165841e5582063a74",
    "snapshots": 5
   },
+  "mindoc-org/mindoc": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "f3b03249b4cdbadf6d82701c1d449ff32841a5bc"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "14e1160d4dcaa93b287a47717bde16c73f466b70"
+    }
+   ],
+   "result": "error",
+   "seconds": 49.8,
+   "sha": "432ec85e646ba2978f478bfc8f7b8f8f275964fb",
+   "snapshots": 5
+  },
   "mitmproxy/mitmproxy": {
    "failed": [],
    "result": "complete",
@@ -1218,6 +1948,22 @@
    "result": "complete",
    "seconds": 225.1,
    "sha": "0872778d60bc6e424fef02fd4f8101a0f0927802",
+   "snapshots": 5
+  },
+  "moquette-io/moquette": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "065ad04699bc3be13d219e5a4714460b48208ec7"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "127894b2f93b4b44247407eb86b22df2b5f7ae54"
+    }
+   ],
+   "result": "error",
+   "seconds": 144.9,
+   "sha": "f7c3561f00b08e15c158db1b8600bd9d2e0ca104",
    "snapshots": 5
   },
   "mountain-loop/yaak": {
@@ -1239,6 +1985,38 @@
    "sha": "6b6ca0cbc47398fb95d55cf01cc5734d45da1130",
    "snapshots": 5
   },
+  "mybatis-flex/mybatis-flex": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "d304d6894e691d0e7e5ae2b755141e64d98ea0c1"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Error fetching link: /work/mybatis-flex-annotation/target/apidocs/package-list. Ignored it.",
+     "sha": "cd7eb10758d15c02ff77c82f6548e9856c69853d"
+    }
+   ],
+   "result": "error",
+   "seconds": 178.6,
+   "sha": "d304d6894e691d0e7e5ae2b755141e64d98ea0c1",
+   "snapshots": 5
+  },
+  "mybatis/spring": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] BUILD FAILURE",
+     "sha": "7e5338549d3530c3f8512f94f521a68bafc61878"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal com.mycila:license-maven-plugin:5.0.0:format (default) on project mybatis-spring: Execution default of goal com.mycila:license-maven-plugin:5.0.0:format failed: One of setGitDir or setWorkTree must be called. -> [Help 1]",
+     "sha": "b706eeea50e98c1523769338e15976c34346bcdd"
+    }
+   ],
+   "result": "error",
+   "seconds": 84.3,
+   "sha": "7e5338549d3530c3f8512f94f521a68bafc61878",
+   "snapshots": 5
+  },
   "nacular/doodle": {
    "failed": [
     {
@@ -1255,11 +2033,41 @@
    "sha": "182f416720fe91571e189f171aee126ad85738e1",
    "snapshots": 5
   },
+  "nageoffer/ragent": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 253.5,
+   "sha": "8d089e103d9e69aaba950c55b8332134260ca384",
+   "snapshots": 5
+  },
   "neoclide/coc.nvim": {
    "failed": [],
    "result": "complete",
    "seconds": 140.2,
    "sha": "18930f34124dd7eeb521e59d13249a082fa0e430",
+   "snapshots": 5
+  },
+  "niumoo/bing-wallpaper": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 27.8,
+   "sha": "18161c051cec53c6681336a089c89b5d0b003ea6",
+   "snapshots": 2
+  },
+  "nutzam/nutz": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: ava.lang.ProcessImpl.<init>(ProcessImpl.java:295) | \tat java.base/java.lang.ProcessImpl.start(ProcessImpl.java:225) | \tat java.base/java.lang.ProcessBuilder.start(ProcessBuilder.java:1126) | \t... 14 more | $ gradle --no-daemon --init-script /tmp/scip-java4558780652560837159/init-script.gradle -Dscip.targetroot=/work/build/scip-targetroot clean scipPrintDependencies scipCompileAll --no-configuration-cache",
+     "sha": "009a7f83bdefd9511b3dbbd1cf501e1d82ee9d09"
+    },
+    {
+     "reason": "indexer exited 1: ava.lang.ProcessImpl.<init>(ProcessImpl.java:295) | \tat java.base/java.lang.ProcessImpl.start(ProcessImpl.java:225) | \tat java.base/java.lang.ProcessBuilder.start(ProcessBuilder.java:1126) | \t... 14 more | $ gradle --no-daemon --init-script /tmp/scip-java2437204348712776192/init-script.gradle -Dscip.targetroot=/work/build/scip-targetroot clean scipPrintDependencies scipCompileAll --no-configuration-cache",
+     "sha": "1a8a74e1a76804a5ff43bf8abf0bdcc2b2bc8734"
+    }
+   ],
+   "result": "error",
+   "seconds": 52.3,
+   "sha": "9a93a8342f22918933b0caea3940a8465caa4053",
    "snapshots": 5
   },
   "oldj/SwitchHosts": {
@@ -1290,6 +2098,29 @@
    "result": "error",
    "seconds": 393.6,
    "sha": "c734d00ec1e560fb63570220eee708c7440496fd",
+   "snapshots": 5
+  },
+  "opensolon/solon": {
+   "failed": [
+    {
+     "reason": "indexer exited 0: -framework dev ................................ SUCCESS [  0.468 s] | [INFO] ------------------------------------------------------------------------ | [INFO] BUILD SUCCESS | [INFO] ------------------------------------------------------------------------ | [INFO] Total time:  04:46 min | [INFO] Finished at: 2026-12-09T12:23:10Z | [INFO] ------------------------------------------------------------------------",
+     "sha": "4d3e7679064fc28dfb41d98532500b7f382aa1ba"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal on project solon: Could not resolve dependencies for project org.noear:solon:jar:4.0.0-SNAPSHOT",
+     "sha": "a7292f168827d2101f7a29c8fd2fc794fd403f43"
+    }
+   ],
+   "result": "error",
+   "seconds": 311.7,
+   "sha": "4d3e7679064fc28dfb41d98532500b7f382aa1ba",
+   "snapshots": 5
+  },
+  "pac4j/pac4j": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 727.4,
+   "sha": "8a5f19cd7738c3886997c2f253da060852dde1e8",
    "snapshots": 5
   },
   "pact-foundation/pact-jvm": {
@@ -1340,6 +2171,22 @@
    "sha": "8965c1fd229f35161f3643998825dfede0ff9678",
    "snapshots": 5
   },
+  "pf4j/pf4j": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "4ad1f4fe2a45ffc059b1bf1ff17cfb0e6d1daec3"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] error: Source option 7 is no longer supported. Use 8 or later.",
+     "sha": "1c85f2ccb4bee1c0eb6f2eda1fec2e43413c5f41"
+    }
+   ],
+   "result": "error",
+   "seconds": 104.6,
+   "sha": "beb598090b6f58ce78988cb781ee71c289131df1",
+   "snapshots": 5
+  },
   "pig-mesh/pig": {
    "failed": [
     {
@@ -1378,6 +2225,38 @@
    "result": "complete",
    "seconds": 118.5,
    "sha": "3e3f1827b91d1c9b11be8fe6a8bcdb59732d2bfe",
+   "snapshots": 5
+  },
+  "qaiu/netdisk-fast-download": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] /work/web-service/src/main/java/cn/qaiu/lz/web/service/impl/UserServiceImpl.java:[4,29] error: cannot find symbol",
+     "sha": "e07272a5dca8bfcb495a4a2a59cafcef8b506758"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] /work/web-service/src/main/java/cn/qaiu/lz/web/service/impl/UserServiceImpl.java:[4,29] error: cannot find symbol",
+     "sha": "d8a4d2e39ff7325acb233a2989561d142a16c9a3"
+    }
+   ],
+   "result": "error",
+   "seconds": 163.0,
+   "sha": "2457b512984137ac29797b4e91988fdc4699f009",
+   "snapshots": 5
+  },
+  "qos-ch/slf4j": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "28e07908a2249ca88582306b6528967835120418"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "684dfca280532101a7107eee4b6511b79db133d8"
+    }
+   ],
+   "result": "error",
+   "seconds": 149.5,
+   "sha": "69d28be9fba7a9c0072dfbac8cbee8e40bb965d5",
    "snapshots": 5
   },
   "quartz-scheduler/quartz": {
@@ -1514,6 +2393,22 @@
    "sha": "d890731bd74d2da560df5d1e77e7004400fc1e82",
    "snapshots": 5
   },
+  "scribejava/scribejava": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] error: release version 7 not supported",
+     "sha": "8970e8eeb0aff840d0b223890e9c392ee19218f7"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Error fetching link: /work/scribejava-java8/target/javadoc-bundle-options. Ignored it.",
+     "sha": "36c1c71c789e1d9336c683b688376e380ca61858"
+    }
+   ],
+   "result": "error",
+   "seconds": 54.1,
+   "sha": "8970e8eeb0aff840d0b223890e9c392ee19218f7",
+   "snapshots": 5
+  },
   "segmentio/kafka-go": {
    "failed": [],
    "result": "complete",
@@ -1586,6 +2481,36 @@
    "sha": "528f7416c4b56a4948673984b190bf8713f0c3c4",
    "snapshots": 5
   },
+  "spockframework/spock": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: A problem occurred evaluating script.",
+     "sha": "b30fe36e008f8433cb1f22c232c8e7eb62e338ca"
+    },
+    {
+     "reason": "indexer exited 1: A problem occurred evaluating script.",
+     "sha": "ebfd0b678d12319d1011151aff924b0dec345d5c"
+    }
+   ],
+   "result": "error",
+   "seconds": 69.0,
+   "sha": "b30fe36e008f8433cb1f22c232c8e7eb62e338ca",
+   "snapshots": 5
+  },
+  "spring-io/initializr": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 373.3,
+   "sha": "f5016362d39dbb9227b735d0380aa26a5f9b474c",
+   "snapshots": 5
+  },
+  "spring-io/start.spring.io": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 180.8,
+   "sha": "647fe05e17e533aa49215417f4e08cc764bcc44c",
+   "snapshots": 5
+  },
   "spring-projects/spring-petclinic": {
    "failed": [
     {
@@ -1612,6 +2537,22 @@
    "result": "error",
    "seconds": 127.2,
    "sha": "2513ef308b7a1fa56083af4840334fec60360023",
+   "snapshots": 5
+  },
+  "springdoc/springdoc-openapi": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: iler.executable=/tmp/scip-java10486204574936734665/bin/javac -Dmaven.compiler.fork=true --batch-mode clean verify -DskipTests -Dmaven.test.skip.exec=true -Ddocker.skip=true -Dspotless.check.skip=true -Dspotbugs.skip=true -Dgpg.skip=true -Dmaven.gitcommitid.skip=true -Dskip.npm=true -Dskip.installnodenpm=true -Dskip.yarn=true -Dskip.installnodeyarn=true -Dskip.pnpm=true -Dskip.installnodepnpm=true",
+     "sha": "495105299a3ebd1edfb14ca4a36678e52b7cef12"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] The build could not read 1 project -> [Help 1]",
+     "sha": "7e649be61783a7470663a9d9b284eb298fb70e25"
+    }
+   ],
+   "result": "error",
+   "seconds": 197.9,
+   "sha": "495105299a3ebd1edfb14ca4a36678e52b7cef12",
    "snapshots": 5
   },
   "storytold/craft-anything": {
@@ -1697,6 +2638,38 @@
    "sha": "1dcd302b7b2290e1da5e069380e78d15f1706aaf",
    "snapshots": 5
   },
+  "tchiotludo/akhq": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: A problem occurred configuring root project 'akhq'.",
+     "sha": "bba2e9e8847d38f9a358e6198d91acb4c2271964"
+    },
+    {
+     "reason": "indexer exited 1: A problem occurred configuring root project 'akhq'.",
+     "sha": "4440816b892070fb7ba651a40d09a9e8bffac503"
+    }
+   ],
+   "result": "error",
+   "seconds": 34.2,
+   "sha": "bba2e9e8847d38f9a358e6198d91acb4c2271964",
+   "snapshots": 5
+  },
+  "techa03/goodsKill": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.8.1:compile (default-compile) on project goodsKill-entry: Compilation failure -> [Help 1]",
+     "sha": "c22fbd8146c2bf79afd49e44fd0e1772078e9a14"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.8.1:compile (default-compile) on project goodsKill-entry: Compilation failure -> [Help 1]",
+     "sha": "14436f806969b2c0ba7d1ea364da441780ddeead"
+    }
+   ],
+   "result": "error",
+   "seconds": 150.6,
+   "sha": "1187aafc34bb0d4a8815e7988dbf19cd8145f7a4",
+   "snapshots": 5
+  },
   "testcontainers/testcontainers-java": {
    "failed": [
     {
@@ -1711,6 +2684,22 @@
    "result": "error",
    "seconds": 204.9,
    "sha": "a736c02500bb8cd8fffb68ec88f8ddbbffd7e80d",
+   "snapshots": 5
+  },
+  "thymeleaf/thymeleaf": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Exit code: 1 - Loading source files for package org.thymeleaf.spring6.util...",
+     "sha": "304706a6640a46ac974d933b66635f6cc6ea2e14"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] \tCould not find artifact org.springframework.boot:spring-boot-maven-plugin:jar:3.0.0-SNAPSHOT",
+     "sha": "8637056979a8d7ce98f7ae44a0818012edb7788d"
+    }
+   ],
+   "result": "error",
+   "seconds": 609.6,
+   "sha": "b721edd42673cf87b41a32362d47655428831da4",
    "snapshots": 5
   },
   "tirth8205/code-review-graph": {
@@ -1782,6 +2771,66 @@
    "sha": "c550e41b98f7ec20d993eb3c2acc4cbf6eac2e29",
    "snapshots": 5
   },
+  "uber-go/fx": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "d5da5b04ac906bfbad8b400baeee9b970c1be6f3"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "c7939020859d07f48ac6ce7aa2b8f0a92a64952c"
+    }
+   ],
+   "result": "error",
+   "seconds": 22.5,
+   "sha": "d5da5b04ac906bfbad8b400baeee9b970c1be6f3",
+   "snapshots": 5
+  },
+  "uber/kraken": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "2c151587a0b9f3342c59fd40f66c0d89c32c9479"
+    }
+   ],
+   "result": "complete",
+   "seconds": 104.7,
+   "sha": "da21e10f0aa844b462c9667e75909ed637da0ec3",
+   "snapshots": 5
+  },
+  "undertow-io/undertow": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] /work/servlet/src/main/java/io/undertow/servlet/spec/HttpSessionImpl.java:[180,39] error: cannot find symbol",
+     "sha": "7fcd16f148ca3354ba8e5e2f9f0ce5aa0913085f"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] /work/core/src/main/java/io/undertow/util/HeaderValues.java:[38,13] error: types List<String> and Deque<String> are incompatible;",
+     "sha": "088c01c9e1d5deab6fd18a37c876072453287d83"
+    }
+   ],
+   "result": "error",
+   "seconds": 437.7,
+   "sha": "97c25eea588a9d5e8017ae323cd5ddc691a0b857",
+   "snapshots": 5
+  },
+  "uptrace/bun": {
+   "failed": [
+    {
+     "reason": "incomplete",
+     "sha": "7e1360cb24b924cb47fda97746fd7db6b8102505"
+    },
+    {
+     "reason": "incomplete",
+     "sha": "aff017d2943d47471d5b280d486d47413046b3de"
+    }
+   ],
+   "result": "error",
+   "seconds": 34.8,
+   "sha": "7e1360cb24b924cb47fda97746fd7db6b8102505",
+   "snapshots": 5
+  },
   "uutils/coreutils": {
    "failed": [
     {
@@ -1805,11 +2854,50 @@
    "sha": "011b1d1eea07ef16cfd0c2c8e1e8ef45ef03f098",
    "snapshots": 5
   },
+  "vert-x3/vertx-examples": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-shade-plugin:2.3:shade (default) on project maven-simplest: Unable to parse configuration of mojo org.apache.maven.plugins:maven-shade-plugin:2.3:shade for parameter Main-Class: Cannot assign configuration entry 'Main-Class' with value 'io.vertx.example.HelloWorldEmbedded' of type java.lang.String to property of type java.util.Map -> [H",
+     "sha": "34b58a57ee711c853e79ecbc21bb0cc2b8b9dd9a"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] Failed to execute goal org.apache.maven.plugins:maven-shade-plugin:2.3:shade (default) on project maven-simplest: Unable to parse configuration of mojo org.apache.maven.plugins:maven-shade-plugin:2.3:shade for parameter Main-Class: Cannot assign configuration entry 'Main-Class' with value 'io.vertx.example.HelloWorldEmbedded' of type java.lang.String to property of type java.util.Map -> [H",
+     "sha": "e0f5a4980ff9041b512bde46d0db8bf8b7e04c44"
+    }
+   ],
+   "result": "error",
+   "seconds": 146.3,
+   "sha": "091b03f47f1e09ce859146279e445c885b452937",
+   "snapshots": 5
+  },
   "virattt/ai-hedge-fund": {
    "failed": [],
    "result": "complete",
    "seconds": 26.6,
    "sha": "4b9a91e472baa05fe7c6fed0804fee8370b2fdb0",
+   "snapshots": 5
+  },
+  "vladmihalcea/hypersistence-utils": {
+   "failed": [
+    {
+     "reason": "indexer exited 1: [ERROR] No toolchain matched from 4 found for type jdk",
+     "sha": "1132a7d0c90e25fabdb505871e04c70a52e9b0ca"
+    },
+    {
+     "reason": "indexer exited 1: [ERROR] No toolchain matched from 4 found for type jdk",
+     "sha": "bdfcf1969e0e3aafc856fcee0caa0e52d859ffdc"
+    }
+   ],
+   "result": "error",
+   "seconds": 56.4,
+   "sha": "1132a7d0c90e25fabdb505871e04c70a52e9b0ca",
+   "snapshots": 5
+  },
+  "vllm-project/aibrix": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 276.0,
+   "sha": "b4bd176a8ba069e7ee9f13c589cee698fd37b5df",
    "snapshots": 5
   },
   "wechaty/wechaty": {
@@ -1831,6 +2919,13 @@
    "result": "complete",
    "seconds": 108.1,
    "sha": "597d8773d6e8dd21203df1da02b9f17b957a4dd9",
+   "snapshots": 5
+  },
+  "yangzongzhuan/RuoYi-Vue": {
+   "failed": [],
+   "result": "complete",
+   "seconds": 472.3,
+   "sha": "2425b100574f22cdea5713cdcdccbafba89b1268",
    "snapshots": 5
   },
   "yewstack/yew": {
