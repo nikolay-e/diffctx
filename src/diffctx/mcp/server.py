@@ -450,6 +450,7 @@ def run_server() -> None:
         stream=sys.stderr,
         level=logging.WARNING,
         format="%(name)s: %(message)s",
+        force=True,
     )
     if os.environ.get("DIFFCTX_MCP_LEGACY_TOOLS"):
         logging.getLogger(__name__).warning(
