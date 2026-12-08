@@ -567,7 +567,10 @@ jobs:
           - {os: windows-latest, part: "corpus:1/2", class_shard: "3/4", label: "class corpus 3/4", cache: release}
           - {os: windows-latest, part: "corpus:1/2", class_shard: "4/4", label: "class corpus 4/4", cache: release}
     needs: plan
-    if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
+    # Probe PRs (head `ci/*`) run Linux only; the epoch's run on `next` keeps Windows.
+    if: >-
+      needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
+      && !startsWith(github.head_ref || '', 'ci/')
     runs-on: ${{ matrix.os }}
     # The hang guard of #510, no longer the margin of a whole run.
     timeout-minutes: 90
@@ -764,9 +767,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # No macOS cell on a probe PR (head `ci/*`): the epoch's PR waits behind its queue.
+        # A probe PR (head `ci/*`) runs Linux only: the epoch's PR waits behind its queue.
         os: ${{ fromJSON(startsWith(github.head_ref || '', 'ci/')
-          && '["ubuntu-latest","windows-latest"]'
+          && '["ubuntu-latest"]'
           || '["ubuntu-latest","macos-latest","windows-latest"]') }}
         python-version: ['3.11', '3.12', '3.13', '3.14']
         # The plan picks the cells (.github/scripts/ci-plan.py, tested by
