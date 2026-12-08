@@ -282,6 +282,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         # On the 1000-case stream each test of these families runs 20-40 minutes, so one job ran past three hours;
         # `rest` skips exactly these, so a family added here leaves it on its own.
@@ -352,6 +353,8 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      # with metamorphic's 4, the oracle never holds more than 24 of the plan's 40 job slots, so CI keeps runners
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       ORACLE_CORPUS: ${{ matrix.corpus }}
