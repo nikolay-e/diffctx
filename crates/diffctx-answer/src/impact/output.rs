@@ -340,7 +340,7 @@ pub struct Folded {
     pub kind: &'static str,
     /// How many rows. Exact only under a `Searched` basis; otherwise at least.
     pub count: usize,
-    pub basis: crate::answer::v2::Basis,
+    pub(crate) basis: crate::answer::v2::Basis,
     /// The first three, tests first, then by path and line, so the same change names the same ones.
     pub examples: Vec<String>,
     /// For `check-the-default`: the parameters the change added.
