@@ -71,6 +71,7 @@ cap | diffctx-occurrence/src/tokens/occurrence/mod.rs:MAX_ALIAS_HOPS | -
 cap | diffctx-occurrence/src/tokens/occurrence/mod.rs:MAX_ALIAS_NAMES | -
 cap | diffctx-resolve/src/resolve/c.rs:MAX_CANDIDATES | -
 cap | diffctx-resolve/src/resolve/c.rs:MAX_DEPTH | -
+cap | diffctx-resolve/src/resolve/cache.rs:CAP_BYTES | -
 cap | diffctx-resolve/src/resolve/go.rs:MAX_CANDIDATES | -
 cap | diffctx-resolve/src/resolve/go.rs:MAX_DEPTH | -
 cap | diffctx-resolve/src/resolve/java.rs:MAX_CANDIDATES | -
