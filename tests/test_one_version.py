@@ -48,6 +48,7 @@ def _bridge_pins() -> list[str]:
     spec = importlib.util.spec_from_file_location("diffctx_hook_bridge", BRIDGE)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return PIN.findall(module.SPEC + " " + module.SESSION_MESSAGE)
 
