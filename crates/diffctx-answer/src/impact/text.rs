@@ -645,7 +645,9 @@ fn write_definition(out: &mut String, a: &Answer, d: &Definition, scope: bool) {
     write_reexports(out, d);
     write_folded(out, d);
     write_also_changed(out, d);
-    if d.shed.total() > 0 {
+    // The trailer states the run's omitted count; a definition that carries all
+    // of it does not say it a second time.
+    if d.shed.total() > 0 && d.shed.total() != a.tally.shed_from_listed {
         let _ = writeln!(
             out,
             "  - {} more caller(s) omitted to fit the cap",

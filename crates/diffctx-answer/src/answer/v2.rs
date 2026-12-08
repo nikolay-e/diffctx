@@ -35,7 +35,7 @@ pub const IMPACT_SCHEMA_V2: &str = "diffctx.impact.v2";
 /// the file it is about, here and nowhere else: `complete` and `exact` are read off
 /// it, never stored, so neither can be claimed without the account behind it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Basis {
+pub(crate) enum Basis {
     /// The search was whole, over a model the answer may state its absence from.
     Searched,
     /// A read, a route or a use stood in the way: the search's gaps name it.
@@ -60,12 +60,12 @@ impl Basis {
     }
 
     /// No row listed means no such use, in the analysed scope.
-    pub fn complete(self) -> bool {
+    pub(crate) fn complete(self) -> bool {
         self != Self::Unread
     }
 
     /// A count over the search is the whole, not the least there are.
-    pub fn exact(self) -> bool {
+    pub(crate) fn exact(self) -> bool {
         self == Self::Searched
     }
 }
@@ -505,14 +505,18 @@ pub struct Search {
 impl Search {
     /// What a search covered, its gaps about the definition `name`; `path` is the
     /// file whose tier bounds it, none for the run's scope.
-    pub fn of(coverage: &decide::coverage::Coverage, name: &str, path: Option<&str>) -> Self {
+    pub(crate) fn of(
+        coverage: &decide::coverage::Coverage,
+        name: &str,
+        path: Option<&str>,
+    ) -> Self {
         Self {
             basis: Basis::of(coverage, path),
             gaps: coverage.gaps().iter().map(|g| Gap::of(g, name)).collect(),
         }
     }
 
-    pub fn complete(&self) -> bool {
+    pub(crate) fn complete(&self) -> bool {
         self.basis.complete()
     }
 }
