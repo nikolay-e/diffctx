@@ -55,7 +55,11 @@ jobs:
       site: ${{ steps.plan.outputs.site }}
       action: ${{ steps.plan.outputs.action }}
       platform: ${{ steps.plan.outputs.platform }}
-      os: ${{ steps.plan.outputs.os }}
+      # A probe PR (head `ci/*`) never takes a macOS runner: the account has five slots,
+      # and a dozen probes queued ahead of the epoch's PR for hours.
+      os: >-
+        ${{ startsWith(github.head_ref || '', 'ci/') && contains(steps.plan.outputs.os, 'macos')
+        && '["ubuntu-latest","windows-latest"]' || steps.plan.outputs.os }}
       test_exclude: ${{ steps.plan.outputs.test_exclude }}
       test_include: ${{ steps.plan.outputs.test_include }}
       identity_languages: ${{ steps.plan.outputs.identity_languages }}
