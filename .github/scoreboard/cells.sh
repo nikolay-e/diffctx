@@ -50,11 +50,17 @@ analysed_rev() {
 
 # cell_fixture <repo> <out-dir> <cell arguments>: prints a checkout of the cell's analysed revision. Both binaries read
 # it, so the working tree and the analysed tree are one universe; same_universe.py fails the cell when they are not.
+# A new checkout is settled first (index refresh, untracked cache): the first reader of a fresh one pays git's index
+# write, which would count against whichever binary runs first.
 cell_fixture() {
   local rev dir
   rev=$(analysed_rev "$3")
   dir=$2/fixture-$rev
-  [ -d "$dir" ] || git -C "$1" worktree add --detach "$dir" "$rev" >&2
+  if [ ! -d "$dir" ]; then
+    git -C "$1" worktree add --detach "$dir" "$rev" >&2
+    git -C "$dir" update-index -q --refresh >&2
+    git -C "$dir" status --porcelain >/dev/null
+  fi
   python3 -I "$SCOREBOARD_DIR/same_universe.py" "$dir" "$rev" >&2 || return 1
   printf '%s\n' "$dir"
 }

@@ -52,9 +52,11 @@ def guard(checkout: Path, rev: str) -> subprocess.CompletedProcess:
     return subprocess.run(["python3", "-I", str(GUARD), str(checkout), rev], capture_output=True, text=True)
 
 
-def cell_fixture(repo: Path, out: Path, fixture_sha: str, args: str) -> subprocess.CompletedProcess:
+def cell_fixture(
+    repo: Path, out: Path, fixture_sha: str, args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
     script = f'. "{SCOREBOARD}/cells.sh"; FIXTURE_SHA={fixture_sha}; cell_fixture "{repo}" "{out}" "{args}"'
-    return subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
 
 
 def test_a_checkout_of_the_analysed_revision_is_one_universe(repo: tuple[Path, str, str]) -> None:
@@ -120,3 +122,22 @@ def test_a_cell_whose_checkout_gains_a_rule_file_is_red(repo: tuple[Path, str, s
     assert again.returncode == 1
     assert "not one universe" in again.stderr
     assert again.stdout == ""
+
+
+def test_a_fresh_cell_fixture_is_settled_before_its_first_reader(repo: tuple[Path, str, str], tmp_path: Path) -> None:
+    root, _, head = repo
+    untracked_cache = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_SYSTEM": "/dev/null",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.untrackedCache",
+        "GIT_CONFIG_VALUE_0": "true",
+    }
+    done = cell_fixture(root, tmp_path / "out", head, "--symbol run", untracked_cache)
+    assert done.returncode == 0, done.stderr
+    checkout = Path(done.stdout.strip())
+    index = Path(git(checkout, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+    settled = index.read_bytes()
+    subprocess.run(["git", "-C", str(checkout), "status", "--porcelain"], check=True, capture_output=True, env=untracked_cache)
+    assert index.read_bytes() == settled
