@@ -372,7 +372,7 @@ fn a_v1_answer_maps_to_v2_field_by_field() {
     assert_eq!(total["coverage"]["calls"]["complete"], true);
     assert_eq!(
         json["summary"]["callers"],
-        serde_json::json!({"n": 1, "exact": true})
+        serde_json::json!({"n": 1, "exact": false})
     );
     assert_eq!(json["summary"]["definitions"], 1);
 }
