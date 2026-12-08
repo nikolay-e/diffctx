@@ -1149,27 +1149,10 @@ struct Trace {
     stop: Option<Stop>,
 }
 
-/// What ended a run before it had all it looked for, as its log line names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stop {
-    /// The engine's or the hook's own deadline.
-    Deadline,
-    /// Any other limit the engine stopped at.
-    Limit,
-    /// What the run had was not given: a search answer a limit left partial,
-    /// directories it did not read.
-    Withheld,
-}
-
-impl Stop {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Deadline => "deadline",
-            Self::Limit => "limit",
-            Self::Withheld => "withheld",
-        }
-    }
-}
+/// What ended a run before it had all it looked for, as its log line names
+/// it: `deadline` (the engine's or the hook's own), `limit` (any other the
+/// engine stopped at) or `withheld` (what the run had was not given).
+type Stop = &'static str;
 
 /// Why the hook stayed silent, as its log line names it; `shown` otherwise.
 type Silence = &'static str;
@@ -2043,9 +2026,8 @@ struct Reply {
     /// What the answer asks the reader to check, which a later reminder
     /// repeats; `None` when it asks for nothing.
     check: Option<String>,
-    /// The run stopped at a limit: delivered as partial, retried later.
-    partial: bool,
-    /// Why, for the log: set exactly when `partial` is.
+    /// Why the run stopped at a limit, when it did: delivered as partial,
+    /// retried later.
     stop: Option<Stop>,
 }
 
@@ -2337,7 +2319,6 @@ fn no_code_reply(range: &str, withheld: usize) -> Result<Reply, Silence> {
         context: line.clone(),
         headline: line,
         check: None,
-        partial: false,
         stop: None,
     })
 }
@@ -2370,22 +2351,14 @@ fn impact_context(
             context: line.clone(),
             headline: line,
             check: None,
-            partial: false,
             stop: None,
         });
     }
     output.range_name = range_name(trigger, range);
-    let partial = !output.limits.is_empty();
-    let stop = partial.then(|| {
-        if output
-            .limits
-            .contains(&diffctx_snapshot::resource::LimitReason::Deadline)
-        {
-            Stop::Deadline
-        } else {
-            Stop::Limit
-        }
-    });
+    let deadline = output
+        .limits
+        .contains(&diffctx_snapshot::resource::LimitReason::Deadline);
+    let stop = (!output.limits.is_empty()).then_some(if deadline { "deadline" } else { "limit" });
     let check = what_to_check(&output, hedge.is_some());
     let stopped = stopped_note(&output, range, paths);
     let text = diffctx_answer::impact::deliver::render_automatic(&mut output, AUTOMATIC_TOKEN_CAP);
@@ -2401,7 +2374,6 @@ fn impact_context(
         ),
         headline,
         check,
-        partial,
         stop,
     })
 }
@@ -2692,12 +2664,8 @@ fn search_answer(
     }
     let Some(root) = repo_root_checked(payload, search.dir.as_deref())? else {
         // A place beside the session's repository is not "not-git".
-        let session_in_repo = search.dir.is_some() && repo_root_checked(payload, None)?.is_some();
-        return Err(if session_in_repo {
-            "outside-repo"
-        } else {
-            "not-git"
-        });
+        let in_repo = search.dir.is_some() && repo_root_checked(payload, None)?.is_some();
+        return Err(if in_repo { "outside-repo" } else { "not-git" });
     };
     trace.root = Some(root.clone());
     trace.range = Some("HEAD".to_string());
@@ -2926,7 +2894,7 @@ fn edited_answer(
         answers.push(answer);
     }
     if answers.is_empty() {
-        trace.stop = Some(Stop::Withheld);
+        trace.stop = Some("withheld");
         return Err("partial");
     }
     Ok(answers.join("\n"))
@@ -3111,9 +3079,7 @@ fn hook_json(event: Event, context: &str, gate: bool) -> String {
 /// read, and that tail has no deadline of its own. The engine therefore gets
 /// its share of what is left of the ceiling, not of the whole, so time the
 /// hook spent before it (or on the name before) no longer comes out of the
-/// tail; the tail the engine keeps for rendering what it read lies inside the
-/// ceiling, so a run is never held past it (it overshot to 32 s when the hook
-/// waited `HOOK_DEADLINE_SECS - PIPELINE_SECS` more). Only a run that does not
+/// tail, and a run is never held past the ceiling. Only a run that does not
 /// return in that time is a timeout, and every caller says so by name.
 fn within_budget<T: Send + 'static>(
     started: Instant,
@@ -3124,7 +3090,7 @@ fn within_budget<T: Send + 'static>(
     if left == 0 || spent {
         return Err("timeout");
     }
-    let engine_secs = spans(left, secs).0;
+    let engine_secs = (left.saturating_mul(PIPELINE_SECS) / secs).clamp(1, left);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(diffctx_base::profile::carry(move || {
         let _ = tx.send(work(engine_secs));
@@ -3134,14 +3100,6 @@ fn within_budget<T: Send + 'static>(
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("timeout"),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("error:panic"),
     }
-}
-
-/// What of the `left` seconds of a `secs` ceiling the engine may spend, and
-/// what it keeps after its own deadline to render what it read: the second
-/// is the rest of `left`, never time past it.
-fn spans(left: u64, secs: u64) -> (u64, u64) {
-    let engine = (left.saturating_mul(PIPELINE_SECS) / secs).min(left).max(1);
-    (engine, left.saturating_sub(engine))
 }
 
 fn withheld_clause(paths: &snap::NamedChanges) -> String {
@@ -3434,6 +3392,7 @@ fn answer(
         if let (Some(last), MAX_ATTEMPTS) = (&prepared.shown, attempt) {
             mark_seen_with(&prepared.tries_key, &(attempt + 1).to_string());
             trace.noted = Some("retry-exhausted");
+            let range = &prepared.range;
             let said = last.headline.trim();
             let said = if said.is_empty() {
                 String::new()
@@ -3443,8 +3402,7 @@ fn answer(
             return Ok(Answered::note(
                 event,
                 &format!(
-                    "diffctx: earlier reviews of {} stopped at a limit and are not retried.{said} `diffctx <repo> --diff {} --mode impact` runs the review to the end.",
-                    prepared.range, prepared.range
+                    "diffctx: earlier reviews of {range} stopped at a limit and are not retried.{said} `diffctx <repo> --diff {range} --mode impact` runs the review to the end."
                 ),
             ));
         }
@@ -3483,8 +3441,8 @@ fn answer(
             note_reviewed(&made, trace);
         }
         Ok(a) => {
-            mark_delivered(&key, &a.headline, a.check.as_deref(), a.partial);
-            if !a.partial {
+            mark_delivered(&key, &a.headline, a.check.as_deref(), a.stop.is_some());
+            if a.stop.is_none() {
                 note_reviewed(&made, trace);
             }
         }
@@ -3498,7 +3456,7 @@ fn answer(
         Err(why) => return Err(why),
     }
     // A partial answer keeps its attempt: it is retried, but not forever.
-    if !matches!(&answer, Ok(a) if a.partial) {
+    if !matches!(&answer, Ok(a) if a.stop.is_some()) {
         unmark(&tries_key);
     }
     if event == Event::PreToolUse {
@@ -3509,10 +3467,10 @@ fn answer(
             Ok(nothing_reached(event, landed, trace))
         }
         answer => answer.map(|a| {
-            let deny = gate && !a.partial;
+            let deny = gate && a.stop.is_none();
             if deny {
                 trace.noted = Some("denied");
-            } else if a.partial {
+            } else if a.stop.is_some() {
                 // A review the run stopped short of is not a full one in the
                 // log either (fj#127).
                 trace.noted = Some("partial");
@@ -3557,16 +3515,14 @@ fn with_unread(answer: Result<Reply, Silence>, unread: &[String]) -> Result<Repl
         Ok(mut reply) => {
             reply.context.push('\n');
             reply.context.push_str(&note);
-            reply.partial = true;
-            reply.stop.get_or_insert(Stop::Withheld);
+            reply.stop.get_or_insert("withheld");
             Ok(reply)
         }
         Err("empty") => Ok(Reply {
             context: note.clone(),
             headline: note,
             check: None,
-            partial: true,
-            stop: Some(Stop::Withheld),
+            stop: Some("withheld"),
         }),
         other => other,
     }
@@ -3703,8 +3659,8 @@ fn log_outcome(event: Event, trace: &Trace, outcome: &str, elapsed: Duration) {
     }
     sweep_seen_daily(&dir.join("seen"));
     let stop = trace.stop.or(match outcome {
-        "timeout" | "error:deadline" => Some(Stop::Deadline),
-        "retry-exhausted" => Some(Stop::Limit),
+        "timeout" | "error:deadline" => Some("deadline"),
+        "retry-exhausted" => Some("limit"),
         _ => None,
     });
     let session = file_safe(trace.session.as_deref());
@@ -3732,7 +3688,7 @@ fn log_outcome(event: Event, trace: &Trace, outcome: &str, elapsed: Duration) {
                 .join(",")
         },
         u8::from(trace.review || outcome.starts_with("error:")),
-        stop.map_or("-", Stop::name),
+        stop.unwrap_or("-"),
         diffctx_answer::run_provenance::BUILD_LABEL,
     );
     let _ = std::fs::create_dir_all(&dir);
@@ -3921,20 +3877,6 @@ mod tests {
     }
 
     #[test]
-    fn the_engines_tail_lies_inside_the_ceiling() {
-        assert_eq!(
-            spans(HOOK_DEADLINE_SECS, HOOK_DEADLINE_SECS),
-            (PIPELINE_SECS, 10)
-        );
-        for secs in [1, 2, 15, 30, 60] {
-            for left in 1..=secs {
-                let (engine, tail) = spans(left, secs);
-                assert!(engine >= 1 && engine + tail <= left.max(1), "{left}/{secs}");
-            }
-        }
-    }
-
-    #[test]
     fn a_search_names_its_pattern_and_where_it_looks() {
         let names = |c: &str| searched_in(c).map(|(_, n)| n);
         assert_eq!(
@@ -3983,6 +3925,7 @@ mod tests {
         assert_eq!(flags("rg -n -C 3 total src/"), Some((false, vec![])));
         assert!(searched_in("git log | grep total").is_none());
         assert!(searched_in("cd $R && grep -rn total .").is_none());
+        assert!(searched_in("grep -rn total $OUT/notes.tsv").is_none());
         assert!(searched_in("cargo test").is_none());
         let grep_tool = serde_json::json!({"tool_name": "Grep", "tool_input": {"pattern": "class Cart\\b", "path": "/r/src"}});
         let tool = searched(&grep_tool).unwrap();
