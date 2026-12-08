@@ -125,3 +125,34 @@ def test_the_table_forms_around_a_shard_that_failed_and_one_that_was_invalid(tmp
 
 def test_a_table_of_nothing_measured_has_no_largest_step():
     assert "Largest" not in bisect_table.table([])
+
+
+def annotated(*entries):
+    head = "Ir  file:function\n" + "-" * 40 + "\n1,000,000 (100.0%)  PROGRAM TOTALS\n" + "-" * 40 + "\n"
+    return head + "\n".join(f"{ir:,} (50.0%)  {name}" for ir, name in entries) + "\n"
+
+
+def test_the_profile_names_functions_without_file_binary_or_hash_and_ranks_the_differences():
+    a = annotated(
+        (900, "/a/src/lib.rs:diffctx::select::run::h0123456789abcdef [/w/target-a/release/diffctx]"),
+        (500, "???:diffctx::graph::edges [/w/target-a/release/diffctx]"),
+        (100, "/rustc/x/vec.rs:alloc::vec::Vec<T>::push [/w/target-a/release/diffctx]"),
+    )
+    b = annotated(
+        (1500, "/b/crates/c/lib.rs:diffctx::select::run::hfedcba9876543210 [/w/target/release/diffctx]"),
+        (500, "/b/other.rs:diffctx::graph::edges'2 [/w/target/release/diffctx]"),
+        (50, "/b/new.rs:diffctx::occurrence::scan [/w/target/release/diffctx]"),
+    )
+    assert bisect_table.inclusive(a) == {
+        "diffctx::select::run": 900,
+        "diffctx::graph::edges": 500,
+        "alloc::vec::Vec<T>::push": 100,
+    }
+    lines = bisect_table.profile("cell", "a" * 40, "b" * 40, a, b, top=2, largest=3).splitlines()
+    assert "| 900 | `diffctx::select::run` |" in lines
+    assert "| 100 | `alloc::vec::Vec<T>::push` |" not in lines  # past the top 2
+    assert lines[lines.index("| b - a | b / a | a | b | function |") + 2 :] == [
+        "| +600 | 1.667 | 900 | 1,500 | `diffctx::select::run` |",
+        "| -100 | 0.000 | 100 | 0 | `alloc::vec::Vec<T>::push` |",
+        "| +50 | new | 0 | 50 | `diffctx::occurrence::scan` |",
+    ]

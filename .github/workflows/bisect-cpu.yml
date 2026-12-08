@@ -4,6 +4,7 @@
 #
 # Run it by dispatching the workflow (input `shas`: space-separated refs; empty: every commit since 1.20.0 that
 # touches the Rust build) or by labelling a pull request `bisect`, which runs this file from the pull request.
+# Input `profile` ("<sha_a> <sha_b>") runs the `profile` job instead: where the step between two shas went, by function.
 name: bisect-cpu
 
 'on':
@@ -11,6 +12,9 @@ name: bisect-cpu
     inputs:
       shas:
         description: 'Refs to measure, space-separated (default: each commit since v1.20.0 that touches the Rust build)'
+        default: ''
+      profile:
+        description: 'Instead: the per-function callgrind diff of two refs, "<sha_a> <sha_b>"'
         default: ''
   pull_request:
     types: [labeled]
@@ -32,7 +36,9 @@ defaults:
 
 jobs:
   plan:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'bisect'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.profile == '')
+      || github.event.label.name == 'bisect'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -133,3 +139,29 @@ jobs:
         with:
           name: bisect-cpu
           path: ${{ runner.temp }}/bisect-cpu.md
+
+  profile:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.profile != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.0"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind >/dev/null
+      - name: Profile
+        env:
+          PROFILE: ${{ github.event.inputs.profile }}
+        run: |
+          read -r a b <<<"$PROFILE"
+          bash .github/scoreboard/profile.sh "$a" "$b" "$RUNNER_TEMP/work" "$RUNNER_TEMP/profile" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: profile
+          path: ${{ runner.temp }}/profile
