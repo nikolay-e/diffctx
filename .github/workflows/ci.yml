@@ -151,7 +151,6 @@ jobs:
     # identity corpus checks, and a release build is the slowest one. No debug info and no
     # incremental data keep the cached target small; debug assertions stay on.
     env:
-      BASE_TARGET_DIR: ${{ github.workspace }}/../class-test-base-target
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
     steps:
@@ -176,6 +175,7 @@ jobs:
         with:
           version: '0.13.13'
           python-version: '3.12'
+          ignore-nothing-to-cache: true
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -195,11 +195,12 @@ jobs:
       - name: Cache the base build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ${{ env.BASE_TARGET_DIR }}
+          path: ${{ runner.temp }}/class-test-base-target
           key: class-test-base-dev-${{ github.event.pull_request.base.sha }}
 
       - name: Run the class test on the base and on the head
         env:
+          BASE_TARGET_DIR: ${{ runner.temp }}/class-test-base-target
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -630,7 +631,10 @@ jobs:
                  {"part":"corpus:1/2","class_shard":"1/2","label":"class corpus 1/2","cache":"release"},
                  {"part":"corpus:1/2","class_shard":"2/2","label":"class corpus 2/2","cache":"release"}]') }}
     needs: plan
-    if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
+    # Probe PRs (head `ci/*`) skip macOS; the epoch, main and contributors keep it.
+    if: >-
+      needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
+      && !startsWith(github.head_ref || '', 'ci/')
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
@@ -760,7 +764,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # No macOS cell on a probe PR (head `ci/*`): the epoch's PR waits behind its queue.
+        os: ${{ fromJSON(startsWith(github.head_ref || '', 'ci/')
+          && '["ubuntu-latest","windows-latest"]'
+          || '["ubuntu-latest","macos-latest","windows-latest"]') }}
         python-version: ['3.11', '3.12', '3.13', '3.14']
         # The plan picks the cells (.github/scripts/ci-plan.py, tested by
         # tests/test_ci_plan.py). A working run runs 3.12 on Linux, and on the other two
