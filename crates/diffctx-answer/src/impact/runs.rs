@@ -720,6 +720,10 @@ fn is_runnable(path: &str) -> bool {
     )
 }
 
+/// The calls that run a file from a path a variable holds: a test that holds one
+/// and spells the script's name runs the script, though no line of it starts a program.
+const LOADERS_BY_PATH: &[&str] = &["spec_from_file_location", "run_path", "SourceFileLoader"];
+
 /// The tests that run a changed script by its path: a test file with a line
 /// that starts a program and spells the path as a command line does (the same
 /// reading `named_by_path` gives a path, which an import is not). A path names
@@ -740,6 +744,19 @@ fn script_runs<'a>(
     let (root, basenames, needles, tree) = path_search(state, &targets);
     Search::of(needles, move |grepped| {
         let token_re = once_cell::sync::Lazy::force(&super::mentions::PATH_TOKEN);
+        let loaders: FxHashSet<&str> = grepped
+            .rows
+            .iter()
+            .map(|(path, _, _)| path.as_str())
+            .filter(|path| declared.runs(path))
+            .filter(|path| {
+                state
+                    .run
+                    .source()
+                    .read_to_string(&state.root_dir.join(path))
+                    .is_some_and(|text| LOADERS_BY_PATH.iter().any(|w| names_word(&text, w)))
+            })
+            .collect();
         let mut out = Vec::new();
         for target in &targets {
             let basename = basename_of(target);
@@ -750,7 +767,7 @@ fn script_runs<'a>(
                     declared.runs(path)
                         && path != target
                         && !commented(text)
-                        && starts_a_program(text)
+                        && (starts_a_program(text) || loaders.contains(path.as_str()))
                         && token_re.find_iter(text).any(|m| {
                             let token = m.as_str().trim_end_matches('.');
                             token.ends_with(basename.as_str())
