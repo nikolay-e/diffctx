@@ -11,6 +11,15 @@
 #   cap fails that test until it has a row. `forced by` is `axis budget` (the budget
 #   axis of `a_cap_is_never_silent` drives it), a case name, or `-`: no run forces it
 #   yet, which is a candidate to close, not a pass.
+#
+# fault | <file>:<fn> | <forced by>
+#   A place where a failed read, a failed search or an undecodable file is turned into
+#   an empty value, so the answer may stay complete over what it did not read
+#   (`a_forced_fault_never_leaves_a_false_claim`). `forced by` is a run of
+#   `FAULT_SCENARIOS` that injects the fault and holds the answer to one rule: an error
+#   that names it, a disclosed loss, or the clean answer. `-`: no run forces the site
+#   yet, which is a red finding until one does. A site that stays red is listed in
+#   drop_sweep_known_red.txt as `fault:<file>:<fn>`; the sites r80b1a closes leave it.
 witness | TYPEALIAS | impact/python/py_type_alias_annotation_no_import_binds_is_a_gap | a type-position candidate of a value kind sat in no account
 witness | TYPEALIAS | impact/python/py_type_alias_annotation_through_an_unresolved_module_is_a_gap | a candidate type use a module could not place sat in no account
 witness | TYPEALIAS | impact/python/py_type_alias_a_class_annotated_with_no_import_binds_is_a_gap | a candidate type use of a class stood outside every seal
@@ -102,3 +111,21 @@ cap | diffctx-snapshot/src/snapshot/workspace/python.rs:MAX_SCANNED_FILE | -
 cap | diffctx-snapshot/src/snapshot/workspace/python.rs:MAX_SCANNED_TOTAL | -
 cap | diffctx-snapshot/src/snapshot/workspace/rust.rs:MAX_MODULES_PER_CRATE | -
 cap | diffctx-snapshot/src/snapshot/workspace/rust.rs:MAX_MODULE_DEPTH | -
+
+fault | diffctx-answer/src/decide/cell.rs:importers_of | reads:lib
+fault | diffctx-answer/src/decide/cells.rs:bare | reads:lib
+fault | diffctx-answer/src/decide/cells.rs:names_loss_of | loss-account
+fault | diffctx-answer/src/decide/cell/changes.rs:computes_name_at | reads:lib
+fault | diffctx-answer/src/decide/cell/changes.rs:imports_at | reads:lib
+fault | diffctx-answer/src/decide/cell/changes.rs:held_strings_at | reads:lib
+fault | diffctx-answer/src/decide/cell/changes.rs:held_strings_in | reads:lib
+fault | diffctx-answer/src/decide/cell/changes.rs:string_pieces | decode
+fault | diffctx-answer/src/decide/cell/changes.rs:framework_entries_in | reads:lib
+fault | diffctx-answer/src/decide/cell/changes.rs:removed_entries_at | reads:removed
+fault | diffctx-answer/src/decide/cell/search.rs:overridden_via | reads:lib
+fault | diffctx-native/src/pipeline.rs:resolve_symbol_change_set | grep:symbol
+fault | diffctx-native/src/pipeline.rs:sibling_locals | -
+fault | diffctx-native/src/pipeline.rs:shadowed_definitions | decode:symbol
+fault | diffctx-native/src/pipeline.rs:is_local_fragment | decode:symbol
+fault | diffctx-native/src/pipeline.rs:local_uses | decode:symbol
+fault | diffctx-native/src/pipeline/keyword_binding.rs:parameter_owners | -
