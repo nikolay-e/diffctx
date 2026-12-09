@@ -90,8 +90,9 @@ pub fn classify(
 /// parse whole and a run is read in its context: the block a line sits in,
 /// the string a line continues, the statement a line ends. A run is layout
 /// when its syntax tree is unchanged except for what a formatter rewrites —
-/// comments and docstrings, quote style, `;` and trailing commas, the order
-/// of imports and of the names one imports. Compared line by line, a dedent
+/// comments, quote style, `;` and trailing commas, the order
+/// of imports and of the names one imports; a Python docstring is no comment,
+/// the program reads it (`__doc__`, a grammar, a doctest). Compared line by line, a dedent
 /// out of a loop, a tuple's comma, a rune turned string or the inside of a
 /// multi-line string all read as layout (#442). Without a grammar, a clean
 /// parse or the text, only trailing whitespace and blank lines are.
@@ -353,7 +354,6 @@ impl<'t> Rows<'_, 't> {
             (gap, gap_at) = (kid.end_byte(), kid.end_position());
             if !self.covers(kid.start_position(), kid.end_position())
                 || kid.kind().contains("comment")
-                || self.is_docstring(kid)
             {
                 continue;
             }
@@ -380,32 +380,6 @@ impl<'t> Rows<'_, 't> {
             self.node(kid, in_import, out, imports);
         }
         flush(&mut names, out);
-    }
-
-    /// A docstring documents, like a comment: the string that opens a
-    /// module, class or function body.
-    fn is_docstring(&self, node: tree_sitter::Node) -> bool {
-        if !self.python || node.kind() != "expression_statement" {
-            return false;
-        }
-        let mut cursor = node.walk();
-        let mut inner = node.named_children(&mut cursor);
-        let (Some(only), None) = (inner.next(), inner.next()) else {
-            return false;
-        };
-        let Some(body) = node.parent() else {
-            return false;
-        };
-        let opens_body = body.kind() == "module"
-            || (body.kind() == "block"
-                && body.parent().is_some_and(|d| {
-                    matches!(d.kind(), "function_definition" | "class_definition")
-                }));
-        let mut cursor = body.walk();
-        let first = body
-            .named_children(&mut cursor)
-            .find(|s| !s.kind().contains("comment"));
-        matches!(only.kind(), "string" | "concatenated_string") && opens_body && first == Some(node)
     }
 
     /// `d[1,]` indexes with the tuple `(1,)`: in a Python subscript with one
