@@ -1,0 +1,135 @@
+# Which commit brought the CPU cost: each sha is built in its own job and counted on the `cpu_vs_1_20_0` cells
+# (`.github/scoreboard/cells.sh`) against a 1.20.0 binary on the same runner; the last job tabulates ratio and step per
+# sha. A sha that cannot be built or measured is a row with its reason, not a failed run.
+#
+# Run it by dispatching the workflow (input `shas`: space-separated refs; empty: every commit since 1.20.0 that
+# touches the Rust build) or by labelling a pull request `bisect`, which runs this file from the pull request.
+name: bisect-cpu
+
+'on':
+  workflow_dispatch:
+    inputs:
+      shas:
+        description: 'Refs to measure, space-separated (default: each commit since v1.20.0 that touches the Rust build)'
+        default: ''
+  pull_request:
+    types: [labeled]
+
+# A label other than `bisect` starts a run whose jobs are all skipped: it must not cancel a measuring run.
+concurrency:
+  group: bisect-cpu-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'bisect'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      head: ${{ steps.head.outputs.head }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      # A pull request's own head commit, not the merge commit the event would check out.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+      - id: head
+        run: echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: matrix
+        env:
+          SHAS: ${{ github.event.inputs.shas }}
+        run: bash .github/scoreboard/bisect_plan.sh "$SHAS" | tee -a "$GITHUB_OUTPUT"
+
+  v1_20_0:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: v1.20.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.0"
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: v1.20.0
+          path: target/release/diffctx
+          retention-days: 3
+
+  measure:
+    needs: [plan, v1_20_0]
+    name: ${{ matrix.n }} ${{ matrix.sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: v1.20.0
+          path: ${{ runner.temp }}/v1.20.0
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind >/dev/null
+      - name: Build and count
+        run: |
+          chmod +x "$RUNNER_TEMP/v1.20.0/diffctx"
+          bash .github/scoreboard/bisect_one.sh '${{ matrix.n }}' '${{ matrix.sha }}' "$RUNNER_TEMP/v1.20.0/diffctx" \
+            "$RUNNER_TEMP/work" "$RUNNER_TEMP/bisect-${{ matrix.n }}.json"
+          jq -c . "$RUNNER_TEMP/bisect-${{ matrix.n }}.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: bisect-${{ matrix.n }}
+          path: ${{ runner.temp }}/bisect-${{ matrix.n }}.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.n }}
+          path: |
+            ${{ runner.temp }}/work/build.log
+            ${{ runner.temp }}/work/perf/*.log
+
+  table:
+    needs: [plan, measure]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: bisect-*
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+      - name: The table
+        run: |
+          python3 -I .github/scoreboard/bisect_table.py "$RUNNER_TEMP/shards" \
+            | tee "$RUNNER_TEMP/bisect-cpu.md" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bisect-cpu
+          path: ${{ runner.temp }}/bisect-cpu.md
