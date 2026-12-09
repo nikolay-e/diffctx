@@ -392,6 +392,175 @@ fn a_token_set_cut_short_on_disk_is_read_again_and_the_outside_files_are_still_c
     }
 }
 
+/// A set that decodes is the set, and a set cut inside its last token is none: the tokens of a file
+/// are sorted, so a name that sorts last is the token the cut takes.
+#[test]
+fn a_token_set_on_disk_is_trusted_whole_and_dropped_when_cut_inside_its_last_token() {
+    let tmp = repo(
+        &[
+            ("other/b.yaml", "ref: zebra\n"),
+            ("pkg/values.yaml", "zebra: a\n"),
+        ],
+        &[("pkg/values.yaml", "zebra: b\n")],
+    );
+    let counts_outside = |stored: &str| {
+        let cache = TempDir::new().expect("tempdir");
+        let dir = cache.path().to_str().expect("utf-8 path");
+        let env = [("DIFFCTX_CACHE_DIR", dir)];
+        let run = || impact_in(tmp.path(), Some("pkg"), "json", &env).stdout;
+        assert!(String::from_utf8_lossy(&run()).contains("\"outside_scope\""));
+        let tokens = cache.path().join("diffctx").join("facts").join("tokens");
+        for path in files_under(&tokens) {
+            if std::fs::read_to_string(&path).is_ok_and(|text| text == "2\nref\nzebra\n") {
+                std::fs::write(&path, stored).expect("write");
+            }
+        }
+        String::from_utf8_lossy(&run()).contains("\"outside_scope\"")
+    };
+    assert!(
+        counts_outside("2\nref\nzebr"),
+        "a set cut inside its last token is read again, so the file still spells the name"
+    );
+    assert!(
+        !counts_outside("1\nref\n"),
+        "a set that decodes is trusted: the file does not spell the name"
+    );
+}
+
+/// What a function binds is in force in that function only, unless it declares the name `global`: a
+/// call of the same-named module variable in another function is then a use of the alias.
+#[test]
+fn a_name_a_function_binds_an_alias_to_is_in_force_in_its_body_and_where_it_is_declared_global() {
+    let app = |global: &str| {
+        format!(
+            "from lib import f\n\nh = None\n\n\ndef other():\n    return 1\n\n\ndef m():\n{global}    h = f\n    return h(2)\n\n\ndef use():\n    return h(1)\n"
+        )
+    };
+    let sites = |global: &str| {
+        let tmp = repo(
+            &[
+                ("lib.py", "def f(x):\n    return x\n"),
+                ("app.py", app(global).as_str()),
+            ],
+            &[("lib.py", "def f(x):\n    return x + 1\n")],
+        );
+        sites_of_unlanded(&gaps_of(tmp.path(), "f"))
+    };
+    let local = sites("");
+    assert!(
+        local.contains(&"app.py:12".to_string()),
+        "the call of the alias in its own body: {local:?}"
+    );
+    assert!(
+        !local.contains(&"app.py:16".to_string()),
+        "the module variable of that name in another function is no alias: {local:?}"
+    );
+    let global = sites("    global h\n");
+    assert!(
+        global.contains(&"app.py:13".to_string()) && global.contains(&"app.py:17".to_string()),
+        "a name declared global is the alias wherever it is called: {global:?}"
+    );
+}
+
+/// `Annotated[type, metadata...]` hands its metadata back as values, so a function named there may be
+/// called later, however many brackets and calls lie between the name and the `Annotated[` it is in.
+#[test]
+fn a_function_in_annotated_metadata_is_not_traced_past_nested_brackets_and_calls() {
+    let source = |body: &str| {
+        format!(
+            "from typing import Annotated, Optional\n\n\ndef positive(value):\n    return value {body}\n\n\ndef limit(value):\n    return value {body}\n\n\ndef inert(value):\n    return value {body}\n\n\ndef set_price(price: Annotated[int, table[0], positive]):\n    pass\n\n\ndef set_size(size: Annotated[int, Field(ge=0), limit]):\n    pass\n\n\ndef set_name(name: Optional[inert]):\n    pass\n"
+        )
+    };
+    let tmp = repo(
+        &[("main.py", source("> 0").as_str())],
+        &[("main.py", source(">= 0").as_str())],
+    );
+    for name in ["positive", "limit"] {
+        assert_eq!(
+            gaps_of(tmp.path(), name),
+            [serde_json::json!({"kind": "not_traced"})],
+            "{name}"
+        );
+    }
+    assert!(
+        gaps_of(tmp.path(), "inert").is_empty(),
+        "a type position outside `Annotated` is no value"
+    );
+}
+
+fn missed_paths(repo: &std::path::Path, symbol: &str) -> Vec<String> {
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(repo, "json").stdout).expect("impact JSON");
+    let definition = doc["definitions"]
+        .as_array()
+        .and_then(|all| all.iter().find(|d| d["symbol"] == symbol))
+        .unwrap_or_else(|| panic!("no definition {symbol}: {doc:#}"));
+    (definition["missed_in"].as_array().into_iter().flatten())
+        .map(|file| {
+            format!(
+                "{}:{}",
+                file["path"].as_str().unwrap_or_default(),
+                file["reason"].as_str().unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
+/// A spelling in a string is listed as not traced unless the same line holds a quoted name that
+/// resolved to another definition. A bare name that resolved there, with the byte after it the one
+/// before it, is no quoted string.
+#[test]
+fn a_literal_spelling_stays_listed_beside_a_bare_name_that_resolved_to_another_definition() {
+    let tmp = repo(
+        &[
+            ("pricing.py", "def total(x):\n    return x\n"),
+            ("other.py", "def total(x):\n    return x * 2\n"),
+            (
+                "use.py",
+                "from pricing import total\n\n\ndef go():\n    return total(1)\n",
+            ),
+            (
+                "app.py",
+                "from other import total\n\n\ndef run(mod, ok):\n    return total if ok else getattr(mod, \"total\")\n",
+            ),
+        ],
+        &[("pricing.py", "def total(x):\n    return x + 1\n")],
+    );
+    assert_eq!(missed_paths(tmp.path(), "total"), ["app.py:not_traced"]);
+}
+
+/// A name too short to be searched as text, spelled only inside a string of a parsed file, is a
+/// reflective use no tree reads: nothing calling it is qualified. The same name nobody spells is
+/// listed as having no caller.
+#[test]
+fn a_short_name_spelled_only_inside_a_string_is_not_said_to_have_no_caller() {
+    let tmp = repo(
+        &[
+            (
+                "lib.py",
+                "def go(x):\n    return x\n\n\ndef tap(x):\n    return x\n",
+            ),
+            ("app.py", "MESSAGE = \"go\"\n"),
+        ],
+        &[(
+            "lib.py",
+            "def go(x):\n    return x + 1\n\n\ndef tap(x):\n    return x + 1\n",
+        )],
+    );
+    assert_eq!(
+        gaps_of(tmp.path(), "go"),
+        [serde_json::json!({"kind": "name_unsearched", "name": "go"})]
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+    let unlisted: Vec<&str> = (doc["unlisted"]["no_caller"]["items"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["symbol"].as_str())
+        .collect();
+    assert_eq!(unlisted, ["tap"]);
+}
+
 const OTHER_FILE_CALLS_INNER: (&str, &str) = ("app.py", "def go(o):\n    return o.inner(1)\n");
 
 fn sites_of_unlanded(gaps: &[serde_json::Value]) -> Vec<String> {
