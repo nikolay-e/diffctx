@@ -1,0 +1,33 @@
+name: fold_redefined_function_order_swap_is_a_change
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, fold, redefinition, layout]
+repo:
+  initial_files:
+    c.py: |
+      def f():
+          return 1
+
+
+      def f():
+          return 2
+    use.py: |
+      from c import f
+
+      print(f())
+  changed_files:
+    c.py: |
+      def f():
+          return 2
+
+
+      def f():
+          return 1
+  commit_message: "swap the two f"
+expect:
+  exact: false
+  # The later definition wins: the swap changes what `f` is.
+  changed: [c.py::f]
+  not_folded: [use.py]
+  never_empty: true
