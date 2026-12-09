@@ -294,12 +294,14 @@ impl Walk {
                     taken[at] = true;
                     let after = &self.head[at];
                     let change = if same_file(before, after) {
-                        compare(&before.def, &after.def, Origin::Same).or_else(|| {
-                            self.reordered(index, at).then(|| DefChange::Changed {
-                                origin: Origin::Same,
-                                delta: Delta::default(),
-                            })
-                        })
+                        compare(&before.def, &after.def, after.key.language, Origin::Same).or_else(
+                            || {
+                                self.reordered(index, at).then(|| DefChange::Changed {
+                                    origin: Origin::Same,
+                                    delta: Delta::default(),
+                                })
+                            },
+                        )
                     } else {
                         Some(compare_moved(before, after))
                     };
@@ -532,11 +534,11 @@ fn compare_moved(before: &Item, after: &Item) -> DefChange {
         Origin::Moved { from }
     };
     let names = renamed.then_some((&before.def.local.name, &after.def.local.name));
-    changed(&before.def, &after.def, origin, names)
+    changed(&before.def, &after.def, after.key.language, origin, names)
 }
 
-fn compare(before: &Def, after: &Def, origin: Origin) -> Option<DefChange> {
-    let change = changed(before, after, origin, None);
+fn compare(before: &Def, after: &Def, language: Language, origin: Origin) -> Option<DefChange> {
+    let change = changed(before, after, language, origin, None);
     let text_differs = before.text_hash != after.text_hash;
     match &change {
         DefChange::Changed {
@@ -550,6 +552,7 @@ fn compare(before: &Def, after: &Def, origin: Origin) -> Option<DefChange> {
 fn changed(
     before: &Def,
     after: &Def,
+    language: Language,
     origin: Origin,
     renamed: Option<(&Name, &Name)>,
 ) -> DefChange {
@@ -561,16 +564,27 @@ fn changed(
                     != without(after.signature.as_deref(), new)
             }
         };
+    let doc_changed = before.doc_hash != after.doc_hash;
     DefChange::Changed {
         origin,
         delta: Delta {
             signature,
-            body: before.body_hash != after.body_hash,
-            doc: before.doc_hash != after.doc_hash,
+            body: before.body_hash != after.body_hash
+                || (doc_changed && reads_docstrings_at_run_time(language)),
+            doc: doc_changed,
             visibility: before.visibility != after.visibility,
             decorators: before.decorators != after.decorators,
         },
     }
+}
+
+/// The languages whose docstring is a value the program reads (`__doc__`, a
+/// grammar or a CLI help text, a doctest, a tool description): editing it
+/// edits the program, so it is a body effect and never layout (#637).
+const READS_DOCSTRINGS_AT_RUN_TIME: &[Language] = &[Language::Python];
+
+fn reads_docstrings_at_run_time(language: Language) -> bool {
+    READS_DOCSTRINGS_AT_RUN_TIME.contains(&language)
 }
 
 /// A signature with its definition's own name taken out, so a rename alone is not
