@@ -1,0 +1,30 @@
+name: s3_py_definition_in_a_pyw_file_is_answered_by_the_heuristic_model
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, pyw, binding-limit]
+# Named limit (docs/limits.md, Python): a `.pyw` file is read, but no binding model reads it. The
+# answer says "(heuristic model)" and lists the definition among those with no static caller found
+# "among the candidates", so `import gui` in main.py is no resolved caller.
+repo:
+  initial_files:
+    app/gui.pyw: |
+      def render(x):
+          return x + 1
+    app/main.py: |
+      import gui
+
+
+      def run():
+          return gui.render(1)
+  changed_files:
+    app/gui.pyw: |
+      def render(x):
+          return x + 2
+  commit_message: "gui: render adds two"
+expect:
+  exact: true
+  changed: [app/gui.pyw::render]
+  callers:
+    render: []
+  untested: [render]

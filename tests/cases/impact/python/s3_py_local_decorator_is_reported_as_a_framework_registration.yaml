@@ -1,0 +1,45 @@
+name: s3_py_local_decorator_is_reported_as_a_framework_registration
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, decorator, entry, binding-limit]
+# Named limit (docs/limits.md, Python): `plain` only wraps and calls its argument, yet the decorated
+# function's entry role reads "registered by `plain` — reached through the framework, not traced".
+# The hedge is over-cautious, never a false clear; the caller in client.py is still a resolved row.
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/core.py: |
+      def plain(fn):
+          def wrapper(*args):
+              return fn(*args)
+          return wrapper
+
+
+      @plain
+      def compute(x):
+          return x + 1
+    client.py: |
+      from pkg.core import compute
+
+
+      def call():
+          return compute(1)
+  changed_files:
+    pkg/core.py: |
+      def plain(fn):
+          def wrapper(*args):
+              return fn(*args)
+          return wrapper
+
+
+      @plain
+      def compute(x):
+          return x + 2
+  commit_message: "core: compute adds two"
+expect:
+  exact: false
+  changed: [pkg/core.py::compute]
+  relations:
+    - {from: client.py::call, to: pkg/core.py::compute, kind: calls, resolution: resolved, site: 5}
+  entry_not_tested: [compute]

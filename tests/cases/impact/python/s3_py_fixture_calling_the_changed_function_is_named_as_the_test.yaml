@@ -1,0 +1,38 @@
+name: s3_py_fixture_calling_the_changed_function_is_named_as_the_test
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, pytest, fixture, binding-limit]
+# Named limit (docs/limits.md, Python): the fixture `result` calls `compute` and the test link names
+# `result` ("reachable from tests: test_client.py::result"), though pytest collects `test_result`.
+# The test file does reach `compute`; the function the answer names as the test is the fixture.
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/core.py: |
+      def compute(x):
+          return x + 1
+    test_client.py: |
+      from pkg.core import compute
+      import pytest
+
+
+      @pytest.fixture
+      def result():
+          return compute(1)
+
+
+      def test_result(result):
+          assert result == 3
+  changed_files:
+    pkg/core.py: |
+      def compute(x):
+          return x + 2
+  commit_message: "core: compute adds two"
+expect:
+  exact: false
+  changed: [pkg/core.py::compute]
+  relations:
+    - {from: test_client.py::result, to: pkg/core.py::compute, kind: calls, resolution: resolved, site: 7}
+  not_untested: [compute]
+  tests_not_open: [test_client.py::result]

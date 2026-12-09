@@ -1,0 +1,35 @@
+name: gh718_loop_variable_over_an_annotated_list_is_an_unlanded_read
+mode: symbol
+source: gh#718
+issue_state: open
+tags: [python, loop-variable, typing, receiver]
+repo:
+  initial_files:
+    trace.py: |
+      class Frame:
+          last_instruction: int | None = None
+
+
+      class Stack:
+          frames: list[Frame]
+
+
+      def render(stack: Stack):
+          for frame in stack.frames:
+              if frame.last_instruction is not None:
+                  return frame.last_instruction
+          return None
+query:
+  symbol: Frame.last_instruction
+expect:
+  # Named limit (docs/limits.md, Python): `for frame in stack.frames` takes no type from the
+  # `list[Frame]` annotation, so the two reads of `.last_instruction` are an unlanded gap, not reads.
+  exact: false
+  definitions: [trace.py::Frame.last_instruction]
+  callers:
+    last_instruction: []
+  unknowns:
+    last_instruction: unresolved_reads
+  partial:
+    trace.py::Frame.last_instruction:
+      reads: unlanded
