@@ -8198,6 +8198,28 @@ fn a_changed_key_is_read_in_an_ungrouped_file_up_to_a_mebibyte_and_the_larger_is
     );
 }
 
+/// A file past the snapshot's 16 MB read cap is never listed among the entries, only as not
+/// analysed (oversize): a key a config file changes may be spelled in it and nothing says it is
+/// not, so the answer names it as unread, never silent.
+#[test]
+fn a_changed_key_names_a_file_past_the_read_cap_as_unread() {
+    let big = format!("{}\nAPI_URL\n", "x".repeat(16_100_000));
+    let tmp = repo(
+        &[
+            (".env", "API_URL=http://a\n"),
+            ("deploy.xyz", "run --url $API_URL\n"),
+            ("huge.xyz", &big),
+        ],
+        &[(".env", "API_URL=http://b\n")],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    assert_eq!(
+        doc["coverage"]["unanalysed"]["items"],
+        serde_json::json!([{"path": "huge.xyz", "reason": "too_large"}]),
+        "{doc:#}"
+    );
+}
+
 /// A Terraform file its cell reads whole is traced inside; nothing outside consumes it the way a
 /// workflow runs a Dockerfile, so it is no gap.
 #[test]
