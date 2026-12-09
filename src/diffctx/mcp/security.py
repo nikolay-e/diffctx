@@ -90,11 +90,3 @@ def validate_scope_paths(paths: list[str], scope: Path, repo_root: Path) -> list
             raise ValueError(f"No such path: {given} (read against repo_path, then the repository root)")
         resolved.append(str(path))
     return resolved
-
-
-def validate_dir_path(dir_path: str) -> Path:
-    path = Path(dir_path).resolve()
-    _check_allowed(path, dir_path)
-    if not path.is_dir():
-        raise ValueError(f"Not a directory: {dir_path}")
-    return path

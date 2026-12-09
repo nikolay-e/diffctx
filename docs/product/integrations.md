@@ -92,8 +92,9 @@ with no change; `paths` scopes the analysis to children of a monorepo, as the
 CLI's positional paths do. `mode=locate` ranks the code that explains a diff (`include_overflow` also
 lists the ranked candidates the budget left out), and
 `fragment_ids` then reads only the fragments picked; `mode=pack` returns the
-code. `get_tree_map` and `get_file_context` are opt-in via
-`DIFFCTX_MCP_LEGACY_TOOLS=1`; filesystem confinement via
+code. The pre-v3 tools `get_tree_map` and `get_file_context` are gone
+([MIGRATION.md](https://github.com/nikolay-e/diffctx/blob/main/MIGRATION.md));
+filesystem confinement via
 `DIFFCTX_ALLOWED_PATHS` is in [SECURITY.md](https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md).
 
 ## Python API

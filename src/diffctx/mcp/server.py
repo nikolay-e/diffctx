@@ -68,7 +68,7 @@ def reports_refusals(tool: Callable[_P, Awaitable[_T]]) -> Callable[_P, Awaitabl
 _DEFAULT_MAX_FILE_BYTES = 256 * 1024
 
 # Hard ceiling on what a single tool call may inject into the client's
-# context window. Without it, get_tree_map on a mid-size repo returns
+# context window. Without it, a pack of a wide diff returns
 # hundreds of thousands of tokens in one response.
 _DEFAULT_MAX_TOKENS = 25_000
 
@@ -445,32 +445,17 @@ async def _fetch_response(validated_path: Path, diff_ref: str, fragment_ids: lis
     return _capped_by_max_tokens(content, max_tokens, "fetch fewer fragment_ids")
 
 
-# Tree-map and glob-read predate `diffctx_context` and are strictly wider than a
-# diff question needs. Their definitions cost every session that never calls
-# them, and the host's own file tools already cover reading a known path — so
-# they are opt-in and live in `legacy.py`, imported only when enabled.
-# `DIFFCTX_MCP_LEGACY_TOOLS=1` restores the pre-v3 surface for anyone whose
-# workflow depends on it.
-def _legacy_tools_enabled() -> bool:
-    return os.environ.get("DIFFCTX_MCP_LEGACY_TOOLS", "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def register_legacy_tools(server: MCPServer = mcp) -> None:
-    from .legacy import register
-
-    register(server)
-
-
-if _legacy_tools_enabled():
-    register_legacy_tools()
-
-
 def run_server() -> None:
     logging.basicConfig(
         stream=sys.stderr,
         level=logging.WARNING,
         format="%(name)s: %(message)s",
     )
+    if os.environ.get("DIFFCTX_MCP_LEGACY_TOOLS"):
+        logging.getLogger(__name__).warning(
+            "DIFFCTX_MCP_LEGACY_TOOLS is ignored: get_tree_map and get_file_context are gone, "
+            "see MIGRATION.md for what replaces them"
+        )
     if not os.environ.get("DIFFCTX_ALLOWED_PATHS"):
         # Confinement is opt-in; an operator who forgot the variable should
         # not find out from a tool call that reached the wrong repository.

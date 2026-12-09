@@ -142,8 +142,6 @@ class TestClaudePlugin:
         pytest.importorskip("mcp")
         from diffctx.mcp import server as mcp_server
 
-        # The default surface, deliberately: a plugin command that only works
-        # once the operator sets DIFFCTX_MCP_LEGACY_TOOLS is a broken command.
         exported = {t.name for t in mcp_server.mcp._tool_manager.list_tools()}
         assert referenced <= exported, f"unknown tools referenced: {referenced - exported}"
 
@@ -171,8 +169,6 @@ class TestPluginEvalMock:
                 "and the post-publish finalize moves it"
             )
 
-        # Compared by name: other tests in the same process register the
-        # opt-in legacy tools on this shared server.
         live = {
             t.name: {
                 k: v

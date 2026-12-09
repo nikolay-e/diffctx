@@ -78,9 +78,9 @@ def test_tree_mode_redacts_and_warns(tmp_path):
     assert "3 credential-shaped string(s) redacted" in result.stderr
 
 
-async def test_mcp_fetch_and_glob_surfaces_redact(tmp_path):
+async def test_mcp_fetch_surface_redacts(tmp_path):
     pytest.importorskip("mcp")
-    from diffctx.mcp.server import mcp, register_legacy_tools
+    from diffctx.mcp.server import mcp
     from tests.test_mcp import _get_text
 
     repo = _repo_with_planted_secrets(tmp_path)
@@ -91,10 +91,6 @@ async def test_mcp_fetch_and_glob_surfaces_redact(tmp_path):
     text = _get_text(fetched)
     _assert_clean(text, "mcp fetch")
     assert "credential-shaped string(s) redacted" in text
-
-    register_legacy_tools(mcp)
-    globbed = await mcp.call_tool("get_file_context", {"repo_path": str(repo.path), "patterns": ["src/*.py"]})
-    _assert_clean(_get_text(globbed), "mcp glob")
 
 
 def _locate_doc_is_redacted(doc: dict, where: str) -> None:

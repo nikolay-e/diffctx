@@ -93,12 +93,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the command line: 2 000 for impact, the auto budget for locate and pack (the
   tool said 8 000 for all three). The raw diff counts against `max_tokens`.
 
+### Removed
+
+- The pre-v3 MCP tools `get_tree_map` and `get_file_context`, and the
+  `DIFFCTX_MCP_LEGACY_TOOLS` variable that registered them. A server started
+  with the variable set says on stderr that it is ignored; MIGRATION.md names
+  what replaces each tool.
+- The CLI flags `--diff-ref` and `--budget-tokens` (MCP argument spellings of
+  `--diff` and `--budget`) exit 2 and name the flag to use. The MCP tool's
+  `diff_ref` and `budget_tokens` arguments are unchanged.
+
 ### Fixed
 
-- The MCP tool's argument names are accepted as CLI flags: `--diff-ref`,
-  `--budget-tokens`, `--include-raw-diff`, `--include-overflow` and
-  `--clipboard` parse as `--diff`, `--budget`, `--with-raw-diff`, `--overflow`
-  and `--copy`. git's `--staged` and `--cached` read as `--diff staged`.
+- The MCP tool's argument names `--include-raw-diff`, `--include-overflow` and
+  `--clipboard` are accepted as CLI flags: they parse as `--with-raw-diff`,
+  `--overflow` and `--copy`. git's `--staged` and `--cached` read as `--diff staged`.
 - `--symbol` outside a git repository, or in one with no commits, names
   `--symbol` in its error rather than `--diff`.
 - `--mode impact -o out.txt` (or `-f txt`) writes the impact text instead of
