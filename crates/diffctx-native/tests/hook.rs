@@ -1304,6 +1304,59 @@ fn a_repository_the_call_does_not_start_in_is_reviewed_where_it_is_named() {
     }
 }
 
+/// The note that a repository only the shell could name was not analysed is
+/// for a line that writes history: a loop's `git add` or `git status` leaves
+/// nothing there to review, and the note on every such line taught the agent
+/// to ignore it. On the base `add`, `restore`, `rm` and `update-index` said
+/// it, and a loop's `git reset` did not, though it moves the branch.
+#[test]
+fn the_unread_repository_note_is_for_history_writing_verbs_only() {
+    let elsewhere = TempDir::new().unwrap();
+    let cache = TempDir::new().unwrap();
+    let said = |session: &str, verb: &str| {
+        let command = format!("for d in a b; do ( cd \"$d\" && git {verb} ); done");
+        let after = in_session(
+            session,
+            &payload_for("PostToolUse", elsewhere.path(), &command),
+        );
+        let h = hook_in_env(
+            elsewhere.path(),
+            cache.path(),
+            "posttooluse",
+            &[],
+            &[],
+            &after,
+        );
+        assert_eq!(h.code, Some(0), "{command}");
+        !h.stdout.trim().is_empty() && context_of(&h).contains("did not analyse this command")
+    };
+    for (n, verb) in ["add -A", "restore .", "rm -q f", "update-index --refresh"]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(
+            !said(&format!("quiet{n}"), verb),
+            "git {verb} writes no history"
+        );
+    }
+    for (n, verb) in [
+        "commit -qm x",
+        "merge main",
+        "rebase main",
+        "push",
+        "cherry-pick abc",
+        "am p.patch",
+        "reset --hard",
+        "pull",
+        "revert HEAD",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(said(&format!("loud{n}"), verb), "git {verb} writes history");
+    }
+}
+
 fn search_payload(repo: &Path, tool: &str, query: &str) -> String {
     let tool_input = if tool == "Grep" {
         serde_json::json!({"pattern": query})
@@ -4212,6 +4265,35 @@ fn a_push_of_commits_already_reviewed_says_so_and_lists_no_callers() {
     let context = context_of(&pushed);
     assert!(context.contains("none of it is new to review"), "{context}");
     assert!(!context.contains("shop/checkout.py::charge"), "{context}");
+    assert!(!context.contains("Check the"), "{context}");
+}
+
+/// A rebase reviews the commits it replayed when it lands; the push of that
+/// same range, in the same session, points at that review and prints no
+/// second block of the same callers (the commit/push hook re-reviewed reviewed
+/// commits: the same block after `git rebase` and again after `git push`).
+#[test]
+fn a_push_of_what_a_rebase_replayed_and_had_reviewed_is_not_reviewed_again() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
+    let repo = tmp.path();
+    git(repo, &["checkout", "-q", "--", "shop/pricing.py"]);
+    git(repo, &["branch", "-M", "main"]);
+    git(repo, &["checkout", "-q", "-b", "topic"]);
+    add_unrelated_edit(repo);
+    commit_all(repo, "restock");
+    git(repo, &["checkout", "-q", "main"]);
+    write(repo, "README.md", "# shop\n\nmore\n");
+    commit_all(repo, "docs");
+    git(repo, &["push", "-q", "origin", "main"]);
+    let cache = TempDir::new().unwrap();
+    let rebased = run_line(repo, cache.path(), "git rebase -q main topic");
+    let context = context_of(&rebased);
+    assert!(context.contains("what this rebase recorded"), "{context}");
+    assert!(context.contains("shop/shelf.py::refill"), "{context}");
+    let pushed = run_line(repo, cache.path(), "git push -q origin topic:main");
+    let context = context_of(&pushed);
+    assert!(context.contains("none of it is new to review"), "{context}");
+    assert!(!context.contains("shop/shelf.py::refill"), "{context}");
     assert!(!context.contains("Check the"), "{context}");
 }
 

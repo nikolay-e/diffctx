@@ -21,9 +21,9 @@ enum Named {
     Unread,
 }
 
-fn named(cwd: &Path, command: &str) -> Vec<Named> {
+fn named(cwd: &Path, places: Vec<intent::Place>) -> Vec<Named> {
     let mut found = Vec::new();
-    for place in intent::places(command) {
+    for place in places {
         found.push(match place {
             intent::Place::Unknown => Named::Unread,
             intent::Place::Dir(dir) => {
@@ -62,7 +62,7 @@ fn spelled(cwd: &Path, command: &str) -> Vec<PathBuf> {
 /// before the call, beyond those `have` already holds.
 fn named_before(cwd: &Path, command: &str, have: &[Before]) -> Vec<Before> {
     let mut found: Vec<Before> = Vec::new();
-    for place in named(cwd, command) {
+    for place in named(cwd, intent::places(command)) {
         let Named::Repo(repo) = place else { continue };
         let known = have
             .iter()
@@ -87,7 +87,7 @@ pub(super) fn unread_note(payload: &serde_json::Value) -> Option<String> {
         return None;
     }
     let cwd = payload_cwd(payload)?;
-    if !named(&cwd, command)
+    if !named(&cwd, intent::history_places(command))
         .iter()
         .any(|n| matches!(n, Named::Unread))
     {
