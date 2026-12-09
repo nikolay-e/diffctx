@@ -1,0 +1,54 @@
+name: config_shared_gradle_block_reach_is_not_traced
+mode: impact
+source: gh#516
+issue_state: open
+tags:
+- config
+- gradle
+- kotlin
+- discloses
+repo:
+  initial_files:
+    build.gradle.kts: |
+      plugins { kotlin("jvm") version "2.0.0" apply false }
+
+      subprojects {
+          tasks.withType<Test> {
+              useJUnitPlatform()
+          }
+      }
+    settings.gradle.kts: |
+      rootProject.name = "demo"
+      include(":a", ":b")
+    a/build.gradle.kts: |
+      plugins { kotlin("jvm") }
+    b/build.gradle.kts: |
+      plugins { kotlin("jvm") }
+    a/src/test/kotlin/ATest.kt: |
+      package a
+
+      import kotlin.test.Test
+
+      class ATest {
+          @Test
+          fun ok() {}
+      }
+  changed_files:
+    build.gradle.kts: |
+      plugins { kotlin("jvm") version "2.0.0" apply false }
+
+      subprojects {
+          tasks.withType<Test> {
+              useJUnitPlatform()
+              systemProperty("kotest.framework.classpath.scanning.config.disable", "true")
+              systemProperty("kotest.framework.classpath.scanning.autoscan.disable", "true")
+          }
+      }
+  commit_message: Change config shared gradle block says its reach is not analysed
+expect:
+  # Named limit (docs/limits.md, Gradle): a `subprojects` block applies to every module; the change
+  # is changed code outside any definition, listed as such, and its reach is not analysed.
+  outside: ["build.gradle.kts:6"]
+  discloses: true
+  never_empty: true
+  no_negative_claims: true

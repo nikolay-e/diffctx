@@ -1,0 +1,57 @@
+name: fj217_renamed_variable_names_its_old_spelling_only_as_a_textual_match
+mode: impact
+source: fj#217
+issue_state: open
+tags: [terraform, rename, textual, limit]
+repo:
+  initial_files:
+    modules/db/main.tf: |
+      variable "db_port" {
+        type = number
+      }
+      output "connection_string" {
+        value = "db:${var.db_port}"
+      }
+    modules/db/tests/basic.tftest.hcl: |
+      variables {
+        db_port = 6543
+      }
+      run "connection_string" {
+        assert {
+          condition     = output.connection_string == "db:6543"
+          error_message = "bad connection string"
+        }
+      }
+    live/prod/terragrunt.hcl: |
+      terraform {
+        source = "../../modules/db"
+      }
+      inputs = {
+        db_port = 5432
+      }
+    main.tf: |
+      module "db" {
+        source  = "./modules/db"
+        db_port = 5432
+      }
+  changed_files:
+    modules/db/main.tf: |
+      variable "port" {
+        type = number
+      }
+      output "connection_string" {
+        value = "db:${var.port}"
+      }
+  commit_message: db_port is now port
+expect:
+  # Named limit (docs/limits.md, Terraform): the old name `db_port` is not searched as a word the
+  # change took out; the files that still spell it are listed as textual matches of the new name, and
+  # the definition's coverage stays open for them.
+  exact: false
+  changed: [modules/db/main.tf::var.port, modules/db/main.tf::output.connection_string]
+  discloses: true
+  never_empty: true
+  no_negative_claims: true
+  partial:
+    modules/db/main.tf::var.port: {calls: unaccounted, reads: unaccounted}
+    modules/db/main.tf::output.connection_string: {calls: unaccounted, reads: unaccounted}
