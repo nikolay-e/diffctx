@@ -374,6 +374,12 @@ const SEARCH_TOOLS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag", "ack"];
 /// (gh#894). Any other verb, an alias included, may record.
 const NON_RECORDING_VERBS: &str = "log rev-parse rev-list ls-files ls-tree ls-remote cat-file for-each-ref show-ref describe blame shortlog reflog merge-base name-rev remote config fetch branch worktree symbolic-ref check-ignore count-objects version help status diff show grep stash checkout switch reset clean tag apply";
 
+/// Git verbs that write history: the ones whose record the hook reviews, and
+/// so the only ones a line pointed at a place the hook could not read is
+/// reported for. An alias is not listed: its verb says nothing about what it
+/// does.
+const HISTORY_VERBS: &str = "commit merge rebase push cherry-pick am reset pull revert";
+
 /// Search flags whose next word is a value, not the pattern or a path.
 const SEARCH_VALUE_FLAGS: &str = "-f --file -A -B -C --context --after-context --before-context -m --max-count -g --glob --iglob -t --type -T --type-not -j --threads -M --max-columns -d --max-depth";
 
@@ -789,6 +795,16 @@ pub(super) fn places(command: &str) -> Vec<Place> {
         .collect()
 }
 
+/// The places of the statements that write history alone: where a line that
+/// the hook cannot read leaves a record it may have missed.
+pub(super) fn history_places(command: &str) -> Vec<Place> {
+    statements(command)
+        .into_iter()
+        .filter(Statement::writes_history)
+        .flat_map(|st| st.named)
+        .collect()
+}
+
 /// The words of the line that spell a path, as the line writes them.
 pub(super) fn path_words(command: &str) -> Vec<String> {
     words(command)
@@ -801,6 +817,10 @@ impl Statement {
     /// A git statement whose verb can commit, merge or push.
     fn records(&self) -> bool {
         self.git && !NON_RECORDING_VERBS.split(' ').any(|v| v == self.verb)
+    }
+
+    fn writes_history(&self) -> bool {
+        self.git && HISTORY_VERBS.split(' ').any(|v| v == self.verb)
     }
 }
 
@@ -1426,6 +1446,48 @@ mod tests {
             places("L=$(pwd); cd $L && git commit -m x"),
             [Place::Unknown]
         );
+    }
+
+    #[test]
+    fn only_a_statement_that_writes_history_names_a_place_to_report() {
+        let dir = |d: &str| Place::Dir(d.to_string());
+        for verb in [
+            "add a",
+            "restore .",
+            "rm f",
+            "update-index --refresh",
+            "ci -m x",
+        ] {
+            assert!(
+                history_places(&format!("git -C /r {verb}")).is_empty(),
+                "{verb}"
+            );
+            assert!(
+                history_places(&format!("for d in a; do (cd \"$d\" && git {verb}); done"))
+                    .is_empty(),
+                "{verb}"
+            );
+        }
+        for verb in [
+            "commit -m x",
+            "merge b",
+            "rebase b",
+            "push",
+            "cherry-pick c",
+            "am p",
+            "reset --hard",
+        ] {
+            assert_eq!(
+                history_places(&format!("git -C /r {verb}")),
+                [dir("/r")],
+                "{verb}"
+            );
+        }
+        assert_eq!(
+            history_places("git -C \"$R\" reset --hard"),
+            [Place::Unknown]
+        );
+        assert!(history_places("git -C /r status && cd /r && git add a").is_empty());
     }
 
     #[test]
