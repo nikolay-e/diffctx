@@ -135,7 +135,7 @@ enum Entity {
     /// A module found only under a requirement that names no source.
     DoubtfulModule(usize),
     /// A definition reached through a `DoubtfulModule`: a possibility.
-    Maybe(usize),
+    Maybe(Vec<usize>),
     /// Annotated `Any` or `object`: any class.
     Dynamic,
     External,
@@ -747,10 +747,10 @@ impl<'a> Engine<'a> {
                         ),
                     },
                 ),
-                Entity::Maybe(id) => (
-                    relation_for(use_kind, self.ix.defs[id].def.kind),
+                Entity::Maybe(ids) => (
+                    relation_for(use_kind, self.ix.defs[ids[0]].def.kind),
                     Resolution::Candidate {
-                        targets: vec![self.ix.defs[id].key.clone()],
+                        targets: self.keys_of(&ids),
                         reason: CandidateReason::AmbiguousModule,
                     },
                 ),
@@ -852,15 +852,44 @@ impl<'a> Engine<'a> {
         self.lookup_star(f, name)
     }
 
+    /// Imports of one name in one scope (`try`/`except` twins) are alternatives,
+    /// not rebindings: every one that names a definition is a possible target.
     fn lookup_import(&self, f: usize, scope: &[Name], name: &Name) -> Option<Hit> {
-        let rec = self.ix.files[f]
+        let mut through = Vec::new();
+        let mut entities: Vec<Entity> = self.ix.files[f]
             .imports
             .iter()
-            .rev()
-            .find(|r| r.scope.as_slice() == scope && r.local.as_ref() == Some(name))?;
-        let mut through = Vec::new();
-        let mut seen = Seen::new();
-        let entity = self.import_entity(f, rec, 0, &mut through, &mut seen);
+            .filter(|r| r.scope.as_slice() == scope && r.local.as_ref() == Some(name))
+            .map(|rec| self.import_entity(f, rec, 0, &mut through, &mut Seen::new()))
+            .collect();
+        if entities.windows(2).all(|w| w[0] == w[1]) {
+            return Some(Hit {
+                entity: entities.pop()?,
+                kind: EvidenceKind::ImportedName,
+                through,
+            });
+        }
+        let doubted: Vec<Entity> = entities.iter().cloned().map(Self::doubt).collect();
+        let mut ids: Vec<usize> = doubted
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Maybe(ids) => Some(ids.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let entity = if !ids.is_empty() {
+            Entity::Maybe(ids)
+        } else if let Some(module) = doubted
+            .iter()
+            .find(|e| matches!(e, Entity::DoubtfulModule(_)))
+        {
+            module.clone()
+        } else {
+            entities.pop()?
+        };
         Some(Hit {
             entity,
             kind: EvidenceKind::ImportedName,
@@ -905,10 +934,14 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn keys_of(&self, ids: &[usize]) -> Vec<DefKey> {
+        ids.iter().map(|id| self.ix.defs[*id].key.clone()).collect()
+    }
+
     /// The same entity as reached through a module that may not be the one meant.
     fn doubt(entity: Entity) -> Entity {
         match entity {
-            Entity::Class(id) | Entity::Def(id) => Entity::Maybe(id),
+            Entity::Class(id) | Entity::Def(id) => Entity::Maybe(vec![id]),
             Entity::Module(g) => Entity::DoubtfulModule(g),
             other => other,
         }
@@ -1568,8 +1601,8 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            Entity::Maybe(id) => Resolution::Candidate {
-                targets: vec![self.ix.defs[id].key.clone()],
+            Entity::Maybe(ids) => Resolution::Candidate {
+                targets: self.keys_of(&ids),
                 reason: CandidateReason::AmbiguousModule,
             },
             Entity::Module(g) => Resolution::Module {

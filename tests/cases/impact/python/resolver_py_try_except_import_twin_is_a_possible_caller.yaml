@@ -1,0 +1,36 @@
+name: resolver_py_try_except_import_twin_is_a_possible_caller
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, imports, conditional-binding, candidate]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/core.py: |
+      def compute(x):
+          return x + 1
+    client.py: |
+      try:
+          from pkg.core import compute as worker
+      except ImportError:
+          from math import ceil as worker
+
+
+      def run():
+          return worker(1)
+    known.py: |
+      from pkg.core import compute
+
+
+      def obvious():
+          return compute(1)
+  changed_files:
+    pkg/core.py: |
+      def compute(x):
+          return x + 2
+  commit_message: change
+expect:
+  changed: ['pkg/core.py::compute']
+  relations:
+    - {from: 'client.py::run', to: 'pkg/core.py::compute', kind: calls, resolution: candidate, site: 8}
+    - {from: 'known.py::obvious', to: 'pkg/core.py::compute', kind: calls, resolution: resolved, site: 5}
