@@ -4297,6 +4297,65 @@ fn a_push_of_what_a_rebase_replayed_and_had_reviewed_is_not_reviewed_again() {
     assert!(!context.contains("Check the"), "{context}");
 }
 
+/// The hook answers a search for a name only when the search path lies inside
+/// the repository the session is in. A Grep of the repository's parent is
+/// silent and says why in the log (`outside-repo`; the base logged `not-git`,
+/// as if the session had no repository); a path inside, however spelled,
+/// answers. An inspection whose tool response is empty is the inspection of
+/// the working tree all the same: the answer never reads the response.
+#[test]
+fn a_search_outside_the_repository_is_silent_and_logged_as_such() {
+    let tmp = repo_with_pending_change();
+    let repo = tmp.path();
+    let cache = TempDir::new().unwrap();
+    let grep_at = |session: &str, path: Option<&Path>| {
+        let mut payload: serde_json::Value =
+            serde_json::from_str(&in_session(session, &search_payload(repo, "Grep", "total")))
+                .unwrap();
+        if let Some(path) = path {
+            payload["tool_input"]["path"] = path.to_string_lossy().into_owned().into();
+        }
+        hook_with(repo, cache.path(), "posttooluse", &[], &payload.to_string())
+    };
+    let outside = grep_at("s1", Some(repo.parent().unwrap()));
+    assert_eq!((outside.code, outside.stdout.as_str()), (Some(0), ""));
+    assert!(
+        last_log_line(cache.path()).contains(" outside-repo "),
+        "{}",
+        last_log_line(cache.path())
+    );
+    for (n, path) in [None, Some(repo), Some(&repo.join("shop"))]
+        .into_iter()
+        .enumerate()
+    {
+        let inside = grep_at(&format!("in{n}"), path);
+        assert!(
+            context_of(&inside).contains("shop/checkout.py::charge"),
+            "{path:?}: {}",
+            inside.stdout
+        );
+    }
+    let mut diff: serde_json::Value = serde_json::from_str(&in_session(
+        "diff",
+        &payload_for("PostToolUse", repo, "git diff"),
+    ))
+    .unwrap();
+    diff["tool_response"] = serde_json::json!({"stdout": "", "stderr": ""});
+    let diff_cache = TempDir::new().unwrap();
+    let shown = hook_with(
+        repo,
+        diff_cache.path(),
+        "posttooluse",
+        &[],
+        &diff.to_string(),
+    );
+    assert!(
+        context_of(&shown).contains("shop/checkout.py::charge"),
+        "{}",
+        shown.stdout
+    );
+}
+
 /// #667: a search whose matched files neither define the name nor use it (it
 /// is spelled in a comment) is settled from the files' own syntax, before any
 /// symbol is built; one that matches a use still builds the answer.
