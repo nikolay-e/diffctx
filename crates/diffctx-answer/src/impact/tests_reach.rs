@@ -414,7 +414,7 @@ impl<'a> TestsReach<'a> {
     /// script) attributed guards to tests that never import the file (#312),
     /// and a test edge to the file proves the file is tested, not the caller.
     /// A test function names itself; a run of an entry names the file only.
-    fn direct(&self, caller: &Fragment, link: &Link) -> Vec<(String, Option<String>)> {
+    fn direct(&self, caller: &Fragment, link: &Link, above: bool) -> Vec<(String, Option<String>)> {
         if self.is_test(caller) {
             return vec![(
                 caller.path().to_string(),
@@ -428,8 +428,8 @@ impl<'a> TestsReach<'a> {
         // names `main`.
         let name = caller.symbol_name.as_deref().map(base_symbol);
         let mut found: Vec<(String, Option<String>)> = self
-            .entered_by(&self.runs, caller)
-            .chain(self.entered_by(&self.asserted, caller))
+            .entered_by(&self.runs, caller, above)
+            .chain(self.entered_by(&self.asserted, caller, above))
             .collect();
         // A test that does not spell the name cannot link to it.
         if let Some(name) = name.filter(|s| s.len() >= 3) {
@@ -461,8 +461,10 @@ impl<'a> TestsReach<'a> {
         &'r self,
         runs: &'r RunIndex,
         caller: &'r Fragment,
+        above: bool,
     ) -> impl Iterator<Item = (String, Option<String>)> + 'r {
         runs.entering(caller)
+            .filter(move |run| !(above && run.shallow))
             .flat_map(|run| &run.tests)
             .map(|(path, line)| {
                 let name = self
@@ -715,8 +717,8 @@ impl<'a> TestsReach<'a> {
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> (Vec<TestLink>, bool) {
-        let direct = |f: &Fragment, via: Option<&String>| -> Vec<TestLink> {
-            self.direct(f, link)
+        let direct = |f: &Fragment, via: Option<&String>, above: bool| -> Vec<TestLink> {
+            self.direct(f, link, above)
                 .into_iter()
                 .map(|(path, name)| TestLink {
                     path,
@@ -726,7 +728,7 @@ impl<'a> TestsReach<'a> {
                 .collect()
         };
         let doctested = |f: &Fragment, via: Option<&String>| -> Vec<TestLink> {
-            self.entered_by(&self.doctests, f)
+            self.entered_by(&self.doctests, f, false)
                 .map(|(path, name)| TestLink {
                     path,
                     name,
@@ -751,7 +753,7 @@ impl<'a> TestsReach<'a> {
                 .any(|(path, name)| !named(path, name.as_deref()))
         };
         let mut doctests = doctested(caller, None);
-        let mut found = direct(caller, None);
+        let mut found = direct(caller, None, false);
         if !found.is_empty() {
             // A caller that is itself the test it found has no tests above it to miss.
             let itself = found.iter().any(|t| {
@@ -802,7 +804,7 @@ impl<'a> TestsReach<'a> {
                         via: None,
                     });
                 } else {
-                    found.extend(direct(up, up.symbol_name.as_ref()));
+                    found.extend(direct(up, up.symbol_name.as_ref(), true));
                     doctests.extend(doctested(up, up.symbol_name.as_ref()));
                 }
             }
@@ -859,8 +861,8 @@ impl<'a> TestsReach<'a> {
             return known;
         }
         let stops = self.is_test(f)
-            || !self.direct(f, link).is_empty()
-            || self.entered_by(&self.doctests, f).next().is_some()
+            || !self.direct(f, link, false).is_empty()
+            || self.entered_by(&self.doctests, f, false).next().is_some()
             || self.hedged(f);
         self.stops.borrow_mut().insert(f.id.clone(), stops);
         stops

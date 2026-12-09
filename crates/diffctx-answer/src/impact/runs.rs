@@ -32,11 +32,14 @@ pub(super) use spelling::{RunIndex, TestFilter, spelled_as_command, within_proje
 /// spell it, `symbol` the one function of the file that runs (none: the whole
 /// file runs), `tests` the lines of the tests that run it, as (file, line). No
 /// `tests`: a test may run it, and nothing says which (a string it asserts is
-/// spelled in too many files to name the definition).
+/// spelled in too many files to name the definition). `shallow`: the run is of a
+/// definition that only holds what the test enters (a route table), so it proves
+/// the definition run and nothing a hop above it.
 pub(super) struct Run {
     pub(super) file: String,
     pub(super) symbol: Option<String>,
     pub(super) tests: Vec<(String, u32)>,
+    pub(super) shallow: bool,
 }
 
 /// Every run the tests in view make, and the runs of the strings a changed
@@ -256,6 +259,7 @@ fn imported_doctest_runs(
                     file: f.path().to_string(),
                     symbol: Some(name.clone()),
                     tests: vec![(shown.to_string(), row as u32 + 1)],
+                    shallow: false,
                 });
             }
         }
@@ -276,6 +280,7 @@ fn doctest_runs_of<'t>(
                 file: file.to_string(),
                 symbol: Some(name.to_string()),
                 tests: vec![(shown.to_string(), line)],
+                shallow: false,
             });
         }
     }
@@ -419,6 +424,7 @@ fn binary_runs(state: &ScoredState) -> Search<'_, Vec<Run>> {
                     file: own,
                     symbol: Some("main".to_string()),
                     tests,
+                    shallow: false,
                 });
             }
         }
@@ -498,6 +504,7 @@ fn swift_product_runs<'a>(
                     file: own,
                     symbol: None,
                     tests,
+                    shallow: false,
                 })
             })
             .collect()
@@ -687,6 +694,7 @@ fn console_runs<'a>(
                     file: (*file).to_string(),
                     symbol: script.function,
                     tests,
+                    shallow: false,
                 });
             }
         }
@@ -770,6 +778,7 @@ fn script_runs<'a>(
                     file: (*file).to_string(),
                     symbol: None,
                     tests,
+                    shallow: false,
                 });
             }
         }
@@ -990,6 +999,7 @@ fn framework_runs<'a>(
         symbol: String,
         spelling: Spelling,
         needle: String,
+        shallow: bool,
     }
     let mut entries: Vec<Entry> = Vec::new();
     let mut seen: FxHashSet<(String, String, EntryKind, String)> = FxHashSet::default();
@@ -1042,6 +1052,7 @@ fn framework_runs<'a>(
                     symbol: name.to_string(),
                     spelling,
                     needle,
+                    shallow: false,
                 });
             }
         }
@@ -1071,6 +1082,7 @@ fn framework_runs<'a>(
                     symbol: symbol.to_string(),
                     spelling: Spelling::keyed(key, &[&word]),
                     needle: key.to_string(),
+                    shallow: false,
                 });
             }
         }
@@ -1113,6 +1125,7 @@ fn framework_runs<'a>(
                     symbol: name.to_string(),
                     spelling: Spelling::Keyed(key.to_string(), words),
                     needle: key.to_string(),
+                    shallow: false,
                 });
             }
         }
@@ -1145,7 +1158,12 @@ fn framework_runs<'a>(
                 .min()
                 .map(|(_, name)| (f.path().to_string(), name.to_string()));
             let entered = rendered(state, &shown, &text, &component, spelled);
-            for (file, symbol) in holder.into_iter().chain(entered) {
+            // The entered component first: a holder that is also one stays deep.
+            let places = entered
+                .into_iter()
+                .map(|place| (place, false))
+                .chain(holder.map(|place| (place, true)));
+            for ((file, symbol), shallow) in places {
                 let Some(spelling) = Spelling::of(EntryKind::Route, None, &label) else {
                     continue;
                 };
@@ -1160,6 +1178,7 @@ fn framework_runs<'a>(
                         symbol,
                         spelling,
                         needle: needle.clone(),
+                        shallow,
                     });
                 }
             }
@@ -1191,6 +1210,7 @@ fn framework_runs<'a>(
                     file: entry.file,
                     symbol: Some(entry.symbol),
                     tests,
+                    shallow: entry.shallow,
                 })
             })
             .collect()
@@ -1455,6 +1475,7 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
                     file,
                     symbol: Some(symbol),
                     tests,
+                    shallow: false,
                 })
             })
             .collect()
