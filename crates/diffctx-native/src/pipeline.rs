@@ -236,14 +236,18 @@ pub fn build_symbol_impact(
                     ))
                 }
                 Ok(mut q) => {
+                    let named = q.named.take();
                     let module = if q.malformed {
                         None
                     } else {
                         diffctx_answer::impact::symbol::symbol_module_output(
-                            root_dir, query, deadline,
+                            root_dir,
+                            query,
+                            deadline,
+                            named.as_ref(),
                         )?
                     };
-                    match (module, q.named.take()) {
+                    match (module, named) {
                         (Some(output), _) => Ok(output),
                         (None, Some(named)) => {
                             Ok(diffctx_answer::impact::symbol::symbol_named_output(
