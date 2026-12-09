@@ -729,7 +729,7 @@ fn script_runs<'a>(
     if targets.is_empty() {
         return Search::answered(Vec::new());
     }
-    let (root, basenames, needles) = path_search(state, &targets);
+    let (root, basenames, needles, tree) = path_search(state, &targets);
     Search::of(needles, move |grepped| {
         let token_re = once_cell::sync::Lazy::force(&super::mentions::PATH_TOKEN);
         let mut out = Vec::new();
@@ -752,6 +752,7 @@ fn script_runs<'a>(
                                     target,
                                     basenames.get(&basename) == Some(&1),
                                     &root,
+                                    &tree,
                                 ) {
                                     Some(Naming::FullPath | Naming::RelativePath) => true,
                                     Some(Naming::UniqueBasename) => {

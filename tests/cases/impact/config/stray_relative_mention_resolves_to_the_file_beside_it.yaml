@@ -1,0 +1,28 @@
+name: stray_relative_mention_resolves_to_the_file_beside_it
+mode: impact
+source: gh#673
+issue_state: open
+tags: [config, named-by, decoy, dockerfile]
+repo:
+  initial_files:
+    .agents/DECISIONS.md: |
+      # root
+
+      A
+    svc/.agents/DECISIONS.md: |
+      # svc
+
+      B
+    svc/Dockerfile: |
+      FROM scratch
+      COPY .agents/DECISIONS.md .agents/
+  changed_files:
+    .agents/DECISIONS.md: |
+      # root
+
+      A changed
+  commit_message: "Change the root decision log"
+expect:
+  # svc/Dockerfile spells .agents/DECISIONS.md, and svc has that file: the Dockerfile reads its own, not the root's
+  exact: false
+  not_named_by: [svc/Dockerfile]

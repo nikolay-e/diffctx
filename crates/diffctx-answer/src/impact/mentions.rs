@@ -237,6 +237,7 @@ pub(super) fn naming(
     target: &str,
     unique_basename: bool,
     root: &str,
+    tree: &FxHashSet<String>,
 ) -> Option<Naming> {
     // `chart/ci/../templates/x.yaml` is `chart/templates/x.yaml`.
     let tidied;
@@ -247,6 +248,16 @@ pub(super) fn naming(
         token
     };
     let trimmed = token.trim_start_matches("./");
+    let dir = referrer.rsplit_once('/').map_or("", |(d, _)| d);
+    // A relative path is the file beside the mention when the tree has one
+    // (`svc/Dockerfile` copying `.agents/X` reads `svc/.agents/X`); only without
+    // it is the path the root's (#673).
+    if !dir.is_empty() && !token.starts_with(['/', '~', '$']) && !token.ends_with('/') {
+        let joined = normalize_rel(&format!("{dir}/{token}"));
+        if tree.contains(&joined) && joined != target && joined != without_extension(target) {
+            return None;
+        }
+    }
     // A file at the root is spelled by its bare name, which names any file
     // of that name: `svc/tests` reading `"AGENTS.md"` reads `svc/AGENTS.md`
     // (#644), and `"/../AGENTS.md"` is a probe string, not the root's.
@@ -272,7 +283,6 @@ pub(super) fn naming(
     if (target.contains('/') || unique_basename) && (trimmed == target || anchored()) {
         return Some(Naming::FullPath);
     }
-    let dir = referrer.rsplit_once('/').map_or("", |(d, _)| d);
     // A bare file name is first the file beside the mention, as a relative link
     // reads it (#670); a name ending in `/` is a directory and no file (#725).
     let beside = !token.contains('/') && token == target.rsplit('/').next().unwrap_or(target);
@@ -340,14 +350,23 @@ pub(super) fn basename_of(path: &str) -> String {
 
 /// What a search for the paths `targets` takes: the repository root as a
 /// token spells it, how many files share each basename, and the needles, each
-/// path and its basename.
+/// path and its basename, and the tree's paths.
 pub(super) fn path_search(
     state: &ScoredState,
     targets: &[String],
-) -> (String, FxHashMap<String, usize>, Vec<String>) {
+) -> (
+    String,
+    FxHashMap<String, usize>,
+    Vec<String>,
+    FxHashSet<String>,
+) {
     let mut basenames: FxHashMap<String, usize> = FxHashMap::default();
-    for p in read_or_note(state, state.run.source().list_paths(&state.root_dir)) {
-        *basenames.entry(basename_of(&p)).or_default() += 1;
+    let tree: FxHashSet<String> =
+        read_or_note(state, state.run.source().list_paths(&state.root_dir))
+            .into_iter()
+            .collect();
+    for p in &tree {
+        *basenames.entry(basename_of(p)).or_default() += 1;
     }
     let mut needles: Vec<String> = targets
         .iter()
@@ -359,6 +378,7 @@ pub(super) fn path_search(
         state.root_dir.to_string_lossy().replace('\\', "/"),
         basenames,
         needles,
+        tree,
     )
 }
 
@@ -419,6 +439,7 @@ pub(super) fn stale_references(
     let directories = gone_directories(&targets, &tree);
     let directory_names: FxHashSet<String> = directories.iter().map(|(d, _)| d.clone()).collect();
     targets.extend(directories);
+    let tree_set: FxHashSet<String> = tree.iter().cloned().collect();
     let surviving: FxHashSet<String> = tree
         .iter()
         .filter_map(|p| p.rsplit('/').next().map(str::to_string))
@@ -498,6 +519,7 @@ pub(super) fn stale_references(
         let tokens = Spellings::tokens(path, &spelled);
         let spellings = &spellings;
         let surviving = &surviving;
+        let tree_set = &tree_set;
         let targets = &targets;
         let sharing = &sharing;
         let landed = &landed;
@@ -524,7 +546,7 @@ pub(super) fn stale_references(
                         };
                         let unique = !surviving.contains(basename) && sharing[basename] == 1;
                         spellings
-                            .naming(token, path, t, unique, root, Reader::Stale)
+                            .naming(token, path, t, unique, root, tree_set, Reader::Stale)
                             .filter(|n| {
                                 !(bound && *n == Naming::Module)
                                     || landed.get(t.as_str()).is_some_and(|f| f.contains(path))
@@ -777,13 +799,19 @@ fn named_targets(state: &ScoredState) -> Vec<String> {
 fn named_search(
     state: &ScoredState,
     targets: &[String],
-) -> (String, FxHashMap<String, usize>, Vec<String>, Spellings) {
-    let (root, basenames, mut needles) = path_search(state, targets);
+) -> (
+    String,
+    FxHashMap<String, usize>,
+    Vec<String>,
+    Spellings,
+    FxHashSet<String>,
+) {
+    let (root, basenames, mut needles, tree) = path_search(state, targets);
     let spellings = Spellings::of(&state.root_dir, state.run.source());
     needles.extend(spellings.needles(targets, Reader::Content));
     needles.sort();
     needles.dedup();
-    (root, basenames, needles, spellings)
+    (root, basenames, needles, spellings, tree)
 }
 
 /// What [`named_by_path`] will search for, for the consumers that plan with it.
@@ -809,7 +837,7 @@ pub(super) fn named_by_path(
     if targets.is_empty() {
         return (Vec::new(), 0);
     }
-    let (root, basenames, needles, mut spellings) = named_search(state, &targets);
+    let (root, basenames, needles, mut spellings, tree) = named_search(state, &targets);
     // A file the ignore rules withhold is not searched here; the header's
     // withheld count stays the one the answer's own reads give.
     let grepped = spelled_lines(state, diff_range, &needles);
@@ -842,7 +870,15 @@ pub(super) fn named_by_path(
                         let unique = basenames.get(&basename_of(t)) == Some(&1);
                         *t != path
                             && matches!(
-                                spellings.naming(&token, path, t, unique, &root, Reader::Content),
+                                spellings.naming(
+                                    &token,
+                                    path,
+                                    t,
+                                    unique,
+                                    &root,
+                                    &tree,
+                                    Reader::Content
+                                ),
                                 Some(
                                     Naming::FullPath
                                         | Naming::RelativePath
