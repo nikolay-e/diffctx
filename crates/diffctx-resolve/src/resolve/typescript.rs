@@ -973,6 +973,7 @@ struct Engine<'a> {
     imported: RefCell<HashMap<usize, Rc<HashSet<usize>>>>,
     linked: RefCell<HashMap<usize, Rc<HashSet<usize>>>>,
     subtype_map: OnceCell<HashMap<usize, Vec<usize>>>,
+    augmented: OnceCell<HashMap<usize, Vec<usize>>>,
     co_loaded: OnceCell<HashMap<usize, Vec<usize>>>,
     globs: RefCell<HashMap<usize, Rc<Vec<GlobSet>>>>,
     wrapped: RefCell<HashMap<usize, Option<Entity>>>,
@@ -1007,6 +1008,7 @@ impl<'a> Engine<'a> {
             imported: RefCell::default(),
             linked: RefCell::default(),
             subtype_map: OnceCell::new(),
+            augmented: OnceCell::new(),
             co_loaded: OnceCell::new(),
             globs: RefCell::default(),
             wrapped: RefCell::default(),
@@ -2338,6 +2340,32 @@ impl<'a> Engine<'a> {
             .collect()
     }
 
+    /// The interfaces that `declare module "<specifier>"` blocks add to the declaration `id`,
+    /// where the specifier lands on the file that holds it: its merged declarations.
+    fn augmented_by(&self, id: usize) -> &[usize] {
+        let map = self.augmented.get_or_init(|| {
+            let mut map: HashMap<usize, Vec<usize>> = HashMap::new();
+            for (aug, rec) in self.ix.defs.iter().enumerate() {
+                let [specifier, name] = &rec.path[..] else {
+                    continue;
+                };
+                let written = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+                if !matches!(rec.def.kind, DefKind::Class | DefKind::Interface)
+                    || specifier.as_str().chars().all(written)
+                {
+                    continue;
+                }
+                if let ModRes::File(g) = self.module(rec.file, specifier.as_str()) {
+                    if let Some(target) = self.ix.owner(g, std::slice::from_ref(name)) {
+                        map.entry(target).or_default().push(aug);
+                    }
+                }
+            }
+            map
+        });
+        map.get(&id).map_or(&[], Vec::as_slice)
+    }
+
     fn member(&self, f: usize, entity: &Entity, name: &Name) -> Lookup {
         match entity {
             Entity::Module(g) => {
@@ -3286,6 +3314,12 @@ impl<'a> Engine<'a> {
                 Entity::Class(id) | Entity::Def(id) => {
                     if !self.reachable(f, id) {
                         return unresolved(plain, UnresolvedReason::OutsideProject);
+                    }
+                    let merged = self.augmented_by(id);
+                    if !merged.is_empty() {
+                        let ids = std::iter::once(id).chain(merged.iter().copied()).collect();
+                        let reason = CandidateReason::Overloaded;
+                        return self.finish(f, use_kind, jsx, Outcome::Candidates { ids, reason });
                     }
                     (
                         relation_for(use_kind, self.ix.defs[id].def.kind, jsx),
