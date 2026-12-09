@@ -1,0 +1,38 @@
+name: py_removed_defaulted_field_of_an_undecorated_class_keeps_the_class_row
+mode: impact
+source: synthetic
+tags: [python, removed-field, construction, pydantic]
+repo:
+  initial_files:
+    svc/__init__.py: ""
+    svc/model.py: |
+      from pydantic import BaseModel
+
+
+      class Item(BaseModel):
+          id: int
+          size: int = 0
+          note: str = ""
+    svc/by_name.py: |
+      from svc.model import Item
+
+
+      def build():
+          return Item(id=1, note="n")
+  changed_files:
+    svc/model.py: |
+      from pydantic import BaseModel
+
+
+      class Item(BaseModel):
+          id: int
+          note: str = ""
+  commit_message: "model: drop the size field"
+expect:
+  removed: [size]
+  # No decorator builds this class's constructor from its fields, so the class
+  # is itself an edited definition, whichever constructions leave the field out:
+  # it is named, with no caller, and not set aside as the removed field's remains.
+  changed: ["svc/model.py::Item", "svc/model.py::Item.size"]
+  callers:
+    "svc/model.py::Item": []

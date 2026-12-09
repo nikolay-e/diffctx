@@ -1,0 +1,44 @@
+name: py_removed_defaulted_field_of_a_dataclass_extending_an_underscored_repository_class_reaches_every_construction
+mode: impact
+source: synthetic
+tags: [python, removed-field, construction, control, dataclass, inheritance]
+repo:
+  initial_files:
+    svc/__init__.py: ""
+    svc/base_model.py: |
+      class Base_Model:
+          pass
+    svc/model.py: |
+      from dataclasses import dataclass
+
+      from svc.base_model import Base_Model
+
+
+      @dataclass
+      class Item(Base_Model):
+          id: int
+          size: int = 0
+    svc/by_name.py: |
+      from svc.model import Item
+
+
+      def build():
+          return Item(id=1)
+  changed_files:
+    svc/model.py: |
+      from dataclasses import dataclass
+
+      from svc.base_model import Base_Model
+
+
+      @dataclass
+      class Item(Base_Model):
+          id: int
+  commit_message: "model: drop the size field"
+expect:
+  removed: [size]
+  # The base is a class of the repository whose name holds an underscore: it is
+  # read whole, found among the repository's classes, and may rename or add
+  # fields, so the construction that leaves `size` out stays a site.
+  relations:
+    - {from: "svc/by_name.py::build", to: "svc/model.py::Item", kind: instantiates, resolution: resolved, site: 5}

@@ -1,0 +1,36 @@
+name: py_removed_field_annotated_with_a_comparison_and_given_no_default_reaches_every_construction
+mode: impact
+source: synthetic
+tags: [python, removed-field, construction, control, dataclass]
+repo:
+  initial_files:
+    svc/__init__.py: ""
+    svc/model.py: |
+      from dataclasses import dataclass, field
+
+
+      @dataclass
+      class Sized:
+          id: int
+          size: int == 3 = field(repr=False)
+    svc/made.py: |
+      from svc.model import Sized
+
+
+      def build():
+          return Sized(id=1)
+  changed_files:
+    svc/model.py: |
+      from dataclasses import dataclass, field
+
+
+      @dataclass
+      class Sized:
+          id: int
+  commit_message: "model: drop the size field"
+expect:
+  removed: [size]
+  # The `==` in the annotation is no assignment, and `field(repr=False)` gives no
+  # default: the field was required, so the construction that leaves it out stays a site.
+  relations:
+    - {from: "svc/made.py::build", to: "svc/model.py::Sized", kind: instantiates, resolution: resolved, site: 5}
