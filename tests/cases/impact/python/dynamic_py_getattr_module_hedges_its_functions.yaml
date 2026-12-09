@@ -1,0 +1,47 @@
+name: dynamic_py_getattr_module_hedges_its_functions
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, getattr, module, dynamic-name, coverage]
+repo:
+  initial_files:
+    core.py: |
+      def compute(x):
+          return x
+    known.py: |
+      from core import compute
+
+
+      def obvious():
+          return compute(1)
+    client.py: |
+      import core
+
+
+      def run():
+          return getattr(core, "com" + "pute")(1)
+  changed_files:
+    core.py: |
+      def compute(x):
+          return x + 1
+    known.py: |
+      from core import compute
+
+
+      def obvious():
+          return compute(1)
+    client.py: |
+      import core
+
+
+      def run():
+          return getattr(core, "com" + "pute")(1)
+  commit_message: "core: compute adds one"
+expect:
+  changed: [core.py::compute]
+  discloses: true
+  no_negative_claims: true
+  partial:
+    core.py::compute:
+      calls: not_traced
+      reads: not_traced
