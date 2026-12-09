@@ -1108,3 +1108,20 @@ fn a_read_after_the_block_of_a_same_named_local_is_listed_not_taken_for_its_decl
         "the read after the inner block (line 14) is not the declaration on line 13"
     );
 }
+
+/// A call through a path is never the call of a closure held in a local of the same name: the local
+/// call beside it is no use of the definition, the path call is a candidate no import explains.
+#[test]
+fn a_call_through_a_path_is_not_taken_for_the_call_of_a_local_closure_of_that_name() {
+    let tmp = repo(
+        &[
+            ("lib.rs", "pub fn read(p: u32) -> u32 {\n    p\n}\n"),
+            (
+                "app.rs",
+                "use ext::*;\n\nfn f() -> u32 {\n    let read = |p: u32| p;\n    let a = read(1);\n    let c = crate::q::read(2);\n    a + c\n}\n",
+            ),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "read"), ["app.rs:6"]);
+}
