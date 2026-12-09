@@ -1,7 +1,8 @@
 use crate::impact::output::{ChangedSymbol, Unknown};
 
 use super::{
-    Change, ChangeKind, Count, Definition, Fold, Gap, Guard, LocalOf, Row, Search, Searched, refs,
+    Basis, Change, ChangeKind, Count, Definition, Fold, Gap, Guard, LocalOf, Row, Search, Searched,
+    refs,
 };
 
 pub(super) fn definition(c: &ChangedSymbol, tests_known: bool) -> Definition {
@@ -80,7 +81,7 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool) -> Definition {
             kind: f.kind.to_string(),
             count: Count {
                 n: f.count,
-                exact: f.exact,
+                basis: f.basis,
             },
             examples: refs(&f.examples),
             parameters: f.parameters.clone(),
@@ -97,7 +98,7 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool) -> Definition {
             kind: "calls".to_string(),
             count: Count {
                 n: c.compatible_callers,
-                exact: c.coverage.calls().witness().is_some(),
+                basis: Basis::of(c.coverage.calls(), Some(&c.path)),
             },
             examples: Vec::new(),
             parameters: Vec::new(),
@@ -129,8 +130,8 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool) -> Definition {
         also_changed: refs(&c.also_changed),
         possibly_also_changed: refs(&c.possibly_also_changed),
         coverage: Searched {
-            calls: Search::of(c.coverage.calls(), &name),
-            reads: Search::of(c.coverage.reads(), &name),
+            calls: Search::of(c.coverage.calls(), &name, Some(&c.path)),
+            reads: Search::of(c.coverage.reads(), &name, Some(&c.path)),
         },
         missed_in: c.missed_in.clone(),
         gaps,

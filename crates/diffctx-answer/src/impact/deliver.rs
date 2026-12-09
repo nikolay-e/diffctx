@@ -662,7 +662,7 @@ fn fold_rows(output: &mut ImpactOutput) {
                 rule,
                 kind,
                 count: group.len(),
-                exact: coverage.witness().is_some(),
+                basis: crate::answer::v2::Basis::of(&coverage, Some(&sym.path)),
                 examples: group
                     .iter()
                     .take(3)

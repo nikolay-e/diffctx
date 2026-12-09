@@ -19,7 +19,7 @@ use diffctx_resolve::resolve::Relation;
 use diffctx_resolve::vocabulary::{self, Absence};
 use rustc_hash::FxHashSet;
 
-use v2::{Bound, Class, Count, Definition, ImpactV2, Row, ShedRows, Standing};
+use v2::{Basis, Bound, Class, Count, Definition, ImpactV2, Row, ShedRows, Standing};
 
 /// What the text of an answer varies by, apart from the answer.
 #[derive(Clone, Debug, Default)]
@@ -92,7 +92,7 @@ impl Answer<'_> {
     /// the changed files.
     pub fn proves_empty(&self) -> bool {
         self.reaches_nothing()
-            && self.doc.coverage.scope.complete
+            && self.doc.coverage.scope.complete()
             && self.doc.coverage.unanalysed.total == 0
     }
 }
@@ -274,14 +274,21 @@ impl Tally {
                 .total
                 .saturating_sub(outside_definitions)
             + doc.named.key_searches.len();
-        let exact = doc.coverage.scope.complete
-            && defs.iter().all(|d| d.coverage.calls.complete)
+        let whole = doc.coverage.scope.complete()
+            && defs.iter().all(|d| d.coverage.calls.complete())
             && doc.omitted.as_ref().is_none_or(|o| o.incomplete == 0)
             && untraced == 0;
+        let bound = bound_of(doc);
+        // Whole, but over the model: a count is no more than the model found.
+        let basis = match (whole, bound) {
+            (false, _) => Basis::Unread,
+            (true, Some(Bound::Model)) => Basis::Bounded,
+            (true, _) => Basis::Searched,
+        };
         let shed_from_listed: usize = defs.iter().map(|d| d.shed.total()).sum();
         Self {
             definitions: defs.len() + doc.omitted.as_ref().map_or(0, |o| o.definitions.total),
-            callers: Count { n: callers, exact },
+            callers: Count { n: callers, basis },
             possible: rows().filter(|r| r.standing == Standing::Candidate).count()
                 + folded(true)
                 + shed(|s| s.candidate),
@@ -314,7 +321,7 @@ impl Tally {
             analysed_in_part,
             not_followed,
             outside_definitions,
-            bound: bound_of(doc),
+            bound,
             named_dropped: named_dropped(doc),
             named_short: false,
         }
@@ -348,13 +355,14 @@ fn named_dropped(doc: &ImpactV2) -> (usize, usize) {
     (bare(&doc.named.by_path), bare(&doc.named.by_key))
 }
 
-/// The weakest backing of the files an absence is stated about: the definitions
-/// with no caller and a whole search, listed or apart. A claim the answer makes
-/// of several languages is only as strong as the weakest, and a language no
-/// tier names is never stronger than the model.
+/// The weakest backing of the files the answer's counts and absences are stated
+/// about: the definitions whose search was whole, with callers or without, listed
+/// or apart. A claim the answer makes of several languages is only as strong as the
+/// weakest, and a language no tier names is never stronger than the model: one
+/// resolved caller does not lift the bound.
 fn bound_of(doc: &ImpactV2) -> Option<Bound> {
     let listed = (doc.definitions.iter())
-        .filter(|d| d.rows.is_empty() && d.complete())
+        .filter(|d| d.complete())
         .map(|d| d.path.as_str());
     let shed = (doc.omitted.iter().flat_map(|o| &o.definitions.items))
         .filter(|d| !d.incomplete)

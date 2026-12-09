@@ -78,7 +78,7 @@ fn write_answer(out: &mut String, a: &Answer) {
         );
         return;
     }
-    let scope = doc.coverage.scope.complete;
+    let scope = doc.coverage.scope.complete();
     if doc.empty {
         if doc.unlisted.layout_only.items.is_empty() || doc.summary.traced > 0 {
             let _ = writeln!(
@@ -576,8 +576,8 @@ fn write_definition(out: &mut String, a: &Answer, d: &Definition, scope: bool) {
     if let Some(gap) = d.limit() {
         // A read nothing types leaves the reads undetermined and the calls known:
         // said apart, so the second does not read as the first.
-        if d.coverage.calls.complete
-            && !d.coverage.reads.complete
+        if d.coverage.calls.complete()
+            && !d.coverage.reads.complete()
             && !d
                 .rows
                 .iter()
@@ -662,7 +662,7 @@ fn compatible(f: &Fold) -> bool {
 
 /// A fold's count, as the least there are unless its search was whole.
 fn counted(f: &Fold) -> String {
-    if f.count.exact {
+    if f.count.basis.complete() {
         f.count.n.to_string()
     } else {
         format!("at least {}", f.count.n)
