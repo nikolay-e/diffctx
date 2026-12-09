@@ -96,6 +96,9 @@ impact/typescript/ts_block_scoped_const_is_no_definition_called_from_a_sibling_b
 impact/typescript/ts_function_local_const_has_no_callers_in_other_files_or_languages proven the changed const is a local of a test callback: no definition changed
 impact/typescript/ts_loop_variable_in_a_top_level_block_is_not_a_changed_definition proven the changed lines are a loop and its variable in a top-level block: no definition changed
 impact/typescript/ts_method_assigned_onto_an_augmented_external_type_is_disclosed proven the change is inside `express.request.audit = function`, a member assignment the facts do not state as a definition; the answer discloses it
+impact/python/fold_decorator_order_swap_unreached_at_the_deadline_is_named proven DIFFCTX_TEST_DEADLINE_EXPIRED: the run stops before any account; the answer is partial and says so
+impact/python/fold_module_docstring_read_as_dunder_doc_is_not_nothing proven only a module docstring changes: the module is no definition (python.rs emits no module row), so no account can hold one; the answer is text-only and claims nothing
+impact/python/fold_module_docstring_read_by_another_module_is_not_nothing proven only a module docstring changes: the module is no definition (python.rs emits no module row), so no account can hold one; the answer is text-only and claims nothing
 impact/python/gh648_mass_rename_and_delete_answers_partially_at_the_deadline proven DIFFCTX_TEST_DEADLINE_EXPIRED: the run stops before any account; the answer is partial and says so
 impact/python/gh719_partial_review_of_a_large_change_lists_what_it_reached proven DIFFCTX_TEST_DEADLINE_AFTER_POLLS=3: the run stops at the changed-file and candidate polls, before build_impact reads its first definition (its loop polls first); the answer is partial and says so
 impact/python/py_module_body_loop_local_is_not_a_changed_definition proven the changed lines are a loop and its variable in a module body: no definition changed
