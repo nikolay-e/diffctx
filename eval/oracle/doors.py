@@ -8,7 +8,7 @@ A door is a way into the engine that a user or an agent really takes, installed 
 - `hook`: `diffctx hook posttooluse`, fed the event Claude Code sends after a git diff or a search for a name.
 
 A spelling is how the repository is named: `.`, an absolute path, a relative path from the parent, `..` from a
-subdirectory, a linked worktree, a path with spaces and non-ASCII letters (absolute and as `.`). Every cell of
+subdirectory, a linked worktree, a path with spaces and non-ASCII letters (absolute and as `.`), a path with non-ASCII letters only (absolute). Every cell of
 door x spelling must answer what the reference cell (the Rust binary, `.`) answers; the hook is held to the claims it
 makes (its headline and the definitions it names), because its text is capped by design.
 
@@ -35,11 +35,12 @@ from pathlib import Path
 
 DOORS = ("rust", "wheel", "mcp", "hook")
 REFERENCE_SPELLING = "dot"
-SPELLINGS = ("dot", "abs", "parent", "subdir-up", "worktree", "spaces-abs", "spaces-dot")
+SPELLINGS = ("dot", "abs", "parent", "subdir-up", "worktree", "spaces-abs", "spaces-dot", "unicode-abs")
 CELL_TIMEOUT = 120
 PACK_BUDGET = "8000"
 FIXED_DATE = "2026-01-01T00:00:00Z"
 SPACED = ("with spaces", "ünï cöde")
+UNICODE = ("ünïcödé",)
 EXAMPLES_PER_KEY = 3
 DIFF_LINES = 12
 
@@ -161,6 +162,7 @@ class Placed:
 
     plain: Path
     spaced: Path
+    unicode: Path
     linked: Path | None
     elsewhere: Path
     subdir: Path | None
@@ -169,13 +171,14 @@ class Placed:
 def place(case: Case, work: Path) -> Placed:
     plain = materialize(case, work / "plain")
     spaced = materialize(case, work.joinpath("spaced", *SPACED))
+    unicode = materialize(case, work.joinpath("unicode", *UNICODE))
     linked = None
     if not case.worktree and not case.untracked:
         linked = work / "linked" / "repo"
         git(plain, "worktree", "add", "-q", "--detach", str(linked), "HEAD")
     elsewhere = work / "elsewhere"
     elsewhere.mkdir()
-    return Placed(plain, spaced, linked, elsewhere, a_subdirectory(plain))
+    return Placed(plain, spaced, unicode, linked, elsewhere, a_subdirectory(plain))
 
 
 @dataclass
@@ -204,6 +207,8 @@ def spell(spelling: str, placed: Placed) -> Spelled | None:
             return Spelled(placed.elsewhere, str(spaced), spaced)
         case "spaces-dot":
             return Spelled(spaced, ".", spaced)
+        case "unicode-abs":
+            return Spelled(placed.elsewhere, str(placed.unicode), placed.unicode)
     raise ValueError(spelling)
 
 
@@ -466,7 +471,7 @@ def sweep_case(case: Case, binaries: dict[str, str], scratch: Path) -> tuple[lis
     work = Path(tempfile.mkdtemp(prefix="case-", dir=scratch))
     try:
         placed = place(case, work)
-        roots = [placed.plain, placed.spaced, *([placed.linked] if placed.linked else [])]
+        roots = [placed.plain, placed.spaced, placed.unicode, *([placed.linked] if placed.linked else [])]
         caches = iter(range(10**6))
 
         def ask(door: str, q: Question, spelled: Spelled) -> Cell:

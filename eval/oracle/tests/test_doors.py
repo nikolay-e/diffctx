@@ -79,6 +79,7 @@ def test_every_spelling_reaches_the_same_repository(tmp_path):
         assert spelled is not None, spelling
         assert (spelled.cwd / spelled.path).resolve() == spelled.root.resolve()
     assert " " in str(placed.spaced) and not str(placed.spaced).isascii()
+    assert " " not in str(placed.unicode) and not str(placed.unicode).isascii()
 
 
 def test_a_case_with_no_subdirectory_has_no_subdir_up_spelling(tmp_path):
