@@ -397,7 +397,12 @@ enum Shape {
     Command,
     /// A name an inline handler attribute of a template or a page calls.
     Handler,
+    /// A name a `>>>` doctest line of a document or a docstring uses.
+    Doctest,
 }
+
+/// What opens a doctest line: its text is code a reader runs.
+const DOCTEST_PROMPTS: &[&str] = &[">>>"];
 
 /// Whether a hit's line is no reading of a name: a document (unless a handler
 /// page), a path list, a comment, a lockfile or a data dump.
@@ -997,6 +1002,28 @@ fn handler_pattern(names: &[&str]) -> String {
     )
 }
 
+/// The lines of a doctest that spell one of `names`.
+fn doctest_pattern(names: &[&str]) -> String {
+    let prompts = alternation(DOCTEST_PROMPTS.iter().copied());
+    let all = alternation(names.iter().copied());
+    format!(r"({prompts}).*(^|[^[:alnum:]_])({all})([^[:alnum:]_]|$)")
+}
+
+/// Whether `text` is a doctest line that uses `name` as a whole word.
+fn doctested(text: &str, name: &str) -> bool {
+    let line = text.trim_start();
+    DOCTEST_PROMPTS
+        .iter()
+        .find_map(|prompt| line.strip_prefix(prompt))
+        .is_some_and(|code| {
+            code.match_indices(name).any(|(at, _)| {
+                let after = code[at + name.len()..].chars().next();
+                !code[..at].chars().next_back().is_some_and(word_char)
+                    && !after.is_some_and(word_char)
+            })
+        })
+}
+
 /// The lines that call one of `names` — `name(` — where a program of any
 /// language would: the search leaves out the extensions a reader parses.
 fn call_pattern(names: &[&str]) -> String {
@@ -1106,6 +1133,7 @@ impl LiteralNames {
             if !callable.is_empty() {
                 found.push((call_pattern(&callable), unmapped.clone(), Shape::Call));
                 found.push((handler_pattern(&callable), Vec::new(), Shape::Handler));
+                found.push((doctest_pattern(&callable), Vec::new(), Shape::Doctest));
             }
             let commands: Vec<&str> = chunk
                 .iter()
@@ -1136,7 +1164,7 @@ impl LiteralNames {
                 );
                 state.run.note_withheld(grepped.withheld);
                 for (path, line, text) in state.run.bounded(&grepped.rows) {
-                    if set_aside(path, text, shape == Shape::Handler) {
+                    if set_aside(path, text, matches!(shape, Shape::Handler | Shape::Doctest)) {
                         continue;
                     }
                     let reading = Reading::of(path);
@@ -1148,6 +1176,7 @@ impl LiteralNames {
                             reading.is_some_and(|r| !r.values && !r.json) && language.is_some()
                         }
                         Shape::Command => !runs_as_shell(state, path),
+                        Shape::Doctest => true,
                         Shape::Handler => HANDLER_EXTENSIONS
                             .split(' ')
                             .any(|e| e == super::callers::extension(path)),
@@ -1196,6 +1225,7 @@ impl LiteralNames {
                                 commands.iter().any(|command| runs_command(command, name))
                             }
                             (Shape::Handler, ..) => handler_calls(text, name),
+                            (Shape::Doctest, ..) => call_name(name) && doctested(text, name),
                             _ => false,
                         };
                     for name in chunk.iter().filter(|n| !inside(n) && hit(n, &held)) {
