@@ -1061,3 +1061,25 @@ fn a_spelling_of_a_module_is_a_use_only_inside_the_import_that_landed_on_it() {
     );
     assert_eq!(symbol_gap_sites(tmp.path(), "util"), ["app.py:1"]);
 }
+
+/// A call of a name the language provides is no call of a definition of that name, unless an import
+/// may have bound the name: a glob import may bind any, so the call it could cover stays listed.
+#[test]
+fn a_call_of_a_builtin_name_stays_listed_beside_a_glob_import_that_may_bind_it() {
+    let tmp = repo(
+        &[
+            ("lib.py", "def len(x):\n    return 1\n"),
+            (
+                "app.py",
+                "from ext import *\n\n\ndef f(a):\n    return len(a)\n",
+            ),
+            ("plain.py", "def h(a):\n    return len(a)\n"),
+        ],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(tmp.path(), "len"),
+        ["app.py:5"],
+        "the call beside a glob import is a candidate; the one with no import is the builtin"
+    );
+}
