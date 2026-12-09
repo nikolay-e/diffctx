@@ -24,7 +24,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::index::{DefRec, Path, dir_of, join, scope_path};
-use super::solved::{Gathered, before_deadline, gather, reader_of};
+use super::solved::{Gathered, before_deadline, computers_of, gather, reader_of};
 use super::twins;
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
@@ -103,6 +103,7 @@ impl TypeScriptResolver {
                 }
             }
         }
+        let computers = computers_of(&files);
         let engine = Engine::new(
             Index::build(files, links, &ctx.workspace),
             &ctx.workspace,
@@ -112,7 +113,7 @@ impl TypeScriptResolver {
         let (definitions, bindings) = engine.run(ctx);
         losses.extend(engine.losses.take());
         Ok(Self {
-            solved: Solved::new(definitions, bindings, losses, read),
+            solved: Solved::new(definitions, bindings, losses, read).with_computers(computers),
         })
     }
 }

@@ -1,0 +1,35 @@
+name: dynamic_ts_namespace_import_computed_key_is_a_gap
+mode: impact
+source: synthetic
+tags: [typescript, namespace-import, computed-key, dynamic-dispatch, class-a]
+repo:
+  initial_files:
+    src/core.ts: |
+      export function compute(n: number): number {
+        return n + 1;
+      }
+    src/known.ts: |
+      import { compute } from "./core";
+
+      export function obvious(): number {
+        return compute(1);
+      }
+    src/dynamic.ts: |
+      import * as core from "./core";
+
+      export function run(name: string): number {
+        return (core as any)[name](1);
+      }
+  changed_files:
+    src/core.ts: |
+      export function compute(n: number): number {
+        return n + 2;
+      }
+  commit_message: "core: compute adds two"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  coverage: {compute: {calls: partial}}
+  relations:
+    - {from: src/known.ts::obvious, to: src/core.ts::compute, kind: calls, resolution: resolved}

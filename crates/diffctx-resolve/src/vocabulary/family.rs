@@ -296,6 +296,7 @@ impl Resolver {
             Self::Python(r) => r.name_computers(builds, subjects, may_reach),
             Self::Kotlin(r) => r.name_computers(builds, subjects, may_reach),
             Self::Java(r) => r.name_computers(builds, subjects, may_reach),
+            Self::TypeScript(r) => r.name_computers(builds, subjects, may_reach),
             _ => 0,
         }
     }
