@@ -8266,6 +8266,34 @@ fn a_default_export_that_changed_its_form_keeps_the_importers_it_had() {
     assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
 }
 
+/// The export changed its form and nothing it says: the pair is a rename of one export whose
+/// body is the arrow function's and the function's, so the answer says the body changed and the
+/// signature did not.
+#[test]
+fn a_default_export_that_changed_its_form_is_a_body_change_of_the_renamed_export() {
+    let tmp = repo(
+        &[
+            (
+                "src/rate.ts",
+                "export default (x: number, y: number): number => x * y;\n",
+            ),
+            (
+                "src/use.ts",
+                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
+            ),
+        ],
+        &[(
+            "src/rate.ts",
+            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
+        )],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    let change = &row(&doc, "mono")["change"];
+    assert_eq!(change["origin"], "renamed", "{doc:#}");
+    assert_eq!(change["delta"]["body"], true, "{doc:#}");
+    assert_eq!(change["delta"]["signature"], false, "{doc:#}");
+}
+
 #[test]
 fn a_default_export_only_named_keeps_the_importers_it_had() {
     let tmp = repo(
