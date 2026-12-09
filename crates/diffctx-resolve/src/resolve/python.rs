@@ -304,6 +304,30 @@ impl<'a> Engine<'a> {
             } => Some(*class),
             _ => None,
         };
+        // A variable that holds a definition (`quote = compute`) runs it too.
+        let held = match &outcome {
+            Outcome::Found {
+                entity: Entity::Def(id),
+                evidence,
+            } if r.use_kind != UseKind::Write
+                && matches!(
+                    self.ix.defs[*id].def.kind,
+                    DefKind::Variable | DefKind::Constant
+                ) =>
+            {
+                match self.var_instance(*id) {
+                    entity @ (Entity::Def(_) | Entity::Class(_)) => Some(Outcome::Found {
+                        entity,
+                        evidence: Evidence::through(
+                            EvidenceKind::Aliased,
+                            evidence.through.clone(),
+                        ),
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
         let (relation, resolution) = self.finish(f, r.use_kind, outcome);
         let guarded = file
             .guards
@@ -319,6 +343,10 @@ impl<'a> Engine<'a> {
             entry_guard: guarded,
         };
         out.push(binding(&r.name, relation, resolution));
+        if let Some(held) = held {
+            let (relation, resolution) = self.finish(f, r.use_kind, held);
+            out.push(binding(&r.name, relation, resolution));
+        }
         // A class built or handed on that has no `__init__` of its own runs the
         // one of the base that has it, or of a class a base nothing binds may be.
         if matches!(relation, Relation::Instantiates | Relation::PassesAsValue)
