@@ -5,6 +5,10 @@ use super::super::{EvidenceKind, UnresolvedReason};
 use super::{Engine, Entity, Lead, Lookup, MAX_DEPTH, Outcome};
 use diffctx_facts::facts::{DefKind, Fact, Name, Ref, UseKind};
 
+/// The calls of outside code that make an object whose attributes the program
+/// sets: a namespace or a module built at run time may hold any function of ours.
+const NAMESPACE_MAKERS: [&str; 2] = ["SimpleNamespace", "module_from_spec"];
+
 impl<'a> Engine<'a> {
     /// The object a call makes: an instance of the class it constructs, or of
     /// the class a function annotated `-> Cls` returns.
@@ -349,8 +353,15 @@ impl<'a> Engine<'a> {
             | Outcome::Found {
                 entity: Entity::External,
                 ..
-            } if callee.name.as_str().starts_with(char::is_uppercase) => {
-                Some((Entity::External, EvidenceKind::Constructed))
+            } => {
+                let name = callee.name.as_str();
+                if NAMESPACE_MAKERS.contains(&name) {
+                    Some((Entity::Dynamic, EvidenceKind::Constructed))
+                } else if name.starts_with(char::is_uppercase) {
+                    Some((Entity::External, EvidenceKind::Constructed))
+                } else {
+                    None
+                }
             }
             Outcome::Found {
                 entity: Entity::Class(c),
