@@ -412,8 +412,14 @@ class TestPrecise:
 HOME = Path("/home/u")
 
 
+NOT_REVIEWS = {"no-trigger", "recorded", "seen", "reminder", "no-landing", "error:launch-127"}
+
+
 def hook_line(ts: int, outcome: str, repo: str, version: str = "2.0.0-rc.2+source", verb: str = "commit") -> str:
-    return f"{ts} sess-1 PostToolUse {verb} - {outcome} 120ms {repo} call=toolu_x roots=- {version}"
+    """One log line as the hook writes it: the review flag and the stop reason are decided with the outcome."""
+    review = "0" if outcome in NOT_REVIEWS else "1"
+    stop = "deadline" if outcome in {"partial", "timeout"} else "-"
+    return f"{ts} sess-1 PostToolUse {verb} - {outcome} 120ms {repo} call=toolu_x roots=- review={review} stop={stop} {version}"
 
 
 class TestSoak:
@@ -465,6 +471,15 @@ class TestSoak:
     def test_a_log_with_no_review_has_no_share(self, tmp_path):
         soak = gate.soak(self.fires([hook_line(1796112000, "no-trigger", "-")], tmp_path), HOME)
         assert soak["reviews"] == 0 and "partial_deadline_share" not in soak and soak["per_repo"] == []
+
+    def test_the_flags_decide_not_the_outcome_name(self, tmp_path):
+        base = 1796112000
+        flagged = f"{base} s PostToolUse commit - empty 5ms /r call=c roots=- review=1 stop=limit 2.0.0-rc.2+source"
+        withheld = f"{base} s PostToolUse commit - shown 5ms /r call=c roots=- review=1 stop=withheld 2.0.0-rc.2+source"
+        deadline = f"{base} s PostToolUse commit - a-new-outcome 5ms /r call=c roots=- review=1 stop=deadline 2.0.0-rc.2+source"
+        unflagged = f"{base} s PostToolUse commit - shown 5ms /r call=c roots=- 2.0.0-rc.2+source"
+        soak = gate.soak(self.fires([flagged, withheld, deadline, unflagged], tmp_path), HOME)
+        assert (soak["fires"], soak["reviews"], soak["partial_deadline"]) == (4, 3, 1)
 
     def test_garbage_and_short_lines_are_skipped(self, tmp_path):
         assert self.fires(["not a hook line", "1796112000 only five fields here", ""], tmp_path) == []
