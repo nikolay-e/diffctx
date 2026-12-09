@@ -1317,9 +1317,15 @@ fn resolve_symbol_change_set(
             }
         );
         // `Cart.total` names an owner's definition: the word `total` spelled
-        // elsewhere is no answer to it.
-        let named = (segments.len() == 1 && !files.is_empty())
-            .then(|| grep::grep_word_first_lines(root_dir, &run.source(), name, &pathspec).ok())
+        // elsewhere is no answer to it, but the whole text `cleanup_old.sh` or
+        // `db.host` spelled in a script, a config or a document is.
+        let spelled = if segments.len() == 1 {
+            name
+        } else {
+            full.as_str()
+        };
+        let named = (segments.len() > 1 || !files.is_empty())
+            .then(|| grep::grep_word_first_lines(root_dir, &run.source(), spelled, &pathspec).ok())
             .flatten()
             .and_then(|found| {
                 let lines = found
