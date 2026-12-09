@@ -1125,3 +1125,25 @@ fn a_call_through_a_path_is_not_taken_for_the_call_of_a_local_closure_of_that_na
     );
     assert_eq!(symbol_gap_sites(tmp.path(), "read"), ["app.rs:6"]);
 }
+
+/// A module a named Python project publishes is imported by code outside the snapshot: a read in it
+/// of the subject's name may be handed the object, while the same read in a module nothing
+/// publishes or imports is cut.
+#[test]
+fn a_read_in_a_module_a_python_project_publishes_stays_listed_beside_an_unpublished_one() {
+    let read = "def g(load):\n    a = load()\n    return a.config\n";
+    let tmp = repo(
+        &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"mypkg\"\nversion = \"1\"\n",
+            ),
+            ("mypkg/__init__.py", ""),
+            ("mypkg/lib.py", "def config():\n    return {}\n"),
+            ("mypkg/app.py", read),
+            ("tools/app.py", read),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "config"), ["mypkg/app.py:3"]);
+}
