@@ -1,3 +1,4 @@
+import dataclasses
 import gzip
 import json
 import os
@@ -556,3 +557,108 @@ def test_an_indexer_refused_with_429_is_run_again_after_a_wait_and_only_for_that
     failed = indexing._run_indexer(corpus, repo, "b" * 40, tmp_path, tmp_path / "slot2" / "index.scip", tmp_path, {}, False)
 
     assert not failed.ok and (tmp_path / "runs").read_text().count("x") == 1  # a failure that is not a refusal runs once
+
+
+def fake_npm(tmp_path: Path, *, fails: str) -> tuple[dict[str, str], Path]:
+    """An `npm` first on PATH that logs its arguments and fails unless `fails` is "never", or `fails` names a flag it needs."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "npm.log"
+    body = {
+        "never": "exit 0",
+        "always": 'echo "npm error EUNSUPPORTEDPROTOCOL patch:" >&2; exit 1',
+        "peer": 'case "$*" in *--legacy-peer-deps*) exit 0;; esac; echo "npm error ERESOLVE" >&2; exit 1',
+    }[fails]
+    (bin_dir / "npm").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n{body}\n', encoding="utf-8")
+    (bin_dir / "npm").chmod(0o755)
+    env = scrubbed_env(tmp_path)
+    return {**env, "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}"}, log
+
+
+def typescript_context(tmp_path: Path, env: dict[str, str]) -> runners.Context:
+    ctx = context(tmp_path, "typescript")
+    ctx.tree.mkdir()
+    (ctx.tree / "package.json").write_text("{}")
+    return dataclasses.replace(ctx, env=env)
+
+
+def test_an_npm_install_that_conflicts_on_peers_is_run_again_with_legacy_peer_deps(tmp_path: Path):
+    env, log = fake_npm(tmp_path, fails="peer")
+    ctx = typescript_context(tmp_path, env)
+
+    runners.plan_typescript(ctx)
+
+    runs = log.read_text().splitlines()
+    assert len(runs) == 2 and "--legacy-peer-deps" not in runs[0] and "--legacy-peer-deps" in runs[1]
+    assert not (ctx.tree / runners.INSTALL_FAILURE).exists()
+
+
+def test_an_npm_install_that_succeeds_runs_once_and_leaves_no_failure_note(tmp_path: Path):
+    env, log = fake_npm(tmp_path, fails="never")
+    ctx = typescript_context(tmp_path, env)
+
+    runners.plan_typescript(ctx)
+
+    assert len(log.read_text().splitlines()) == 1 and not (ctx.tree / runners.INSTALL_FAILURE).exists()
+
+
+def test_an_npm_install_that_fails_twice_is_recorded_with_what_npm_said_and_the_index_still_runs(tmp_path: Path):
+    env, log = fake_npm(tmp_path, fails="always")
+    ctx = typescript_context(tmp_path, env)
+
+    plan = runners.plan_typescript(ctx)
+
+    note = (ctx.tree / runners.INSTALL_FAILURE).read_text()
+    assert "also with --legacy-peer-deps" in note and "EUNSUPPORTEDPROTOCOL" in note
+    assert plan.command is not None and len(log.read_text().splitlines()) == 2
+
+
+def repo_config(tmp_path: Path, extends) -> dict:
+    (tmp_path / "tsconfig.json").write_text(json.dumps({"extends": extends, "compilerOptions": {"jsx": "react"}}))
+    runners.cover_everything(tmp_path)
+    return json.loads((tmp_path / runners.REPO_CONFIG).read_text())
+
+
+def test_an_extends_naming_a_package_that_is_not_installed_is_dropped_from_the_repositorys_config(tmp_path: Path):
+    kept = repo_config(tmp_path, "@4c/tsconfig/web")
+
+    assert "extends" not in kept and kept["compilerOptions"] == {"jsx": "react"}
+
+
+def test_an_extends_that_resolves_is_kept_whatever_form_it_has(tmp_path: Path):
+    (tmp_path / "node_modules" / "@tsconfig" / "recommended").mkdir(parents=True)
+    (tmp_path / "node_modules" / "@tsconfig" / "recommended" / "tsconfig.json").write_text("{}")
+    (tmp_path / "node_modules" / "@chatie").mkdir()
+    (tmp_path / "node_modules" / "@chatie" / "tsconfig.json").write_text("{}")
+    (tmp_path / "base.json").write_text("{}")
+
+    for found in ("@tsconfig/recommended", "@chatie/tsconfig", "./base", "./base.json"):
+        assert repo_config(tmp_path, found)["extends"] == found
+        (tmp_path / "tsconfig.json").unlink(missing_ok=True)
+        (tmp_path / runners.REPO_CONFIG).rename(tmp_path / "tsconfig.json")
+
+
+def test_an_extends_list_loses_only_the_entries_that_do_not_resolve(tmp_path: Path):
+    (tmp_path / "base.json").write_text("{}")
+
+    kept = repo_config(tmp_path, ["./base.json", "./missing.json", "@x/absent"])
+
+    assert kept["extends"] == ["./base.json"]
+
+
+def test_a_tsconfig_that_cannot_be_read_is_left_exactly_as_it_was(tmp_path: Path):
+    unreadable = '{"extends": "@x/absent", /* a block comment */ "include": ["src"]}'
+    (tmp_path / "tsconfig.json").write_text(unreadable)
+
+    runners.cover_everything(tmp_path)
+
+    assert (tmp_path / runners.REPO_CONFIG).read_text() == unreadable
+
+
+def test_the_maven_command_skips_signing_the_git_properties_and_the_frontend_download_and_gradle_gets_none(tmp_path: Path):
+    maven = runners.index_arguments("maven", tmp_path / "i.scip")
+    gradle = runners.index_arguments("gradle", tmp_path / "i.scip")
+
+    after = maven[maven.index("--") + 1 :]
+    assert {"-Dgpg.skip=true", "-Dmaven.gitcommitid.skip=true", "-Dskip.npm=true", "-Dskip.installnodenpm=true"} <= set(after)
+    assert "--" not in gradle
