@@ -381,7 +381,7 @@ jobs:
             echo "Error: Tag $TAG already exists locally"
             exit 1
           fi
-          if git ls-remote --tags origin | grep -q "refs/tags/$TAG$"; then
+          if grep -q "refs/tags/$TAG$" <<<"$(git ls-remote --tags origin)"; then
             echo "Error: Tag $TAG already exists on remote"
             exit 1
           fi
@@ -528,10 +528,10 @@ jobs:
             bin="$venv/bin"
             if [ -d "$venv/Scripts" ]; then bin="$venv/Scripts"; fi
             if [ "$TARGET" = "x86_64-apple-darwin" ]; then
-              "${run[@]}" "$bin/python" -c 'import platform; print(platform.machine())' | grep -qx x86_64
+              grep -qx x86_64 <<<"$("${run[@]}" "$bin/python" -c 'import platform; print(platform.machine())')"
             fi
             "${run[@]}" "$bin/python" -m pip install --quiet --disable-pip-version-check "$wheel"
-            "${run[@]}" "$bin/diffctx" --version | grep -qx "diffctx ${SEMVER}"
+            grep -qx "diffctx ${SEMVER}" <<<"$("${run[@]}" "$bin/diffctx" --version)"
             if [ "$tag" = cp314t ]; then
               "${run[@]}" "$bin/python" -c 'import sys, diffctx._diffctx; assert not sys._is_gil_enabled()'
             fi
@@ -596,16 +596,16 @@ jobs:
         shell: bash
         run: |
           listing=$(tar tzf ./repo/dist/*.tar.gz)
-          echo "${listing}" | grep -m5 -E 'crates/diffctx-native/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-base/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-snapshot/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-facts/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-resolve/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-occurrence/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-graph/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-select/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-answer/src/.*\.rs$'
-          echo "${listing}" | grep -m1 -E 'crates/diffctx-config/src/.*\.rs$'
+          grep -m5 -E 'crates/diffctx-native/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-base/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-snapshot/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-facts/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-resolve/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-occurrence/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-graph/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-select/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-answer/src/.*\.rs$' <<<"${listing}"
+          grep -m1 -E 'crates/diffctx-config/src/.*\.rs$' <<<"${listing}"
           echo "OK: sdist contains Rust sources"
 
       # The sdist is what every platform without a wheel falls back to, and
@@ -622,7 +622,7 @@ jobs:
           "$bin/python" -m pip install --quiet --disable-pip-version-check ./repo/dist/*.tar.gz
           # Built on the installing machine, not by this pipeline, so it says
           # it is a source build (#570); the wheels and binaries carry the SHA.
-          "$bin/diffctx" --version | grep -qx "diffctx ${SEMVER}+source"
+          grep -qx "diffctx ${SEMVER}+source" <<<"$("$bin/diffctx" --version)"
           SMOKE=$(mktemp -d)
           cd "$SMOKE"
           git init -q
@@ -734,7 +734,7 @@ jobs:
         run: |
           BIN="./target/${TARGET}/release/diffctx"
           if [ "${RUNNER_OS}" = "Windows" ]; then BIN="${BIN}.exe"; fi
-          "$BIN" --version | grep -qx "diffctx ${VERSION}"
+          grep -qx "diffctx ${VERSION}" <<<"$("$BIN" --version)"
           # Exit 4 is the empty-diff contract, a valid outcome for a release
           # commit that carries no semantic context; only the output shape is
           # asserted here.
@@ -748,7 +748,7 @@ jobs:
           smoke > "${RUNNER_TEMP}/smoke.yaml"
           grep -q '^type: diff_context' "${RUNNER_TEMP}/smoke.yaml"
           smoke -f json > "${RUNNER_TEMP}/smoke.json"
-          head -c 1 "${RUNNER_TEMP}/smoke.json" | grep -q '{'
+          grep -q '{' <<<"$(head -c 1 "${RUNNER_TEMP}/smoke.json")"
           jq -e --arg sha "$BUILD_SHA" '.provenance.engine.build == $sha' "${RUNNER_TEMP}/smoke.json"
           echo "OK: standalone binary works"
 
@@ -855,6 +855,8 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: '0.13.13'
 
       - name: Wait for PyPI propagation and install
         shell: bash
@@ -891,7 +893,7 @@ jobs:
         shell: bash
         env:
           SEMVER: ${{ needs.prepare-version.outputs.semver }}
-        run: diffctx --version | grep -qx "diffctx ${SEMVER}"
+        run: grep -qx "diffctx ${SEMVER}" <<<"$(diffctx --version)"
 
       - name: Smoke - tree mapping mode
         shell: bash
@@ -1094,6 +1096,8 @@ jobs:
     steps:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: '0.13.13'
 
       - name: Install from the cp314t wheel, never the sdist
         shell: bash
@@ -1103,7 +1107,7 @@ jobs:
         run: |
           deadline=$((SECONDS + 600))
           until out=$(uvx --refresh --python 3.14t --no-build "diffctx==${VERSION}" --version 2>&1) &&
-                printf '%s\n' "$out" | tail -n 1 | tr -d '\r' | grep -qx "diffctx ${SEMVER}"; do
+                grep -qx "diffctx ${SEMVER}" <<<"$(printf '%s\n' "$out" | tail -n 1 | tr -d '\r')"; do
             echo "$out"
             if (( SECONDS >= deadline )); then
               echo "::error::the cp314t wheel of diffctx ${VERSION} did not install within 10 minutes"
@@ -1194,6 +1198,8 @@ jobs:
       - name: Set up uv
         if: github.event.inputs.publish_to_pypi == 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: '0.13.13'
 
       # The plugin directory reads a uv.lock beside .mcp.json as the uvx
       # launcher's whole dependency tree, and a lock can hash only what PyPI
@@ -1286,7 +1292,7 @@ jobs:
             git archive --format=tar.gz \
               -o "../release-assets/${platform}.diffctx-gemini-extension.tar.gz" HEAD:plugins/diffctx
           done
-          tar -tzf ../release-assets/linux.diffctx-gemini-extension.tar.gz | grep -qx 'gemini-extension.json'
+          grep -qx 'gemini-extension.json' <<<"$(tar -tzf ../release-assets/linux.diffctx-gemini-extension.tar.gz)"
 
       # An SBOM answers a different question than provenance does: not "who
       # built this" but "what is inside it". Both are needed to respond to a
@@ -1519,7 +1525,7 @@ jobs:
           VERSION: ${{ needs.prepare-version.outputs.semver }}
           BUILD_SHA: ${{ needs.prepare-version.outputs.commit_sha }}
         run: |
-          docker run --rm "${IMAGE}:${VERSION}" --version | grep -qx "diffctx ${VERSION}"
+          grep -qx "diffctx ${VERSION}" <<<"$(docker run --rm "${IMAGE}:${VERSION}" --version)"
           mkdir -p smoke && cd smoke
           git init -q
           git config user.email "smoke@test.local"
@@ -1689,7 +1695,7 @@ jobs:
         env:
           VERSION: ${{ needs.prepare-version.outputs.semver }}
         run: |
-          diffctx --version | grep -qx "diffctx ${VERSION}"
+          grep -qx "diffctx ${VERSION}" <<<"$(diffctx --version)"
           echo "OK: scoop installed diffctx ${VERSION}"
 
   publish-extras:
@@ -1831,6 +1837,8 @@ jobs:
       - name: Set up uv
         if: matrix.channel == 'plugin'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: '0.13.13'
 
       - name: Set up Node
         if: matrix.channel == 'npm'
@@ -1886,7 +1894,7 @@ jobs:
               bin="${RUNNER_TEMP}/plugin/diffctx"
               ;;
           esac
-          "$bin" --version | grep -qx "diffctx ${SEMVER}"
+          grep -qx "diffctx ${SEMVER}" <<<"$("$bin" --version)"
           echo "DIFFCTX_BIN=${bin}" >> "$GITHUB_ENV"
 
       # `npm install diffctx` and `npx diffctx` serve `latest`, which a

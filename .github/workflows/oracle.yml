@@ -22,9 +22,9 @@ name: oracle
 # the toolchains name come from actions/setup-java and reach the container by read-only mount.
 #
 # The corpus is corpus.toml unless the round names another (`corpus` input, or a label on a pull request). The seed
-# sets in eval/oracle/seeds are blind oracle sets drawn by a written rule (eval/oracle/seeds.py): `oracle:seed-2`,
-# `oracle:seed-3` and `oracle:seed-4` measure one, and `oracle:index-seeds` only builds and caches the indexes of all
-# three (no engine, no measuring). A holdout (seed-3, seed-4) is always blind, and `blind` makes any round so: the
+# sets in eval/oracle/seeds are blind oracle sets drawn by a written rule (eval/oracle/seeds.py): `oracle:seed-2` to
+# `oracle:seed-10` measure one, and `oracle:index-seeds` only builds and caches the indexes of all
+# nine (no engine, no measuring). A holdout (seed-3 to seed-10) is always blind, and `blind` makes any round so: the
 # measure jobs write only counters (incomplete_complete, false_fold, silent_loss per language, mode and budget;
 # coverage counts), print no commit and no row, and upload only the counters; the parts with their rows never leave
 # the runner.
@@ -55,7 +55,17 @@ name: oracle
         required: false
         default: corpus.toml
         type: choice
-        options: [corpus.toml, seeds/seed-2.toml, seeds/seed-3.toml, seeds/seed-4.toml]
+        options:
+          - corpus.toml
+          - seeds/seed-2.toml
+          - seeds/seed-3.toml
+          - seeds/seed-4.toml
+          - seeds/seed-5.toml
+          - seeds/seed-6.toml
+          - seeds/seed-7.toml
+          - seeds/seed-8.toml
+          - seeds/seed-9.toml
+          - seeds/seed-10.toml
       blind:
         description: 'only counters: no row in the report, the job logs or any artifact'
         required: false
@@ -69,8 +79,12 @@ name: oracle
   schedule:
     - cron: '23 3 * * 1'
 
+# A label of another workflow (`screen`) starts a run of this one whose jobs are all skipped: its group is its own,
+# so it cannot cancel a measuring run.
 concurrency:
-  group: oracle-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    oracle-${{ github.event.pull_request.number || github.ref }}-${{
+    github.event.label.name && !startsWith(github.event.label.name, 'oracle') && github.event.label.name || 'run' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -85,12 +99,19 @@ jobs:
     name: Plan
     if: >-
       github.event_name != 'pull_request'
-      || contains(github.event.pull_request.labels.*.name, 'oracle')
+      || ((github.event.action != 'labeled' || startsWith(github.event.label.name, 'oracle'))
+      && (contains(github.event.pull_request.labels.*.name, 'oracle')
       || contains(github.event.pull_request.labels.*.name, 'oracle:full')
       || contains(github.event.pull_request.labels.*.name, 'oracle:seed-2')
       || contains(github.event.pull_request.labels.*.name, 'oracle:seed-3')
       || contains(github.event.pull_request.labels.*.name, 'oracle:seed-4')
-      || contains(github.event.pull_request.labels.*.name, 'oracle:index-seeds')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-5')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-6')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-7')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-8')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-9')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:seed-10')
+      || contains(github.event.pull_request.labels.*.name, 'oracle:index-seeds')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -109,6 +130,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
+          version: '0.13.13'
           python-version: '3.12'
           enable-cache: true
           cache-dependency-glob: eval/oracle/uv.lock
@@ -130,11 +152,11 @@ jobs:
           case "$GITHUB_EVENT_NAME" in schedule | push) scope=full ;; esac
           [ "$REQUESTED_BLIND" = true ] && flags+=(--blind)
           [ "$REQUESTED_INDEX_ONLY" = true ] && flags+=(--index-only)
-          for number in 2 3 4; do
+          for number in 2 3 4 5 6 7 8 9 10; do
             if labelled "oracle:seed-$number"; then corpora=("seeds/seed-$number.toml"); scope=full; fi
           done
           if labelled oracle:index-seeds; then
-            corpora=(seeds/seed-2.toml seeds/seed-3.toml seeds/seed-4.toml)
+            corpora=(seeds/seed-{2..10}.toml)
             flags+=(--index-only)
             scope=full
           fi
@@ -358,6 +380,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
+          version: '0.13.13'
           python-version: '3.12'
           enable-cache: true
           cache-dependency-glob: eval/oracle/uv.lock
@@ -486,6 +509,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
+          version: '0.13.13'
           python-version: '3.12'
           enable-cache: true
           cache-dependency-glob: eval/oracle/uv.lock

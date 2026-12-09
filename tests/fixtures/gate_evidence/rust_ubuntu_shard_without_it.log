@@ -1,0 +1,30 @@
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:00.0304139Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/321cd1dc83652250/out/_diffctx-321cd1dc83652250)
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:00.0327757Z running 45 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:00.6156654Z test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:06.8228692Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx-base/40c844c81043e089/out/diffctx_base-40c844c81043e089)
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:06.8240973Z running 62 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.2431134Z test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.3053868Z running 0 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.3056336Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.8182277Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx-config/3e034a920c278a90/out/diffctx_config-3e034a920c278a90)
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.8191613Z running 25 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.8531302Z test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.8783631Z running 0 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:07.8784118Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:15.5216760Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx-snapshot/3460eec5f111cbf1/out/diffctx_snapshot-3460eec5f111cbf1)
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:15.5228291Z running 36 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:15.7035261Z test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:15.8233276Z running 0 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:15.8234229Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:38.2126565Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx-facts/96822c890aed3d0c/out/diffctx_facts-96822c890aed3d0c)
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:38.2142914Z running 52 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:38.4000484Z test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:38.7508115Z running 0 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:38.7508774Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:47.6379454Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx-resolve/38d0c86ca44452f7/out/diffctx_resolve-38d0c86ca44452f7)
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:47.6390613Z running 25 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:47.6409241Z test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:47.7847247Z running 0 tests
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:47.7847748Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:49.1985215Z ^[[1m^[[92m     Running^[[0m unittests src/lib.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx-occurrence/44320349872a7601/out/diffctx_occurrence-44320349872a7601)
+Rust diffctx tests (ubuntu-latest, 3/3)	UNKNOWN STEP	2026-12-03T12:42:49.1994786Z running 10 tests

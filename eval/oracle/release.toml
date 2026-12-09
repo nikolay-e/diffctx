@@ -5,8 +5,11 @@
 # A gate is one table. Its evidence is `<evidence dir>/<evidence>` (JSON carrying the full `sha` it was measured on); the
 # keys are `<field>_max` (inclusive ceiling), `<field>_min` (inclusive floor), `<field>_below` (exclusive ceiling) and
 # `<field>_is` (equality) over that file's fields, and `<field> = "read"` for a field that must be present and has no
-# limit yet. A field the evidence lacks is "not measured", never a pass. The reserved keys are `evidence`, `rows_of`,
-# `budgets`, `required`, `repo` and `branch`; any other key without a suffix is a configuration error.
+# limit yet. A list field counts as its length; a sub-table `[gate.<field>]` holds the thresholds each element of that list
+# must meet; `names_all` in it lists the elements (by their `name`) that must be present. A field the evidence lacks is
+# "not measured", never a pass. The reserved keys are `evidence`, `rows_of`, `budgets`, `required`, `zero`, `names_all`,
+# `data_among`, `upper_bound_numerator`, `tier_table_tag`, `manifest`, `repo` and `branch`; any other key without a suffix
+# is a configuration error.
 
 [ci]
 # `ci.yml` push run on the sha: every job of it.
@@ -45,6 +48,15 @@ decide_survivors_max = 0
 # of any gate, is red.
 budgets = ["default", "uncapped"]
 required = ["safety.incomplete_complete", "safety.not_ours_by_place", "safety.false_fold", "coverage.indexed_share", "coverage.measured_share"]
+
+[holdout]
+# `gate_evidence.py holdout --run ID`: `holdout-<budget>/report.json` and `sha`, and `holdout.json` {set, first_run}; `zero` lines are read counts that must be 0.
+evidence = "holdout.json"
+first_run_is = true
+set = "read"
+budgets = ["default", "uncapped"]
+required = ["safety.incomplete_complete", "safety.false_fold"]
+zero = ["safety.silent_loss"]
 
 [ext]
 # `judge.py` over PyCG and JCG-Py/JS/Java.
@@ -98,8 +110,14 @@ mismatched_max = 0
 symbol_spread_max = 0.01
 
 [p95]
-# The owner's set in a quiet window; warm is the gate, cold is reported.
+# `bench` on the owner's five repositories in a quiet window; warm is the gate, cold is reported. Read only when `set` is
+# `owner5`, `set_manifest_sha256` is the hash of `manifest` in the evidence repository and the second run hit the cache.
 evidence = "p95.json"
+manifest = "sets/p95-owner5.json"
+set_is = "owner5"
+set_manifest_sha256 = "read"
+cache_hit_share_second_run_min = 0.90
+evictions_second_run = "read"
 impact_warm_seconds_max = "@speed.impact_p95_seconds"
 symbol_warm_seconds_max = "@speed.impact_p95_seconds"
 hook_in_budget_is = true
@@ -114,16 +132,101 @@ evidence = "budget.json"
 rc_is = 0
 dormant_paths_max = 0
 
-[black_box]
-evidence = "black_box.json"
-clean_rounds_min = 2
-false_absences_max = 0
-leaks_max = 0
-delivery_breaks_max = 0
-
 [verifier]
 evidence = "verifier.json"
 verdict_is = "PASS"
+
+[precise]
+# `gate_evidence.py precise --run ID` from the blind counters; `tier_table_sha` must be the commit tagged `tier_table_tag`
+# (the freeze, before round 1); `readme_mismatch` counts README tier-table cells that differ from the `PRECISE` ones.
+evidence = "precise.json"
+tier_table_tag = "tier-table-frozen"
+cells_min = 1
+readme_mismatch_max = 0
+
+[precise.cells]
+# Each element of `cells`: `false` unconditional answers among `n`, on blind data only, `upper_bound` = numerator / `n`.
+false_max = 0
+n_min = 300
+upper_bound_numerator = 3
+data_among = ["seed-3", "seed-4", "seed-5", "seed-6"]
+recall_min = 0.90
+controls_min = 1
+controls_failed_max = 0
+
+[traceability]
+# `scripts/release/manifest.py` over `v1.20.0..sha`: `fixed-unreleased` issues no commit names; fixed issues neither labelled nor closed.
+evidence = "traceability.json"
+issues_min = 1
+unlisted_max = 0
+unlabelled_max = 0
+
+[doors]
+# `gate_evidence.py doors --run ID`: both hook_property jobs and the five-door parity suite of the sha's full CI.
+evidence = "doors.json"
+hook_property_bash3_is = true
+hook_property_bash5_is = true
+door_parity_mismatches_max = 0
+
+[channel_parity]
+# `gate_evidence.py channel-parity --run ID` on the `channel-parity.yml` run of the sha.
+evidence = "channel_parity.json"
+version = "read"
+channels_min = 1
+mismatched_max = 0
+
+[cache_bitcheck]
+# Samples answered with an empty cache and again warm, `-f json` and `-f md` byte-identical.
+evidence = "cache_bitcheck.json"
+samples_min = 30
+mismatched_max = 0
+
+[soak]
+# `gate_evidence.py soak --log PATH --version V` over `~/.cache/diffctx/hook-runs.log`: reviews are checks, not fires.
+evidence = "soak.json"
+reviews_min = 300
+apps_reviews_min = 50
+working_days_min = 5
+partial_deadline = "read"
+partial_deadline_share_max = 0.01
+delivery_breaks_max = 0
+mcp_failures_max = 0
+per_repo = "read"
+
+[replay]
+# r3soak's harness: real checks of the hook log re-run on the frozen build.
+evidence = "replay.json"
+checks = "read"
+replayed_min = 50
+partial_deadline = "read"
+partial_deadline_share_max = 0.01
+per_repo = "read"
+log_window = "read"
+
+[tier_phrasing]
+# r3tier's test: each judge accepts the three phrasings of a tier answer.
+evidence = "tier_phrasing.json"
+
+[tier_phrasing.judges]
+names_all = ["ac5", "ext", "dyn", "scoreboard"]
+passed_is = true
+
+[smoke]
+# `scripts/release/smoke.py` on the released CLI and MCP; `version` must be the one the tree carries at the sha:
+# `__version__` of `tree_version_file`, the first surface `scripts/release/tree_version.py` writes.
+evidence = "smoke.json"
+tree_version_file = "src/diffctx/version.py"
+channel = "read"
+passed_is = true
+
+[smoke.checks]
+names_all = ["cli_version", "cli_diff", "cli_impact", "cli_symbol", "mcp_initialize", "mcp_tools_list", "mcp_call"]
+passed_is = true
+
+[sonar]
+# The SonarQube quality gate of the sha's analysis, read by the orchestrator.
+evidence = "sonar.json"
+quality_gate_is = "OK"
 
 [branch_protection]
 # What finalize-release depends on: admins are not bound by the protection. Read with the owner's `gh`.

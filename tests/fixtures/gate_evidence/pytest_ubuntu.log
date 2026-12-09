@@ -1,0 +1,8 @@
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:42.5721882Z [gw1] [ 32%] PASSED tests/test_door_parity.py::test_impact_text_is_one_text[committed-2000]
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:43.2922340Z [gw1] [ 33%] PASSED tests/test_door_parity.py::test_impact_text_is_one_text[committed-150]
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:43.9473269Z [gw1] [ 34%] PASSED tests/test_door_parity.py::test_impact_text_is_one_text[staged-2000]
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:44.6064691Z [gw1] [ 38%] PASSED tests/test_door_parity.py::test_impact_text_is_one_text[staged-150]
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:45.2805875Z [gw1] [ 38%] PASSED tests/test_door_parity.py::test_impact_text_is_one_text[worktree-2000]
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:45.9501277Z [gw1] [ 40%] PASSED tests/test_door_parity.py::test_impact_text_is_one_text[worktree-150]
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:46.5841742Z [gw1] [ 40%] PASSED tests/test_door_parity.py::test_impact_relations_are_one_set[committed-2000]
+test (ubuntu-latest, 3.12)	UNKNOWN STEP	2026-12-03T13:22:47.2877985Z [gw1] [ 41%] PASSED tests/test_door_parity.py::test_impact_relations_are_one_set[committed-150]

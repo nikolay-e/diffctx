@@ -1,0 +1,150 @@
+# .github/workflows/doors.yml
+name: doors
+
+# Door parity over the public corpus (eval/oracle/doors.py): every case of tests/cases asked through each door a user
+# takes (the PyPI wheel's CLI, the release Rust binary, the wheel's MCP server, the PostToolUse hook) and through each
+# spelling of the repository path, held to the answer of the reference cell. The doors are installed the way they
+# ship, from PyPI and from the release assets of one version, never built here, so the run measures what users run.
+#
+# Run it by dispatching the workflow (the version inputs name the release) or by labelling a pull request `doors`,
+# which uses the defaults below: GitHub dispatches only a workflow file on the default branch, the label event runs
+# the file of the pull request, so the sweep runs before its workflow reaches main.
+# The counts JSON (cases x doors x spellings, divergences by class and by door and spelling, a few examples each) is
+# the `doors-counts` artifact; each shard's divergence rows are `doors-shard-N`.
+
+'on':
+  workflow_dispatch:
+    inputs:
+      pypi_version:
+        description: 'the wheel to install from PyPI'
+        required: false
+        default: '2.0.0rc2'
+      release:
+        description: 'the release whose Rust binary to download, without the v of its tag'
+        required: false
+        default: '2.0.0-rc.2'
+      shards:
+        description: 'number of corpus shards'
+        required: false
+        default: '20'
+  pull_request:
+    types: [labeled]
+
+# A label other than `doors` starts a run whose jobs are all skipped: it must not cancel a sweep.
+concurrency:
+  group: doors-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'doors'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.matrix.outputs.shards }}
+    steps:
+      - name: List the shards
+        id: matrix
+        env:
+          SHARDS: ${{ inputs.shards || '20' }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARDS" =~ ^[1-9][0-9]?$ ]] || { echo "shards must be 1-99" >&2; exit 1; }
+          echo "shards=$(seq 0 $((SHARDS - 1)) | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  sweep:
+    name: Shard ${{ matrix.shard }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      PYPI_VERSION: ${{ inputs.pypi_version || '2.0.0rc2' }}
+      RELEASE: ${{ inputs.release || '2.0.0-rc.2' }}
+      SHARDS: ${{ inputs.shards || '20' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: '0.13.13'
+          python-version: '3.12'
+
+      - name: Install the wheel from PyPI
+        run: |
+          set -euo pipefail
+          uv venv "$RUNNER_TEMP/wheel"
+          uv pip install --python "$RUNNER_TEMP/wheel/bin/python" "diffctx[mcp]==$PYPI_VERSION"
+          "$RUNNER_TEMP/wheel/bin/diffctx" --version
+
+      - name: Download the Rust binary of the release
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rust-download" "$RUNNER_TEMP/rust"
+          gh release download "v$RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern "diffctx-$RELEASE-x86_64-unknown-linux-gnu.tar.gz" --dir "$RUNNER_TEMP/rust-download"
+          tar -xzf "$RUNNER_TEMP/rust-download/diffctx-$RELEASE-x86_64-unknown-linux-gnu.tar.gz" -C "$RUNNER_TEMP/rust"
+          "$RUNNER_TEMP/rust/diffctx" --version
+
+      - name: Sweep the shard
+        run: |
+          set -euo pipefail
+          unset DIFFCTX_HOOK_BIN
+          export DIFFCTX_CACHE_DIR="$RUNNER_TEMP/cache"
+          uv run --no-project --with pyyaml python eval/oracle/doors.py sweep \
+            --cases tests/cases --shard "${{ matrix.shard }}/$SHARDS" --jobs 3 --out "$RUNNER_TEMP/out" \
+            --rust "$RUNNER_TEMP/rust/diffctx" \
+            --wheel-bin "$RUNNER_TEMP/wheel/bin/diffctx" \
+            --mcp-bin "$RUNNER_TEMP/wheel/bin/diffctx-mcp" \
+            --hook-bin "$RUNNER_TEMP/wheel/bin/diffctx"
+
+      - name: Upload the shard
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: doors-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30
+
+  counts:
+    name: Counts
+    needs: sweep
+    if: always() && needs.sweep.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: doors-shard-*
+          path: ${{ runner.temp }}/shards
+
+      - name: Join the counts
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/counts"
+          python3 -I eval/oracle/doors.py merge "$RUNNER_TEMP"/shards/doors-shard-* > "$RUNNER_TEMP/counts/counts.json"
+          jq '{cases_total, cases_run, cells_total, divergent_cells, divergent_cases, divergences_by_class, left_out}' \
+            "$RUNNER_TEMP/counts/counts.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: doors-counts
+          path: ${{ runner.temp }}/counts/counts.json
+          if-no-files-found: error
+          retention-days: 90

@@ -75,7 +75,12 @@ judge were tuned on them. Acceptance uses `seeds/seed-<n>.toml`, sets drawn by
 the rule written at the top of `seeds.py` (a pool by stars per language,
 feasibility from metadata, a hash of a CSPRNG seed and the repository name, no
 replacement between sets; the frozen pool and the seeds are `seeds/pool.json`
-and `seeds/draw.toml`). A seed file `extends` corpus.toml for counts and tools;
+and `seeds/draw.toml`; a language's pool holds at most `POOL_LIMIT` entries
+of its newest reading plus the entries of earlier readings, which stay as read
+even where the re-ranking dropped them; a set marked `screened` there draws
+only repositories
+`screen.py` found indexable, `seeds/screening.json`). A seed file `extends`
+corpus.toml for counts and tools;
 `ORACLE_CORPUS=seeds/seed-2.toml` points every command at it.
 
 A set with `holdout = true` is always measured blind: `run.py lane --counters
