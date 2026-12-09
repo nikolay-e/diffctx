@@ -1,12 +1,18 @@
 //! The cells of a run: the spelled lines the token index reads for them, and how they merge.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+
+use std::ops::Range;
+
+use std::rc::Rc;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
 
 use anyhow::Result;
+
+use rustc_hash::FxHashMap;
 
 use crate::run_provenance::state::ScoredState;
 
@@ -30,6 +36,35 @@ use super::verdict::Reach;
 struct Bare {
     ctx: AnalysisContext,
     cache: FactsCache,
+}
+
+/// A head file's text, the byte ranges of its string literals and the lines each
+/// one spans: read once per file for the run, whatever the number of lines asked.
+pub(crate) struct StringPieces {
+    pub text: String,
+    pub ranges: Vec<Range<usize>>,
+    /// The first and last line of each range.
+    pub lines: Vec<(u32, u32)>,
+}
+
+impl StringPieces {
+    fn new(text: String, ranges: Vec<Range<u32>>) -> Self {
+        let newlines: Vec<usize> = memchr::memchr_iter(b'\n', text.as_bytes()).collect();
+        let line_of = |at: usize| 1 + newlines.partition_point(|&n| n < at) as u32;
+        let ranges: Vec<Range<usize>> = ranges
+            .into_iter()
+            .map(|range| range.start as usize..range.end as usize)
+            .collect();
+        let lines = ranges
+            .iter()
+            .map(|range| (line_of(range.start), line_of(range.end.saturating_sub(1))))
+            .collect();
+        Self {
+            text,
+            ranges,
+            lines,
+        }
+    }
 }
 
 /// What a search for spelled keys found, and the files it could not look in.
@@ -56,6 +91,7 @@ pub(crate) struct Cells {
     range: Option<String>,
     symbol: bool,
     bare: OnceCell<Option<Bare>>,
+    strings: RefCell<FxHashMap<String, Option<Rc<StringPieces>>>>,
 }
 
 impl Cells {
@@ -94,6 +130,7 @@ impl Cells {
             range: range.map(str::to_string),
             symbol,
             bare: OnceCell::new(),
+            strings: RefCell::default(),
         }
     }
 
@@ -255,15 +292,21 @@ impl Cells {
             .map_or_else(Vec::new, |cell| cell.held_strings_at(rel, line))
     }
 
-    /// The head text of `rel` and the byte ranges of its string literals, read by
-    /// the cell that answers for it, else by any.
-    pub(crate) fn string_pieces(
-        &self,
-        rel: &str,
-    ) -> anyhow::Result<Option<(String, Vec<std::ops::Range<u32>>)>> {
-        self.of(rel)
+    /// The head text of `rel` and its string literals, read by the cell that
+    /// answers for it, else by any: once per file for the run.
+    pub(crate) fn string_pieces(&self, rel: &str) -> anyhow::Result<Option<Rc<StringPieces>>> {
+        if let Some(known) = self.strings.borrow().get(rel) {
+            return Ok(known.clone());
+        }
+        let read = self
+            .of(rel)
             .or_else(|| self.cells.first())
-            .map_or(Ok(None), |cell| cell.string_pieces(rel))
+            .map_or(Ok(None), |cell| cell.string_pieces(rel))?
+            .map(|(text, ranges)| Rc::new(StringPieces::new(text, ranges)));
+        self.strings
+            .borrow_mut()
+            .insert(rel.to_string(), read.clone());
+        Ok(read)
     }
 
     /// The imports of `rel` at the head, read by the cell that answers for it,

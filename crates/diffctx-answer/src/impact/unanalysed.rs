@@ -631,7 +631,9 @@ impl UntracedNamers {
         let changed: FxHashSet<String> = changed_rels(state).collect();
         let grepped = spelled_lines(state, diff_range, &needles);
         let mut rows: FxHashMap<String, Vec<(String, u32)>> = FxHashMap::default();
-        for (path, line, text) in &grepped.rows {
+        let mut read = 0u64;
+        for (path, line, text) in state.run.scan(&grepped.rows) {
+            read += 1;
             // A comment or a document mentions a name without reading it. A file the
             // change edits is the diff's own, unless it is code no cell reads.
             if (changed.contains(path) && !unread_code(path))
@@ -656,6 +658,7 @@ impl UntracedNamers {
                 }
             }
         }
+        diffctx_base::profile::count("impact.untraced_rows", read);
         Self {
             rows,
             literal,
