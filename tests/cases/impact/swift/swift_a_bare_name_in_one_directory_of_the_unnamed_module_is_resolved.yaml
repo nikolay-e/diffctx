@@ -2,29 +2,29 @@ name: swift_a_bare_name_in_one_directory_of_the_unnamed_module_is_resolved
 mode: impact
 source: gh#1123
 issue_state: closed
+# The edit is to the function's body, so the function itself is the changed definition.
 tags: [swift, bare-name, build-unit]
 repo:
   initial_files:
-    tool/Task.swift: |
-      struct Task {
-          var id: Int
+    tool/Spawn.swift: |
+      func spawn() -> Int {
+          return 1
       }
     tool/main.swift: |
       func start() {
-          Task(id: 1)
+          spawn()
       }
   changed_files:
-    tool/Task.swift: |
-      struct Task {
-          var id: Int
-          var title: String = ""
+    tool/Spawn.swift: |
+      func spawn() -> Int {
+          return 2
       }
-  commit_message: "tool: a task has a title"
+  commit_message: "tool: a spawn returns two"
 expect:
   exact: false
   relations:
     - from: "tool/main.swift::start"
-      to: "tool/Task.swift::Task"
+      to: "tool/Spawn.swift::spawn"
       kind: calls
       resolution: resolved
       site: 2

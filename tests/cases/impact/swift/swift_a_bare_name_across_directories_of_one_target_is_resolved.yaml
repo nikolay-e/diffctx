@@ -2,6 +2,8 @@ name: swift_a_bare_name_across_directories_of_one_target_is_resolved
 mode: impact
 source: gh#1123
 issue_state: closed
+# A named target owns its subdirectories: the bare name is one binding, not a hedge.
+# The edit is to the function's body, so the function itself is the changed definition.
 tags: [swift, bare-name, build-unit]
 repo:
   initial_files:
@@ -9,26 +11,25 @@ repo:
       // swift-tools-version:5.9
       import PackageDescription
       let package = Package(name: "Kit", targets: [.target(name: "Kit")])
-    Sources/Kit/Task.swift: |
-      struct Task {
-          var id: Int
+    Sources/Kit/Spawn.swift: |
+      func spawn() -> Int {
+          return 1
       }
     Sources/Kit/Views/View.swift: |
       func start() {
-          Task(id: 1)
+          spawn()
       }
   changed_files:
-    Sources/Kit/Task.swift: |
-      struct Task {
-          var id: Int
-          var title: String = ""
+    Sources/Kit/Spawn.swift: |
+      func spawn() -> Int {
+          return 2
       }
-  commit_message: "kit: a task has a title"
+  commit_message: "kit: a spawn returns two"
 expect:
   exact: false
   relations:
     - from: "Sources/Kit/Views/View.swift::start"
-      to: "Sources/Kit/Task.swift::Task"
+      to: "Sources/Kit/Spawn.swift::spawn"
       kind: calls
       resolution: resolved
       site: 2
