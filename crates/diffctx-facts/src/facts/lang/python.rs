@@ -29,9 +29,10 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
 use tree_sitter::Node;
 
-use super::walker::hash_tree;
+use super::walker::{hash_tree, nfkc_identifiers};
 use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span};
 use crate::facts::framework;
 use crate::facts::{
@@ -81,7 +82,8 @@ fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
         budget,
         error_lines,
         |root, blob| {
-            let mut walker = Walker::new(text, budget);
+            let folded = nfkc_identifiers(Language::Python, text, root);
+            let mut walker = Walker::new(text, &folded, budget);
             walker.run(root);
             blob.walked(
                 std::mem::take(&mut walker.facts),
@@ -449,6 +451,8 @@ struct Cx {
 
 struct Walker<'t> {
     bytes: &'t [u8],
+    /// The identifiers Python compares after NFKC, as they read (`text` serves them).
+    folded: &'t FxHashMap<(usize, usize), String>,
     budget: &'t RunBudget,
     ticks: usize,
     halted: bool,
@@ -467,9 +471,14 @@ struct Walker<'t> {
 }
 
 impl<'t> Walker<'t> {
-    fn new(bytes: &'t [u8], budget: &'t RunBudget) -> Self {
+    fn new(
+        bytes: &'t [u8],
+        folded: &'t FxHashMap<(usize, usize), String>,
+        budget: &'t RunBudget,
+    ) -> Self {
         Self {
             bytes,
+            folded,
             budget,
             ticks: 0,
             halted: false,
@@ -501,7 +510,7 @@ impl<'t> Walker<'t> {
         self.migration_entries(root);
     }
 
-    walker_methods!();
+    walker_methods!(folded);
 
     /// A migration script names its revision (`revision`, `down_revision` at the top of
     /// the module): the runner enters `upgrade` and `downgrade` by that id.

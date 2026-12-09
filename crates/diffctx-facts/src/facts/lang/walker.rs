@@ -1,8 +1,50 @@
 //! The methods the tree walkers of the language extractors write alike, once each.
 
+use rustc_hash::FxHashMap;
 use tree_sitter::Node;
+use unicode_normalization::UnicodeNormalization;
 
-use crate::facts::{Hasher, hash_text};
+use crate::facts::{Hasher, Language, hash_text};
+
+/// The languages that compare an identifier after NFKC (Python's language reference),
+/// each with the node kind that is one. A language with no row compares as written.
+const NFKC_IDENTIFIERS: &[(Language, &str)] = &[(Language::Python, "identifier")];
+
+/// The NFKC form of the identifiers of `root` that differ from it, by byte range.
+/// An ASCII blob holds none, and is not walked.
+pub(super) fn nfkc_identifiers(
+    language: Language,
+    bytes: &[u8],
+    root: Node<'_>,
+) -> FxHashMap<(usize, usize), String> {
+    let mut folded = FxHashMap::default();
+    let Some((_, kind)) = NFKC_IDENTIFIERS.iter().find(|(l, _)| *l == language) else {
+        return folded;
+    };
+    if bytes.is_ascii() {
+        return folded;
+    }
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if node.kind() != *kind {
+            let mut cursor = node.walk();
+            stack.extend(node.children(&mut cursor));
+            continue;
+        }
+        let range = (node.start_byte(), node.end_byte());
+        let Ok(text) = std::str::from_utf8(&bytes[range.0..range.1]) else {
+            continue;
+        };
+        if text.is_ascii() {
+            continue;
+        }
+        let normal: String = text.nfkc().collect();
+        if normal != text {
+            folded.insert(range, normal);
+        }
+    }
+    folded
+}
 
 /// Hash of a node's text without the members that are facts of their own.
 pub(super) fn hash_outside(bytes: &[u8], node: Node<'_>, members: &[Node<'_>]) -> u64 {
@@ -80,17 +122,33 @@ pub(super) fn is_member(members: &[Node<'_>], node: Node<'_>) -> bool {
 /// Budget polling and text slicing of a tree walker.
 macro_rules! walker_methods {
     () => {
+        walker_methods!(@tick);
+
+        fn text(&self, node: Node<'_>) -> &'t str {
+            let bytes: &'t [u8] = self.bytes;
+            std::str::from_utf8(&bytes[node.start_byte()..node.end_byte()]).unwrap_or("")
+        }
+    };
+    // A walker whose `folded` field is [`nfkc_identifiers`] reads a folded identifier folded.
+    (folded) => {
+        walker_methods!(@tick);
+
+        fn text(&self, node: Node<'_>) -> &'t str {
+            let folded: &'t rustc_hash::FxHashMap<(usize, usize), String> = self.folded;
+            if let Some(text) = folded.get(&(node.start_byte(), node.end_byte())) {
+                return text;
+            }
+            let bytes: &'t [u8] = self.bytes;
+            std::str::from_utf8(&bytes[node.start_byte()..node.end_byte()]).unwrap_or("")
+        }
+    };
+    (@tick) => {
         fn tick(&mut self) -> bool {
             if self.ticks % POLL_EVERY == 0 && expired(self.budget) {
                 self.halted = true;
             }
             self.ticks += 1;
             !self.halted
-        }
-
-        fn text(&self, node: Node<'_>) -> &'t str {
-            let bytes: &'t [u8] = self.bytes;
-            std::str::from_utf8(&bytes[node.start_byte()..node.end_byte()]).unwrap_or("")
         }
     };
 }
