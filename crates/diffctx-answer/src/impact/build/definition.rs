@@ -58,8 +58,14 @@ pub(super) fn read<'a, 't>(
     // facts layer says it for its languages: the hashes of the definition
     // did not move.
     // The run's own formatter test (`settle_layout`) still decides what the
-    // hashes cannot see through: a trailing comma, a quote style.
-    let hunk_layout = !core_hunks.is_empty()
+    // hashes cannot see through: a trailing comma, a quote style. A line that
+    // moved is no verdict on a definition whose own tokens the cell found
+    // changed: two decorators swapped, two statements exchanged.
+    let tokens_changed = py
+        .and_then(|def| def.delta)
+        .is_some_and(|d| d.signature || d.body || d.visibility || d.decorators);
+    let hunk_layout = !tokens_changed
+        && !core_hunks.is_empty()
         && core_hunks
             .iter()
             .all(|h| h.layout || moved_verbatim(h, &state.hunk_texts));
