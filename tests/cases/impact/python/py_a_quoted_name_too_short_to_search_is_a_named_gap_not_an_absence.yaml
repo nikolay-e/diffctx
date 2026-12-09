@@ -12,11 +12,12 @@ repo:
   commit_message: "svc: go adds two"
 # `go` is too short to search as text, but a whole string of the group spells it
 # and no binding explains the string: a reflective use. The answer names the
-# name as never searched; without the string it holds no row at all.
+# name as never searched, beside the route `getattr(svc, name)` computes into
+# the module; without the string it holds no unsearched row at all.
 expect:
   changed: [svc.py::go]
   unknowns: {go: common_word}
   discloses: true
   no_negative_claims: true
   partial:
-    svc.py::go: {calls: name_unsearched, reads: name_unsearched}
+    svc.py::go: {calls: [not_traced, name_unsearched], reads: [not_traced, name_unsearched]}

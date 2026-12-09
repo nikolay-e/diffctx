@@ -110,13 +110,12 @@ impl Verdict {
         self.coverage().gaps().contains(&Gap::NotTraced)
     }
 
-    /// Whether every gap of the search is a file of the group it could not place:
-    /// nothing else stands in the way of what a file outside code says of it.
-    pub(crate) fn gaps_are_only_unaccounted(&self) -> bool {
-        self.coverage()
-            .gaps()
-            .iter()
-            .all(|gap| matches!(gap, Gap::Unaccounted { .. }))
+    /// Whether every gap of the search is a file of the group it could not place, or with
+    /// `routes` a route no model traces: nothing else stands in the way of what a file
+    /// outside code says of it.
+    pub(crate) fn gaps_are_only_unaccounted(&self, routes: bool) -> bool {
+        (self.coverage().gaps().iter())
+            .all(|gap| matches!(gap, Gap::Unaccounted { .. }) || (routes && *gap == Gap::NotTraced))
     }
 
     /// What stands in the way of each relation's absence, occurrence by occurrence.

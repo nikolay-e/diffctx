@@ -296,7 +296,7 @@ pub(super) struct UntracedNamers {
     /// The files in scope that could spell a name no cell traces.
     pub(super) unread: UnreadFiles,
     /// The files that open a foreign library, by the loader words of their language.
-    foreign: FxHashSet<String>,
+    pub(super) foreign: FxHashSet<String>,
 }
 
 /// The words that open a foreign library from a language's own source: a file with
