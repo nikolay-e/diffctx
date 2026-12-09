@@ -1,0 +1,37 @@
+name: fold_doctest_expectation_edit_is_a_change
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, docstring, doctest, false-clean]
+repo:
+  initial_files:
+    pytest.ini: |
+      [pytest]
+      addopts = --doctest-modules
+    c.py: |
+      def f(x):
+          """
+          >>> f(1)
+          2
+          """
+          return x + 1
+    use.py: |
+      from c import f
+
+      print(f(1))
+  changed_files:
+    c.py: |
+      def f(x):
+          """
+          >>> f(1)
+          3
+          """
+          return x + 1
+  commit_message: "doctest: 3"
+expect:
+  exact: false
+  # `--doctest-modules` runs the docstring: its expectation is a test.
+  changed: [c.py::f]
+  relations:
+    - {from: use.py, to: c.py::f, kind: calls, resolution: resolved, site: 3}
+  not_folded: [use.py]
