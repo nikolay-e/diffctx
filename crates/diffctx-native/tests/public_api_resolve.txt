@@ -3,6 +3,7 @@
 # public_items.diffctx-resolve in budget.toml, which only goes down.
 resolve mod
 resolve use c::CResolver
+resolve use cache::{ResolverCache, ResolverCacheStats, StateKey}
 resolve use config::ConfigResolver
 resolve use dockerfile::DockerfileResolver
 resolve use go::GoResolver
@@ -17,7 +18,7 @@ resolve use sql::SqlResolver
 resolve use swift::SwiftResolver
 resolve use terraform::TerraformResolver
 resolve use typescript::TypeScriptResolver
-resolve::Binding struct derive(Clone, Debug, Eq, PartialEq)
+resolve::Binding struct derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)
 resolve::Binding.entry_guard field bool
 resolve::Binding.file field RepoPath
 resolve::Binding.from field Scope
@@ -26,7 +27,7 @@ resolve::Binding.relation field Relation
 resolve::Binding.resolution field Resolution
 resolve::Binding.site field Span
 resolve::Binding::targets fn (&self) -> Vec<&DefKey>
-resolve::CandidateReason enum derive(Clone, Copy, Debug, Eq, Hash, PartialEq)
+resolve::CandidateReason enum derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)
 resolve::CandidateReason::Adl variant Adl
 resolve::CandidateReason::AmbiguousModule variant AmbiguousModule
 resolve::CandidateReason::AnyNamespace variant AnyNamespace
@@ -44,16 +45,16 @@ resolve::CandidateReason::NoRelease variant NoRelease
 resolve::CandidateReason::Overloaded variant Overloaded
 resolve::CandidateReason::SearchPath variant SearchPath
 resolve::CandidateReason::UntypedReceiver variant UntypedReceiver
-resolve::Definition struct derive(Clone, Debug, Eq, PartialEq)
+resolve::Definition struct derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)
 resolve::Definition.file field RepoPath
 resolve::Definition.key field DefKey
 resolve::Definition.kind field DefKind
 resolve::Definition.name_span field Span
 resolve::Definition.span field Span
-resolve::Evidence struct derive(Clone, Debug, Eq, PartialEq)
+resolve::Evidence struct derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)
 resolve::Evidence.kind field EvidenceKind
 resolve::Evidence.through field Vec<RepoPath>
-resolve::EvidenceKind enum derive(Clone, Copy, Debug, Eq, Hash, PartialEq)
+resolve::EvidenceKind enum derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)
 resolve::EvidenceKind::Aliased variant Aliased
 resolve::EvidenceKind::AmbiguousModule variant AmbiguousModule
 resolve::EvidenceKind::Constructed variant Constructed
@@ -69,7 +70,7 @@ resolve::EvidenceKind::SelfReceiver variant SelfReceiver
 resolve::EvidenceKind::StarImport variant StarImport
 resolve::EvidenceKind::SuperCall variant SuperCall
 resolve::EvidenceKind::TypedReceiver variant TypedReceiver
-resolve::Relation enum derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)
+resolve::Relation enum derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)
 resolve::Relation::ALL const [Self; 9]
 resolve::Relation::Calls variant Calls
 resolve::Relation::Imports variant Imports
@@ -82,13 +83,13 @@ resolve::Relation::TypeUses variant TypeUses
 resolve::Relation::Writes variant Writes
 resolve::Relation::name fn (self) -> &'static str
 resolve::Relation::uses fn (self) -> bool
-resolve::Resolution enum derive(Clone, Debug, Eq, PartialEq)
+resolve::Resolution enum derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)
 resolve::Resolution::Candidate variant Candidate { targets: Vec<DefKey>, reason: CandidateReason, }
 resolve::Resolution::Module variant Module { file: RepoPath, evidence: Evidence, }
 resolve::Resolution::Resolved variant Resolved { target: DefKey, evidence: Evidence, }
 resolve::Resolution::Unresolved variant Unresolved { reason: UnresolvedReason, }
 resolve::USES const [Relation; 6]
-resolve::UnresolvedReason enum derive(Clone, Copy, Debug, Eq, Hash, PartialEq)
+resolve::UnresolvedReason enum derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)
 resolve::UnresolvedReason::Builtin variant Builtin
 resolve::UnresolvedReason::External variant External
 resolve::UnresolvedReason::ExternalBase variant ExternalBase
