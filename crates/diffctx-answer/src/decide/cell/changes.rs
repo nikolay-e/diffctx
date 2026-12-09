@@ -246,7 +246,9 @@ impl Cell {
                     {
                         continue;
                     }
-                    let unaccounted = whole(d) == Some(Whole::Unaccounted);
+                    // A decorated type whose data members swapped is just as
+                    // unaccounted: `whole` sets decorated ones aside, `wholes` does not.
+                    let unaccounted = wholes.get(&d.key) == Some(&Whole::Unaccounted);
                     let how = match change {
                         DefChange::Added => How::Added,
                         _ => How::Edited {
