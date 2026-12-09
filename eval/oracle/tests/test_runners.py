@@ -373,6 +373,14 @@ def test_a_maven_index_build_compiles_the_tests_and_runs_no_test_and_no_docker_p
         "-Ddocker.skip=true",
         "-Dspotless.check.skip=true",
         "-Dspotbugs.skip=true",
+        "-Dgpg.skip=true",
+        "-Dmaven.gitcommitid.skip=true",
+        "-Dskip.npm=true",
+        "-Dskip.installnodenpm=true",
+        "-Dskip.yarn=true",
+        "-Dskip.installnodeyarn=true",
+        "-Dskip.pnpm=true",
+        "-Dskip.installnodepnpm=true",
     ]
     assert not any(argument.startswith("-Dmaven.test.skip=") for argument in command)  # that one drops the test sources
     assert "--" not in plans["gradle"].command  # scip-java's own Gradle tasks compile every source set and run no test
