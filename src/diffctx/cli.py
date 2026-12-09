@@ -471,8 +471,8 @@ Exit codes:
      1.5h, or a tree-mode flag given with --diff or graph)
   3  environment error (git missing, not a repository, bare or shallow clone
      missing the revision, no commits yet)
-  4  --diff produced no semantic context (clean tree, binary-only, everything
-     filtered); the output is still written
+  4  --diff produced no semantic context (clean tree, everything filtered;
+     pack also: binary-only); the output is still written
   124  --diff ran 30 s past --timeout without stopping cooperatively
   130  interrupted (Ctrl-C)
   141  broken pipe (e.g. piping into head)
