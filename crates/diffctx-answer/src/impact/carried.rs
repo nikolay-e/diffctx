@@ -9,6 +9,7 @@ use regex::Regex;
 
 use super::ScoredState;
 use super::keys::{called, word_char};
+use super::removed::noted;
 use crate::decide::cells::{Cells, StringPieces};
 
 /// The lines that hand code to an interpreter: the flag as an argument of its own
@@ -159,7 +160,7 @@ pub(super) fn names_in_carried_code(
         if super::callers::is_document(path) {
             continue;
         }
-        let Some(text) = cells.head_text(state, path) else {
+        let Some(text) = noted(state, cells.head_text(state, path)).flatten() else {
             continue;
         };
         let carrying: Vec<(u32, &str)> = (1..)

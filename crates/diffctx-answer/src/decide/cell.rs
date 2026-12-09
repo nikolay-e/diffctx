@@ -680,11 +680,9 @@ impl Cell {
     /// The files other than `gone` whose base bindings landed in the module `file`,
     /// an import of it or a resolved use of what it defined: who still depends on a module
     /// the range deletes. A Go package is one module, so a file of the directory
-    /// stands for all of it. `None` when the base could not be read.
-    pub(crate) fn importers_of(&self, file: &str, gone: &[String]) -> Option<Vec<String>> {
-        let Ok(base) = self.base() else {
-            return None;
-        };
+    /// stands for all of it. An error when the base could not be read.
+    pub(crate) fn importers_of(&self, file: &str, gone: &[String]) -> Result<Vec<String>> {
+        let base = self.base().map_err(|gap| anyhow::anyhow!("{gap}"))?;
         fn dir(path: &str) -> Option<&str> {
             path.rsplit_once('/').map(|(dir, _)| dir)
         }
@@ -708,7 +706,7 @@ impl Cell {
             })
             .map(|b| b.file.as_str())
             .collect();
-        Some(found.into_iter().map(str::to_string).collect())
+        Ok(found.into_iter().map(str::to_string).collect())
     }
 
     /// Whether the cell read the file without a loss: its definitions and uses

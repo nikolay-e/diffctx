@@ -90,7 +90,7 @@ pub(crate) struct Cells {
     tokens: Arc<TokenIndex>,
     range: Option<String>,
     symbol: bool,
-    bare: OnceCell<Option<Bare>>,
+    bare: OnceCell<std::result::Result<Bare, String>>,
     strings: RefCell<FxHashMap<String, Option<Rc<StringPieces>>>>,
 }
 
@@ -135,32 +135,32 @@ impl Cells {
     }
 
     /// The head of a run that opened no cell, read for the files of a group;
-    /// `None` when it cannot be read.
-    fn bare(&self, state: &ScoredState) -> Option<&Bare> {
+    /// an error when it cannot be read.
+    fn bare(&self, state: &ScoredState) -> Result<&Bare> {
         self.bare
             .get_or_init(|| {
-                let Ok(ctx) = context(state, self.range.as_deref(), self.symbol) else {
-                    return None;
-                };
+                let ctx = context(state, self.range.as_deref(), self.symbol)
+                    .map_err(|e| format!("{e:#}"))?;
                 let cache = FactsCache::user();
-                if self.tokens.bind(&ctx, &cache).is_err() {
-                    return None;
-                }
-                Some(Bare { ctx, cache })
+                self.tokens
+                    .bind(&ctx, &cache)
+                    .map_err(|e| format!("{e:#}"))?;
+                Ok(Bare { ctx, cache })
             })
             .as_ref()
+            .map_err(|reason| anyhow::anyhow!("the head snapshot cannot be read: {reason}"))
     }
 
-    /// The files of `group` and what they spell, when the head can be read.
+    /// The files of `group` and what they spell; an error when the head cannot be read.
     pub(crate) fn group_tokens(
         &self,
         state: &ScoredState,
         group: Group,
-    ) -> Option<Arc<GroupTokens>> {
+    ) -> Result<Arc<GroupTokens>> {
         if self.cells.is_empty() {
             self.bare(state)?;
         }
-        Some(self.tokens.group(group))
+        Ok(self.tokens.group(group))
     }
 
     /// The lines of the head's files that hold one of `needles` (fixed strings),
@@ -170,13 +170,12 @@ impl Cells {
     /// A file of no language the index groups is read whole when it is small, and
     /// a file the index could not tokenise (past the size cap) is not searched.
     pub(crate) fn spelled_lines(&self, state: &ScoredState, needles: &[String]) -> Result<Spelled> {
-        if self.cells.is_empty() && self.bare(state).is_none() {
-            anyhow::bail!("the head snapshot cannot be read");
-        }
-        let (ctx, cache) = match (self.cells.first(), self.bare.get()) {
-            (Some(cell), _) => (&cell.ctx, &cell.cache),
-            (None, Some(Some(bare))) => (&bare.ctx, &bare.cache),
-            _ => anyhow::bail!("the head snapshot cannot be read"),
+        let (ctx, cache) = match self.cells.first() {
+            Some(cell) => (&cell.ctx, &cell.cache),
+            None => {
+                let bare = self.bare(state)?;
+                (&bare.ctx, &bare.cache)
+            }
         };
         let listing = cache.listing(&ctx.head)?;
         let wanted: Vec<Names> = needles
@@ -321,27 +320,24 @@ impl Cells {
             .map_or_else(|| Ok(Vec::new()), |cell| cell.imports_at(rel))
     }
 
-    /// The text of `rel` at the head, read from the snapshot the cells read.
-    pub(crate) fn head_text(&self, state: &ScoredState, rel: &str) -> Option<String> {
-        if self.cells.is_empty() {
-            self.bare(state)?;
-        }
-        let ctx = match (self.cells.first(), self.bare.get()) {
-            (Some(cell), _) => &cell.ctx,
-            (None, Some(Some(bare))) => &bare.ctx,
-            _ => return None,
+    /// The text of `rel` at the head, read from the snapshot the cells read; an
+    /// error when that snapshot cannot be read, `None` for a file it does not hold.
+    pub(crate) fn head_text(&self, state: &ScoredState, rel: &str) -> Result<Option<String>> {
+        let ctx = match self.cells.first() {
+            Some(cell) => &cell.ctx,
+            None => &self.bare(state)?.ctx,
         };
         let Ok(path) = RepoPath::new(rel) else {
-            return None;
+            return Ok(None);
         };
         match ctx.head.read(&path) {
-            Ok(bytes) => bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+            Ok(bytes) => Ok(bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned())),
             Err(e) => {
                 tracing::warn!("impact: {rel} was not read at the head ({e})");
                 state
                     .run
                     .note_file(diffctx_snapshot::resource::reason_for(&e), rel.to_string());
-                None
+                Ok(None)
             }
         }
     }

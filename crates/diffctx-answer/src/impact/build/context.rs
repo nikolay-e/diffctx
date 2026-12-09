@@ -299,8 +299,8 @@ impl<'a> Impact<'a> {
                     .entry(path.to_string())
                     .or_insert_with(|| {
                         Rc::new(
-                            cells
-                                .head_text(state, path)
+                            noted(state, cells.head_text(state, path))
+                                .flatten()
                                 .map_or_else(Vec::new, |text| scala_imports(&text)),
                         )
                     })

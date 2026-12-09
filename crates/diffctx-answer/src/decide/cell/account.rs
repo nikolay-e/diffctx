@@ -71,14 +71,19 @@ impl Cell {
         }
         // What the search could not tell of every relation. A use that landed on
         // nothing is a candidate of the occurrence account, which closes the rest.
-        let lead: Vec<Gap> = changed
+        let mut lead: Vec<Gap> = changed
             .unpaired
             .then_some(Gap::Unpaired)
             .into_iter()
             .collect();
-        let overridden = self
-            .overridden_via(changed)
-            .or_else(|| self.open_world_via(changed, &uses));
+        let via = match self.overridden_via(changed) {
+            Ok(via) => via,
+            Err(gap) => {
+                lead.push(gap);
+                None
+            }
+        };
+        let overridden = via.or_else(|| self.open_world_via(changed, &uses));
         let tail: Vec<Gap> = overridden.iter().map(|_| Gap::NotTraced).collect();
         let (by_relation, found, hedges) = self.coverage(changed, lead, tail, &uses);
         uses.extend(found.callers.iter().cloned());

@@ -19,6 +19,7 @@ use diffctx_occurrence::tokens::Names;
 
 use super::changes::{rel, without_decorators};
 use super::dispatch::enclosing_class;
+use super::removed::noted;
 
 /// Whether `code` binds `name` as a local — `let name`, `let mut name` — so
 /// that its calls of `name` reach the local, not a definition elsewhere.
@@ -179,7 +180,7 @@ impl Files<'_> {
         let Some(group) = diffctx_resolve::vocabulary::family::Group::of_name(&shown) else {
             return true;
         };
-        let Some(tokens) = self.cells.group_tokens(self.state, group) else {
+        let Some(tokens) = noted(self.state, self.cells.group_tokens(self.state, group)) else {
             return true;
         };
         tokens
