@@ -1083,3 +1083,28 @@ fn a_call_of_a_builtin_name_stays_listed_beside_a_glob_import_that_may_bind_it()
         "the call beside a glob import is a candidate; the one with no import is the builtin"
     );
 }
+
+/// A name is a local's declaration only at the local's own site: a read of the same name after a
+/// block-scoped local ended is a use no definition explains, and stays listed beside reads that
+/// no local of the name covers.
+#[test]
+fn a_read_after_the_block_of_a_same_named_local_is_listed_not_taken_for_its_declaration() {
+    let tmp = repo(
+        &[
+            (
+                "Lib.java",
+                "class Lib {\n    static int total(int x) {\n        return x;\n    }\n}\n",
+            ),
+            (
+                "A.java",
+                "class A {\n    int one() {\n        int y = total;\n        return y;\n    }\n\n    int two() {\n        int total = 5;\n        return total;\n    }\n\n    int three() {\n        { int total = 1; }\n        return total;\n    }\n\n    int four() {\n        return total;\n    }\n}\n",
+            ),
+        ],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(tmp.path(), "total"),
+        ["A.java:14", "A.java:18", "A.java:3"],
+        "the read after the inner block (line 14) is not the declaration on line 13"
+    );
+}
