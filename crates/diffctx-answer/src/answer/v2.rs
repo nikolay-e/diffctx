@@ -20,9 +20,10 @@ use crate::impact::output::{
     PathReference, StaleReference, UnanalysedFile, Unknown,
 };
 use crate::impact::{self};
+use diffctx_resolve::vocabulary::Absence;
 use diffctx_snapshot::resource::LimitReason;
 
-use super::Tally;
+use super::{Tally, absence_of};
 use unlisted::{Entered, Unlisted, Unreached, split_role};
 
 mod definition;
@@ -30,12 +31,71 @@ use definition::definition;
 
 pub const IMPACT_SCHEMA_V2: &str = "diffctx.impact.v2";
 
+/// What the completeness of a search stands on. Made from a coverage and the tier of
+/// the file it is about, here and nowhere else: `complete` and `exact` are read off
+/// it, never stored, so neither can be claimed without the account behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Basis {
+    /// The search was whole, over a model the answer may state its absence from.
+    Searched,
+    /// A read, a route or a use stood in the way: the search's gaps name it.
+    Unread,
+    /// The search was whole over the heuristic model, which no absence or count
+    /// may be stated from without saying so.
+    Bounded,
+}
+
+impl Basis {
+    pub(crate) fn of(coverage: &decide::coverage::Coverage, path: Option<&str>) -> Self {
+        if coverage.witness().is_none() {
+            Self::Unread
+        } else if path
+            .and_then(absence_of)
+            .is_some_and(|a| a < Absence::Stated)
+        {
+            Self::Bounded
+        } else {
+            Self::Searched
+        }
+    }
+
+    /// No row listed means no such use, in the analysed scope.
+    pub fn complete(self) -> bool {
+        self != Self::Unread
+    }
+
+    /// A count over the search is the whole, not the least there are.
+    pub fn exact(self) -> bool {
+        self == Self::Searched
+    }
+}
+
+fn serialize_complete<S: serde::Serializer>(basis: &Basis, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_bool(basis.complete())
+}
+
+fn serialize_exact<S: serde::Serializer>(basis: &Basis, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_bool(basis.exact())
+}
+
 /// A number of uses, and whether it is the whole: `exact` only under the witness
 /// of a complete search, otherwise `n` is the least there are.
 #[derive(Serialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Count {
     pub n: usize,
-    pub exact: bool,
+    #[serde(rename = "exact", serialize_with = "serialize_exact")]
+    #[schemars(with = "bool")]
+    pub(crate) basis: Basis,
+}
+
+impl Count {
+    /// A count no search stands behind: the least there are.
+    pub fn at_least(n: usize) -> Self {
+        Self {
+            n,
+            basis: Basis::Unread,
+        }
+    }
 }
 
 /// A list and its total, which travel together: the items shown are the first of
@@ -435,18 +495,25 @@ impl Gap {
 /// scope, and a count over it is exact.
 #[derive(Serialize, JsonSchema, Clone, Debug)]
 pub struct Search {
-    pub complete: bool,
+    #[serde(rename = "complete", serialize_with = "serialize_complete")]
+    #[schemars(with = "bool")]
+    pub(crate) basis: Basis,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<Gap>,
 }
 
 impl Search {
-    /// What a search covered, its gaps about the definition `name`.
-    pub fn of(coverage: &decide::coverage::Coverage, name: &str) -> Self {
+    /// What a search covered, its gaps about the definition `name`; `path` is the
+    /// file whose tier bounds it, none for the run's scope.
+    pub fn of(coverage: &decide::coverage::Coverage, name: &str, path: Option<&str>) -> Self {
         Self {
-            complete: coverage.witness().is_some(),
+            basis: Basis::of(coverage, path),
             gaps: coverage.gaps().iter().map(|g| Gap::of(g, name)).collect(),
         }
+    }
+
+    pub fn complete(&self) -> bool {
+        self.basis.complete()
     }
 }
 
@@ -849,7 +916,7 @@ impl Definition {
 
     /// Both groups of its uses were searched whole: no row listed means no such use.
     pub fn complete(&self) -> bool {
-        self.coverage.calls.complete && self.coverage.reads.complete
+        self.coverage.calls.complete() && self.coverage.reads.complete()
     }
 
     pub fn removed(&self) -> bool {
@@ -1314,11 +1381,11 @@ impl ImpactV2 {
                 hops,
                 definitions_without_link: Count {
                     n: v1.untested_definitions,
-                    exact: scope.witness().is_some(),
+                    basis: Basis::of(&scope, None),
                 },
             },
             coverage: RunCoverage {
-                scope: Search::of(&scope, ""),
+                scope: Search::of(&scope, "", None),
                 limits: v1.limits.clone(),
                 unanalysed: Listing::of(v1.unanalysed_files.clone(), v1.unanalysed_files_omitted),
                 untraced_omitted: v1.untraced_omitted,
@@ -1329,7 +1396,7 @@ impl ImpactV2 {
             // Filled below from the document's own leaves.
             summary: Summary {
                 definitions: 0,
-                callers: Count { n: 0, exact: false },
+                callers: Count::at_least(0),
                 possible: 0,
                 folded: 0,
                 shed: 0,
