@@ -5,20 +5,18 @@ use std::cell::{OnceCell, RefCell};
 
 use std::ops::Range;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use std::rc::Rc;
 
 use std::sync::Arc;
 
 use anyhow::Result;
-use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_facts::facts::{
-    DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, ModulePath,
-    ProjectId, Scope, facts_of,
+    DefKey, DefKind, FactsCache, FileFacts, Language, ModulePath, ProjectId, Scope, facts_of,
 };
 
 use diffctx_occurrence::tokens::occurrence::debug::Written;
@@ -90,33 +88,33 @@ pub(crate) struct Cell {
     base: OnceCell<Result<Resolver, String>>,
     changed: Vec<Changed>,
     /// Every key the range changed outside layout, by its head key.
-    changed_keys: FxHashSet<DefKey>,
+    changed_keys: HashSet<DefKey>,
     hunks: Hunks,
     /// The lines each file gained or rewrote, by number, outside formatter-only
     /// hunks.
-    added: FxHashMap<String, Vec<(u32, String)>>,
+    added: HashMap<String, Vec<(u32, String)>>,
     /// The project, module and language of each file that holds a definition.
-    homes: FxHashMap<String, (ProjectId, ModulePath, Language)>,
+    homes: HashMap<String, (ProjectId, ModulePath, Language)>,
     /// Definitions by file: indices into the head's definitions.
-    defs_by_file: FxHashMap<String, Vec<usize>>,
+    defs_by_file: HashMap<String, Vec<usize>>,
     /// Definitions by key: indices into the head's definitions.
-    defs_by_key: FxHashMap<DefKey, usize>,
+    defs_by_key: HashMap<DefKey, usize>,
     /// Head bindings by file.
-    bindings_by_file: FxHashMap<String, Vec<usize>>,
+    bindings_by_file: HashMap<String, Vec<usize>>,
     /// Files the resolver read.
-    files: FxHashSet<String>,
+    files: HashSet<String>,
     /// Files outside the run's pathspecs that hold uses the cell left out.
-    outside: FxHashSet<String>,
-    /// Users outside pathspecs by the file a binding of theirs lands on.
-    reached_from_outside: FxHashMap<String, FxHashSet<String>>,
+    outside: HashSet<String>,
+    /// The (user file, used file) pairs a binding of those links.
+    reached_from_outside: HashSet<(String, String)>,
     /// Rust files that invoke `cfg_if!`.
-    macro_files: FxHashSet<String>,
+    macro_files: HashSet<String>,
     /// Python files that import a library which executes annotations at run time.
-    runtime_files: RefCell<FxHashMap<String, bool>>,
+    runtime_files: RefCell<HashMap<String, bool>>,
     /// Resolved uses by target: the file and line of each.
-    landed: FxHashMap<DefKey, Vec<(String, u32)>>,
-    /// User files by the file a binding of theirs lands on.
-    reaches: FxHashMap<String, FxHashSet<String>>,
+    landed: HashMap<DefKey, Vec<(String, u32)>>,
+    /// (user file, used file) pairs a binding links.
+    reaches: HashSet<(String, String)>,
     losses: Vec<Loss>,
     /// The run's pathspecs: the cell reads the files inside them alone, as the
     /// fragments do. Empty for the whole repository.
@@ -124,7 +122,7 @@ pub(crate) struct Cell {
     /// What every cell of the run asks whether a file spells a name.
     tokens: Arc<TokenIndex>,
     /// The paths the head resolver read.
-    read: FxHashSet<String>,
+    read: HashSet<String>,
     /// Of those, the ones no extension puts in the family's group.
     outside_group: Vec<String>,
     /// What the run lost that does not change while the cell answers: its own
@@ -137,11 +135,7 @@ pub(crate) struct Cell {
     ground: OnceCell<Ground>,
     /// The occurrence account of each changed definition, once per cell: the
     /// answer asks for a definition's verdict from several places.
-    accounted: RefCell<FxHashMap<DefKey, Rc<Accounting>>>,
-    /// Framework entry points per `(file, side)`, memoized after the first read.
-    framework_entries: RefCell<FxHashMap<(RepoPath, SideTag), Option<Rc<Vec<EntryPoint>>>>>,
-    /// Held strings per head file, memoized after the first read.
-    held_strings: RefCell<FxHashMap<RepoPath, Option<Rc<Vec<HeldString>>>>>,
+    accounted: RefCell<HashMap<DefKey, Rc<Accounting>>>,
 }
 
 /// The context the cell reads: the range the run analysed, or one snapshot of
@@ -384,7 +378,7 @@ impl Cell {
         let cache = FactsCache::user();
         let head = Resolver::open(family, &ctx, SideTag::Head, &cache)?;
         tokens.bind(&ctx, &cache)?;
-        let read: FxHashSet<String> = head
+        let read: HashSet<String> = head
             .read_paths()
             .iter()
             .map(|path| path.as_str().to_string())
@@ -403,20 +397,20 @@ impl Cell {
             head,
             base: OnceCell::new(),
             changed: Vec::new(),
-            changed_keys: FxHashSet::default(),
-            hunks: FxHashMap::default(),
-            added: FxHashMap::default(),
-            homes: FxHashMap::default(),
-            defs_by_file: FxHashMap::default(),
-            defs_by_key: FxHashMap::default(),
-            bindings_by_file: FxHashMap::default(),
-            files: FxHashSet::default(),
-            outside: FxHashSet::default(),
-            reached_from_outside: FxHashMap::default(),
-            macro_files: FxHashSet::default(),
-            runtime_files: RefCell::default(),
-            landed: FxHashMap::default(),
-            reaches: FxHashMap::default(),
+            changed_keys: HashSet::new(),
+            hunks: HashMap::new(),
+            added: HashMap::new(),
+            homes: HashMap::new(),
+            defs_by_file: HashMap::new(),
+            defs_by_key: HashMap::new(),
+            bindings_by_file: HashMap::new(),
+            files: HashSet::new(),
+            outside: HashSet::new(),
+            reached_from_outside: HashSet::new(),
+            macro_files: HashSet::new(),
+            runtime_files: RefCell::new(HashMap::new()),
+            landed: HashMap::new(),
+            reaches: HashSet::new(),
             losses: Vec::new(),
             scope: state.scope.clone(),
             tokens,
@@ -426,8 +420,6 @@ impl Cell {
             shadow_written: RefCell::default(),
             ground: OnceCell::new(),
             accounted: RefCell::default(),
-            framework_entries: RefCell::default(),
-            held_strings: RefCell::default(),
         };
         // A queried name has no diff: the lines a symbol run anchors its
         // definitions on are no hunks, and a use inside one is a caller.
@@ -473,7 +465,7 @@ impl Cell {
     }
 
     fn index(&mut self) {
-        let mut file_of: FxHashMap<&DefKey, &str> = FxHashMap::default();
+        let mut file_of: HashMap<&DefKey, &str> = HashMap::new();
         for (at, def) in self.head.definitions().iter().enumerate() {
             let file = def.file.as_str();
             self.files.insert(file.to_string());
@@ -498,14 +490,10 @@ impl Cell {
                 Resolution::Module { file: used, .. } => Some(used.as_str()),
                 Resolution::Candidate { .. } | Resolution::Unresolved { .. } => None,
             };
+            let reach = used.map(|used| (file.to_string(), used.to_string()));
             if !within_scope(&self.scope, file) {
                 self.outside.insert(file.to_string());
-                if let Some(used) = used {
-                    self.reached_from_outside
-                        .entry(used.to_string())
-                        .or_default()
-                        .insert(file.to_string());
-                }
+                self.reached_from_outside.extend(reach);
                 continue;
             }
             // A configuration file that only names places (a Kustomize file) is
@@ -549,12 +537,7 @@ impl Cell {
                         .push((file.to_string(), line));
                 }
             }
-            if let Some(used) = used {
-                self.reaches
-                    .entry(used.to_string())
-                    .or_default()
-                    .insert(file.to_string());
-            }
+            self.reaches.extend(reach);
         }
         self.losses = self.head.losses().to_vec();
     }
@@ -599,7 +582,7 @@ impl Cell {
     /// answer says so. A file the range adds has no callers to lose; a test
     /// file's top-level code is still named, never read as a change of nothing.
     pub(crate) fn outside_definitions(&self) -> Vec<(String, Vec<(u32, u32)>)> {
-        let added_files: FxHashSet<&str> = self
+        let added_files: HashSet<&str> = self
             .ctx
             .changes
             .changes
@@ -683,12 +666,10 @@ impl Cell {
     /// stands for all of it. An error when the base could not be read.
     pub(crate) fn importers_of(&self, file: &str, gone: &[String]) -> Result<Vec<String>> {
         let base = self.base().map_err(|gap| anyhow::anyhow!("{gap}"))?;
-        fn dir(path: &str) -> Option<&str> {
-            path.rsplit_once('/').map(|(dir, _)| dir)
-        }
+        let dir = |path: &str| path.rsplit_once('/').map(|(dir, _)| dir.to_string());
         let go = self.family == Family::Go;
         let unit = |path: &str| path == file || (go && dir(path) == dir(file));
-        let defined: FxHashSet<&DefKey> = base
+        let defined: HashSet<&DefKey> = base
             .definitions()
             .iter()
             .filter(|d| unit(d.file.as_str()))
@@ -896,7 +877,7 @@ impl Cell {
         let unbound = (spelled.into_iter())
             .map(|at| group.files()[at as usize].as_str())
             .filter(|file| !within_scope(&self.scope, file));
-        let files: FxHashSet<&str> = self
+        let files: HashSet<&str> = self
             .outside
             .iter()
             .map(String::as_str)
@@ -905,10 +886,8 @@ impl Cell {
         (files.into_iter())
             .filter(|file| {
                 self.ctx.workspace.may_reference(file, &changed.file)
-                    || self
-                        .reached_from_outside
-                        .get(&changed.file)
-                        .is_some_and(|users| users.contains(*file))
+                    || (self.reached_from_outside)
+                        .contains(&(file.to_string(), changed.file.clone()))
             })
             .count()
     }
