@@ -71,12 +71,6 @@ pub const HOOK_DEADLINE_SECS: u64 = 30;
 /// share of what is left of the ceiling, not of the whole (Forgejo #113).
 pub const PIPELINE_SECS: u64 = 20;
 
-/// How long past `HOOK_DEADLINE_SECS` a review that stopped at its own
-/// deadline may take to hand back what it read. Behind it stands Claude
-/// Code's own kill at the hook's configured timeout (60 s in the plugin),
-/// which prints nothing.
-const TAIL_GRACE_SECS: u64 = 10;
-
 /// The ceiling of this run, the one place the test hooks that move it are read:
 /// `HOOK_DEADLINE_SECS` unless a test sets its own, and whether a test spent it
 /// before the analysis starts. A test ceiling that is no number is the run's
@@ -1147,6 +1141,33 @@ struct Trace {
     noted: Option<Silence>,
     /// The call's `PreToolUse` record was found.
     recorded: bool,
+    /// The run analysed a change, or tried to: what the soak counts as a
+    /// review, decided where the analysis starts, never from the outcome's name.
+    review: bool,
+    /// What cut the answer short, when something did.
+    stop: Option<Stop>,
+}
+
+/// What ended a run before it had all it looked for, as its log line names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// The engine's or the hook's own deadline.
+    Deadline,
+    /// Any other limit the engine stopped at.
+    Limit,
+    /// What the run had was not given: a search answer a limit left partial,
+    /// directories it did not read.
+    Withheld,
+}
+
+impl Stop {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Deadline => "deadline",
+            Self::Limit => "limit",
+            Self::Withheld => "withheld",
+        }
+    }
 }
 
 /// Why the hook stayed silent, as its log line names it; `shown` otherwise.
@@ -1428,6 +1449,7 @@ fn pending_review(event: Event, session: Option<&str>, started: Instant) -> Opti
     }
     store_pending(session, &waiting);
     if reviewed {
+        trace.review = true;
         log_outcome(event, &trace, "late", started.elapsed());
     }
     one_budget(answers)
@@ -2022,6 +2044,8 @@ struct Reply {
     check: Option<String>,
     /// The run stopped at a limit: delivered as partial, retried later.
     partial: bool,
+    /// Why, for the log: set exactly when `partial` is.
+    stop: Option<Stop>,
 }
 
 fn lead_of(event: Event, trigger: &Trigger, range: &str) -> String {
@@ -2313,6 +2337,7 @@ fn no_code_reply(range: &str, withheld: usize) -> Result<Reply, Silence> {
         headline: line,
         check: None,
         partial: false,
+        stop: None,
     })
 }
 
@@ -2345,10 +2370,21 @@ fn impact_context(
             headline: line,
             check: None,
             partial: false,
+            stop: None,
         });
     }
     output.range_name = range_name(trigger, range);
     let partial = !output.limits.is_empty();
+    let stop = partial.then(|| {
+        if output
+            .limits
+            .contains(&diffctx_snapshot::resource::LimitReason::Deadline)
+        {
+            Stop::Deadline
+        } else {
+            Stop::Limit
+        }
+    });
     let check = what_to_check(&output, hedge.is_some());
     let stopped = stopped_note(&output, range, paths);
     let text = diffctx_answer::impact::deliver::render_automatic(&mut output, AUTOMATIC_TOKEN_CAP);
@@ -2365,6 +2401,7 @@ fn impact_context(
         headline,
         check,
         partial,
+        stop,
     })
 }
 
@@ -2681,6 +2718,7 @@ fn search_answer(
     let mut looked = pending.paths.clone();
     looked.retain(|p| scope.holds(p));
     let maybe = may_edit(&root, &looked, &names);
+    trace.review |= pending.id.is_some() && !maybe.is_empty();
     let edited = match &pending.id {
         Some(identity) if !maybe.is_empty() => match edited_names(&root, identity, started) {
             Ok(edited) => edited,
@@ -2835,6 +2873,7 @@ fn edited_answer(
     if names.is_empty() {
         return Err("seen");
     }
+    trace.review = true;
     let tries = session_key(&format!("try-{identity}.search"), session.as_deref());
     let attempt = attempts(&tries);
     if attempt >= MAX_ATTEMPTS {
@@ -2878,6 +2917,7 @@ fn edited_answer(
         answers.push(answer);
     }
     if answers.is_empty() {
+        trace.stop = Some(Stop::Withheld);
         return Err("partial");
     }
     Ok(answers.join("\n"))
@@ -2921,6 +2961,7 @@ fn symbol_answer(
     if fresh.is_empty() {
         return Err("seen");
     }
+    trace.review = true;
     let mut answers = Vec::new();
     let mut silence = "empty";
     let mut cut: Vec<&String> = Vec::new();
@@ -3061,10 +3102,10 @@ fn hook_json(event: Event, context: &str, gate: bool) -> String {
 /// read, and that tail has no deadline of its own. The engine therefore gets
 /// its share of what is left of the ceiling, not of the whole, so time the
 /// hook spent before it (or on the name before) no longer comes out of the
-/// tail; and at the ceiling the hook waits `TAIL_GRACE_SECS` more for the
-/// partial answer the engine is already rendering, where it used to drop it
-/// for a bare timeout. Only a run that does not return in that time is a
-/// timeout, and every caller says so by name.
+/// tail; the tail the engine keeps for rendering what it read lies inside the
+/// ceiling, so a run is never held past it (it overshot to 32 s when the hook
+/// waited `HOOK_DEADLINE_SECS - PIPELINE_SECS` more). Only a run that does not
+/// return in that time is a timeout, and every caller says so by name.
 fn within_budget<T: Send + 'static>(
     started: Instant,
     work: impl FnOnce(u64) -> Result<T, Silence> + Send + 'static,
@@ -3074,19 +3115,24 @@ fn within_budget<T: Send + 'static>(
     if left == 0 || spent {
         return Err("timeout");
     }
-    let engine_secs = (left.saturating_mul(PIPELINE_SECS) / secs).max(1);
+    let engine_secs = spans(left, secs).0;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(diffctx_base::profile::carry(move || {
         let _ = tx.send(work(engine_secs));
     }));
-    for wait in [left, TAIL_GRACE_SECS] {
-        match rx.recv_timeout(Duration::from_secs(wait)) {
-            Ok(result) => return result,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("error:panic"),
-        }
+    match rx.recv_timeout(Duration::from_secs(left)) {
+        Ok(result) => result,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("timeout"),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("error:panic"),
     }
-    Err("timeout")
+}
+
+/// What of the `left` seconds of a `secs` ceiling the engine may spend, and
+/// what it keeps after its own deadline to render what it read: the second
+/// is the rest of `left`, never time past it.
+fn spans(left: u64, secs: u64) -> (u64, u64) {
+    let engine = (left.saturating_mul(PIPELINE_SECS) / secs).min(left).max(1);
+    (engine, left.saturating_sub(engine))
 }
 
 fn withheld_clause(paths: &snap::NamedChanges) -> String {
@@ -3363,6 +3409,7 @@ fn answer(
         _ => {}
     }
     let attempt = attempts(&prepared.tries_key);
+    trace.review = true;
     if attempt >= MAX_ATTEMPTS {
         if landed {
             return Ok(not_reviewed(
@@ -3371,6 +3418,25 @@ fn answer(
                 "retry-exhausted",
                 Some(&snap::NamedChanges::NONE),
                 trace,
+            ));
+        }
+        // An inspection every attempt left partial gives the last partial
+        // answer, once, never nothing.
+        if let (Some(last), MAX_ATTEMPTS) = (&prepared.shown, attempt) {
+            mark_seen_with(&prepared.tries_key, &(attempt + 1).to_string());
+            trace.noted = Some("retry-exhausted");
+            let said = last.headline.trim();
+            let said = if said.is_empty() {
+                String::new()
+            } else {
+                format!(" The last answer, partial: {said}")
+            };
+            return Ok(Answered::note(
+                event,
+                &format!(
+                    "diffctx: earlier reviews of {} stopped at a limit and are not retried.{said} `diffctx <repo> --diff {} --mode impact` runs the review to the end.",
+                    prepared.range, prepared.range
+                ),
             ));
         }
         return Err("retry-exhausted");
@@ -3441,6 +3507,7 @@ fn answer(
                 // A review the run stopped short of is not a full one in the
                 // log either (fj#127).
                 trace.noted = Some("partial");
+                trace.stop = a.stop;
             }
             Answered {
                 json: hook_json(event, &a.context, deny),
@@ -3482,6 +3549,7 @@ fn with_unread(answer: Result<Reply, Silence>, unread: &[String]) -> Result<Repl
             reply.context.push('\n');
             reply.context.push_str(&note);
             reply.partial = true;
+            reply.stop.get_or_insert(Stop::Withheld);
             Ok(reply)
         }
         Err("empty") => Ok(Reply {
@@ -3489,6 +3557,7 @@ fn with_unread(answer: Result<Reply, Silence>, unread: &[String]) -> Result<Repl
             headline: note,
             check: None,
             partial: true,
+            stop: Some(Stop::Withheld),
         }),
         other => other,
     }
@@ -3534,6 +3603,7 @@ fn not_reviewed(
     trace: &mut Trace,
 ) -> Answered {
     trace.noted = Some(why);
+    trace.review = true;
     let how = match why {
         "timeout" => "the review ran past the hook's deadline",
         "retry-exhausted" => "earlier attempts at this change stopped at a limit",
@@ -3575,6 +3645,7 @@ fn not_attributed(event: Event, trace: &mut Trace) -> String {
 
 fn not_analysed(event: Event, why: Silence, trace: &mut Trace) -> String {
     trace.noted = Some(why);
+    trace.review = true;
     let because = match why {
         "error:git" => "git refused a read of the repository (its refs, reflogs or changed files)",
         "error:record" => "what it was about to do could not be recorded for the review after it",
@@ -3604,10 +3675,13 @@ const LOG_NAME: &str = "hook-runs.log";
 /// only hooks that print, so without it a silent hook that decided "nothing
 /// to say" and one that never got an answer look the same afterwards.
 /// `<unix ts> <session> <event> <verb> <range> <outcome> <ms>ms <repo>
-/// call=<tool_use_id> roots=<repo,repo> <version>`: the version last, so an
-/// audit can tell an old pin's answer from the current one (#524) without
-/// moving the fields before it. `call` joins a call's lines with the
-/// transcript; `roots` names every repository something landed in.
+/// call=<tool_use_id> roots=<repo,repo> review=<0|1> stop=<reason|-> <version>`:
+/// the version last, so an audit can tell an old pin's answer from the
+/// current one (#524) without moving the fields before it. `call` joins a
+/// call's lines with the transcript; `roots` names every repository something
+/// landed in; `review` says the run analysed a change or tried to, and `stop`
+/// what cut it short (`deadline`, `limit` or `withheld`), so a reader never
+/// infers either from the outcome's name.
 #[allow(
     clippy::disallowed_methods,
     reason = "the hook's own log: a rotation or line that cannot be written leaves no line, as with a cache nobody can write"
@@ -3619,9 +3693,14 @@ fn log_outcome(event: Event, trace: &Trace, outcome: &str, elapsed: Duration) {
         let _ = std::fs::rename(&path, dir.join(format!("{LOG_NAME}.1")));
     }
     sweep_seen_daily(&dir.join("seen"));
+    let stop = trace.stop.or(match outcome {
+        "timeout" | "error:deadline" => Some(Stop::Deadline),
+        "retry-exhausted" => Some(Stop::Limit),
+        _ => None,
+    });
     let session = file_safe(trace.session.as_deref());
     let line = format!(
-        "{} {} {} {} {} {outcome} {}ms {} call={} roots={} {}\n",
+        "{} {} {} {} {} {outcome} {}ms {} call={} roots={} review={} stop={} {}\n",
         now_secs(),
         if session.is_empty() { "-" } else { &session },
         event.name(),
@@ -3643,6 +3722,8 @@ fn log_outcome(event: Event, trace: &Trace, outcome: &str, elapsed: Duration) {
                 .collect::<Vec<_>>()
                 .join(",")
         },
+        u8::from(trace.review || outcome.starts_with("error:")),
+        stop.map_or("-", Stop::name),
         diffctx_answer::run_provenance::BUILD_LABEL,
     );
     let _ = std::fs::create_dir_all(&dir);
@@ -3828,6 +3909,20 @@ mod tests {
     fn searched_in(command: &str) -> Option<(Option<String>, Vec<String>)> {
         let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}});
         searched(&payload).map(|s| (s.dir, pattern_names(&s.pattern)))
+    }
+
+    #[test]
+    fn the_engines_tail_lies_inside_the_ceiling() {
+        assert_eq!(
+            spans(HOOK_DEADLINE_SECS, HOOK_DEADLINE_SECS),
+            (PIPELINE_SECS, 10)
+        );
+        for secs in [1, 2, 15, 30, 60] {
+            for left in 1..=secs {
+                let (engine, tail) = spans(left, secs);
+                assert!(engine >= 1 && engine + tail <= left.max(1), "{left}/{secs}");
+            }
+        }
     }
 
     #[test]

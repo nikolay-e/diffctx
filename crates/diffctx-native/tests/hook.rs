@@ -1876,16 +1876,36 @@ fn a_partial_answer_is_retried_a_bounded_number_of_times() {
             .unwrap();
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
-    let shown: Vec<bool> = (0..4).map(|_| run().contains("partial")).collect();
+    let printed: Vec<String> = (0..4).map(|_| run()).collect();
+    let partial: Vec<bool> = printed
+        .iter()
+        .map(|p| p.contains("(partial:") || p.contains("partial"))
+        .collect();
     assert_eq!(
-        shown,
-        vec![true, true, false, false],
-        "partial, retried once, then left alone"
+        partial,
+        vec![true, true, true, false],
+        "partial, retried once, then said once and left alone"
     );
-    // The log says which answers were partial (fj#127).
+    assert!(
+        printed[2].contains("not retried") && printed[2].contains("The last answer, partial:"),
+        "{}",
+        printed[2]
+    );
+    assert_eq!(printed[3], "");
+    // The log says which answers were partial and why they stopped.
     let log = hook_log(cache.path());
-    let outcomes: Vec<&str> = log.lines().map(|l| l.split(' ').nth(5).unwrap()).collect();
-    assert_eq!(&outcomes[..2], ["partial", "partial"], "{log}");
+    let lines: Vec<Vec<&str>> = log.lines().map(|l| l.split(' ').collect()).collect();
+    let outcomes: Vec<&str> = lines.iter().map(|l| l[5]).collect();
+    assert_eq!(
+        &outcomes[..3],
+        ["partial", "partial", "retry-exhausted"],
+        "{log}"
+    );
+    for line in &lines[..3] {
+        assert!(line.contains(&"review=1"), "{log}");
+    }
+    assert!(lines[0].contains(&"stop=deadline"), "{log}");
+    assert!(lines[2].contains(&"stop=limit"), "{log}");
 }
 
 /// A change whose inspections each delivered a partial answer has been
