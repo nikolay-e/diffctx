@@ -267,6 +267,9 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     } else {
         0
     };
+    // A tracked change the ignore rules withhold is counted once, whether or not
+    // a read of the run met it too.
+    state.run.note_withheld(state.ignored_changes.clone());
     let mut output = ImpactOutput {
         name: directory_name(&state.root_dir),
         range: diff_range.map(str::to_string),
