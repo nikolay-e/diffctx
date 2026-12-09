@@ -25,6 +25,7 @@ use crate::facts::{
 };
 use diffctx_snapshot::snapshot::RunBudget;
 mod blocks;
+mod dynamic;
 
 /// A blob names no path: the path of a loss is bound by whoever holds the file.
 const POLL_EVERY: u32 = 256;
@@ -293,6 +294,9 @@ pub(super) fn extract_as(
             tasks: Vec::new(),
         };
         facts.extend(walker.run(root, budget, &mut ticker));
+        if !ticker.over {
+            facts.extend(dynamic::computed_names(&source, root, &facts));
+        }
     }
     if ticker.over {
         blob.deadline();
