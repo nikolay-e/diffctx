@@ -39,6 +39,18 @@ mod assigned;
 mod builtin_base;
 mod metaclass;
 
+/// Annotations that name no class a member could be looked up on: whatever
+/// holds them may be any object, so a member of one is a gap, never external.
+const OPEN_TYPES: &[&str] = &[
+    "Any",
+    "typing.Any",
+    "t.Any",
+    "typing_extensions.Any",
+    "object",
+    "ModuleType",
+    "types.ModuleType",
+];
+
 /// A call through an untyped receiver is a candidate for at most this many
 /// methods; past it the list says nothing a reader could use.
 const MAX_CANDIDATES: usize = 24;
@@ -136,7 +148,7 @@ enum Entity {
     DoubtfulModule(usize),
     /// A definition reached through a `DoubtfulModule`: a possibility.
     Maybe(Vec<usize>),
-    /// Annotated `Any` or `object`: any class.
+    /// Annotated with an `OPEN_TYPES` row: any class.
     Dynamic,
     External,
     Builtin,
@@ -1180,10 +1192,7 @@ impl<'a> Engine<'a> {
     /// The instance a type written in code stands for.
     fn type_entity(&self, f: usize, scope: &[Name], text: &str) -> Entity {
         let text = text.trim().trim_matches(|c| c == '"' || c == '\'');
-        if matches!(
-            text,
-            "Any" | "typing.Any" | "t.Any" | "typing_extensions.Any" | "object"
-        ) {
+        if OPEN_TYPES.contains(&text) {
             return Entity::Dynamic;
         }
         if !is_dotted_name(text) {
