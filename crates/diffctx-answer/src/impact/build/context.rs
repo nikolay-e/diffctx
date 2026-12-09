@@ -2,7 +2,6 @@
 //! tests' reach, the fragments by file and by id, and what links a fragment to the one it uses; and
 //! what the phases have found so far.
 
-use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
@@ -19,7 +18,7 @@ use diffctx_facts::facts::{EntryKind, Import, framework};
 use diffctx_graph::keytable::Counterpart;
 
 use super::super::callers::{Files, Receiver, mentions, references_module};
-use super::super::changes::{BaseTexts, commit_bounds, lines_of, rel, runtime_tag};
+use super::super::changes::{BaseTexts, commit_bounds, lines_of, rel, same_runtime};
 use super::super::dispatch::base_symbol;
 use super::super::entry::{is_jvm_path, jvm_entry_point, registering_decorator, scala_imports};
 use super::super::output::{Caller, ChangedSymbol, Contract};
@@ -43,8 +42,6 @@ pub(super) struct Impact<'a> {
     pub(super) base_texts: BaseTexts<'a>,
     changed_paths: FxHashSet<&'a str>,
     hunk_lines: FxHashMap<&'a str, Vec<(u32, u32)>>,
-    rel_of: FxHashMap<&'a str, String>,
-    runtime_of: FxHashMap<&'a str, &'static str>,
     scala_import_memo: RefCell<FxHashMap<String, Rc<Vec<Import>>>>,
     metric_readers: OnceCell<Vec<Counterpart>>,
     /// Whether a file of the run could build a class name at run time.
@@ -126,17 +123,9 @@ impl<'a> Impact<'a> {
         let mut definitions: FxHashMap<(&str, String), usize> = FxHashMap::default();
         let mut defined_in: FxHashSet<(String, &str)> = FxHashSet::default();
         let mut file_fragments: FxHashMap<&str, Vec<&Fragment>> = FxHashMap::default();
-        let mut rel_of: FxHashMap<&str, String> = FxHashMap::default();
-        let mut runtime_of: FxHashMap<&str, &'static str> = FxHashMap::default();
         let indexing = diffctx_base::profile::detail("impact.setup.files", "");
         for f in &state.all_fragments {
             file_fragments.entry(f.path()).or_default().push(f);
-            rel_of
-                .entry(f.path())
-                .or_insert_with(|| rel(state, f.path()));
-            runtime_of
-                .entry(f.path())
-                .or_insert_with(|| runtime_tag(f.path()));
             if let Some(name) = f
                 .symbol_name
                 .as_deref()
@@ -169,41 +158,20 @@ impl<'a> Impact<'a> {
             base_texts,
             changed_paths,
             hunk_lines,
-            rel_of,
-            runtime_of,
             scala_import_memo: RefCell::default(),
             metric_readers: OnceCell::new(),
             composed: OnceCell::new(),
         }
     }
 
-    fn rel_cow<'p>(&'p self, path: &'p str) -> Cow<'p, str> {
-        match self.rel_of.get(path) {
-            Some(shown) => Cow::Borrowed(shown.as_str()),
-            None => Cow::Owned(rel(self.state, path)),
-        }
-    }
-
-    fn same_runtime_paths(&self, a: &str, b: &str) -> bool {
-        let ra = self
-            .runtime_of
-            .get(a)
-            .copied()
-            .unwrap_or_else(|| runtime_tag(a));
-        let rb = self
-            .runtime_of
-            .get(b)
-            .copied()
-            .unwrap_or_else(|| runtime_tag(b));
-        ra.is_empty() || rb.is_empty() || ra == rb
-    }
-
     pub(super) fn in_a_hunk(&self, id: &FragmentId) -> bool {
-        if self.state.hunk_texts.is_empty() {
-            return self.changed_paths.contains(id.path.as_ref());
+        let (state, changed_paths, hunk_lines) =
+            (self.state, &self.changed_paths, &self.hunk_lines);
+        if state.hunk_texts.is_empty() {
+            return changed_paths.contains(id.path.as_ref());
         }
-        self.hunk_lines
-            .get(self.rel_cow(id.path.as_ref()).as_ref())
+        hunk_lines
+            .get(rel(state, id.path.as_ref()).as_str())
             .is_some_and(|ranges| {
                 ranges
                     .iter()
@@ -215,20 +183,22 @@ impl<'a> Impact<'a> {
         &self,
         core: &Fragment,
     ) -> Vec<&'a diffctx_base::changed_lines::HunkText> {
-        let path = self.rel_cow(core.path());
-        self.state
+        let state = self.state;
+        let path = rel(state, core.path());
+        state
             .hunk_texts
             .iter()
             .filter(|h| {
                 let (a, b) = h.new_range();
-                h.path == path.as_ref() && core.start_line() <= b && core.end_line() >= a
+                h.path == path && core.start_line() <= b && core.end_line() >= a
             })
             .collect()
     }
 
     pub(super) fn core_place(&self, core: &Fragment) -> String {
+        let state = self.state;
         raw_place(
-            &self.rel_cow(core.path()),
+            &rel(state, core.path()),
             core.symbol_name.as_deref(),
             &lines_of(&core.id),
         )
@@ -238,7 +208,7 @@ impl<'a> Impact<'a> {
         self.state
             .run
             .source()
-            .may_reference(&self.rel_cow(user), &self.rel_cow(used))
+            .may_reference(&rel(self.state, user), &rel(self.state, used))
     }
 
     pub(super) fn one_project(&self, user: &Fragment, used: &Fragment) -> bool {
@@ -265,14 +235,13 @@ impl<'a> Impact<'a> {
     pub(super) fn registration(&self, f: &Fragment) -> Option<String> {
         let (state, cells, scala_import_memo) = (self.state, self.cells, &self.scala_import_memo);
         let file_of = |f: &Fragment| self.file_of(f);
-        let path = self.rel_cow(f.path());
-        let path = path.as_ref();
+        let path = rel(state, f.path());
         let stated_entry = f.symbol_name.as_deref().map(base_symbol).and_then(|name| {
             let entries = noted(
                 state,
                 cells
-                    .of(path)?
-                    .framework_entries_at(path, name, (f.start_line(), f.end_line())),
+                    .of(&path)?
+                    .framework_entries_at(&path, name, (f.start_line(), f.end_line())),
             )?;
             entries
                 .into_iter()
@@ -283,36 +252,36 @@ impl<'a> Impact<'a> {
         }
         if is_jvm_path(f.path()) {
             // Kotlin's and Java's annotations are the facts' own.
-            let stated = cells.of(path).and_then(|cell| {
+            let stated = cells.of(&path).and_then(|cell| {
                 cell.annotations_at(
-                    path,
+                    &path,
                     f.symbol_name.as_deref().map(base_symbol)?,
                     (f.start_line(), f.end_line()),
                 )
             });
-            let imports = if Path::new(path)
+            let imports = if Path::new(&path)
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("scala"))
             {
                 scala_import_memo
                     .borrow_mut()
-                    .entry(path.to_string())
+                    .entry(path.clone())
                     .or_insert_with(|| {
                         Rc::new(
-                            noted(state, cells.head_text(state, path))
+                            noted(state, cells.head_text(state, &path))
                                 .flatten()
                                 .map_or_else(Vec::new, |text| scala_imports(&text)),
                         )
                     })
                     .clone()
             } else {
-                Rc::new(noted_or_default(state, cells.imports_at(path)))
+                Rc::new(noted_or_default(state, cells.imports_at(&path)))
             };
             jvm_entry_point(f, imports.as_slice(), stated.as_deref()).or_else(|| {
                 let name = f.symbol_name.as_deref().map(base_symbol)?;
                 cells
-                    .of(path)?
-                    .serialized_at(path, name, (f.start_line(), f.end_line()))
+                    .of(&path)?
+                    .serialized_at(&path, name, (f.start_line(), f.end_line()))
                     .then(|| format!("{}serialized by Jackson", framework::ENTRY_PREFIX))
             })
         } else {
@@ -321,17 +290,16 @@ impl<'a> Impact<'a> {
     }
 
     pub(super) fn is_tool(&self, f: &Fragment) -> bool {
-        let cells = self.cells;
-        let path = self.rel_cow(f.path());
-        let path = path.as_ref();
+        let (state, cells) = (self.state, self.cells);
+        let path = rel(state, f.path());
         f.symbol_name
             .as_deref()
             .map(base_symbol)
             .is_some_and(|name| {
-                cells.of(path).is_some_and(|cell| {
+                cells.of(&path).is_some_and(|cell| {
                     noted(
-                        self.state,
-                        cell.framework_entries_at(path, name, (f.start_line(), f.end_line())),
+                        state,
+                        cell.framework_entries_at(&path, name, (f.start_line(), f.end_line())),
                     )
                     .is_some_and(|entries| entries.iter().any(|(kind, _)| *kind == EntryKind::Tool))
                 })
@@ -339,44 +307,40 @@ impl<'a> Impact<'a> {
     }
 
     pub(super) fn link(&self, user: &Fragment, used: &Fragment) -> bool {
-        let (cells, files) = (self.cells, &self.files);
+        let (state, cells, files) = (self.state, self.cells, &self.files);
+        let one_project = |user: &Fragment, used: &Fragment| self.one_project(user, used);
         let Some(name) = used.symbol_name.as_deref().map(base_symbol) else {
             return false;
         };
-        if !self.same_runtime_paths(user.path(), used.path()) {
+        if !same_runtime(user.path(), used.path()) {
             return false;
         }
-        let (user_rel, used_rel) = (self.rel_cow(user.path()), self.rel_cow(used.path()));
-        if let Some(cell) = cells
-            .of(user_rel.as_ref())
-            .filter(|c| c.owns(used_rel.as_ref()))
-        {
+        let (user_rel, used_rel) = (rel(state, user.path()), rel(state, used.path()));
+        if let Some(cell) = cells.of(&user_rel).filter(|c| c.owns(&used_rel)) {
             return cell.links(
-                user_rel.as_ref(),
+                &user_rel,
                 (user.start_line(), user.end_line()),
-                used_rel.as_ref(),
+                &used_rel,
                 name,
                 (used.start_line(), used.end_line()),
             );
         }
-        self.one_project(user, used)
+        one_project(user, used)
             && mentions(user, Some(name), &Receiver::Any)
             && references_module(user, files, Some(name), used.path())
     }
 
     pub(super) fn reaches_file(&self, test: &Fragment, caller: &Fragment) -> bool {
-        let (cells, files) = (self.cells, &self.files);
-        if !self.same_runtime_paths(test.path(), caller.path()) {
+        let (state, cells, files) = (self.state, self.cells, &self.files);
+        let one_project = |user: &Fragment, used: &Fragment| self.one_project(user, used);
+        if !same_runtime(test.path(), caller.path()) {
             return false;
         }
-        let (test_rel, caller_rel) = (self.rel_cow(test.path()), self.rel_cow(caller.path()));
-        if let Some(cell) = cells
-            .of(test_rel.as_ref())
-            .filter(|c| c.owns(caller_rel.as_ref()))
-        {
-            return cell.reaches(test_rel.as_ref(), caller_rel.as_ref());
+        let (test_rel, caller_rel) = (rel(state, test.path()), rel(state, caller.path()));
+        if let Some(cell) = cells.of(&test_rel).filter(|c| c.owns(&caller_rel)) {
+            return cell.reaches(&test_rel, &caller_rel);
         }
-        self.one_project(test, caller) && references_module(test, files, None, caller.path())
+        one_project(test, caller) && references_module(test, files, None, caller.path())
     }
 
     /// What the tests say of a caller: the ones that reach it, and why an absent
@@ -391,15 +355,16 @@ impl<'a> Impact<'a> {
         let tested = tests.tested_by(frag, core, state, by_id, &link);
         let registered_by = tested.is_empty().then(|| registration(frag)).flatten();
         Caller {
-            in_test_file: diffctx_base::testfiles::is_test_path(Path::new(
-                self.rel_cow(frag.path()).as_ref(),
-            )),
+            in_test_file: diffctx_base::testfiles::is_test_path(Path::new(&rel(
+                state,
+                frag.path(),
+            ))),
             file_tested: tested.is_empty()
                 && registered_by.is_none()
                 && tests.file_tested(frag, &reaches_file),
             unread_test: tested
                 .is_empty()
-                .then(|| tests.unread_naming(frag, &self.rel_cow(frag.path())))
+                .then(|| tests.unread_naming(frag, &rel(state, frag.path())))
                 .flatten(),
             tests_open: tested.is_empty()
                 && core.map_or_else(
