@@ -91,13 +91,21 @@ pub fn facts_of(
             let Some(read) = load(reader, path, &mut bytes)? else {
                 return Ok(None);
             };
+            // Text in another encoding is read lossily, as the fragmenter reads
+            // it, not refused by the extractors that want UTF-8. Its offsets are
+            // not the bytes': every byte is then code, the safe side.
+            let lossy = std::str::from_utf8(&read).is_err();
+            let text = if lossy {
+                String::from_utf8_lossy(&read).into_owned().into_bytes()
+            } else {
+                Vec::new()
+            };
+            let seen: &[u8] = if lossy { &text } else { &read };
             let mut extracted =
-                catch_unwind(AssertUnwindSafe(|| extractor.extract(&read, &ctx.run)))
+                catch_unwind(AssertUnwindSafe(|| extractor.extract(seen, &ctx.run)))
                     .unwrap_or_else(|_| BlobFacts::failed(language));
             extracted.in_source_order();
-            // An extractor may have parsed a lossy copy of invalid UTF-8, whose
-            // offsets are not the bytes': every byte is then code, the safe side.
-            if std::str::from_utf8(&read).is_err() {
+            if lossy {
                 extracted.lexical.clear();
             }
             cache.put(&key, extracted)

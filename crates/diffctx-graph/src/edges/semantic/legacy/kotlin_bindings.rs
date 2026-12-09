@@ -199,8 +199,7 @@ impl<'a> KotlinResolver<'a> {
         }
         let read = self
             .source
-            .read_bytes(&self.root.join(rel))
-            .and_then(|b| String::from_utf8(b).ok())
+            .read_to_string(&self.root.join(rel))
             .and_then(|text| diffctx_facts::facts::kotlin::facts(&text));
         self.facts
             .borrow_mut()
@@ -1067,8 +1066,7 @@ impl<'a> KotlinResolver<'a> {
         for build in ["build.gradle.kts", "build.gradle"] {
             let Some(text) = self
                 .source
-                .read_bytes(&self.root.join(project).join(build))
-                .and_then(|b| String::from_utf8(b).ok())
+                .read_to_string(&self.root.join(project).join(build))
             else {
                 continue;
             };

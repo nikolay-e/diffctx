@@ -1062,10 +1062,10 @@ fn a_sibling_file_that_is_no_utf8_is_a_failed_read_the_symbol_answer_names() {
     );
 }
 
-/// A caller file that is no UTF-8 is a file nobody read as text: the impact answer for
-/// its callee names the failed read, not "complete" with that caller missing.
+/// A Latin-1 caller file is read lossily, as the fragmenter reads it: the impact
+/// answer for its callee lists it, with no failed read.
 #[test]
-fn a_caller_file_that_is_no_utf8_hedges_the_callees_impact_answer() {
+fn a_latin1_caller_file_is_found_as_a_caller() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     init_repo(repo);
@@ -1076,7 +1076,7 @@ fn a_caller_file_that_is_no_utf8_hedges_the_callees_impact_answer() {
     .expect("write");
     std::fs::write(
         repo.join("refund.py"),
-        b"from pricing import total\n\n\ndef refund(xs):\n    return -total(xs)  # caf\xe9\n",
+        b"from pricing import total\n\n\ndef refund(xs):\n    # caf\xe9\n    return -total(xs), \"caf\xe9\"\n",
     )
     .expect("write");
     commit_all(repo, "base");
@@ -1090,10 +1090,15 @@ fn a_caller_file_that_is_no_utf8_hedges_the_callees_impact_answer() {
         &[".", "--diff", "--mode", "impact", "-q", "-f", "json"],
     ));
     assert!(
-        limit_reasons(&doc).contains(&"read_failed".to_string()),
+        !limit_reasons(&doc).contains(&"read_failed".to_string()),
         "{doc:#}"
     );
-    assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
+    let total = doc["definitions"]
+        .as_array()
+        .and_then(|d| d.iter().find(|c| c["symbol"] == "total"))
+        .unwrap_or_else(|| panic!("total missing: {doc:#}"));
+    let callers = total["rows"].as_array().expect("callers");
+    assert!(callers.iter().any(|c| c["symbol"] == "refund"), "{doc:#}");
 }
 
 /// A file with more fragments than the per-file cap keeps the function the

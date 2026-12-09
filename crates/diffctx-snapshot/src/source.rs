@@ -466,23 +466,22 @@ impl Source {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
     }
 
-    /// The file as UTF-8 text, `None` for no file, a failed read or a file in
-    /// another encoding. The last is a file nobody read, so it is a failed
-    /// read of the run, whichever of the callers asked; a NUL in the leading
-    /// window is a binary, which no caller reads as text.
+    /// The file as text, `None` for no file, a failed read or a binary (a NUL in
+    /// the leading window). Bytes in another encoding are decoded lossily, as
+    /// the fragmenter does: names are ASCII and found on it, so the file is
+    /// read, not lost.
     pub fn read_to_string(&self, abs_path: &Path) -> Option<String> {
-        String::from_utf8(self.read_bytes(abs_path)?)
-            .map_err(|e| {
+        match String::from_utf8(self.read_bytes(abs_path)?) {
+            Ok(text) => Some(text),
+            Err(e) => {
                 let bytes = e.as_bytes();
                 let window = bytes.len().min(
                     diffctx_config::config::fragmentation::FRAGMENTATION
                         .binary_detection_buffer_size,
                 );
-                if !bytes[..window].contains(&0) {
-                    self.note(LimitReason::ReadFailed);
-                }
-            })
-            .ok()
+                (!bytes[..window].contains(&0)).then(|| String::from_utf8_lossy(bytes).into_owned())
+            }
+        }
     }
 
     /// Every admitted blob of this side, once per run.
