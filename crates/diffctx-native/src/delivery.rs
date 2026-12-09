@@ -209,6 +209,8 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
             output
         }
     };
+    // Read before the cap sheds names from the listings.
+    let unanalysed = nothing_analysed(&output);
     let mut text = render_impact(request, &mut output);
     if !text.ends_with('\n') {
         text.push('\n');
@@ -216,15 +218,34 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
     if request.profile == Profile::Cli {
         text.insert_str(0, &request.envelope);
     }
-    // An empty impact is the answer ("nothing outside the diff depends on
-    // this"), not the failure the other modes exit 4 on: the hook keys on it.
+    let mut notes = Vec::new();
+    // A change with nothing outside it depending on it is the answer, and so is a
+    // hook's or a symbol's. Only a range that left nothing to analyse, listed or
+    // withheld, exits 4 as pack and locate do.
+    let exit = judge(
+        request.symbol.is_none() && request.profile == Profile::Cli && unanalysed,
+        &output.limits,
+        || range_changes_nothing(request),
+        || empty_diff_hint(request, &output.changed_files),
+        &mut notes,
+    );
+    notes.push(Note::Figure(token_summary(&text)));
     Ok(Delivery {
-        notes: vec![Note::Figure(token_summary(&text))],
+        notes,
         text,
-        exit: 0,
+        exit,
         listed: 0,
         latency: None,
     })
+}
+
+/// No changed, untracked, deleted, lock or withheld file: the range held nothing to read.
+fn nothing_analysed(output: &ImpactOutput) -> bool {
+    output.changed_files.is_empty()
+        && output.untracked_files.is_empty()
+        && output.deleted_files.is_empty()
+        && output.lockfile_changes.is_empty()
+        && output.withheld_files == 0
 }
 
 /// The answer alone: the envelope, charged to the cap here, goes before it.
@@ -444,12 +465,12 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
     let root = request.root.as_path();
     let diff_ref = request.range.as_deref().unwrap_or("HEAD");
     match request.budget {
-        Some(0) => {
+        Some(0) if request.mode != Mode::Impact => {
             "--budget 0 emits no fragments (changed files are listed as omitted); use --full \
              for the changed code, or omit --budget for auto sizing"
                 .to_string()
         }
-        Some(n) if n > 0 => {
+        Some(n) if n > 0 && request.mode != Mode::Impact => {
             format!(
                 "--budget {n} may be too small to fit any fragment; raise it or omit for auto sizing"
             )

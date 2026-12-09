@@ -293,10 +293,20 @@ fn an_empty_index_diff_is_an_empty_change_set() {
     let tmp = shop();
     let repo = tmp.path();
     write(repo, "shop/pricing.py", TOTAL_CHANGED);
-    let doc = impact(repo, "staged");
+    // Nothing staged leaves nothing to analyse: the answer is written, the exit is 4.
+    let ask = |format: &str| {
+        run(
+            repo,
+            &["--diff=staged", "--mode", "impact", "-q", "-f", format],
+        )
+    };
+    let (json, md) = (ask("json"), ask("md"));
+    assert_eq!(json.status.code(), Some(4));
+    assert_eq!(md.status.code(), Some(4));
+    let doc: serde_json::Value = serde_json::from_slice(&json.stdout).expect("impact JSON");
     assert!(doc["inventory"]["changed"].is_null(), "{doc}");
     assert_eq!(doc["empty"], true);
-    let text = markdown(repo, "staged");
+    let text = String::from_utf8(md.stdout).expect("utf8");
     assert!(text.contains("No changes to analyse."), "{text}");
     assert!(!text.contains("No resolved static callers"), "{text}");
 }
