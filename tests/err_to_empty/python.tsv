@@ -11,8 +11,6 @@ src/diffctx/ignore.py	_process_parent_ignore_file	except-return-empty	except Val
 src/diffctx/mcp/fetch.py	_blob_at	except-return-empty	except (OSError, subprocess.TimeoutExpired)
 src/diffctx/mcp/fetch.py	_is_contained	except-return-empty	except (OSError, ValueError, RuntimeError)
 src/diffctx/mcp/fetch.py	_worktree_text	except-return-empty	except OSError
-src/diffctx/mcp/legacy.py	_contained_match	except-return-empty	except ValueError
-src/diffctx/mcp/legacy.py	_is_contained	except-return-empty	except (OSError, ValueError)
 src/diffctx/mcp/server.py	git	except-return-empty	except (OSError, subprocess.TimeoutExpired)
 src/diffctx/tree.py	__post_init__	except-assign-empty	except (OSError, RuntimeError)
 src/diffctx/tree.py	_create_node	except-log-return-empty	except OSError
