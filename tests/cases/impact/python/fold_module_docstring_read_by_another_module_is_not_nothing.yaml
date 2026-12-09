@@ -1,0 +1,30 @@
+name: fold_module_docstring_read_by_another_module_is_not_nothing
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, docstring, false-clean]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/c.py: |
+      """Zebra tool."""
+
+
+      def f():
+          pass
+    use.py: |
+      import pkg.c
+
+      print(pkg.c.__doc__)
+  changed_files:
+    pkg/c.py: |
+      """Quagga tool."""
+
+
+      def f():
+          pass
+  commit_message: "c: another description"
+expect:
+  exact: false
+  never_empty: true
+  no_negative_claims: true

@@ -1,0 +1,28 @@
+name: fold_module_docstring_read_as_dunder_doc_is_not_nothing
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, docstring, docopt, false-clean]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/cli.py: |
+      """Usage: prog [--fast]
+      """
+      from docopt import docopt
+
+      args = docopt(__doc__)
+  changed_files:
+    pkg/cli.py: |
+      """Usage: prog [--slow]
+      """
+      from docopt import docopt
+
+      args = docopt(__doc__)
+  commit_message: "cli: --slow"
+expect:
+  exact: false
+  # `docopt(__doc__)` parses the module docstring as the command line: an
+  # edit of it is no comment, and an answer of "no callers" is a false clean.
+  never_empty: true
+  no_negative_claims: true
