@@ -9,7 +9,7 @@ use diffctx_base::types::Fragment;
 
 use super::super::MAX_DEFINITIONS;
 use super::super::callers::is_member;
-use super::super::changes::{moved_verbatim, names_of};
+use super::super::changes::{names_of, set_aside_by_hunks};
 use super::super::entry::compatible_extension;
 
 use super::context::{Findings, Impact};
@@ -58,17 +58,8 @@ pub(super) fn read<'a, 't>(
     // facts layer says it for its languages: the hashes of the definition
     // did not move.
     // The run's own formatter test (`settle_layout`) still decides what the
-    // hashes cannot see through: a trailing comma, a quote style. A line that
-    // moved is no verdict on a definition whose own tokens the cell found
-    // changed: two decorators swapped, two statements exchanged.
-    let tokens_changed = py
-        .and_then(|def| def.delta)
-        .is_some_and(|d| d.signature || d.body || d.visibility || d.decorators);
-    let hunk_layout = !tokens_changed
-        && !core_hunks.is_empty()
-        && core_hunks
-            .iter()
-            .all(|h| h.layout || moved_verbatim(h, &state.hunk_texts));
+    // hashes cannot see through: a trailing comma, a quote style.
+    let hunk_layout = set_aside_by_hunks(&core_hunks, &state.hunk_texts, py);
     // A decorated definition (a decorator may read what the edit touched) or a
     // type whose data members swapped places is never set aside as layout. A
     // comment-only edit is traced and folds as no code change; a doc edit is listed.
