@@ -38,17 +38,6 @@ _TOOL_SNAPSHOT = {
         ["repo_path"],
     ),
 }
-_LEGACY_TOOL_SNAPSHOT = {
-    **_TOOL_SNAPSHOT,
-    "get_tree_map": (
-        ["clipboard", "max_depth", "max_file_bytes", "max_tokens", "no_content", "output_format", "repo_path", "subdirectory"],
-        ["repo_path"],
-    ),
-    "get_file_context": (
-        ["clipboard", "dry_run", "max_file_bytes", "max_files", "max_tokens", "patterns", "repo_path"],
-        ["patterns", "repo_path"],
-    ),
-}
 _CWD_WARNING = "'mcp' is the subcommand"
 
 
@@ -164,12 +153,13 @@ async def test_the_default_surface_over_real_stdio(argv, workspace):
 
 @pytest.mark.parametrize("argv", _launchers())
 @pytest.mark.asyncio
-async def test_legacy_tools_appear_only_behind_the_env_gate(argv, workspace):
+async def test_the_legacy_env_gate_registers_nothing_and_the_start_names_migration_md(argv, workspace):
     async with _session(argv, workspace, legacy=True) as (session, _):
-        assert _snapshot((await _step("list_tools", session.list_tools())).tools) == _LEGACY_TOOL_SNAPSHOT
+        assert _snapshot((await _step("list_tools", session.list_tools())).tools) == _TOOL_SNAPSHOT
         tree = await _step("get_tree_map", session.call_tool("get_tree_map", {"repo_path": str(workspace["repo"])}))
-        assert not tree.is_error, tree.content[0].text
-        assert "calc.py" in tree.content[0].text
+        assert tree.is_error
+        assert "Unknown tool" in tree.content[0].text
+    assert "MIGRATION.md" in workspace["stderr"].read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio

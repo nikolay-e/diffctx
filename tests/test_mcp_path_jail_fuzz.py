@@ -13,8 +13,7 @@ Anything else is a finding. Notably a crash is NOT acceptable: an unhandled
 exception carries a traceback and absolute paths into a payload a model reads,
 which is the disclosure half of the same issue.
 
-Both admitted surfaces are covered — `fragment_ids` (the reader #127 added) and
-the legacy glob tool — because a jail is only as strong as its weakest door.
+The surface covered is `fragment_ids`, the reader #127 added.
 """
 
 from __future__ import annotations
@@ -197,27 +196,3 @@ def test_a_refusal_never_names_a_resolved_path(run, server, jailed, path):
     message = str(refusal.value)
     assert "Traceback" not in message
     assert "outside" not in message, message
-
-
-@pytest.fixture(scope="module")
-def legacy_server():
-    # Registered ONCE: doing it inside a Hypothesis body re-registered the
-    # legacy tools per example on the module-level server singleton, and they
-    # stayed registered for every later test regardless of the env switch.
-    from diffctx.mcp.server import mcp, register_legacy_tools
-
-    register_legacy_tools(mcp)
-    return mcp
-
-
-@settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(pattern=_path_like)
-def test_no_glob_pattern_reaches_outside_the_repository(run, legacy_server, jailed, pattern):
-    server = legacy_server
-    try:
-        result = run(server.call_tool("get_file_context", {"repo_path": str(jailed.path), "patterns": [pattern]}))
-    except ToolError:
-        return
-    except Exception as e:
-        pytest.fail(f"unhandled {type(e).__name__} escaped the tool: {e}")
-    assert CANARY not in (result.content[0].text if result.content else "")

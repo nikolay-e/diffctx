@@ -221,6 +221,20 @@ gains `include_overflow` (locate; the CLI's `--overflow`); `budget_tokens` is a
 per-mode default (impact 2 000, locate and pack automatic), and `max_tokens` is
 a ceiling the reply is fitted to.
 
+The pre-v3 tools `get_tree_map` and `get_file_context`, opt-in through
+`DIFFCTX_MCP_LEGACY_TOOLS=1`, are removed; the variable is ignored and a server
+started with it set says so on stderr. A tree of the repository is the CLI's
+tree mode (`diffctx <dir>`, `--no-content` for structure only) or your host's
+own file tools; reading files by glob is your host's file tools, and the
+fragments a ranked answer names are read with `diffctx_context` and
+`fragment_ids`.
+
+## CLI flags
+
+`--diff-ref` and `--budget-tokens`, the MCP argument names the CLI used to take
+as spellings, exit 2 and name the flag to use: `--diff` and `--budget`. The MCP
+arguments `diff_ref` and `budget_tokens` are unchanged.
+
 ## Python 3.11 or newer
 
 The package declares `requires-python = ">=3.11"` and its `abi3` wheels are

@@ -28,12 +28,12 @@ _SCORING_CHOICES: list[str] = list(_ENGINE_SCORING_MODES)
 # argument name typed as a flag cost a usage error and a second call (fj#184).
 # Each is a hidden spelling of the one flag the help names.
 _MCP_SPELLINGS = {
-    "--diff-ref": "--diff",
-    "--budget-tokens": "--budget",
     "--include-raw-diff": "--with-raw-diff",
     "--include-overflow": "--overflow",
     "--clipboard": "--copy",
 }
+# The MCP argument names `diff_ref` and `budget_tokens` stop being CLI flags in 2.0.0.
+_REMOVED_SPELLINGS = {"--diff-ref": "--diff", "--budget-tokens": "--budget"}
 
 
 class _Unset:
@@ -982,6 +982,8 @@ def _canonical_spellings(argv: list[str]) -> list[str]:
         if token == "--":
             return [*spelled, *argv[index:]]
         name, equals, value = token.partition("=")
+        if name in _REMOVED_SPELLINGS:
+            _exit_usage_error(f"{name} was removed in 2.0.0; use {_REMOVED_SPELLINGS[name]} (MIGRATION.md)")
         spelled.append(f"{_MCP_SPELLINGS[name]}{equals}{value}" if name in _MCP_SPELLINGS else token)
     return spelled
 
