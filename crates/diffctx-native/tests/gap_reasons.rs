@@ -1047,3 +1047,17 @@ fn a_read_of_a_local_is_listed_at_the_end_of_its_body_and_beside_a_hidden_inner_
         "the call the inner local hides is not listed; the read beside it is"
     );
 }
+
+/// A module is used where an import that landed on it spells its name; any other spelling of the
+/// name, before the import or after it, is a candidate no import explains.
+#[test]
+fn a_spelling_of_a_module_is_a_use_only_inside_the_import_that_landed_on_it() {
+    let tmp = repo(
+        &[
+            ("util.py", "def f():\n    return 1\n"),
+            ("app.py", "x = util.f()\nimport util\n"),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "util"), ["app.py:1"]);
+}
