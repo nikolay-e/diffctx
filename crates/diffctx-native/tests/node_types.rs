@@ -50,7 +50,6 @@ const SCOPES: &[(&str, Option<&[&str]>)] = &[
     ("facts/lang/python/namespace.rs", Some(&["python"])),
     ("overlay/python.rs", Some(&["python"])),
     ("parsers/keyword_calls.rs", Some(&["python"])),
-    ("parsers/python_decls.rs", Some(&["python"])),
     ("facts/lang/typescript.rs", Some(JS)),
     ("facts/lang/typescript/blocks.rs", Some(JS)),
     ("overlay/javascript.rs", Some(JS)),

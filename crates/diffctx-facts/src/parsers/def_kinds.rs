@@ -45,13 +45,8 @@ pub(super) fn for_language(
 }
 
 pub(super) fn record_parsed(ts_name: &str, tree: &Tree, content: &str) {
-    match ts_name {
-        "kotlin" => {
-            crate::facts::kotlin::record(tree, content);
-        }
-        "rust" => super::rust_tests::record(tree, content),
-        "python" => super::python_decls::record(tree, content),
-        _ => {}
+    if ts_name == "kotlin" {
+        crate::facts::kotlin::record(tree, content);
     }
 }
 
