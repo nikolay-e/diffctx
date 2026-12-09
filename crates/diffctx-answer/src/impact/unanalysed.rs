@@ -866,6 +866,13 @@ impl UntracedNamers {
         files.sort_unstable();
         files.dedup();
         for own in files {
+            // A web file is imported by its path and its components are named as
+            // identifiers (the name search lists those): a bare stem spells no path.
+            if diffctx_resolve::vocabulary::family::Group::of_name(&rel(state, own))
+                == Some(diffctx_resolve::vocabulary::family::Group::Web)
+            {
+                continue;
+            }
             let Some(stem) = module_stem(own) else {
                 continue;
             };
