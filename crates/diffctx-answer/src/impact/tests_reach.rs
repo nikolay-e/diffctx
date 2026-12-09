@@ -38,6 +38,42 @@ use diffctx_base::testfiles::{DeclaredTests, naming_links};
 use diffctx_occurrence::tokens::Names;
 use diffctx_resolve::vocabulary::family::Group;
 
+/// The words that name a test runner, by extension: a file that spells one and
+/// is no test file by any rule may be run as tests by a command the answer does
+/// not read (`python3 -m unittest checks`, `node --test`).
+const RUNNER_WORDS: &[(&[&str], &[&str])] = &[
+    (
+        &["py"],
+        &["unittest", "doctest", "pytest", "nose", "__test__", ">>>"],
+    ),
+    (
+        &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
+        &["node:test", "tape", "uvu", "jasmine", "mocha", "vitest"],
+    ),
+];
+
+fn runner_words(path: &str) -> &'static [&'static str] {
+    let ext = Path::new(path).extension().map(|e| e.to_string_lossy());
+    RUNNER_WORDS
+        .iter()
+        .find(|(exts, _)| ext.as_deref().is_some_and(|e| exts.contains(&e)))
+        .map_or(&[], |&(_, words)| words)
+}
+
+/// Whether `text` spells `word` whole: `nose` is not `diagnose`.
+fn spells_word(text: &str, word: &str) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let (first, last) = (word.chars().next(), word.chars().next_back());
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        let apart = |edge: Option<char>, next: Option<char>| {
+            !edge.is_some_and(ident) || !next.is_some_and(ident)
+        };
+        apart(first, before) && apart(last, after)
+    })
+}
+
 /// What a use of a definition leads to one hop up: the fragments that hold it,
 /// and the tests of a file whose own code does with no fragment to name them
 /// (one per use: the file was not fragmented, so each is a test the hop shows).
@@ -101,6 +137,9 @@ pub(super) struct TestsReach<'a> {
     /// The changed files, by the path the answer prints: a test the change itself
     /// touches is named before the others.
     changed: FxHashSet<String>,
+    /// Some file no rule reads as a test spells a runner's word ([`RUNNER_WORDS`]):
+    /// a command may run tests there that nothing here can see.
+    undetermined: OnceCell<bool>,
 }
 
 impl<'a> TestsReach<'a> {
@@ -285,11 +324,34 @@ impl<'a> TestsReach<'a> {
             above: RefCell::default(),
             declared,
             changed: super::changes::changed_rels(state).collect(),
+            undetermined: OnceCell::new(),
         }
     }
 
+    /// Whether a file outside the test scopes spells a word of its language's
+    /// runners: the tests it may hold are neither in view nor absent.
+    fn undetermined(&self) -> bool {
+        *self.undetermined.get_or_init(|| {
+            self.state
+                .run
+                .bounded(&self.rel_of)
+                .any(|(&spelled, shown)| {
+                    let words = runner_words(shown);
+                    !words.is_empty()
+                        && !self.test_fragment_files.contains(spelled)
+                        && self
+                            .state
+                            .run
+                            .source()
+                            .read_to_string(Path::new(spelled))
+                            .is_some_and(|text| words.iter().any(|word| spells_word(&text, word)))
+                })
+        })
+    }
+
     pub(super) fn any(&self) -> bool {
-        !self.test_fragments.is_empty()
+        self.undetermined()
+            || !self.test_fragments.is_empty()
             || !self.named.is_empty()
             || !self.runs.is_empty()
             || !self.doctests.is_empty()
@@ -821,6 +883,7 @@ impl<'a> TestsReach<'a> {
     /// it, or the run stopped. An absence needs a closed search.
     pub(super) fn open_above(&self, f: &'a Fragment, link: &Link, own: bool) -> bool {
         self.tests_outside_scope
+            || self.undetermined()
             || (own && self.stops(f, link))
             || self.asserted.entering(f).any(|run| run.tests.is_empty())
             || self.reaches_open(f, link)
