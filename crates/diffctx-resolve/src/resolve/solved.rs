@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use super::{Binding, CandidateReason, Definition, Relation, Resolution};
+use super::{Binding, CandidateReason, Definition, EvidenceKind, Relation, Resolution};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -355,14 +355,16 @@ fn rebind(definitions: &[Definition], bindings: &mut [Binding]) {
     }
     for binding in bindings.iter_mut() {
         let used = binding.relation.uses() && binding.relation != Relation::Overrides;
-        let Resolution::Resolved { target, .. } = &binding.resolution else {
+        let Resolution::Resolved { target, evidence } = &binding.resolution else {
             continue;
         };
         if !used || !ALTERNATIVES.contains(&target.language) {
             continue;
         }
         let mut targets: Vec<DefKey> = twins.get(target).map_or_else(Vec::new, Clone::clone);
-        if target.local.container.is_empty() && REBINDS.contains(&target.language) {
+        // What a variable holds is not what the imports of its spelling rival.
+        let held = evidence.kind == EvidenceKind::Aliased;
+        if !held && target.local.container.is_empty() && REBINDS.contains(&target.language) {
             let rival = imported.get(&(binding.file.clone(), binding.name.clone()));
             targets.extend(rival.into_iter().flatten().cloned());
         }

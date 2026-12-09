@@ -343,7 +343,14 @@ impl<'a> Engine<'a> {
             resolution,
             entry_guard: guarded,
         };
-        out.push(binding(&r.name, relation, resolution));
+        // The variable is read to get at what it holds: beside the held binding it
+        // is no second call, which the answer would read as a conflict.
+        let shown = if held.is_some() {
+            Relation::Reads
+        } else {
+            relation
+        };
+        out.push(binding(&r.name, shown, resolution));
         if let Some(held) = held {
             let (relation, resolution) = self.finish(f, r.use_kind, held);
             out.push(binding(&r.name, relation, resolution));
