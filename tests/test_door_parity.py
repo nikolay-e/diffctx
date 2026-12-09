@@ -385,10 +385,12 @@ def test_an_empty_diff_is_one_exit_and_one_hint(quiet_repo, mode, args, hint):
     assert any(hint in line for line in _said(native)), native.stderr
 
 
-def test_an_empty_impact_is_an_answer_not_a_failure(quiet_repo):
+def test_an_impact_with_nothing_analysed_exits_four_like_the_other_modes(quiet_repo):
     flags = ("--diff", "HEAD", "--mode", "impact", "-f", "md")
-    assert _native(quiet_repo, *flags).returncode == 0
-    assert _cli(quiet_repo, *flags).returncode == 0
+    native, cli = _native(quiet_repo, *flags), _cli(quiet_repo, *flags)
+    assert native.returncode == cli.returncode == 4, (native.stderr, cli.stderr)
+    assert _said(native) == _said(cli), (native.stderr, cli.stderr)
+    assert any("the working tree matches HEAD" in line for line in _said(native)), native.stderr
     if _mcp_server() is not None:
         text, refusal = _mcp(quiet_repo, diff_ref="HEAD", mode="impact")
         assert text is not None, refusal

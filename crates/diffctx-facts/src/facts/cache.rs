@@ -17,12 +17,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
+use crate::facts::blob::blob_oid;
 use crate::facts::extractor::Registry;
 use crate::facts::hash::checksum;
 use crate::facts::lang;
 use crate::facts::language::Language;
 use crate::facts::model::{BlobFacts, Fact, Lexical};
-use diffctx_snapshot::snapshot::{ContentId, Listing, Oid, Result, SnapshotReader};
+use diffctx_snapshot::snapshot::{ContentId, Listing, Oid, RepoPath, Result, SnapshotReader};
 
 /// The stored layout, named in the key and in the file name. This file is under
 /// `src/`, so a change to the layout moves [`FINGERPRINT`] whether or not this is
@@ -120,15 +121,40 @@ struct Stored {
     modified: SystemTime,
 }
 
-struct Store {
+/// A directory of checksummed entries under a byte cap, the least recently used
+/// dropped first: what this crate's caches and the resolvers' state keep their
+/// bytes in. Every failure is a miss or a skipped write, never an error.
+pub struct Store {
     dir: PathBuf,
     cap: u64,
+    suffix: &'static str,
     /// The bytes the directory holds, as far as this process knows; `None` until
     /// the first write measures it.
     used: Arc<Mutex<Option<u64>>>,
 }
 
+/// What an entry's name gave back.
+pub enum StoreRead {
+    Absent,
+    /// Unreadable, or its checksum does not match: counted by the caller.
+    Discarded,
+    Body(Vec<u8>),
+}
+
 impl Store {
+    pub fn new(dir: PathBuf, cap: u64, suffix: &'static str) -> Self {
+        Self {
+            dir,
+            cap,
+            suffix,
+            used: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     #[allow(
         clippy::disallowed_methods,
         reason = "the facts cache is the tool's own store under the user cache directory, not repository bytes; an entry whose metadata cannot be read is left out of the size count"
@@ -141,7 +167,7 @@ impl Store {
             .filter(|entry| {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
-                name.ends_with(ENTRY_SUFFIX) || name.starts_with(TEMP_PREFIX)
+                name.ends_with(self.suffix) || name.starts_with(TEMP_PREFIX)
             })
             .filter_map(|entry| {
                 let meta = entry.metadata().ok()?;
@@ -155,22 +181,66 @@ impl Store {
             .collect()
     }
 
+    /// The body of the entry `name`, its checksum verified; a hit marks it as
+    /// recently used for the eviction that follows.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the facts cache is the tool's own store under the user cache directory, not repository bytes; an entry that does not read whole is a miss, counted as discarded"
+    )]
+    pub fn read(&self, name: &str) -> StoreRead {
+        let path = self.dir.join(name);
+        let mut bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return StoreRead::Absent,
+            Err(_) => return StoreRead::Discarded,
+        };
+        let Some(body) = body_start(&bytes) else {
+            return StoreRead::Discarded;
+        };
+        refresh(&path);
+        bytes.drain(..body);
+        StoreRead::Body(bytes)
+    }
+
+    /// Writes `body` under a checksum line beside the entry and renames it over, so a
+    /// reader sees the old entry or the new one and never half of either. `false`
+    /// when the directory or the file could not be written.
+    pub fn write(&self, name: &str, body: &[u8], evicted: &AtomicU64) -> bool {
+        let mut bytes = checksum(body).into_bytes();
+        bytes.push(b'\n');
+        bytes.extend_from_slice(body);
+        let temp = self.dir.join(format!(
+            "{TEMP_PREFIX}{}-{}",
+            process::id(),
+            TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let written = fs::create_dir_all(&self.dir)
+            .and_then(|()| fs::write(&temp, &bytes))
+            .and_then(|()| fs::rename(&temp, self.dir.join(name)));
+        if written.is_err() {
+            let _ = fs::remove_file(&temp);
+            return false;
+        }
+        self.account(bytes.len() as u64, evicted);
+        true
+    }
+
     /// Notes `added` bytes written and, past the cap, drops the least recently
     /// used entries down to nine tenths of it.
-    fn account(&self, added: u64, counters: &Counters) {
+    fn account(&self, added: u64, evicted: &AtomicU64) {
         let mut used = lock(&self.used);
         let total = match *used {
             Some(total) => total + added,
             None => self.scan().iter().map(|file| file.len).sum(),
         };
         *used = Some(if total > self.cap {
-            self.evict(counters)
+            self.evict(evicted)
         } else {
             total
         });
     }
 
-    fn evict(&self, counters: &Counters) -> u64 {
+    fn evict(&self, evicted: &AtomicU64) -> u64 {
         let mut files = self.scan();
         files.sort_by(|a, b| (a.modified, &a.name).cmp(&(b.modified, &b.name)));
         let mut total: u64 = files.iter().map(|file| file.len).sum();
@@ -181,7 +251,7 @@ impl Store {
             }
             if fs::remove_file(&file.path).is_ok() {
                 total = total.saturating_sub(file.len);
-                bump(&counters.evicted);
+                bump(evicted);
             }
         }
         total
@@ -262,11 +332,7 @@ impl FactsCache {
     /// A cache that persists under `dir`, created on the first write.
     pub fn new(dir: PathBuf) -> Self {
         Self {
-            store: Some(Store {
-                dir,
-                cap: DEFAULT_CAP_BYTES,
-                used: Arc::new(Mutex::new(None)),
-            }),
+            store: Some(Store::new(dir, DEFAULT_CAP_BYTES, ENTRY_SUFFIX)),
             remember: true,
             ..Self::disabled()
         }
@@ -278,9 +344,8 @@ impl FactsCache {
         let dir = default_dir(|name| std::env::var_os(name));
         let (memory, used) = shared_for(dir.as_deref());
         let store = dir.map(|dir| Store {
-            dir,
-            cap: DEFAULT_CAP_BYTES,
             used,
+            ..Store::new(dir, DEFAULT_CAP_BYTES, ENTRY_SUFFIX)
         });
         Self {
             registry: lang::builtin_shared().clone(),
@@ -389,27 +454,24 @@ impl FactsCache {
 
     #[allow(
         clippy::disallowed_methods,
-        reason = "the facts cache is the tool's own store under the user cache directory, not repository bytes; an entry that does not decode is a miss, counted as discarded"
+        reason = "an entry that does not decode is a miss, counted as discarded"
     )]
     fn read_entry(&self, store: &Store, key: &CacheKey, name: &str) -> Option<Arc<BlobFacts>> {
-        let path = store.dir.join(name);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    bump(&self.counters.discarded);
-                }
+        let body = match store.read(name) {
+            StoreRead::Absent => return None,
+            StoreRead::Discarded => {
+                bump(&self.counters.discarded);
                 return None;
             }
+            StoreRead::Body(body) => body,
         };
-        let entry = split_checked(&bytes)
-            .and_then(|body| serde_json::from_slice::<Entry>(body).ok())
-            .filter(|entry| entry.language == key.language);
-        let Some(entry) = entry else {
+        let Some(entry) = serde_json::from_slice::<Entry>(&body)
+            .ok()
+            .filter(|entry| entry.language == key.language)
+        else {
             bump(&self.counters.discarded);
             return None;
         };
-        refresh(&path);
         Some(Arc::new(BlobFacts::from_stored(
             entry.language,
             entry.facts,
@@ -436,8 +498,6 @@ impl FactsCache {
         blob
     }
 
-    /// Written beside the entry and renamed over it, so a reader sees the old
-    /// entry or the new one and never half of either.
     fn write_entry(&self, store: &Store, name: &str, blob: &BlobFacts) {
         let Some(errors) = blob.parse_error_lines() else {
             return;
@@ -448,28 +508,28 @@ impl FactsCache {
             facts: &blob.facts,
             lexical: &blob.lexical,
         };
-        let Ok(body) = serde_json::to_vec(&entry) else {
-            bump(&self.counters.write_failures);
-            return;
-        };
-        let mut bytes = checksum(&body).into_bytes();
-        bytes.push(b'\n');
-        bytes.extend_from_slice(&body);
-        let temp = store.dir.join(format!(
-            "{TEMP_PREFIX}{}-{}",
-            process::id(),
-            TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        let written = fs::create_dir_all(&store.dir)
-            .and_then(|()| fs::write(&temp, &bytes))
-            .and_then(|()| fs::rename(&temp, store.dir.join(name)));
-        if written.is_err() {
-            let _ = fs::remove_file(&temp);
-            bump(&self.counters.write_failures);
-            return;
+        match serde_json::to_vec(&entry) {
+            Ok(body) if store.write(name, &body, &self.counters.evicted) => {
+                bump(&self.counters.writes);
+            }
+            _ => bump(&self.counters.write_failures),
         }
-        bump(&self.counters.writes);
-        store.account(bytes.len() as u64, &self.counters);
+    }
+
+    /// The blob of `path` in `reader`'s snapshot: the listing's, or the hash of its
+    /// bytes in a working tree. `None` when the snapshot does not list it as source.
+    pub fn oid_of(&self, reader: &SnapshotReader, path: &RepoPath) -> Result<Option<Oid>> {
+        let cached = self.cached_listing(reader)?;
+        let Ok(at) = (cached.listing.entries).binary_search_by(|entry| entry.path.cmp(path)) else {
+            return Ok(None);
+        };
+        if let Some(oid) = &cached.listing.entries[at].oid {
+            return Ok(Some(oid.clone()));
+        }
+        let Some(read) = reader.read(path)? else {
+            return Ok(None);
+        };
+        cached.oid_or_try_init(at, || blob_oid(&read)).map(Some)
     }
 
     /// The listing of a snapshot, taken once per snapshot: it names each file's
@@ -507,12 +567,10 @@ impl FactsCache {
     }
 }
 
-/// The body when the checksum line above it matches.
-fn split_checked(bytes: &[u8]) -> Option<&[u8]> {
+/// Where the body starts, when the checksum line above it matches.
+fn body_start(bytes: &[u8]) -> Option<usize> {
     let line_end = bytes.iter().position(|byte| *byte == b'\n')?;
-    let (line, rest) = bytes.split_at(line_end);
-    let body = &rest[1..];
-    (line == checksum(body).as_bytes()).then_some(body)
+    (bytes[..line_end] == *checksum(&bytes[line_end + 1..]).as_bytes()).then_some(line_end + 1)
 }
 
 /// `$DIFFCTX_CACHE_DIR`, else `$XDG_CACHE_HOME`, else `~/.cache` (`%LOCALAPPDATA%`

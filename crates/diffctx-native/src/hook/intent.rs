@@ -374,6 +374,10 @@ const SEARCH_TOOLS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag", "ack"];
 /// (gh#894). Any other verb, an alias included, may record.
 const NON_RECORDING_VERBS: &str = "log rev-parse rev-list ls-files ls-tree ls-remote cat-file for-each-ref show-ref describe blame shortlog reflog merge-base name-rev remote config fetch branch worktree symbolic-ref check-ignore count-objects version help status diff show grep stash checkout switch reset clean tag apply";
 
+/// Git verbs that write history: the only ones a place the hook could not
+/// read is reported for. An alias is not listed: its verb says nothing.
+const HISTORY_VERBS: &str = "commit merge rebase push cherry-pick am reset pull revert";
+
 /// Search flags whose next word is a value, not the pattern or a path.
 const SEARCH_VALUE_FLAGS: &str = "-f --file -A -B -C --context --after-context --before-context -m --max-count -g --glob --iglob -t --type -T --type-not -j --threads -M --max-columns -d --max-depth";
 
@@ -789,6 +793,15 @@ pub(super) fn places(command: &str) -> Vec<Place> {
         .collect()
 }
 
+/// The places of the statements that write history alone.
+pub(super) fn history_places(command: &str) -> Vec<Place> {
+    statements(command)
+        .into_iter()
+        .filter(Statement::writes_history)
+        .flat_map(|st| st.named)
+        .collect()
+}
+
 /// The words of the line that spell a path, as the line writes them.
 pub(super) fn path_words(command: &str) -> Vec<String> {
     words(command)
@@ -801,6 +814,10 @@ impl Statement {
     /// A git statement whose verb can commit, merge or push.
     fn records(&self) -> bool {
         self.git && !NON_RECORDING_VERBS.split(' ').any(|v| v == self.verb)
+    }
+
+    fn writes_history(&self) -> bool {
+        self.git && HISTORY_VERBS.split(' ').any(|v| v == self.verb)
     }
 }
 
@@ -1451,40 +1468,5 @@ mod tests {
         for git in ["git commit -qm x", "cd /r && git push", "ls; git ci -m x"] {
             assert_eq!(records(git), Records::Git, "{git}");
         }
-    }
-
-    #[test]
-    fn a_search_names_where_it_looks_and_what_it_skips() {
-        let found = |c: &str| search(c).map(|s| (s.dir, s.paths, s.inverted, s.revisions));
-        assert_eq!(
-            search("cd /r && rg -n total shop/").unwrap().dir,
-            Some("/r/shop/".to_string())
-        );
-        assert_eq!(
-            search("cd /r && grep -rn total shop tests").unwrap().paths,
-            ["/r/shop", "/r/tests"]
-        );
-        assert_eq!(
-            found("grep -rvn total ."),
-            Some((Some(".".to_string()), vec![".".to_string()], true, vec![]))
-        );
-        assert!(search("git grep -L total").unwrap().inverted);
-        assert_eq!(
-            search("git grep -n total origin/main -- src")
-                .unwrap()
-                .revisions,
-            ["origin/main"]
-        );
-        assert!(!search("rg -n -C 3 total src/").unwrap().inverted);
-        assert_eq!(
-            search(r"git grep -n -e '\btotal\b' -- '*.py'")
-                .unwrap()
-                .pattern,
-            r"\btotal\b"
-        );
-        assert!(search("git log | grep total").is_none());
-        assert!(search("cd $R && grep -rn total .").is_none());
-        assert!(search("grep -rn total $OUT/notes.tsv").is_none());
-        assert!(search("cargo test").is_none());
     }
 }

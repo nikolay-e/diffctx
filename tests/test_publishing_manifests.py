@@ -142,8 +142,6 @@ class TestClaudePlugin:
         pytest.importorskip("mcp")
         from diffctx.mcp import server as mcp_server
 
-        # The default surface, deliberately: a plugin command that only works
-        # once the operator sets DIFFCTX_MCP_LEGACY_TOOLS is a broken command.
         exported = {t.name for t in mcp_server.mcp._tool_manager.list_tools()}
         assert referenced <= exported, f"unknown tools referenced: {referenced - exported}"
 
@@ -171,8 +169,6 @@ class TestPluginEvalMock:
                 "and the post-publish finalize moves it"
             )
 
-        # Compared by name: other tests in the same process register the
-        # opt-in legacy tools on this shared server.
         live = {
             t.name: {
                 k: v
@@ -216,11 +212,12 @@ class TestPluginHook:
 
     def test_hooks_json_wires_the_session_start_and_impact_around_git(self):
         hooks = _load("plugin/hooks/hooks.json")["hooks"]
-        # A subagent never sees the session's context, and does most of the lookups (#543).
-        for event in ("SessionStart", "SubagentStart"):
-            [start] = hooks[event]
-            [session] = start["hooks"]
-            assert session["command"].endswith("/hooks/diffctx-session.sh")
+        [start] = hooks["SessionStart"]
+        [session] = start["hooks"]
+        assert session["command"].endswith("/hooks/diffctx-session.sh")
+        # Shown 45 times, used never: no host hands the line to a subagent.
+        assert "SubagentStart" not in hooks
+        assert "SubagentStart" not in _load("plugins/diffctx/com.openai/hooks/hooks.json")["hooks"]
         # A line that exits non-zero comes as PostToolUseFailure, and its commit landed all the same (#532).
         for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
             [entry] = hooks[event]

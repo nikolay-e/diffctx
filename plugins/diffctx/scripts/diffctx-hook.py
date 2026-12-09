@@ -76,7 +76,7 @@ HOSTS = {
         "session_id",
         "PreToolUse",
         "PostToolUse",
-        ("SessionStart", "SubagentStart"),
+        ("SessionStart",),
         "Bash",
         "",
         ("command",),

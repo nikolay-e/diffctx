@@ -1304,6 +1304,59 @@ fn a_repository_the_call_does_not_start_in_is_reviewed_where_it_is_named() {
     }
 }
 
+/// The note that a repository only the shell could name was not analysed is
+/// for a line that writes history: a loop's `git add` or `git status` leaves
+/// nothing there to review, and the note on every such line taught the agent
+/// to ignore it. On the base `add`, `restore`, `rm` and `update-index` said
+/// it, and a loop's `git reset` did not, though it moves the branch.
+#[test]
+fn the_unread_repository_note_is_for_history_writing_verbs_only() {
+    let elsewhere = TempDir::new().unwrap();
+    let cache = TempDir::new().unwrap();
+    let said = |session: &str, verb: &str| {
+        let command = format!("for d in a b; do ( cd \"$d\" && git {verb} ); done");
+        let after = in_session(
+            session,
+            &payload_for("PostToolUse", elsewhere.path(), &command),
+        );
+        let h = hook_in_env(
+            elsewhere.path(),
+            cache.path(),
+            "posttooluse",
+            &[],
+            &[],
+            &after,
+        );
+        assert_eq!(h.code, Some(0), "{command}");
+        !h.stdout.trim().is_empty() && context_of(&h).contains("did not analyse this command")
+    };
+    for (n, verb) in ["add -A", "restore .", "rm -q f", "update-index --refresh"]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(
+            !said(&format!("quiet{n}"), verb),
+            "git {verb} writes no history"
+        );
+    }
+    for (n, verb) in [
+        "commit -qm x",
+        "merge main",
+        "rebase main",
+        "push",
+        "cherry-pick abc",
+        "am p.patch",
+        "reset --hard",
+        "pull",
+        "revert HEAD",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(said(&format!("loud{n}"), verb), "git {verb} writes history");
+    }
+}
+
 fn search_payload(repo: &Path, tool: &str, query: &str) -> String {
     let tool_input = if tool == "Grep" {
         serde_json::json!({"pattern": query})
@@ -1876,16 +1929,36 @@ fn a_partial_answer_is_retried_a_bounded_number_of_times() {
             .unwrap();
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
-    let shown: Vec<bool> = (0..4).map(|_| run().contains("partial")).collect();
+    let printed: Vec<String> = (0..4).map(|_| run()).collect();
+    let partial: Vec<bool> = printed
+        .iter()
+        .map(|p| p.contains("(partial:") || p.contains("partial"))
+        .collect();
     assert_eq!(
-        shown,
-        vec![true, true, false, false],
-        "partial, retried once, then left alone"
+        partial,
+        vec![true, true, true, false],
+        "partial, retried once, then said once and left alone"
     );
-    // The log says which answers were partial (fj#127).
+    assert!(
+        printed[2].contains("not retried") && printed[2].contains("The last answer, partial:"),
+        "{}",
+        printed[2]
+    );
+    assert_eq!(printed[3], "");
+    // The log says which answers were partial and why they stopped.
     let log = hook_log(cache.path());
-    let outcomes: Vec<&str> = log.lines().map(|l| l.split(' ').nth(5).unwrap()).collect();
-    assert_eq!(&outcomes[..2], ["partial", "partial"], "{log}");
+    let lines: Vec<Vec<&str>> = log.lines().map(|l| l.split(' ').collect()).collect();
+    let outcomes: Vec<&str> = lines.iter().map(|l| l[5]).collect();
+    assert_eq!(
+        &outcomes[..3],
+        ["partial", "partial", "retry-exhausted"],
+        "{log}"
+    );
+    for line in &lines[..3] {
+        assert!(line.contains(&"review=1"), "{log}");
+    }
+    assert!(lines[0].contains(&"stop=deadline"), "{log}");
+    assert!(lines[2].contains(&"stop=limit"), "{log}");
 }
 
 /// A change whose inspections each delivered a partial answer has been
@@ -4193,6 +4266,94 @@ fn a_push_of_commits_already_reviewed_says_so_and_lists_no_callers() {
     assert!(context.contains("none of it is new to review"), "{context}");
     assert!(!context.contains("shop/checkout.py::charge"), "{context}");
     assert!(!context.contains("Check the"), "{context}");
+}
+
+/// A rebase reviews the commits it replayed when it lands; the push of that
+/// same range, in the same session, points at that review and prints no
+/// second block of the same callers (the commit/push hook re-reviewed reviewed
+/// commits: the same block after `git rebase` and again after `git push`).
+#[test]
+fn a_push_of_what_a_rebase_replayed_and_had_reviewed_is_not_reviewed_again() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
+    let repo = tmp.path();
+    git(repo, &["checkout", "-q", "--", "shop/pricing.py"]);
+    git(repo, &["branch", "-M", "main"]);
+    git(repo, &["checkout", "-q", "-b", "topic"]);
+    add_unrelated_edit(repo);
+    commit_all(repo, "restock");
+    git(repo, &["checkout", "-q", "main"]);
+    write(repo, "README.md", "# shop\n\nmore\n");
+    commit_all(repo, "docs");
+    git(repo, &["push", "-q", "origin", "main"]);
+    let cache = TempDir::new().unwrap();
+    let rebased = run_line(repo, cache.path(), "git rebase -q main topic");
+    let context = context_of(&rebased);
+    assert!(context.contains("what this rebase recorded"), "{context}");
+    assert!(context.contains("shop/shelf.py::refill"), "{context}");
+    let pushed = run_line(repo, cache.path(), "git push -q origin topic:main");
+    let context = context_of(&pushed);
+    assert!(context.contains("none of it is new to review"), "{context}");
+    assert!(!context.contains("shop/shelf.py::refill"), "{context}");
+    assert!(!context.contains("Check the"), "{context}");
+}
+
+/// The hook answers a search for a name only when the search path lies inside
+/// the repository the session is in. A Grep of the repository's parent is
+/// silent and says why in the log (`outside-repo`; the base logged `not-git`,
+/// as if the session had no repository); a path inside, however spelled,
+/// answers. An inspection whose tool response is empty is the inspection of
+/// the working tree all the same: the answer never reads the response.
+#[test]
+fn a_search_outside_the_repository_is_silent_and_logged_as_such() {
+    let tmp = repo_with_pending_change();
+    let repo = tmp.path();
+    let cache = TempDir::new().unwrap();
+    let grep_at = |session: &str, path: Option<&Path>| {
+        let mut payload: serde_json::Value =
+            serde_json::from_str(&in_session(session, &search_payload(repo, "Grep", "total")))
+                .unwrap();
+        if let Some(path) = path {
+            payload["tool_input"]["path"] = path.to_string_lossy().into_owned().into();
+        }
+        hook_with(repo, cache.path(), "posttooluse", &[], &payload.to_string())
+    };
+    let outside = grep_at("s1", Some(repo.parent().unwrap()));
+    assert_eq!((outside.code, outside.stdout.as_str()), (Some(0), ""));
+    assert!(
+        last_log_line(cache.path()).contains(" outside-repo "),
+        "{}",
+        last_log_line(cache.path())
+    );
+    for (n, path) in [None, Some(repo), Some(&repo.join("shop"))]
+        .into_iter()
+        .enumerate()
+    {
+        let inside = grep_at(&format!("in{n}"), path);
+        assert!(
+            context_of(&inside).contains("shop/checkout.py::charge"),
+            "{path:?}: {}",
+            inside.stdout
+        );
+    }
+    let mut diff: serde_json::Value = serde_json::from_str(&in_session(
+        "diff",
+        &payload_for("PostToolUse", repo, "git diff"),
+    ))
+    .unwrap();
+    diff["tool_response"] = serde_json::json!({"stdout": "", "stderr": ""});
+    let diff_cache = TempDir::new().unwrap();
+    let shown = hook_with(
+        repo,
+        diff_cache.path(),
+        "posttooluse",
+        &[],
+        &diff.to_string(),
+    );
+    assert!(
+        context_of(&shown).contains("shop/checkout.py::charge"),
+        "{}",
+        shown.stdout
+    );
 }
 
 /// #667: a search whose matched files neither define the name nor use it (it

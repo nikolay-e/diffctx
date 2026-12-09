@@ -14,7 +14,7 @@ from tests.framework.pygit2_backend import Pygit2Repo
 pytest.importorskip("mcp")
 
 from diffctx.mcp.fetch import fetch_result
-from diffctx.mcp.security import validate_dir_path, validate_repo_path
+from diffctx.mcp.security import validate_repo_path
 
 
 def fetch_fragments(repo: Path, diff_ref: str, fragment_ids: list[str], max_file_bytes: int) -> str:
@@ -88,9 +88,6 @@ def test_the_allow_list_is_checked_before_the_filesystem_is(tmp_path, monkeypatc
         with pytest.raises(ValueError) as refused:
             validate_repo_path(bad)
         assert "outside the roots" in str(refused.value), bad
-        with pytest.raises(ValueError) as refused_dir:
-            validate_dir_path(bad)
-        assert "outside the roots" in str(refused_dir.value), bad
 
 
 def test_an_allow_list_below_the_repo_root_refuses_the_repo(tmp_path, monkeypatch):

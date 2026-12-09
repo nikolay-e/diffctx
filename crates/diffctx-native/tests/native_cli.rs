@@ -2038,6 +2038,108 @@ fn an_empty_range_says_it_changes_nothing_and_exits_four() {
     assert!(!stderr.contains("clean working tree"), "{stderr}");
 }
 
+/// An impact run that analysed nothing is an empty diff like the other modes: exit 4, with the
+/// same hint. A change that reached the analysis stays 0 whether or not anything outside calls it.
+#[test]
+fn an_impact_with_nothing_analysed_exits_four() {
+    let tmp = code_change_repo();
+    let flags = [".", "--diff", "--mode", "impact", "-q"];
+    let clean = run(tmp.path(), &flags);
+    assert_eq!(clean.status.code(), Some(4), "{clean:?}");
+    let stderr = String::from_utf8_lossy(&clean.stderr);
+    assert!(stderr.contains("the working tree matches HEAD"), "{stderr}");
+
+    let same = run(
+        tmp.path(),
+        &[".", "--diff", "HEAD..HEAD", "--mode", "impact", "-q"],
+    );
+    assert_eq!(same.status.code(), Some(4), "{same:?}");
+    let stderr = String::from_utf8_lossy(&same.stderr);
+    assert!(stderr.contains("the range changes nothing"), "{stderr}");
+}
+
+#[test]
+fn an_impact_of_a_change_nothing_calls_exits_zero() {
+    let tmp = code_change_repo();
+    let out = run(
+        tmp.path(),
+        &[".", "--diff", "HEAD~1..HEAD", "--mode", "impact", "-q"],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+}
+
+/// A binary-only change is listed in `inventory.changed`, so it is analysed: impact exits 0 (pack
+/// mode, which has no content to show, exits 4).
+#[test]
+fn a_binary_only_impact_is_analysed_and_exits_zero() {
+    let tmp = binary_only_repo();
+    let out = run(
+        tmp.path(),
+        &[
+            ".",
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let doc = json_doc(&out);
+    assert!(
+        doc["inventory"]["changed"]["items"]
+            .to_string()
+            .contains("blob.bin"),
+        "{doc}"
+    );
+}
+
+/// A symbol query has no diff: it exits 0 on a clean tree and its definitions claim no change.
+#[test]
+fn a_symbol_query_claims_no_change_and_exits_zero() {
+    let tmp = code_change_repo();
+    let out = run(tmp.path(), &[".", "--symbol", "add", "-f", "json", "-q"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let doc = json_doc(&out);
+    let definitions = doc["definitions"].as_array().expect("definitions");
+    assert!(!definitions.is_empty(), "{doc}");
+    for d in definitions {
+        assert!(d.get("change").is_some_and(|c| c.is_null()), "{d}");
+    }
+
+    // A diff lists a changed definition only when it has a caller, so change `add`, which `main` calls.
+    std::fs::write(
+        tmp.path().join("util.py"),
+        "def add(a, b):\n    return b + a\n\n\ndef sub(a, b):\n    return a - b\n",
+    )
+    .expect("write");
+    commit_all(tmp.path(), "change add");
+    let diff = run(
+        tmp.path(),
+        &[
+            ".",
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "json",
+        ],
+    );
+    let doc = json_doc(&diff);
+    let definitions = doc["definitions"].as_array().expect("definitions");
+    assert!(!definitions.is_empty(), "{doc}");
+    assert!(
+        definitions
+            .iter()
+            .all(|d| d.get("change").is_some_and(|c| c.is_object())),
+        "{doc}"
+    );
+}
+
 /// #410: `--symbol PATH:NAME` reads `PATH` from the path the run was given:
 /// from `src/`, `a.rs:build` is `src/a.rs`; under `sub/`, `x.py:f` is
 /// `sub/x.py`, not a same-named file elsewhere.

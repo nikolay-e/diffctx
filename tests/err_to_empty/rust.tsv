@@ -65,7 +65,7 @@ crates/diffctx-facts/src/facts/blob.rs	update	if-let-ok-no-else	if let Ok(block)
 crates/diffctx-facts/src/facts/cache.rs	oid_or_try_init	let-discard	let _ = slot.set(oid.clone());
 crates/diffctx-facts/src/facts/cache.rs	refresh	if-let-ok-no-else	if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
 crates/diffctx-facts/src/facts/cache.rs	refresh	let-discard	let _ = file.set_modified(SystemTime::now());
-crates/diffctx-facts/src/facts/cache.rs	write_entry	let-discard	let _ = fs::remove_file(&temp);
+crates/diffctx-facts/src/facts/cache.rs	write	let-discard	let _ = fs::remove_file(&temp);
 crates/diffctx-facts/src/facts/config/dockerfile.rs	parse	if-let-ok-no-else	if let Ok(items) = serde_json::from_str::<Vec<String>>(&joined.join(" ")) {
 crates/diffctx-facts/src/facts/kotlin.rs	remember	if-let-ok-no-else	if let Ok(mut cache) = CACHE.lock() {
 crates/diffctx-facts/src/facts/lang/c.rs	fields	let-discard	let _ = key;

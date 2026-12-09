@@ -57,8 +57,7 @@ def test_fetch_refuses_exactly_what_the_engine_withholds(tmp_path):
     for item in loc["items"]:
         assert "Not available" not in _section(bodies, item["path"]), item["path"]
     # `build/` is tree-mode noise, not a repository rule: selection ranks it,
-    # so the fetch serves it (#228 direction 2). The glob reader, which is a
-    # tree-mode reader, filters it — see the second test.
+    # so the fetch serves it (#228 direction 2).
     assert "GEN_OK" in bodies
 
     # The refused set, against an enumerated expectation rather than against
@@ -87,9 +86,9 @@ def test_a_unicode_or_spaced_path_round_trips_from_locate_to_fetch(tmp_path):
         assert "Not found" not in _section(bodies, fragment_id.rsplit(":", 1)[0]), fragment_id
 
 
-def test_server_and_legacy_tool_agree_with_the_engine(tmp_path):
+def test_server_agrees_with_the_engine(tmp_path):
     repo = _repo(tmp_path)
-    from diffctx.mcp.server import mcp, register_legacy_tools
+    from diffctx.mcp.server import mcp
 
     result = asyncio.run(
         mcp.call_tool(
@@ -102,27 +101,15 @@ def test_server_and_legacy_tool_agree_with_the_engine(tmp_path):
     assert "LEAK_HIDDEN" not in text
     assert "return 2" in text
 
-    register_legacy_tools(mcp)
-    result = asyncio.run(mcp.call_tool("get_file_context", {"repo_path": str(repo.path), "patterns": ["**/*", ".netrc"]}))
-    text = result.content[0].text
-    assert "LEAK_NETRC" not in text
-    assert "LEAK_HIDDEN" not in text
-    # Two policies, not one. The glob reader is a tree-mode reader and applies
-    # the same noise spec `get_tree_map` does, so `build/` stays out of it —
-    # while `fetch_fragments` above serves that very file, because selection
-    # ranked it and refusing a ranked fragment is the other half of #228.
-    assert "GEN_OK" not in text
-    assert "return 2" in text
 
-
-def test_a_directory_the_repo_ignores_is_not_readable_through_a_glob(tmp_path):
+def test_a_directory_the_repo_ignores_is_withheld(tmp_path):
     """The hole this closes: git reports `.venv/x.py` ignored **via its parent
     rule**, and the engine's attribution lookup drops ancestor-inherited
     matches on purpose (a tracked file under such a directory is not really
     ignored — #153). Reusing that lookup for a reader that walks the working
     tree answered "not ignored" for the entire contents of every ignored
-    directory, so `.venv/`, `dist/` and `target/` became readable through the
-    MCP glob. `.git/` is the same class and is not gitignored at all.
+    directory, so `.venv/`, `dist/` and `target/` became readable through a
+    working-tree reader. `.git/` is the same class and is not gitignored at all.
     """
     from diffctx._diffctx import withheld_paths
 
@@ -143,16 +130,6 @@ def test_a_directory_the_repo_ignores_is_not_readable_through_a_glob(tmp_path):
         "dist/bundle.js",
         ".git/config",
     }
-
-    from diffctx.mcp.server import mcp, register_legacy_tools
-
-    register_legacy_tools(mcp)
-    result = asyncio.run(mcp.call_tool("get_file_context", {"repo_path": str(repo.path), "patterns": ["**/*", ".git/config"]}))
-    text = result.content[0].text
-    assert "LEAK_DIRRULE" not in text
-    assert "LEAK_DIST" not in text
-    assert "[remote" not in text, "the glob served .git/config, which carries the remote URL"
-    assert "OK = 1" in text
 
 
 def test_a_bare_ref_reads_bodies_from_the_working_tree(tmp_path):

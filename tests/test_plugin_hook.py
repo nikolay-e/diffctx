@@ -249,17 +249,14 @@ def test_the_session_context_says_a_silent_commit_is_no_clean_result(tmp_path, b
     stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     stub.chmod(0o755)
     env = {"HOME": str(tmp_path), "PATH": f"{stub.parent}:/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(PROJECT_ROOT / "plugin")}
-    # A subagent gets the same line under its own event (#543).
-    for event in ("SessionStart", "SubagentStart"):
-        stdin = json.dumps({"hook_event_name": event, "session_id": "s1", "agent_type": "Explore"})
-        result = subprocess.run([bash, str(SESSION_SCRIPT)], input=stdin, capture_output=True, text=True, env=env, timeout=60)
-        assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)["hookSpecificOutput"]["hookEventName"] == event
-        context = _context(result.stdout)
-        assert "a commit with no diffctx block is not a clean result" in context
-        assert re.search(r"run: UV_ISOLATED=1 uvx diffctx==[0-9.]+ \. --diff --mode impact -f md", context), context
-        # fj#366: a subagent's payload names no tools, so it is told the command it can always run, never the MCP tool.
-        assert ("diffctx_context" in context) == (event == "SessionStart"), context
+    stdin = json.dumps({"hook_event_name": "SessionStart", "session_id": "s1"})
+    result = subprocess.run([bash, str(SESSION_SCRIPT)], input=stdin, capture_output=True, text=True, env=env, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["hookSpecificOutput"]["hookEventName"] == "SessionStart"
+    context = _context(result.stdout)
+    assert "a commit with no diffctx block is not a clean result" in context
+    assert re.search(r"run: UV_ISOLATED=1 uvx diffctx==[0-9.]+ \. --diff --mode impact -f md", context), context
+    assert "diffctx_context" in context, context
 
 
 def _search(repo: Path, tool: str, query: str, session: str = "s1") -> str:

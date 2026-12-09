@@ -44,10 +44,7 @@ INDEX_ONLY_ENV = re.compile(r"^\s*REQUESTED_INDEX_ONLY: *(\S*)")
 LABELS_ENV = re.compile(r"^\s*LABELS: *(\[.*\])")
 MUTATION_ROW = re.compile(r"^\|\s*(\w+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*$")
 HOOK_LINE_MIN_FIELDS = 11
-REVIEW_OUTCOMES = {"shown", "partial", "empty", "late", "denied", "timeout", "retry-exhausted"}
-PARTIAL_AT_DEADLINE = {"partial", "timeout"}
 ERROR_PREFIX = "error:"
-NOT_A_REVIEW_ERRORS = {"error:launch-127"}
 
 
 class Github:
@@ -334,7 +331,11 @@ def precise(run: dict[str, Any], github: Github, run_id: int) -> dict[str, Any]:
 
 
 def parse_hook_log(paths: list[Path], version: str) -> list[dict[str, Any]]:
-    """The hook's own log, one line per fire: `ts session event verb range outcome <ms>ms repo call= roots= version`."""
+    """The hook's own log, one line per fire: `ts session event verb range outcome <ms>ms repo call= roots= review= stop= version`.
+
+    The hook decides `review` and `stop` where it decides the outcome; a line without them (a launcher's own error
+    line, an older build) is no review.
+    """
     fires = []
     for path in paths:
         for line in path.read_text("utf-8", errors="replace").splitlines():
@@ -343,29 +344,35 @@ def parse_hook_log(paths: list[Path], version: str) -> list[dict[str, Any]]:
                 continue
             if fields[-1] != version and not fields[-1].startswith(f"{version}+"):
                 continue
-            fires.append({"ts": int(fields[0]), "outcome": fields[5], "repo": fields[7]})
+            flags = dict(f.split("=", 1) for f in fields[8:-1] if "=" in f)
+            fires.append(
+                {
+                    "ts": int(fields[0]),
+                    "outcome": fields[5],
+                    "repo": fields[7],
+                    "review": flags.get("review") == "1",
+                    "deadline": flags.get("stop") == "deadline",
+                }
+            )
     return fires
 
 
 def soak(fires: list[dict[str, Any]], home: Path) -> dict[str, Any]:
     """Reviews are the fires that analysed a change (or tried to): the denominator the owner asked for.
 
-    The log names no deadline: a review that ended `partial` or `timeout` counts as partial at the deadline, an upper
-    bound. A working day is a Monday to Friday date with a review; an `error:*` outcome of any fire is a delivery break.
+    The hook flags each review and the reason it stopped early; a review that stopped at `deadline` counts as partial at
+    the deadline. A working day is a Monday to Friday date with a review; an `error:*` outcome of any fire is a delivery
+    break.
     """
-    reviews = [
-        f
-        for f in fires
-        if f["outcome"] in REVIEW_OUTCOMES or (f["outcome"].startswith(ERROR_PREFIX) and f["outcome"] not in NOT_A_REVIEW_ERRORS)
-    ]
-    partial = [f for f in reviews if f["outcome"] in PARTIAL_AT_DEADLINE]
+    reviews = [f for f in fires if f["review"]]
+    partial = [f for f in reviews if f["deadline"]]
     apps, worktrees = f"{home}/apps", f"{home}/.worktrees/apps"
     days = {datetime.fromtimestamp(f["ts"]).date() for f in reviews}
     per_repo: dict[str, Counter] = {}
     for f in reviews:
         if f["repo"] != "-":
             per_repo.setdefault(f["repo"], Counter())["reviews"] += 1
-            per_repo[f["repo"]]["partial_deadline"] += f["outcome"] in PARTIAL_AT_DEADLINE
+            per_repo[f["repo"]]["partial_deadline"] += f["deadline"]
 
     def under(repo: str, root: str) -> bool:
         return repo == root or repo.startswith(root + "/")
