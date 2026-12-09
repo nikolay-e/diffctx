@@ -1,0 +1,38 @@
+name: swift_file_the_grammar_cannot_read_is_not_read_and_its_callers_are_unknown
+mode: symbol
+source: synthetic
+issue_state: closed
+tags: [swift, grammar-coverage, parse-failure]
+repo:
+  initial_files:
+    Sources/Fetch.swift: |
+      enum FetchError: Error { case offline, timeout }
+
+      func fetch() throws -> Int {
+          throw FetchError.offline
+      }
+    Sources/Run.swift: |
+      func run() -> Int {
+          do {
+              return try fetch()
+          } catch FetchError.offline, FetchError.timeout {
+              return 0
+          } catch {
+              return -1
+          }
+      }
+  commit_message: init
+query:
+  symbol: fetch
+expect:
+  # Named limit (docs/limits.md, grammar coverage, LG-P4): the Swift grammar reads a multi-pattern
+  # `catch A, B` as a parse error. Run.swift is listed as not read ("parse failed") and the
+  # definition's coverage keeps it as an unread file, so its callers are not called complete.
+  exact: false
+  definitions:
+  - Sources/Fetch.swift::fetch
+  discloses: true
+  partial:
+    Sources/Fetch.swift::fetch:
+      calls: unaccounted
+      reads: unaccounted

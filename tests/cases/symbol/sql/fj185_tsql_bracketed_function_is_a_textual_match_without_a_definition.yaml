@@ -1,0 +1,36 @@
+name: fj185_tsql_bracketed_function_is_a_textual_match_without_a_definition
+mode: symbol
+source: fj#185
+issue_state: open
+tags: [sql, quoting, tsql, textual]
+repo:
+  initial_files:
+    db/V1__fn.sql: |
+      CREATE FUNCTION [dbo].[order_total](@oid INT) RETURNS INT
+      AS
+      BEGIN
+        RETURN (SELECT SUM(amount) FROM [orders] WHERE id = @oid);
+      END
+    db/V2__use.sql: |
+      CREATE VIEW order_report AS
+        SELECT id, dbo.order_total(id) AS total FROM orders;
+  commit_message: Bracket-quoted T-SQL function
+query:
+  symbol: order_total
+expect:
+  # Named limit (docs/limits.md, SQL, fj#185): `[bracket]` quoting is not read as a name, so the
+  # function has no definition. The answer says "no definition found" and names the two files
+  # that spell the name as a textual match.
+  relations:
+  - from: db/V1__fn.sql
+    to: order_total
+    kind: calls
+    resolution: candidate
+    site: 1
+  - from: db/V2__use.sql
+    to: order_total
+    kind: calls
+    resolution: candidate
+    site: 2
+  exact: true
+  never_empty: true
