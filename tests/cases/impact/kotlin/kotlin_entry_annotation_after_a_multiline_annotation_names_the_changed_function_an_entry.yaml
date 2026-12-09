@@ -1,0 +1,40 @@
+name: kotlin_entry_annotation_after_a_multiline_annotation_names_the_changed_function_an_entry
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [kotlin, annotation]
+repo:
+  initial_files:
+    src/main/kotlin/Jobs.kt: |
+      package demo
+
+      import com.acme.cron.Scheduled
+
+      fun render(): String = "page"
+
+      class Jobs {
+          @Suppress(
+              "unused",
+          )
+          @Scheduled("daily")
+          fun nightly(): String = render()
+      }
+  changed_files:
+    src/main/kotlin/Jobs.kt: |
+      package demo
+
+      import com.acme.cron.Scheduled
+
+      fun render(): String = "page"
+
+      class Jobs {
+          @Suppress(
+              "unused",
+          )
+          @Scheduled("daily")
+          fun nightly(): String = render() + "!"
+      }
+  commit_message: "nightly: mark the result"
+expect:
+  changed: [src/main/kotlin/Jobs.kt::nightly]
+  entry_not_tested: [nightly]
