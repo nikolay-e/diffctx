@@ -1,0 +1,38 @@
+name: fold_dataclass_field_order_swap_is_a_change
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, dataclass, field-order, false-clean]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/c.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class P:
+          x: int
+          y: int
+    app/use.py: |
+      from pkg.c import P
+
+      print(P(1, 2))
+  changed_files:
+    pkg/c.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class P:
+          y: int
+          x: int
+  commit_message: "swap the fields of P"
+expect:
+  exact: false
+  # Positional construction, `astuple`, ordering and `__match_args__` read the
+  # field order: a swap is no change in position alone.
+  changed: [pkg/c.py::P]
+  relations:
+    - {from: app/use.py, to: pkg/c.py::P, kind: instantiates, resolution: resolved, site: 3}
+  not_folded: [app/use.py]
