@@ -1,0 +1,33 @@
+name: resolver_py_alias_variable_call_also_binds_the_target_it_holds
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, alias, variable, reexport]
+repo:
+  initial_files:
+    engine.py: |
+      def compute(x):
+          return x + 1
+    adapter.py: |
+      from engine import compute
+
+      quote = compute
+    public.py: |
+      from adapter import quote as charge
+    client.py: |
+      from public import charge
+
+
+      def issue():
+          return charge(1)
+  changed_files:
+    engine.py: |
+      def compute(x):
+          return x + 2
+  commit_message: change
+expect:
+  changed: ['engine.py::compute']
+  relations:
+    - {from: 'client.py::issue', to: 'engine.py::compute', kind: calls, resolution: resolved, site: 5}
+  exact: false
+  never_empty: true
