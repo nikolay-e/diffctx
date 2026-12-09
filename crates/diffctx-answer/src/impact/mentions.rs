@@ -258,10 +258,15 @@ pub(super) fn naming(
             .strip_suffix(target)
             .and_then(|p| p.strip_suffix('/'))
             .is_some_and(|prefix| {
-                target.contains('/')
-                    || prefix == root
-                    || (!prefix.trim_start_matches('/').contains('/')
-                        && !matches!(prefix, "~" | "$HOME" | "${HOME}"))
+                prefix == root
+                    || if target.contains('/') {
+                        // A relative prefix is a directory of the tree: `svc/` +
+                        // the target is the file of `svc`, never the root's.
+                        prefix.starts_with(['/', '~', '$'])
+                    } else {
+                        !prefix.trim_start_matches('/').contains('/')
+                            && !matches!(prefix, "~" | "$HOME" | "${HOME}")
+                    }
             })
     };
     if (target.contains('/') || unique_basename) && (trimmed == target || anchored()) {
