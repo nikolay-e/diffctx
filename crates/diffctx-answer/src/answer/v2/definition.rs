@@ -5,7 +5,7 @@ use super::{
     refs,
 };
 
-pub(super) fn definition(c: &ChangedSymbol, tests_known: bool) -> Definition {
+pub(super) fn definition(c: &ChangedSymbol, tests_known: bool, symbol_query: bool) -> Definition {
     let removed = c.kind == "removed";
     let local_of = match &c.unresolved {
         Some(Unknown::LocalOf { enclosing, .. }) => Some(LocalOf {
@@ -112,14 +112,16 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool) -> Definition {
         kind: (!matches!(c.kind.as_str(), "removed" | "local" | "omitted")).then(|| c.kind.clone()),
         // The cell's own reading where there is one; a removal read off the text has
         // only its kind.
-        change: c.change.clone().unwrap_or(Change {
-            kind: if removed {
-                ChangeKind::Removed
-            } else {
-                ChangeKind::Edited
-            },
-            delta: None,
-            origin: None,
+        change: c.change.clone().or_else(|| {
+            (!symbol_query).then_some(Change {
+                kind: if removed {
+                    ChangeKind::Removed
+                } else {
+                    ChangeKind::Edited
+                },
+                delta: None,
+                origin: None,
+            })
         }),
         local_of,
         commits: c.commits,

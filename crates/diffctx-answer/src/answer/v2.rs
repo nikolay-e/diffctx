@@ -879,7 +879,9 @@ pub struct Definition {
     /// The definition's kind; absent when v1 said only that it was removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    pub change: Change,
+    /// What the range did to it; absent for a symbol query, which analyses no change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_of: Option<LocalOf>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -924,7 +926,9 @@ impl Definition {
     }
 
     pub fn removed(&self) -> bool {
-        self.change.kind == ChangeKind::Removed
+        self.change
+            .as_ref()
+            .is_some_and(|c| c.kind == ChangeKind::Removed)
     }
 
     /// Its search is whole, or open only on candidate uses, each named, inside users the
@@ -1333,7 +1337,7 @@ impl ImpactV2 {
             },
             definitions: listed
                 .iter()
-                .map(|c| definition(c, v1.tests_known))
+                .map(|c| definition(c, v1.tests_known, symbol_query))
                 .collect(),
             omitted,
             unlisted: Unlisted {
