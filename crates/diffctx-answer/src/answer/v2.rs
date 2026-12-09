@@ -879,8 +879,8 @@ pub struct Definition {
     /// The definition's kind; absent when v1 said only that it was removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// What the range did to it; absent for a symbol query, which analyses no change.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// What the range did to it; null for a symbol query, which analyses no change.
+    #[schemars(required)]
     pub change: Option<Change>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_of: Option<LocalOf>,

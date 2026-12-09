@@ -849,7 +849,7 @@
           ]
         },
         "change": {
-          "description": "What the range did to it; absent for a symbol query, which analyses no change.",
+          "description": "What the range did to it; null for a symbol query, which analyses no change.",
           "anyOf": [
             {
               "$ref": "#/$defs/Change"
@@ -942,6 +942,7 @@
       "required": [
         "path",
         "lines",
+        "change",
         "rows",
         "coverage",
         "shed"

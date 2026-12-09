@@ -2106,7 +2106,7 @@ fn a_symbol_query_claims_no_change_and_exits_zero() {
     let definitions = doc["definitions"].as_array().expect("definitions");
     assert!(!definitions.is_empty(), "{doc}");
     for d in definitions {
-        assert!(d.get("change").is_none(), "{d}");
+        assert!(d.get("change").is_some_and(|c| c.is_null()), "{d}");
     }
 
     let diff = run(
@@ -2126,7 +2126,9 @@ fn a_symbol_query_claims_no_change_and_exits_zero() {
     let definitions = doc["definitions"].as_array().expect("definitions");
     assert!(!definitions.is_empty(), "{doc}");
     assert!(
-        definitions.iter().all(|d| d.get("change").is_some()),
+        definitions
+            .iter()
+            .all(|d| d.get("change").is_some_and(|c| c.is_object())),
         "{doc}"
     );
 }
