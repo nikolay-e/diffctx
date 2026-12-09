@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 use super::{Binding, CandidateReason, Definition, Relation, Resolution};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use diffctx_facts::facts::{
     DefKey, Fact, FactsCache, FileFacts, Language, ModulePath, Name, Namespace, ProjectId, expired,
     facts_of,
@@ -14,6 +16,8 @@ use diffctx_facts::facts::{
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Entry, Listing, Loss, RepoPath, Result, SideTag, SnapshotReader, Stage,
 };
+
+mod stored;
 
 pub struct Solved {
     definitions: Vec<Definition>,
@@ -29,6 +33,7 @@ pub struct Solved {
 
 /// A file that reaches a definition by a name it computes (`getattr(obj, name)`,
 /// `Lib.class.getMethod(name)`), and what it may reach.
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Computer {
     file: RepoPath,
     /// Every such call reaches members only.
@@ -84,16 +89,10 @@ impl Solved {
         read: Vec<RepoPath>,
     ) -> Self {
         rebind(&definitions, &mut bindings);
-        let mut by_target: HashMap<DefKey, Vec<usize>> = HashMap::new();
-        for (at, binding) in bindings.iter().enumerate() {
-            for key in binding.targets() {
-                by_target.entry(key.clone()).or_default().push(at);
-            }
-        }
         Self {
+            by_target: index_targets(&bindings),
             definitions,
             bindings,
-            by_target,
             losses,
             read,
             open_routes: HashMap::new(),
@@ -202,6 +201,17 @@ impl Solved {
     pub fn read_paths(&self) -> &[RepoPath] {
         &self.read
     }
+}
+
+/// Of every definition, the bindings that resolve to it or have it among their candidates.
+fn index_targets(bindings: &[Binding]) -> HashMap<DefKey, Vec<usize>> {
+    let mut by_target: HashMap<DefKey, Vec<usize>> = HashMap::new();
+    for (at, binding) in bindings.iter().enumerate() {
+        for key in binding.targets() {
+            by_target.entry(key.clone()).or_default().push(at);
+        }
+    }
+    by_target
 }
 
 /// The snapshot a side of the range names.

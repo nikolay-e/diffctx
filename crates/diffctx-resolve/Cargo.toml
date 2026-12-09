@@ -18,6 +18,7 @@ diffctx-config.workspace = true
 diffctx-facts.workspace = true
 diffctx-snapshot.workspace = true
 rustc-hash.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]
