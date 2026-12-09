@@ -1,0 +1,38 @@
+name: testlink_undetermined_node_test_file_is_not_no_tests
+mode: impact
+source: synthetic
+tags: [typescript, tests-reach, g6-1, runner-words]
+repo:
+  initial_files:
+    src/engine.ts: |
+      export function compute(x: number): number {
+        return x + 1;
+      }
+    src/billing.ts: |
+      import { compute } from "./engine";
+
+      export function invoice(): number {
+        return compute(1);
+      }
+    qa/checks.mjs: |
+      import test from "node:test";
+      import assert from "node:assert";
+      import { invoice } from "../src/billing.ts";
+
+      test("invoice", () => assert.equal(invoice(), 3));
+  changed_files:
+    src/engine.ts: |
+      export function compute(x: number): number {
+        return x + 2;
+      }
+  commit_message: compute adds two
+expect:
+  changed:
+    - src/engine.ts::compute
+  exact: false
+  relations:
+    - {from: src/billing.ts::invoice, to: src/engine.ts::compute, kind: calls}
+  # `node --test qa` runs a file no rule reads as a test: the answer neither
+  # names it nor claims there are no tests.
+  tests_open:
+    - src/billing.ts::invoice
