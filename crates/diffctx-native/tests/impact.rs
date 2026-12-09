@@ -8575,3 +8575,98 @@ fn a_use_in_an_object_literal_arrow_of_a_changed_method_is_named_by_the_method()
         .collect();
     assert_eq!(named, ["create"], "{doc:#}");
 }
+
+fn impact_markdown_under(repo: &Path, env: &[(&str, &str)]) -> String {
+    let out = diffctx_unclocked()
+        .envs(env.iter().copied())
+        .current_dir(repo)
+        .args([
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "md",
+        ])
+        .output()
+        .expect("run diffctx");
+    String::from_utf8(out.stdout).expect("utf8")
+}
+
+/// A definition carries three limits: a file of its group that could not be read (the one that
+/// limits the search most), a call through a receiver nothing types, and a file of another language
+/// that spells the name. The text names the first; a file that was lost or not read is listed by
+/// name, the file of another language is only counted.
+#[test]
+fn a_lost_file_limits_the_search_more_than_a_candidate_or_a_file_of_another_language() {
+    let tmp = repo(
+        &[
+            (
+                "app.py",
+                "# totals: compute_total\n\n\ndef banner():\n    return 'cart'\n",
+            ),
+            (
+                "cart.py",
+                "class Cart:\n    def compute_total(self):\n        return 1\n",
+            ),
+            (
+                "run.py",
+                "def run(cart):\n    return cart.compute_total()\n",
+            ),
+            ("conf.yaml", "hook: compute_total\n"),
+        ],
+        &[(
+            "cart.py",
+            "class Cart:\n    def compute_total(self):\n        return 2\n",
+        )],
+    );
+    let md = impact_markdown_under(tmp.path(), &[("DIFFCTX_TEST_LOSS", "read_failed:0")]);
+    assert!(
+        md.contains(
+            "callers not resolved: callers not determined: 1 file(s) of its interaction group not read: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
+        ),
+        "{md}"
+    );
+}
+
+/// A family whose cell cannot be resolved (a blob read of the run fails while it opens) names its
+/// changed definitions as not searched, never answers them from the paths the cell replaced. Which
+/// read opens the cell is the run's order, so every read of the first dozen is struck in turn and
+/// one of them must lose the family: the file and its definition named together.
+#[test]
+fn a_family_whose_cell_could_not_be_resolved_is_named_as_not_searched() {
+    let tmp = repo(
+        &[
+            (
+                "cart.py",
+                "class Cart:\n    def compute_total(self):\n        return 1\n",
+            ),
+            (
+                "run.py",
+                "def run(cart):\n    return cart.compute_total()\n",
+            ),
+        ],
+        &[(
+            "cart.py",
+            "class Cart:\n    def compute_total(self):\n        return 2\n",
+        )],
+    );
+    let no_cache = tmp.path().join(".git").join("no-cache");
+    std::fs::write(&no_cache, "").unwrap();
+    let no_cache = no_cache.to_str().expect("utf-8 path").to_string();
+    let named = (0..12).any(|n| {
+        let fault = n.to_string();
+        let md = impact_markdown_under(
+            tmp.path(),
+            &[
+                ("DIFFCTX_CACHE_DIR", no_cache.as_str()),
+                ("DIFFCTX_TEST_READ_FAULT", fault.as_str()),
+            ],
+        );
+        md.contains(
+            "callers not determined for 2 changed definition(s): the run stopped (read_failed) before they were searched: cart.py, cart.py::compute_total",
+        )
+    });
+    assert!(named, "no struck read lost the Python cell");
+}
