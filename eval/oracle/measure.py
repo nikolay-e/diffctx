@@ -30,6 +30,7 @@ from delta import Delta, classify
 from enclosure import uncovered
 from folding import mark_folding
 from indexing import CACHE, index_snapshot, keep_failure_log
+from installed import require_installed_package
 from model import UNCAPPED_BUDGET, Definition, Relation, without_span
 from sampling import sample_commits
 from scipindex import read_index
@@ -53,8 +54,8 @@ class Run:
 def diffctx_binary() -> Path:
     found = os.environ.get("DIFFCTX_BIN")
     if not found or not Path(found).is_file():
-        raise SystemExit("set DIFFCTX_BIN to the diffctx binary under test (a release build)")
-    return Path(found)
+        raise SystemExit("set DIFFCTX_BIN to the diffctx under test (the installed wheel's: eval/installed-wheel.sh local)")
+    return require_installed_package(Path(found))
 
 
 @cache
