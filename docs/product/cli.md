@@ -47,18 +47,18 @@ Subcommands:
 | `-v`, `--version` | — | show program's version number and exit |
 | `-f`, `--format` {yaml,json,txt,md} | — | Output format (default: md; inferred from the -o FILE extension when omitted) |
 | `--save` | off | Save output to tree.{ext} in the current directory (tree.md by default; extension follows -f) |
-| `--no-ignores` | off | Disable all ignore rules: built-in patterns, project .gitignore, and .diffctx/ignore (a custom -i file still applies) |
-| `--max-depth` N | — | Maximum traversal depth (default: unlimited) |
+| `--no-ignores` | off | Tree mode only: disable all ignore rules: built-in patterns, project .gitignore, and .diffctx/ignore (a custom -i file still applies); refused with --diff and --symbol |
+| `--max-depth` N | — | Tree mode only: maximum traversal depth (default: unlimited) |
 | `--no-content` | off | Skip file contents (structure only) |
-| `--max-file-bytes` N | — | Omit content of files larger than N bytes (default: 256 KB). Use --no-file-size-limit to include all. |
-| `--no-file-size-limit` | off | Include all files regardless of size |
+| `--max-file-bytes` N | — | Tree mode only: omit content of files larger than N bytes (default: 256 KB). Use --no-file-size-limit to include all. |
+| `--no-file-size-limit` | off | Tree mode only: include all files regardless of size |
 
 ### diff context mode
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--diff` RANGE | — | Git diff range (e.g., HEAD~1..HEAD, main..feature; A..B is what B changed since it forked from A) or a duration window ending now (24h, 8d, 90min, 1h30m, 2w — units s/m/h/d/w), which covers the commits inside the window plus the uncommitted work on top. 'staged' (or --diff=--cached) analyses the index alone, captured once. Bare --diff shows uncommitted changes (working tree vs HEAD). |
-| `--budget` TOKENS | — | Token budget in o200k_base tokens (tiktoken, GPT-4o family — other model families tokenize differently, so leave headroom; see 'Token counting' below): omit = auto (default: 3x the change's core, clamped to 8000-48000, so a wide diff sits at the ceiling), N = cap on the whole artifact (change summary charged first), -1 = unlimited, 0 = strict-zero floor (empty selection; use --full for changed files only) |
+| `--budget` TOKENS | — | Token budget in o200k_base tokens (tiktoken, GPT-4o family — other model families tokenize differently, so leave headroom; see 'Token counting' below): omit = auto (default: 3x the change's core, clamped to 8000-48000, so a wide diff sits at the ceiling), N = cap on the whole artifact (change summary charged first), -1 = unlimited, 0 = strict-zero floor (empty selection; use --full for changed files only). With --mode impact, N caps the answer, which never goes below the least it can truthfully say (a caller may remain at 0) and names the budget that shows more |
 | `--unfold` | off | Impact mode: list every row of a changed definition, each marked with the rule of the folding table that would fold it, instead of counting the rows the change cannot have affected in one line each |
 | `--overflow` | off | Locate mode: list the ranked candidates the budget left out (up to 50, without bodies, charged to the budget); their count is always stated |
 | `--alpha` FLOAT | — | PPR continuation probability, 0-1 exclusive (default: 0.60; higher = mass travels further from the change, lower = tighter around it). Only affects --scoring ppr |
@@ -130,9 +130,11 @@ Token counting (--budget, and the summary line on stderr):
   lists) is charged against it first and the selection spends the remainder.
   A budget smaller than that summary therefore yields the summary alone —
   a changed path is never dropped to fit, because a reader who cannot see what
-  changed is worse off than one who is over budget. There is no --tokenizer
-  flag; o200k_base is pinned so results stay reproducible against the
-  published evaluation.
+  changed is worse off than one who is over budget. (--mode impact is the one
+  exception: when its cap binds it names the first 24 changed files and counts
+  the rest, so a long file list never costs a caller its place in the answer.)
+  There is no --tokenizer flag; o200k_base is pinned so results stay
+  reproducible against the published evaluation.
   --with-raw-diff output is NOT charged to --budget, but IS included in the
   stderr token summary, which always reports the real size of what was written.
 
