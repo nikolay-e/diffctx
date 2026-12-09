@@ -8,7 +8,6 @@ answer::Answer.doc field &'a ImpactV2
 answer::Answer.tally field Tally
 answer::Answer::of fn (doc: &'a ImpactV2, ctx: &'a RenderCtx) -> Self
 answer::Answer::proves_empty fn (&self) -> bool
-answer::Answer::reaches_nothing fn (&self) -> bool
 answer::Answer::withheld_only fn (&self) -> bool
 answer::FactKey enum derive(Eq, Hash, PartialEq)
 answer::FactKey::Unread variant Unread { word: &'a str, path: &'a str, at: Option<u32>, }
@@ -503,7 +502,6 @@ effective_config::UtilityParams.proximity_decay field f64
 effective_config::UtilityParams.r_cap_sigma field f64
 effective_config::UtilityParams.structural_bonus_weight field f64
 effective_config::enforce_strict_env fn () -> anyhow::Result<()>
-effective_config::undeclared_names fn (names: impl IntoIterator<Item = String>) -> Vec<String>
 fold mod
 impact mod
 impact use crate::answer::v2::impact_v2_schema as impact_schema
@@ -881,7 +879,6 @@ run_provenance::Selection.budget_requested field Option<u32>
 run_provenance::Selection.budget_tokens field u32
 run_provenance::Selection.gate field &'static str
 run_provenance::Selection.tau field f64
-run_provenance::full_record_requested fn () -> bool
 run_provenance::state mod
 run_provenance::state::AnswerScope struct
 run_provenance::state::AnswerScope::contains fn (&self, display_path: &str) -> bool
