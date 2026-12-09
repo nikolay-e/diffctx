@@ -132,13 +132,7 @@ impl Index {
         for (at, facts) in files.into_iter().enumerate() {
             let path = facts.path.as_str().to_string();
             index.by_file.insert(path.clone(), at);
-            let mut dir = dir_of(&path);
-            loop {
-                if !index.dirs.insert(dir.to_string()) || dir.is_empty() {
-                    break;
-                }
-                dir = dir_of(dir);
-            }
+            index.add_dirs(&path);
             let project = workspace.project_of(&path);
             let is_init = path.rsplit('/').next() == Some("__init__.py");
             let file = FileRec {
@@ -160,6 +154,37 @@ impl Index {
             index.read(at);
         }
         index
+    }
+
+    fn add_dirs(&mut self, path: &str) {
+        let mut dir = dir_of(path);
+        loop {
+            if !self.dirs.insert(dir.to_string()) || dir.is_empty() {
+                break;
+            }
+            dir = dir_of(dir);
+        }
+    }
+
+    /// A symlink holds what it names: the module a link to a file is, and the
+    /// package a link to a directory is, are the target's own.
+    pub(super) fn follow(&mut self, link: &str, target: &str) {
+        let under = format!("{target}/");
+        let held: Vec<(String, usize)> = self
+            .by_file
+            .iter()
+            .filter_map(|(path, at)| {
+                if path == target {
+                    return Some((link.to_string(), *at));
+                }
+                let rest = path.strip_prefix(&under)?;
+                Some((join(link, rest), *at))
+            })
+            .collect();
+        for (path, at) in held {
+            self.add_dirs(&path);
+            self.by_file.entry(path).or_insert(at);
+        }
     }
 
     fn read(&mut self, at: usize) {

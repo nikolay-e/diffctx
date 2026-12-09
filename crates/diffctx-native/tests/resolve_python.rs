@@ -1936,3 +1936,28 @@ fn a_package_init_reexports_an_overloaded_function() {
     assert_eq!(fx.lands(offered[0]), "pkg/decorators.py::command");
     assert!(!offered[0].relation.uses());
 }
+
+/// A tracked symlink holds what it names: a file link is its target's module,
+/// a directory link is its target's package.
+#[cfg(unix)]
+#[test]
+fn an_import_through_a_symlink_lands_on_the_target() {
+    let repo = Repo::init();
+    repo.write("pkg/__init__.py", "");
+    repo.write("pkg/core.py", "def compute(x):\n    return x\n");
+    repo.write("engine/__init__.py", "");
+    repo.write("engine/core.py", "def run(x):\n    return x\n");
+    repo.write(
+        "client.py",
+        "from facade import compute\nfrom sdk.core import run\n\n\ndef go():\n    run(1)\n    return compute(1)\n",
+    );
+    repo.symlink("facade.py", "pkg/core.py");
+    repo.symlink("sdk", "engine");
+    let head = repo.commit("links");
+    let fx = open(repo, RangeSpec::At(Side::Tree(head)));
+    assert_eq!(
+        fx.lands_at("client.py", "compute", 7),
+        "pkg/core.py::compute"
+    );
+    assert_eq!(fx.lands_at("client.py", "run", 6), "engine/core.py::run");
+}
