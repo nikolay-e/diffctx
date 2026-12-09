@@ -435,9 +435,10 @@ pub(super) fn moved_verbatim(
             .any(|h| h.path == run.path && h.added.is_empty() && text(&h.removed) == added)
 }
 
-/// Whether a definition's hunks are only a formatter's or a move: no verdict on
-/// a definition whose own tokens its cell found changed (two decorators
-/// swapped, two statements exchanged).
+/// Whether a definition's hunks are only a formatter's or a move. The
+/// formatter's verdict (`h.layout`) stands whatever the hashes say; a moved
+/// line is no verdict on a definition whose own tokens its cell found changed
+/// (two decorators swapped, two statements exchanged).
 pub(super) fn set_aside_by_hunks(
     hunks: &[&diffctx_base::changed_lines::HunkText],
     texts: &[diffctx_base::changed_lines::HunkText],
@@ -446,9 +447,10 @@ pub(super) fn set_aside_by_hunks(
     let tokens_changed = cell
         .and_then(|def| def.delta)
         .is_some_and(|d| d.signature || d.body || d.visibility || d.decorators);
-    !tokens_changed
-        && !hunks.is_empty()
-        && hunks.iter().all(|h| h.layout || moved_verbatim(h, texts))
+    !hunks.is_empty()
+        && hunks
+            .iter()
+            .all(|h| h.layout || (!tokens_changed && moved_verbatim(h, texts)))
 }
 
 pub(super) fn is_schema_file(path: &str) -> bool {
