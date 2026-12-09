@@ -120,8 +120,8 @@ jobs:
         with:
           version: '0.13.13'
           python-version: '3.12'
-      # The binaries above are for callgrind, strace and thread-count cells; the hedge reads answers, and answers
-      # come from the installed wheel.
+      # The binaries above are for callgrind and strace cells; the hedge and the determinism answers come from the
+      # installed wheel.
       - name: The head wheel
         run: eval/installed-wheel.sh build "$RUNNER_TEMP/wheel"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -253,14 +253,26 @@ jobs:
         with:
           name: bins
           path: ${{ runner.temp }}/bins
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: '0.13.13'
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: head-wheel
+          path: ${{ runner.temp }}/head-wheel
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind >/dev/null
+      - name: The head wheel, installed
+        run: |
+          head_bin="$(eval/installed-wheel.sh install "$(ls "$RUNNER_TEMP"/head-wheel/*.whl)" "$RUNNER_TEMP/head")"
+          echo "HEAD_BIN=${head_bin}" >> "$GITHUB_ENV"
       - name: Every cell at every thread count
         run: |
           chmod +x "$RUNNER_TEMP"/bins/*/diffctx
           . .github/scoreboard/cells.sh
           git worktree add --detach "$RUNNER_TEMP/fixture" "$FIXTURE_SHA"
-          bash .github/scoreboard/determinism.sh "$RUNNER_TEMP/bins/head/diffctx" \
-            "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/det"
+          bash .github/scoreboard/determinism.sh "$HEAD_BIN" \
+            "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/det" "$RUNNER_TEMP/bins/head/diffctx"
       - name: The reading
         run: |
           python3 -I .github/scoreboard/determinism_json.py "$RUNNER_TEMP/det" "$SHA" \
