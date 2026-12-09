@@ -136,8 +136,9 @@ enum Entity {
     Super(usize),
     /// A function, method, variable or other definition.
     Def(usize),
-    /// A module found only under a requirement that names no source.
-    DoubtfulModule(usize),
+    /// A module found only under a requirement that names no source, or only
+    /// elsewhere than the roots searched: any of these files.
+    DoubtfulModule(Vec<usize>),
     /// A definition reached through a `DoubtfulModule`: a possibility.
     Maybe(Vec<usize>),
     /// Annotated with an `OPEN_TYPES` row: any class.
@@ -769,10 +770,10 @@ impl<'a> Engine<'a> {
                         evidence,
                     },
                 ),
-                Entity::DoubtfulModule(g) => (
+                Entity::DoubtfulModule(gs) => (
                     plain,
                     Resolution::Module {
-                        file: self.path_of(g).clone(),
+                        file: self.path_of(gs[0]).clone(),
                         evidence: Evidence::through(
                             EvidenceKind::AmbiguousModule,
                             evidence.through,
@@ -961,7 +962,7 @@ impl<'a> Engine<'a> {
             ModuleRes::Package(p) => Entity::Package(p),
             ModuleRes::External => Entity::External,
             ModuleRes::Outside => Entity::Outside,
-            ModuleRes::Ambiguous(g) => Entity::DoubtfulModule(g),
+            ModuleRes::Ambiguous(gs) => Entity::DoubtfulModule(gs),
             ModuleRes::Missing => Entity::Unknown,
         }
     }
@@ -974,8 +975,40 @@ impl<'a> Engine<'a> {
     fn doubt(entity: Entity) -> Entity {
         match entity {
             Entity::Class(id) | Entity::Def(id) => Entity::Maybe(vec![id]),
-            Entity::Module(g) => Entity::DoubtfulModule(g),
+            Entity::Module(g) => Entity::DoubtfulModule(vec![g]),
             other => other,
+        }
+    }
+
+    /// What the modules `gs` offer under `name`, each a possibility: the
+    /// definitions of all of them together.
+    fn doubtful_member(
+        &self,
+        gs: &[usize],
+        name: &Name,
+        depth: usize,
+        through: &mut Vec<usize>,
+        seen: &mut Seen,
+    ) -> Option<Entity> {
+        let found: Vec<Entity> = gs
+            .iter()
+            .filter_map(|g| self.member_of_module(*g, name, depth, through, seen))
+            .map(Self::doubt)
+            .collect();
+        let mut ids: Vec<usize> = found
+            .iter()
+            .filter_map(|entity| match entity {
+                Entity::Maybe(ids) => Some(ids.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            found.into_iter().next()
+        } else {
+            Some(Entity::Maybe(ids))
         }
     }
 
@@ -1002,9 +1035,9 @@ impl<'a> Engine<'a> {
                     ModuleRes::Package(q) => Entity::Package(q),
                     _ => Entity::Unknown,
                 },
-                ModuleRes::Ambiguous(g) => self
-                    .member_of_module(g, name, depth + 1, through, seen)
-                    .map_or(Entity::Unknown, Self::doubt),
+                ModuleRes::Ambiguous(gs) => self
+                    .doubtful_member(&gs, name, depth + 1, through, seen)
+                    .unwrap_or(Entity::Unknown),
                 ModuleRes::External => Entity::External,
                 ModuleRes::Outside => Entity::Outside,
                 ModuleRes::Missing => Entity::Unknown,
@@ -1273,12 +1306,12 @@ impl<'a> Engine<'a> {
                 ModuleRes::Outside => Lookup::Absent(UnresolvedReason::OutsideProject),
                 _ => Lookup::Absent(UnresolvedReason::NoBinding),
             },
-            Entity::DoubtfulModule(g) => {
+            Entity::DoubtfulModule(gs) => {
                 let mut through = Vec::new();
                 let mut seen = Seen::new();
-                match self.member_of_module(*g, name, 0, &mut through, &mut seen) {
+                match self.doubtful_member(gs, name, 0, &mut through, &mut seen) {
                     Some(entity) => Lookup::Found {
-                        entity: Self::doubt(entity),
+                        entity,
                         through,
                         inherited: false,
                     },
@@ -1484,13 +1517,13 @@ impl<'a> Engine<'a> {
         let mut files = HashSet::new();
         for rec in &self.ix.files[f].imports {
             match &rec.spec {
-                Spec::Module { relative, dotted } => {
-                    if let ModuleRes::File(g) | ModuleRes::Ambiguous(g) =
-                        self.module(f, *relative, dotted)
-                    {
+                Spec::Module { relative, dotted } => match self.module(f, *relative, dotted) {
+                    ModuleRes::File(g) => {
                         files.insert(g);
                     }
-                }
+                    ModuleRes::Ambiguous(gs) => files.extend(gs),
+                    _ => {}
+                },
                 Spec::Star { relative, module } => {
                     if let ModuleRes::File(g) = self.module(f, *relative, module) {
                         files.insert(g);
@@ -1550,8 +1583,8 @@ impl<'a> Engine<'a> {
                     file: self.path_of(*g).clone(),
                     evidence: Evidence::new(kind),
                 },
-                ModuleRes::Ambiguous(g) => Resolution::Module {
-                    file: self.path_of(*g).clone(),
+                ModuleRes::Ambiguous(gs) => Resolution::Module {
+                    file: self.path_of(gs[0]).clone(),
                     evidence: Evidence::new(EvidenceKind::AmbiguousModule),
                 },
                 other => module_failure(other),
@@ -1587,13 +1620,13 @@ impl<'a> Engine<'a> {
                         },
                     }
                 }
-                ModuleRes::Ambiguous(g) => {
+                ModuleRes::Ambiguous(gs) => {
                     let mut through = Vec::new();
                     let mut seen = Seen::new();
-                    match self.member_of_module(*g, name, 0, &mut through, &mut seen) {
+                    match self.doubtful_member(gs, name, 0, &mut through, &mut seen) {
                         Some(entity) => self.imported_resolution(
                             f,
-                            Self::doubt(entity),
+                            entity,
                             Evidence::through(kind, self.paths(&through)),
                         ),
                         None => Resolution::Unresolved {
