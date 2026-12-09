@@ -12,7 +12,7 @@ repo:
     nightwatch.json: |
       {"src_folders": ["qa/journeys"]}
     qa/journeys/page.journey.ts: |
-      import { page } from "../src/page";
+      import { page } from "../../src/page";
 
       describe("page", () => it("works", () => { if (page() !== "B") throw new Error("x"); }));
     src/format.ts: |
