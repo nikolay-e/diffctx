@@ -31,3 +31,8 @@ expect:
   relations:
     - {from: main.py::first, to: main.py::helper, kind: calls, resolution: resolved, site: 4}
     - {from: main.py::second, to: main.py::helper, kind: reads, resolution: resolved, site: 10}
+  # Named limit (docs/limits.md, Python):
+  # `return helper` leaves the function, and the calls through the returned value are not followed.
+  partial:
+    main.py::helper:
+      calls: unlanded

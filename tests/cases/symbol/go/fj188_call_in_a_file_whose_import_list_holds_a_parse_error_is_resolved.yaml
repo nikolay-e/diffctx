@@ -38,3 +38,9 @@ expect:
     resolution: resolved
     site: 9
   exact: false
+  # Named limit (docs/limits.md, Go):
+  # main.go is read with a syntax error, so `Total`'s coverage keeps it as an unread file.
+  partial:
+    price/price.go::Total:
+      calls: unaccounted
+      reads: unaccounted

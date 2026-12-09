@@ -6,7 +6,7 @@ description: "What the call model cannot follow, and the hedge each limit answer
 
 Where the call model cannot decide an edge, or a dependency's defect hides one, the answer says so: it
 carries a `calls` or `reads` gap (`unlanded`, `not_traced`), a "possibly called from" row or an entry
-role, never an empty list. Each limit below is pinned by a case under `tests/cases/impact/` that asserts
+role, never an empty list. Each limit below is pinned by a case under `tests/cases/` that asserts
 the hedge.
 
 ## Python
@@ -39,11 +39,30 @@ the hedge.
   (`py_method_called_on_the_result_of_a_call_is_a_hedge`).
 - **A member of an `Enum`** (`Color.RED.describe()`) is an instance of the class, and calls through
   `Enum` are not traced (`py_enum_member_method_is_not_traced`).
+- **A class held in a class attribute** (`HIGHLIGHTER_CLASS = ReprHighlighter`, built by
+  `self.HIGHLIGHTER_CLASS()`) is referenced by its holder, a resolved row; the construction through
+  the attribute is not followed, so the class keeps an open `calls` gap
+  (`py_class_attribute_holding_a_changed_class_is_a_caller`).
+- **A nested function returned from its function** (`def second(): def helper(): ...; return helper`)
+  is read by `second`, a resolved row; the calls through the returned value are not followed, so the
+  function keeps an open `calls` gap beside its row
+  (`py_same_named_nested_functions_of_two_scopes_are_both_answered`).
+- **A name spelled in a file of a sibling project** (`getattr(importlib.import_module("tests.helpers"),
+  "explode")` under another `pyproject.toml`) is listed as named textually and leaves the definition's
+  coverage open: the search for spellings is by language, not by project (gh#1030,
+  `gh1030_textual_match_in_a_sibling_project_is_not_listed`).
 
 ## Java
 
 - **A constructor reference** (`Supplier<Class> s = Class::new; s.get()`) is not an instantiation:
   the constructor keeps an open `calls` gap.
+
+## Go
+
+- **A file with a syntax error** is analysed in part: the calls the grammar still reads around the
+  error are resolved rows, and the file stays an unread file of the definition's coverage, because the
+  broken lines could hold a call (`go_function_after_a_stray_top_level_token_still_names_its_call`,
+  `fj188_call_in_a_file_whose_import_list_holds_a_parse_error_is_resolved`).
 
 ## Bash
 
