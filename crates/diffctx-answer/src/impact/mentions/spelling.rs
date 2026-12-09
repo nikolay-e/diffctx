@@ -16,7 +16,7 @@ use std::path::Path;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use diffctx_base::paths::normalize_lexical;
 
@@ -211,11 +211,12 @@ impl Spellings {
         target: &str,
         unique_basename: bool,
         root: &str,
+        tree: &FxHashSet<String>,
         reader: Reader,
     ) -> Option<Naming> {
         let spelled = |path: &str, unique: bool| {
             (reader == Reader::Stale || token.ends_with(super::basename_of(path).as_str()))
-                .then(|| naming(token, referrer, path, unique, root))
+                .then(|| naming(token, referrer, path, unique, root, tree))
                 .flatten()
         };
         let direct = spelled(target, unique_basename);
