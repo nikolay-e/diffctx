@@ -999,3 +999,51 @@ fn a_disabled_builder_is_part_of_the_configuration_hash() {
     assert_eq!(python, hash(Some(" Python,, ")));
     assert_eq!(plain, hash(Some("")));
 }
+
+fn symbol_gap_sites(repo: &std::path::Path, symbol: &str) -> Vec<String> {
+    let out = diffctx_unclocked()
+        .current_dir(repo)
+        .args([".", "--symbol", symbol, "-q", "-f", "json"])
+        .output()
+        .expect("run diffctx");
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("symbol JSON");
+    let mut sites: Vec<String> = (doc["definitions"].as_array().into_iter().flatten())
+        .flat_map(|definition| {
+            sites_of_unlanded(definition["gaps"].as_array().map_or(&[][..], Vec::as_slice))
+        })
+        .collect();
+    sites.sort();
+    sites.dedup();
+    sites
+}
+
+/// A read of a local that is no call is a use the accounting cannot place, and it stays listed
+/// wherever it sits in the body: the last spelling of the body ends exactly where the body does, and
+/// a same-named local of an inner function hides only the spellings inside that function.
+#[test]
+fn a_read_of_a_local_is_listed_at_the_end_of_its_body_and_beside_a_hidden_inner_local() {
+    let at_the_end = repo(
+        &[(
+            "m.py",
+            "def lone(a):\n    def tax(x):\n        return x\n\n    assert tax\n",
+        )],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(at_the_end.path(), "tax"),
+        ["m.py:5"],
+        "the read ending at the end of the body is a candidate, not out of scope"
+    );
+    let hidden = repo(
+        &[(
+            "m.py",
+            "def total(items):\n    def tax(x):\n        return x\n\n    def other():\n        def tax(y):\n            return y\n\n        return tax(1)\n\n    assert tax\n    return items\n",
+        )],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(hidden.path(), "tax"),
+        ["m.py:11"],
+        "the call the inner local hides is not listed; the read beside it is"
+    );
+}
