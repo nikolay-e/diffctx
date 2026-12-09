@@ -397,16 +397,31 @@ jobs:
         with:
           toolchain: "1.100.0"
 
+      # Full Temurin versions, so the action resolves no "latest" from the remote (a Cloudflare 403 failed a job
+      # there once); the step that follows runs only after a failure of this one, which is transient.
       - name: JDK 8, 11, 17 and 21 for the toolchains of the builds
+        id: jdk
         if: ${{ matrix.language == 'java' || matrix.language == 'kotlin' }}
+        continue-on-error: true
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with:
           distribution: temurin
           java-version: |
-            8
-            11
-            17
-            21
+            8.0.512+9
+            11.0.33+10
+            17.0.21+9
+            21.0.13+9
+
+      - name: JDK 8, 11, 17 and 21, once more
+        if: ${{ steps.jdk.outcome == 'failure' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            8.0.512+9
+            11.0.33+10
+            17.0.21+9
+            21.0.13+9
 
       - name: Restore the indexes of this repository (the exact key, never a run's)
         id: index-cache
