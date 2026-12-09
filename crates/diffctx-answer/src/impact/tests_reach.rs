@@ -30,7 +30,7 @@ use super::cells::{cell_caller, lifted_caller};
 use super::changes::{rel, runtime_tag, spelling_files};
 use super::dispatch::{base_symbol, enclosing_class, is_constructor};
 use super::output::TestLink;
-use super::removed::read_or_note;
+use super::removed::{noted, read_or_note};
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
 use super::rust;
 use super::{Cells, Fragment, FragmentId, FragmentKind, Link, MAX_TEST_HOPS, ScoredState};
@@ -546,7 +546,15 @@ impl<'a> TestsReach<'a> {
     ) -> (String, Vec<&'a Fragment>) {
         let asked = cell
             .map_or_else(Vec::new, |cell| {
-                cell.framework_entries_at(shown, name, (fixture.start_line(), fixture.end_line()))
+                noted(
+                    self.state,
+                    cell.framework_entries_at(
+                        shown,
+                        name,
+                        (fixture.start_line(), fixture.end_line()),
+                    ),
+                )
+                .unwrap_or_default()
             })
             .into_iter()
             .find(|(kind, _)| *kind == EntryKind::Fixture)

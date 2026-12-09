@@ -286,10 +286,14 @@ impl Cells {
 
     /// What the tree of `rel` holds as a string on `line`, read by the cell that
     /// answers for it, else by any: every cell reads the same head.
-    pub(crate) fn held_strings_at(&self, rel: &str, line: u32) -> Vec<(HeldAs, String)> {
+    pub(crate) fn held_strings_at(
+        &self,
+        rel: &str,
+        line: u32,
+    ) -> anyhow::Result<Vec<(HeldAs, String)>> {
         self.of(rel)
             .or_else(|| self.cells.first())
-            .map_or_else(Vec::new, |cell| cell.held_strings_at(rel, line))
+            .map_or_else(|| Ok(Vec::new()), |cell| cell.held_strings_at(rel, line))
     }
 
     /// The head text of `rel` and its string literals, read by the cell that
@@ -311,10 +315,10 @@ impl Cells {
 
     /// The imports of `rel` at the head, read by the cell that answers for it,
     /// else by any: every cell reads the same head.
-    pub(crate) fn imports_at(&self, rel: &str) -> Vec<Import> {
+    pub(crate) fn imports_at(&self, rel: &str) -> anyhow::Result<Vec<Import>> {
         self.of(rel)
             .or_else(|| self.cells.first())
-            .map_or_else(Vec::new, |cell| cell.imports_at(rel))
+            .map_or_else(|| Ok(Vec::new()), |cell| cell.imports_at(rel))
     }
 
     /// The text of `rel` at the head, read from the snapshot the cells read.

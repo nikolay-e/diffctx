@@ -127,17 +127,22 @@ pub(crate) fn parameter_owners<'f>(
         else {
             continue;
         };
-        let imports: Vec<Import> = diffctx_facts::facts::local_facts(&display, &text)
-            .map(|blob| {
-                blob.facts
-                    .into_iter()
-                    .filter_map(|fact| match fact {
-                        Fact::Import(import) => Some(import),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        // Imports no extractor could state leave every qualified call unbound: the
+        // owners it would have named are unknown, never none.
+        let imports: Vec<Import> = match diffctx_facts::facts::local_facts(&display, &text) {
+            Some(blob) => blob
+                .facts
+                .into_iter()
+                .filter_map(|fact| match fact {
+                    Fact::Import(import) => Some(import),
+                    _ => None,
+                })
+                .collect(),
+            None => {
+                run.note(diffctx_snapshot::resource::LimitReason::ReadFailed);
+                Vec::new()
+            }
+        };
         let imports: Vec<&Import> = imports.iter().collect();
         for call in calls {
             let Some(candidates) = owners_named.get(&call.name) else {

@@ -7,6 +7,7 @@ use std::path::Path;
 
 use super::ScoredState;
 use super::carried::{Strings, names_in_carried_code};
+use super::removed::noted;
 use crate::decide::cells::Cells;
 use diffctx_facts::facts::HeldAs;
 
@@ -1111,7 +1112,7 @@ impl LiteralNames {
                     };
                     let held = match reading {
                         Some(r) if !r.values && shape == Shape::Literal => {
-                            cells.held_strings_at(path, *line)
+                            noted(state, cells.held_strings_at(path, *line)).unwrap_or_default()
                         }
                         _ => Vec::new(),
                     };
