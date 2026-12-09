@@ -1,0 +1,39 @@
+name: dynamic_py_simple_namespace_holding_a_module_keeps_the_calls_partial
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, namespace, dynamic-name, coverage]
+repo:
+  initial_files:
+    core.py: |
+      def compute(x):
+          return x
+    known.py: |
+      from core import compute
+
+
+      def obvious():
+          return compute(1)
+    client.py: |
+      from types import SimpleNamespace
+
+      import core
+
+      mod = SimpleNamespace(foo=core)
+
+
+      def run():
+          return mod.foo.compute(1)
+  changed_files:
+    core.py: |
+      def compute(x):
+          return x + 1
+  commit_message: "core: compute adds one"
+expect:
+  # `mod.foo` is a module the program put into a namespace: nothing says what `.compute` is.
+  changed: [core.py::compute]
+  discloses: true
+  no_negative_claims: true
+  coverage:
+    core.py::compute:
+      calls: partial
