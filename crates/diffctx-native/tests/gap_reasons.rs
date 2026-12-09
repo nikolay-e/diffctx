@@ -1147,3 +1147,25 @@ fn a_read_in_a_module_a_python_project_publishes_stays_listed_beside_an_unpublis
     );
     assert_eq!(symbol_gap_sites(tmp.path(), "config"), ["mypkg/app.py:3"]);
 }
+
+/// A classic page that loads scripts sees the globals of those it names, so a call of the subject's
+/// global in it is no use of it; a page that also imports by a computed name may load any script.
+#[test]
+fn a_page_that_imports_by_a_computed_name_may_see_a_global_the_scripts_it_names_lack() {
+    let tmp = repo(
+        &[
+            ("lib.js", "function serveShell(x) {\n  return x;\n}\n"),
+            ("other.js", "var other = 1;\n"),
+            (
+                "a.html",
+                "<html>\n<body>\n<script src=\"other.js\"></script>\n<script>\nserveShell(1);\n</script>\n</body>\n</html>\n",
+            ),
+            (
+                "b.html",
+                "<html>\n<body>\n<script src=\"other.js\"></script>\n<script>\nimport(name);\nserveShell(2);\n</script>\n</body>\n</html>\n",
+            ),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "serveShell"), ["b.html:6"]);
+}
