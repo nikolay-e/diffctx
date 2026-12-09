@@ -1,0 +1,22 @@
+name: kotlin_a_private_function_that_gained_a_parameter_is_no_contract
+mode: impact
+source: synthetic
+tags: [kotlin, contract, private]
+repo:
+  initial_files:
+    Util.kt: |
+      package app
+
+      private fun helper(x: Int): Int = x + 1
+
+      fun entry(): Int = helper(1)
+  changed_files:
+    Util.kt: |
+      package app
+
+      private fun helper(x: Int, y: Int): Int = x + y
+
+      fun entry(): Int = helper(1, 2)
+  commit_message: Widen the private helper
+expect:
+  not_contracts: [Util.kt]

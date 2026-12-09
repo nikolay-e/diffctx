@@ -4308,6 +4308,29 @@ fn only_declarations_the_head_lost_are_removed_definitions() {
     );
 }
 
+/// A public method moved to another type is gone from the first, whose callers still name it, and
+/// is new in the second with its text unchanged: both are contracts that moved.
+#[test]
+fn a_public_kotlin_method_moved_to_another_type_is_a_removed_and_a_moved_contract() {
+    let tmp = repo(
+        &[
+            (
+                "Foo.kt",
+                "class Foo {\n    fun a(): Int = 1\n\n    fun total(): Int = 2\n}\n\nclass Bar\n",
+            ),
+            ("Use.kt", "fun go(f: Foo): Int = f.total()\n"),
+        ],
+        &[(
+            "Foo.kt",
+            "class Foo {\n    fun a(): Int = 1\n}\n\nclass Bar {\n    fun total(): Int = 2\n}\n",
+        )],
+    );
+    let contracts = contract_symbols(&impact(tmp.path(), "HEAD~1..HEAD"));
+    for kind in ["removed_api total", "public_api total"] {
+        assert!(contracts.contains(&kind.to_string()), "{contracts:?}");
+    }
+}
+
 /// #470, #471, #458, #450: a caller of a removed definition is code that can
 /// still reach it — through an import the binding model resolves to the
 /// file it left, else from the same runtime. The import line itself is no
