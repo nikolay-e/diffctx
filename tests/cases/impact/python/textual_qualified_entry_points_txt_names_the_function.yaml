@@ -1,0 +1,30 @@
+name: textual_qualified_entry_points_txt_names_the_function
+mode: impact
+source: synthetic
+tags: [python, literal-name, entry-points, dist-info]
+repo:
+  initial_files:
+    engine.py: |
+      def compute(x):
+          return x + 1
+    app.py: |
+      from engine import compute
+
+
+      def go():
+          return compute(1)
+    project-1.0.dist-info/entry_points.txt: |
+      [price.plugins]
+      price=engine:compute
+  changed_files:
+    engine.py: |
+      def compute(x):
+          return x + 2
+  commit_message: "engine: compute adds two"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: "app.py::go", to: engine.py::compute, kind: calls, resolution: resolved}
+    - {from: project-1.0.dist-info/entry_points.txt, to: engine.py::compute, kind: calls, resolution: unresolved}

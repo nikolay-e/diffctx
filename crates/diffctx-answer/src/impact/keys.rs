@@ -399,6 +399,66 @@ enum Shape {
     Handler,
 }
 
+/// Whether a hit's line is no reading of a name: a document (unless a handler
+/// page), a path list, a comment, a lockfile or a data dump.
+fn set_aside(path: &str, text: &str, documents_read: bool) -> bool {
+    (super::callers::is_document(path) && !documents_read)
+        || super::mentions::selects_paths(path)
+        || (super::mentions::commented_in(path, text)
+            && !Reading::of(path).is_some_and(|r| r.php && text.contains("@dataProvider")))
+        || diffctx_base::paths::is_lockfile_path(std::path::Path::new(path))
+        || matches!(
+            super::callers::extension(path).as_str(),
+            "diff" | "patch" | "lock" | "tex" | "bib" | "csv" | "tsv" | "log"
+        )
+}
+
+/// Module-qualified spellings of a definition's name, from its file's path:
+/// `pkg/core.py` defines `run` as `core.run`, `core:run`, `pkg.core.run` and
+/// `pkg.core:run` (a package's `__init__` is the package). Never a bare name.
+fn qualified_spellings(file: &str, name: &str) -> Vec<String> {
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let mut modules: Vec<&str> = stem.split('/').collect();
+    if modules.last() == Some(&"__init__") {
+        modules.pop();
+    }
+    (0..modules.len())
+        .rev()
+        .take_while(|&from| {
+            modules[from..]
+                .iter()
+                .all(|m| !m.is_empty() && m.chars().all(word_char))
+        })
+        .flat_map(|from| {
+            let module = modules[from..].join(".");
+            [format!("{module}.{name}"), format!("{module}:{name}")]
+        })
+        .collect()
+}
+
+/// Whether `text` holds `spelling` as a whole qualified path where a program
+/// reads one: inside a quoted token, or anywhere in a config or a plain file.
+fn spells_qualified(text: &str, spelling: &str, path: &str) -> bool {
+    let reads_values = Reading::of(path).map_or(!super::callers::is_code_file(path), |r| r.values);
+    let spans = quoted_spans(text);
+    text.match_indices(spelling).any(|(at, _)| {
+        let end = at + spelling.len();
+        let bounded = !text[..at].chars().next_back().is_some_and(word_char)
+            && !text[end..].chars().next().is_some_and(word_char);
+        bounded
+            && (reads_values
+                || spans.iter().any(|&(from, to)| {
+                    from <= at
+                        && end <= to
+                        && !text[end..to].contains(char::is_whitespace)
+                        && !text[from..at]
+                            .rsplit('=')
+                            .next()
+                            .is_some_and(|head| head.contains(char::is_whitespace))
+                }))
+    })
+}
+
 /// The regex alternation of `names`, each escaped.
 fn alternation<'a>(names: impl Iterator<Item = &'a str>) -> String {
     names.map(regex::escape).collect::<Vec<_>>().join("|")
@@ -1017,7 +1077,7 @@ impl LiteralNames {
             .collect();
         wanted.sort_unstable();
         wanted.dedup();
-        if wanted.is_empty() {
+        if wanted.is_empty() && own.is_empty() {
             return Self::default();
         }
         let shell_functions: rustc_hash::FxHashSet<&str> = own
@@ -1076,17 +1136,7 @@ impl LiteralNames {
                 );
                 state.run.note_withheld(grepped.withheld);
                 for (path, line, text) in state.run.bounded(&grepped.rows) {
-                    if (super::callers::is_document(path) && shape != Shape::Handler)
-                        || super::mentions::selects_paths(path)
-                        || (super::mentions::commented_in(path, text)
-                            && !Reading::of(path)
-                                .is_some_and(|r| r.php && text.contains("@dataProvider")))
-                        || diffctx_base::paths::is_lockfile_path(std::path::Path::new(path))
-                        || matches!(
-                            super::callers::extension(path).as_str(),
-                            "diff" | "patch" | "lock" | "tex" | "bib" | "csv" | "tsv" | "log"
-                        )
-                    {
+                    if set_aside(path, text, shape == Shape::Handler) {
                         continue;
                     }
                     let reading = Reading::of(path);
@@ -1174,6 +1224,52 @@ impl LiteralNames {
                             Some(row) if !alone && bare.remove(&key) => row.1 = *line,
                             Some(_) => {}
                         }
+                    }
+                }
+            }
+        }
+        let mut spelled: Vec<(String, &str)> = own
+            .iter()
+            .filter(|(_, name, _)| names.contains(&name.as_str()) && name.chars().all(word_char))
+            .flat_map(|(file, name, _)| {
+                qualified_spellings(file, name)
+                    .into_iter()
+                    .map(move |s| (s, name.as_str()))
+            })
+            .collect();
+        spelled.sort_unstable();
+        spelled.dedup();
+        for chunk in spelled.chunks(NAMES_PER_SEARCH) {
+            if !state.run.check() {
+                break;
+            }
+            let all = alternation(chunk.iter().map(|(spelling, _)| spelling.as_str()));
+            let pattern = format!("(^|[^[:alnum:]_])({all})([^[:alnum:]_]|$)");
+            let grepped = super::removed::read_or_note(
+                state,
+                diffctx_snapshot::grep::grep_lines_matching(
+                    &state.root_dir,
+                    &source,
+                    &pattern,
+                    head.as_deref(),
+                    &[],
+                ),
+            );
+            state.run.note_withheld(grepped.withheld);
+            for (path, line, text) in state.run.bounded(&grepped.rows) {
+                if set_aside(path, text, false) {
+                    continue;
+                }
+                for (_, name) in chunk
+                    .iter()
+                    .filter(|(s, _)| spells_qualified(text, s, path))
+                {
+                    let inside = own.iter().any(|(file, own_name, (from, to))| {
+                        file == path && own_name == name && (*from..=*to).contains(line)
+                    });
+                    let named = rows.entry((*name).to_string()).or_default();
+                    if !inside && !named.iter().any(|(p, _)| p == path) {
+                        named.push((path.clone(), *line));
                     }
                 }
             }
