@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use diffctx_answer::answer::v2::Range;
 use diffctx_answer::render::{CONTEXT_SCHEMA, DiffContextOutput, FragmentEntry};
+use diffctx_base::paths::DisplayPath;
 use diffctx_base::tokenizer::count_tokens;
 use diffctx_snapshot::resource::{CoverageStatus, ResourceUsage};
 
@@ -599,7 +600,8 @@ fn code_block(out: &mut String, content: &str, lang: &str) {
     let _ = write!(out, "{fence}\n\n");
 }
 
-fn inline_code(s: &str) -> String {
+fn inline_code(path: &str) -> String {
+    let s = &DisplayPath(path).to_string();
     if !s.contains('`') {
         return format!("`{s}`");
     }
@@ -646,14 +648,19 @@ fn text(pack: &DiffContextOutput, raw_diff: bool) -> String {
             let _ = writeln!(
                 out,
                 "    {}{}",
-                escape_text_path(path),
+                text_path(path),
                 mark(path, &marks, NO_FRAGMENTS_TEXT_MARK, OMITTED_TEXT_MARK)
             );
         }
     }
     text_path_list(&mut out, &pack.inventory.deleted.items, "deleted files");
     for pair in &pack.inventory.renamed.items {
-        let _ = writeln!(out, "  renamed: {} -> {}", pair.from, pair.to);
+        let _ = writeln!(
+            out,
+            "  renamed: {} -> {}",
+            DisplayPath(&pair.from),
+            DisplayPath(&pair.to)
+        );
     }
     text_path_list(
         &mut out,
@@ -693,7 +700,7 @@ fn text(pack: &DiffContextOutput, raw_diff: bool) -> String {
 }
 
 fn text_fragment(out: &mut String, frag: &FragmentEntry) {
-    let mut header = format!("{}:{}", frag.path, frag.lines);
+    let mut header = format!("{}:{}", DisplayPath(&frag.path), frag.lines);
     for (value, open, close) in [
         (frag.symbol.as_deref().unwrap_or_default(), " (", ")"),
         (frag.kind.as_str(), " [", "]"),
@@ -718,18 +725,13 @@ fn text_path_list(out: &mut String, paths: &[String], label: &str) {
     }
     let _ = writeln!(out, "  {label}:");
     for path in paths {
-        let _ = writeln!(out, "    {}", escape_text_path(path));
+        let _ = writeln!(out, "    {}", text_path(path));
     }
 }
 
-/// One path per line, so the two line breaks git can emit unquoted are
-/// escaped, backslash first; and a file literally named `report (omitted)`
-/// must not read as an omitted `report`.
-fn escape_text_path(path: &str) -> String {
-    let mut text = path
-        .replace('\\', "\\\\")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r");
+/// A file literally named `report (omitted)` must not read as an omitted `report`.
+fn text_path(path: &str) -> String {
+    let mut text = DisplayPath(path).to_string();
     for mark in [OMITTED_TEXT_MARK, NO_FRAGMENTS_TEXT_MARK] {
         if let Some(stem) = text.strip_suffix(mark) {
             text = format!("{stem} \\{}", &mark[1..]);
@@ -867,7 +869,7 @@ mod tests {
 
     #[test]
     fn a_path_spelled_like_a_mark_is_escaped() {
-        assert_eq!(escape_text_path("report (omitted)"), "report \\(omitted)");
-        assert_eq!(escape_text_path("a\\b\nc"), "a\\\\b\\nc");
+        assert_eq!(text_path("report (omitted)"), "report \\(omitted)");
+        assert_eq!(text_path("a\\b\nc"), "a\\\\b\\nc");
     }
 }
