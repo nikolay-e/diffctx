@@ -1,0 +1,45 @@
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:41:39.1504610Z ^[[1m^[[92m     Running^[[0m tests/git_faults.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/d65e9f34bc084a26/out/git_faults-d65e9f34bc084a26)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:41:39.1562100Z running 57 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:47:54.1286350Z test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 374.97s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:47:54.1288720Z ^[[1m^[[92m     Running^[[0m tests/hook.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/5df69c5791732744/out/hook-5df69c5791732744)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:47:54.1475720Z running 141 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:50:19.0487710Z test result: ok. 141 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 144.90s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:50:19.0513640Z ^[[1m^[[92m     Running^[[0m tests/hook_property.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/3856419e931d184e/out/hook_property-3856419e931d184e)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:50:19.0670350Z running 52 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:06.8685280Z ^[[1m^[[92m     Running^[[0m tests/orphan_children.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/15cdbf8b987e7c9a/out/orphan_children-15cdbf8b987e7c9a)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:06.8747740Z test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 347.79s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:06.8828810Z running 3 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0175600Z ^[[1m^[[92m     Running^[[0m tests/orphan_children_windows.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/92884c93b0ce95e5/out/orphan_children_windows-92884c93b0ce95e5)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0177640Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.13s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0481470Z running 0 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0481980Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0489440Z ^[[1m^[[92m     Running^[[0m tests/reaping.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/0f7dab17aead5ace/out/reaping-0f7dab17aead5ace)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0657070Z running 0 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0657500Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0668740Z ^[[1m^[[92m     Running^[[0m tests/snapshot_admission.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/8414c6cba21137eb/out/snapshot_admission-8414c6cba21137eb)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.0813390Z running 6 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.5971290Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.5975290Z ^[[1m^[[92m     Running^[[0m tests/snapshot_faults.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/f2ee7df1b916f113/out/snapshot_faults-f2ee7df1b916f113)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:11.6136830Z running 14 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:12.8169830Z ^[[1m^[[92m     Running^[[0m tests/snapshot_hook_env.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/f3fcf9d83cb4e2f0/out/snapshot_hook_env-f3fcf9d83cb4e2f0)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:12.8171950Z test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:12.8311010Z running 2 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:13.8380380Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:13.8381800Z ^[[1m^[[92m     Running^[[0m tests/snapshot_isolation.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/cca82bed83e71dcd/out/snapshot_isolation-cca82bed83e71dcd)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:13.8560020Z running 2 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:14.0554530Z ^[[1m^[[92m     Running^[[0m tests/snapshot_losses.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/b164695b95cd3ebe/out/snapshot_losses-b164695b95cd3ebe)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:14.0557700Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:14.0694670Z running 4 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:14.4212910Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:14.4217830Z ^[[1m^[[92m     Running^[[0m tests/snapshot_parallel.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/c2d8e33ab46f2a6f/out/snapshot_parallel-c2d8e33ab46f2a6f)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:14.4394970Z running 3 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:15.0344730Z ^[[1m^[[92m     Running^[[0m tests/snapshot_purity.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/01e557bfa490ce2c/out/snapshot_purity-01e557bfa490ce2c)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:15.0345730Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:15.0498540Z running 5 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:15.6615230Z ^[[1m^[[92m     Running^[[0m tests/snapshot_ranges.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/54be24d0d889b95e/out/snapshot_ranges-54be24d0d889b95e)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:15.6627730Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:15.6770860Z running 9 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:16.9309370Z ^[[1m^[[92m     Running^[[0m tests/snapshot_working_tree.rs (/Users/runner/work/diffctx/diffctx/target/debug/build/diffctx/ad239b3817034788/out/snapshot_working_tree-ad239b3817034788)
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:16.9310490Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:16.9456710Z running 2 tests
+Rust diffctx tests (macos-latest, platform)	UNKNOWN STEP	2026-12-03T12:56:17.0917310Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s

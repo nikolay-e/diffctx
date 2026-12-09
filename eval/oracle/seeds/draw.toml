@@ -1,6 +1,13 @@
 # The set seeds: each one draw of the operating system's CSPRNG (`secrets.randbelow(2**31)`), made after
 # seeds/pool.json was frozen and before any set was drawn. Sets are drawn in this order, each from what the
 # earlier ones left. A holdout's rows are never read: only counters leave its measure rounds.
+# A set's `pool` is the date up to which pool entries are eligible for it (default: the pool's `as_of`); sets 5 to 10
+# draw after seeds/pool.json was extended on 2026-12-03 and 2026-12-09 (`seeds.py pool --extend`), and sets 2 to 4 draw as
+# before. A set with `screened = true` draws only repositories seeds/screening.json (screen.py) found indexable, and
+# is written only by `seeds.py draw --screening` after that run. Seeds 5 and 6 were drawn on 2026-12-03 and their first
+# repositories, drawn unscreened and never measured, were withdrawn: they are drawn again from the screened pool.
+# A set's `fewer = [{ language, count, reason }]` lowers a language's count below corpus.toml's where the screened pool
+# runs short; only a reserve set (9, 10) does, and only after a screened draw has shown the shortfall.
 # A set's `replaced = [{ name, reason }]` names a drawn repository the indexers cannot index (the rule at the top of
 # seeds.py) and why.
 
@@ -20,4 +27,52 @@ holdout = true
 number = 4
 seed = 1552430194
 drawn = "2026-11-27"
+holdout = true
+
+[[set]]
+number = 5
+seed = 428300008
+drawn = "2026-12-03"
+pool = "2026-12-09"
+screened = true
+holdout = true
+
+[[set]]
+number = 6
+seed = 1385170412
+drawn = "2026-12-03"
+pool = "2026-12-09"
+screened = true
+holdout = true
+
+[[set]]
+number = 7
+seed = 1494275277
+drawn = "2026-12-09"
+pool = "2026-12-09"
+screened = true
+holdout = true
+
+[[set]]
+number = 8
+seed = 752071215
+drawn = "2026-12-09"
+pool = "2026-12-09"
+screened = true
+holdout = true
+
+[[set]]
+number = 9
+seed = 1079867976
+drawn = "2026-12-09"
+pool = "2026-12-09"
+screened = true
+holdout = true
+
+[[set]]
+number = 10
+seed = 2018266637
+drawn = "2026-12-09"
+pool = "2026-12-09"
+screened = true
 holdout = true

@@ -1,0 +1,46 @@
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:36.4991036Z ^[[1m^[[92m     Running^[[0m tests/absence_bound.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/edbe8078754af379/out/absence_bound-edbe8078754af379)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:36.5017383Z running 3 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:40.8922184Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.39s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:40.9039771Z ^[[1m^[[92m     Running^[[0m tests/config_substrate.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/05fdf12aa45cdc8f/out/config_substrate-05fdf12aa45cdc8f)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:40.9041267Z running 30 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:41.2197529Z test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:41.2203167Z ^[[1m^[[92m     Running^[[0m tests/delivery.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/99a608f3bc5658e7/out/delivery-99a608f3bc5658e7)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:41.2283779Z running 6 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:42.2202712Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:42.2281468Z ^[[1m^[[92m     Running^[[0m tests/edge_precision.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/fabf78e9fc2652c8/out/edge_precision-fabf78e9fc2652c8)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0040481Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.77s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0134202Z ^[[1m^[[92m     Running^[[0m tests/facts_config.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/5b5d61ece26c81ad/out/facts_config-5b5d61ece26c81ad)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0150191Z running 9 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0230478Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0233959Z ^[[1m^[[92m     Running^[[0m tests/facts_framework.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/dc0af1b463271343/out/facts_framework-dc0af1b463271343)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0252568Z running 14 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0452784Z test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0459582Z ^[[1m^[[92m     Running^[[0m tests/facts_helm.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/c6660cb815e9449e/out/facts_helm-c6660cb815e9449e)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0477279Z running 9 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0499938Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0504270Z ^[[1m^[[92m     Running^[[0m tests/facts_java.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/cfd875d60510cb32/out/facts_java-cfd875d60510cb32)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0522725Z running 11 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0607241Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0610660Z ^[[1m^[[92m     Running^[[0m tests/facts_php.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/324f408c4287d13c/out/facts_php-324f408c4287d13c)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0630051Z running 14 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0697169Z test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0698660Z ^[[1m^[[92m     Running^[[0m tests/facts_shell.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/9d03d6d3b1b88b38/out/facts_shell-9d03d6d3b1b88b38)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0714342Z running 11 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0779307Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0782329Z ^[[1m^[[92m     Running^[[0m tests/facts_swift.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/70203100eecd53f5/out/facts_swift-70203100eecd53f5)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0800706Z running 6 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0870561Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0874322Z ^[[1m^[[92m     Running^[[0m tests/git_faults.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/06d798044dcc747d/out/git_faults-06d798044dcc747d)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:41:44.0890722Z running 57 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:47:36.4649202Z test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 352.38s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:47:36.4652920Z ^[[1m^[[92m     Running^[[0m tests/git_together.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/5b0b789595f07121/out/git_together-5b0b789595f07121)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:47:36.6330230Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:47:36.6331948Z ^[[1m^[[92m     Running^[[0m tests/hook.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/ba148e39404b85dc/out/hook-ba148e39404b85dc)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:47:36.6362014Z running 141 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:49:23.4929184Z test result: ok. 141 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 106.86s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:49:23.5014321Z ^[[1m^[[92m     Running^[[0m tests/hook_property.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/0561dfef25c7b3b7/out/hook_property-0561dfef25c7b3b7)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:49:23.5043811Z running 52 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:52:08.8265507Z test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 165.32s
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:52:08.8271658Z ^[[1m^[[92m     Running^[[0m tests/impact.rs (/home/runner/work/diffctx/diffctx/target/debug/build/diffctx/06c4f866bb523a02/out/impact-06c4f866bb523a02)
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T12:52:08.8293463Z running 201 tests
+Rust diffctx tests (ubuntu-latest, 1/3)	UNKNOWN STEP	2026-12-03T13:13:33.8949079Z test result: ok. 201 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1285.07s

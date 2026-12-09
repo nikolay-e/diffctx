@@ -14,6 +14,7 @@ import merge
 import plan
 import report
 import runners
+import screen
 import selftest
 from corpus import load_corpus
 from indexing import setup_tools
@@ -41,6 +42,7 @@ COMMANDS = {
     "report": report.main,
     "blind": blind.main,
     "adjudicate": adjudicate.main,
+    "screen": screen.main,
     "selftest": selftest.main,
 }
 

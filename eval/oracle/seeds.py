@@ -7,8 +7,13 @@ needs sets nobody picked by hand. The rule, written before any set was drawn:
    under a permissive licence (`corpus.PERMISSIVE_LICENSES`, a dual MIT/Apache pair read from the LICENSE-* files when the
    API gives no SPDX id), not a fork, not archived, pushed in the 12 months before that date, at most `SIZE_MAX_KB`, not
    owned by an owner of a repository in corpus.toml; ranked by stars (then name), the first `POOL_SIZE`. A language
-   whose feasible repositories do not cover every set (`SET_COUNT` times its repositories in corpus.toml) reads the
-   next `POOL_SIZE` by stars, and again, up to `POOL_LIMIT`: the same rule for every language, applied before any draw.
+   whose feasible repositories do not cover every set (`SET_COUNT` times its repositories in corpus.toml, and
+   `SCREEN_MARGIN` more of them for what screening refuses) reads the next `POOL_SIZE` by stars, and again, up to
+   `POOL_LIMIT`: the same rule for every language, applied before any draw.
+   A pool is extended, never re-read: when later sets need more repositories than its feasible ones, the same tranche
+   clause reads further tranches under the same `as_of`, each new entry carries the date it was `read`, and a set draws
+   only entries read on or before its `pool` date in `seeds/draw.toml` (the pool date of its draw), so the extension
+   moves no earlier set. A set whose file exists is never written again: its pins are the measured ones.
 2. Feasibility, from metadata only (no clone): at least `history` commits (the window a commit is sampled from), and
    `feasibility.reject` finds no reason the oracle's indexers cannot index it.
 3. Draw: a set seed is one draw of the operating system's CSPRNG, recorded with its date in `seeds/draw.toml`. Per
@@ -18,10 +23,17 @@ needs sets nobody picked by hand. The rule, written before any set was drawn:
    that no set holds (the first draw of every set counts as held, so no other set moves): its name and the reason go to
    `replaced` of its set in `seeds/draw.toml`, and no set draws it again. The reason is the indexer's own (a timeout, an
    exit on most snapshots), never a 429 (that is retried later) and never anything read from rows.
+   A language whose pool cannot fill every set is never relaxed: the pool is not widened past `POOL_LIMIT` and no
+   feasibility reject is lifted. The reserve sets (the last ones) take fewer repositories of that language, recorded as
+   `fewer = [{ language, count, reason }]` of the set in `seeds/draw.toml`; sets drawn earlier keep their full count.
+   A set marked `screened` in `seeds/draw.toml` draws only repositories whose indexing was screened and found `complete`
+   (`screen.py`; `seeds/screening.json`), pinned at the commit that was screened; an unscreened one is not drawn.
 4. Pin each repository at `git ls-remote <url> HEAD` and write `seeds/seed-<n>.toml`.
 
   python seeds.py pool [--as-of YYYY-MM-DD]    read the pools and their feasibility; writes seeds/pool.json
-  python seeds.py draw                         draw every set of seeds/draw.toml from the pool; writes seeds/seed-<n>.toml
+  python seeds.py pool --extend                read further tranches of the frozen pool for the languages that need them
+  python seeds.py candidates                   the feasible pool entries screening indexes, as a job matrix (pins their heads)
+  python seeds.py draw [--screening FILE]      draw every set of seeds/draw.toml; writes the seed-<n>.toml files that are missing
 """
 
 from __future__ import annotations
@@ -31,6 +43,7 @@ import base64
 import datetime
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -49,6 +62,7 @@ from corpus import LANGUAGES, PERMISSIVE_LICENSES, ROOT, load_corpus
 SEEDS = ROOT / "seeds"
 POOL_FILE = SEEDS / "pool.json"
 DRAW_FILE = SEEDS / "draw.toml"
+SCREENING_FILE = SEEDS / "screening.json"
 GITHUB_LANGUAGES = {
     "python": "Python",
     "typescript": "TypeScript",
@@ -59,7 +73,9 @@ GITHUB_LANGUAGES = {
 }
 POOL_SIZE = 60  # a tranche of the star ranking
 POOL_LIMIT = 480  # the most a language reads: the hosting API's core budget (one listing, a few files per candidate)
-SET_COUNT = 3  # seed-2, seed-3 and seed-4
+SET_COUNT = 9  # seed-2 to seed-10
+SCREEN_MARGIN = 1.25  # feasible entries read per entry drawn: seed-2 lost 6 of 48 repositories to indexing
+MATRIX_LIMIT = 256  # the jobs of one workflow matrix
 PUSHED_WITHIN_DAYS = 365
 SIZE_MAX_KB = 100_000
 PAGE = 100
@@ -202,29 +218,51 @@ def judge(api: Api, language: str, entry: dict, history: int) -> str | None:
     return feasibility.reject(language, root, files)
 
 
-def read_pool(api: Api, language: str, as_of: datetime.date, excluded: set[str], history: int, wanted: int) -> list[dict]:
-    """Tranches of `POOL_SIZE` by stars, each judged once, until `wanted` are feasible or the ranking or `POOL_LIMIT` ends."""
-    judged: dict[str, dict] = {}
-    size = POOL_SIZE
+def read_pool(
+    api: Api,
+    language: str,
+    as_of: datetime.date,
+    excluded: set[str],
+    history: int,
+    wanted: int,
+    known: list[dict] | None = None,
+    read: str | None = None,
+) -> list[dict]:
+    """Tranches of `POOL_SIZE` by stars, each judged once, until `wanted` are feasible or the ranking or `POOL_LIMIT` ends.
+
+    `known` are the entries of an earlier reading, kept as they are (never judged again); an entry judged now carries `read`.
+    """
+    judged: dict[str, dict] = {e["full_name"]: e for e in known or []}
+    size = POOL_SIZE * (len(judged) // POOL_SIZE + 1)
     while True:
         entries = pool(api, language, as_of, excluded, size)
         for entry in entries:
             if entry["full_name"] not in judged:
                 reason = judge(api, language, entry, history)
-                judged[entry["full_name"]] = {**entry, "feasible": reason is None, "reason": reason or ""}
-        feasible = sum(judged[e["full_name"]]["feasible"] for e in entries)
-        if feasible >= wanted or len(entries) < size or size >= POOL_LIMIT:
-            return [judged[e["full_name"]] for e in entries]
+                judged[entry["full_name"]] = {
+                    **entry,
+                    "feasible": reason is None,
+                    "reason": reason or "",
+                    **({"read": read} if read else {}),
+                }
+        members = {e["full_name"] for e in entries} | {e["full_name"] for e in known or []}
+        pooled = sorted((judged[name] for name in members), key=lambda e: (-e["stars"], e["full_name"]))
+        if sum(e["feasible"] for e in pooled) >= wanted or len(entries) < size or size >= POOL_LIMIT:
+            return pooled
         size += POOL_SIZE
 
 
-def read_pools(api: Api, as_of: datetime.date) -> dict:
+def read_pools(api: Api, as_of: datetime.date, earlier: dict | None = None, read: str | None = None) -> dict:
     corpus = load_corpus(ROOT / "corpus.toml")
     excluded = owners_of([repo.url for repo in corpus.repos])
     languages = {}
     for language in LANGUAGES:
-        wanted = SET_COUNT * sum(repo.language == language for repo in corpus.repos)
-        entries = read_pool(api, language, as_of, excluded, corpus.sampling.history, wanted)
+        wanted = math.ceil(SET_COUNT * sum(repo.language == language for repo in corpus.repos) * SCREEN_MARGIN)
+        known = (earlier or {}).get("languages", {}).get(language, [])
+        if sum(e["feasible"] for e in known) >= wanted:
+            entries = known
+        else:
+            entries = read_pool(api, language, as_of, excluded, corpus.sampling.history, wanted, known, read)
         languages[language] = entries
         print(f"{language}: {len(entries)} in the pool, {sum(e['feasible'] for e in entries)} feasible", file=sys.stderr)
     return {"as_of": as_of.isoformat(), "pool_size": POOL_SIZE, "pool_limit": POOL_LIMIT, "languages": languages}
@@ -234,14 +272,36 @@ def order_key(seed: int, full_name: str) -> str:
     return hashlib.sha256(f"{seed}:{full_name}".encode()).hexdigest()
 
 
-def draw_set(pools: dict, seed: int, counts: dict[str, int], taken: set[str]) -> dict[str, list[dict]]:
-    """Per language the first `counts[language]` feasible candidates by `order_key`, none of them in `taken`."""
+def draw_set(
+    pools: dict,
+    seed: int,
+    counts: dict[str, int],
+    taken: set[str],
+    pool_date: str | None = None,
+    admitted: set[str] | None = None,
+) -> dict[str, list[dict]]:
+    """Per language the first `counts[language]` feasible candidates by `order_key`, none of them in `taken`.
+
+    An entry read after `pool_date` (default: the pool's `as_of`, which every entry without a `read` carries) is not drawn,
+    and with `admitted` only the names in it are.
+    """
+    cutoff = pool_date or pools["as_of"]
     chosen: dict[str, list[dict]] = {}
     for language, k in counts.items():
-        open_entries = [e for e in pools["languages"][language] if e["feasible"] and e["full_name"] not in taken]
+        open_entries = [
+            e
+            for e in pools["languages"][language]
+            if e["feasible"]
+            and e["full_name"] not in taken
+            and e.get("read", pools["as_of"]) <= cutoff
+            and (admitted is None or e["full_name"] in admitted)
+        ]
         chosen[language] = sorted(open_entries, key=lambda e: order_key(seed, e["full_name"]))[:k]
         if len(chosen[language]) < k:
-            raise SystemExit(f"{language}: {len(chosen[language])} feasible repositories left for seed {seed}, {k} wanted")
+            raise SystemExit(
+                f"{language}: {len(chosen[language])} feasible repositories left for seed {seed}, {k} wanted"
+                " (a set of the reserve may record `fewer` for the language in seeds/draw.toml, with the reason)"
+            )
     return chosen
 
 
@@ -298,17 +358,54 @@ def replaced_names(as_of_pools: dict, plan: dict) -> set[str]:
     return {item["name"] for item in replaced}
 
 
-def draw(as_of_pools: dict, plan: dict, pins: Callable[[str], str], today: str) -> dict[Path, str]:
+def admitted_by(entry: dict, screening: dict | None) -> set[str] | None:
+    """The names a set may draw: everything for an unscreened set, the `complete` screened ones for a screened set."""
+    if not entry.get("screened"):
+        return None
+    if screening is None:
+        raise SystemExit(f"set {entry['number']} is screened and {SCREENING_FILE} is not there: run the screening first")
+    return {name for name, found in screening["repos"].items() if found["result"] == "complete"}
+
+
+def counts_of(entry: dict, counts: dict[str, int]) -> dict[str, int]:
+    """corpus.toml's count per language, less what the set's `fewer` records: a language whose screened pool ran short."""
+    fewer = {item.get("language"): item for item in entry.get("fewer", [])}
+    unfit = [
+        language
+        for language, item in fewer.items()
+        if language not in counts or not 0 <= item.get("count", -1) < counts[language] or not str(item.get("reason", "")).strip()
+    ]
+    if unfit:
+        raise SystemExit(f"set {entry['number']}: `fewer` needs a language, a count below corpus.toml's and a reason: {unfit}")
+    return {language: fewer[language]["count"] if language in fewer else count for language, count in counts.items()}
+
+
+def draw(as_of_pools: dict, plan: dict, pins: Callable[[str], str], today: str, screening: dict | None = None) -> dict[Path, str]:
     corpus = load_corpus(ROOT / "corpus.toml")
     counts = {language: sum(r.language == language for r in corpus.repos) for language in LANGUAGES}
     taken = replaced_names(as_of_pools, plan)
     first_draw: list[set[str]] = []
     for entry in plan["set"]:
-        first_draw.append(names_of(draw_set(as_of_pools, entry["seed"], counts, set().union(*first_draw))))
+        drawn = draw_set(
+            as_of_pools,
+            entry["seed"],
+            counts_of(entry, counts),
+            set().union(*first_draw),
+            entry.get("pool"),
+            admitted_by(entry, screening),
+        )
+        first_draw.append(names_of(drawn))
     held = set().union(*first_draw)
     written = {}
     for entry, own in zip(plan["set"], first_draw, strict=True):
-        chosen = draw_set(as_of_pools, entry["seed"], counts, taken | (held - own))
+        chosen = draw_set(
+            as_of_pools,
+            entry["seed"],
+            counts_of(entry, counts),
+            taken | (held - own),
+            entry.get("pool"),
+            admitted_by(entry, screening),
+        )
         taken |= names_of(chosen)
         pinned = {e["full_name"]: pins(e["url"]) for group in chosen.values() for e in group}
         text = seed_file(
@@ -318,20 +415,82 @@ def draw(as_of_pools: dict, plan: dict, pins: Callable[[str], str], today: str) 
     return written
 
 
+def candidates(pools: dict, plan: dict, taken_by_unscreened: set[str]) -> list[dict]:
+    """The feasible pool entries screening indexes: none a replaced name nor drawn by a set that was not screened."""
+    unfit = replaced_names(pools, plan) | taken_by_unscreened
+    chosen = [
+        {**e, "language": language}
+        for language, entries in pools["languages"].items()
+        for e in entries
+        if e["feasible"] and e["full_name"] not in unfit
+    ]
+    if len(chosen) > MATRIX_LIMIT:
+        raise SystemExit(f"{len(chosen)} candidates, more than the {MATRIX_LIMIT} jobs of one matrix")
+    return chosen
+
+
+def recorded_pins() -> dict[str, str]:
+    """The pins of every seed file already written: a set is drawn once, and what was measured stays pinned."""
+    files = [tomllib.loads(path.read_text(encoding="utf-8")) for path in sorted(SEEDS.glob("seed-*.toml"))]
+    return {repo["url"]: repo["sha"] for file in files for repo in file["repo"]}
+
+
+def full_name_of(url: str) -> str:
+    return "/".join(url.removesuffix(".git").split("/")[3:5])
+
+
+def unscreened_names(plan: dict) -> set[str]:
+    """Every repository the written seed files of the sets that were not screened hold."""
+    numbers = [entry["number"] for entry in plan["set"] if not entry.get("screened")]
+    files = [SEEDS / f"seed-{number}.toml" for number in numbers if (SEEDS / f"seed-{number}.toml").exists()]
+    return {full_name_of(repo["url"]) for path in files for repo in tomllib.loads(path.read_text(encoding="utf-8"))["repo"]}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="seeds", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     pool_parser = commands.add_parser("pool")
     pool_parser.add_argument("--as-of", type=datetime.date.fromisoformat, default=datetime.date.today())
-    commands.add_parser("draw")
+    pool_parser.add_argument("--extend", action="store_true", help="keep the frozen pool and read further tranches only")
+    commands.add_parser("candidates")
+    draw_parser = commands.add_parser("draw")
+    draw_parser.add_argument("--screening", type=Path, default=SCREENING_FILE)
     options = parser.parse_args(argv)
     if options.command == "pool":
         SEEDS.mkdir(exist_ok=True)
-        POOL_FILE.write_text(json.dumps(read_pools(gh_api, options.as_of), indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        earlier = json.loads(POOL_FILE.read_text(encoding="utf-8")) if options.extend else None
+        as_of = datetime.date.fromisoformat(earlier["as_of"]) if earlier else options.as_of
+        pools = read_pools(gh_api, as_of, earlier, datetime.date.today().isoformat() if earlier else None)
+        POOL_FILE.write_text(json.dumps(pools, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         return 0
     pools = json.loads(POOL_FILE.read_text(encoding="utf-8"))
     plan = tomllib.loads(DRAW_FILE.read_text(encoding="utf-8"))
-    for path, text in draw(pools, plan, pin, datetime.date.today().isoformat()).items():
+    if options.command == "candidates":
+        matrix = [
+            {
+                "name": repo_name(e["full_name"]),
+                "full_name": e["full_name"],
+                "url": e["url"],
+                "language": e["language"],
+                "sha": pin(e["url"]),
+            }
+            for e in candidates(pools, plan, unscreened_names(plan))
+        ]
+        print(json.dumps({"include": matrix}))
+        return 0
+    screening = json.loads(options.screening.read_text(encoding="utf-8")) if options.screening.exists() else None
+    recorded = recorded_pins()
+    screened_sha = {full: found["sha"] for full, found in (screening or {"repos": {}})["repos"].items()}
+    drawn = draw(
+        pools,
+        plan,
+        lambda url: screened_sha.get(full_name_of(url)) or recorded.get(url) or pin(url),
+        datetime.date.today().isoformat(),
+        screening,
+    )
+    for path, text in drawn.items():
+        if path.exists():
+            continue
         path.write_text(text, encoding="utf-8")
         print(f"wrote {path}", file=sys.stderr)
     return 0

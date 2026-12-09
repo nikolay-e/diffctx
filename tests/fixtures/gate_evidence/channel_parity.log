@@ -1,0 +1,32 @@
+Every channel serves the released version	Resolve the expected version	2026-12-03T12:44:08.3071450Z ^[[36;1mecho "expecting $version everywhere"^[[0m
+Every channel serves the released version	Resolve the expected version	2026-12-03T12:44:08.3180473Z expecting 1.20.0 everywhere
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:08.7595187Z ok   GitHub Release v1.20.0 isDraft: false
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:08.8216274Z ok   release tags off main:
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:09.6916503Z ok   release tags without a published release:
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:10.0408341Z ok   release asset diffctx-1.20.0-aarch64-apple-darwin.tar.gz (unauthenticated): 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:10.3104201Z ok   release asset diffctx-1.20.0-aarch64-pc-windows-msvc.zip (unauthenticated): 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:10.5087752Z ok   release asset diffctx-1.20.0-aarch64-unknown-linux-gnu.tar.gz (unauthenticated): 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:10.8196301Z ok   release asset diffctx-1.20.0-x86_64-apple-darwin.tar.gz (unauthenticated): 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.0502078Z ok   release asset diffctx-1.20.0-x86_64-pc-windows-msvc.zip (unauthenticated): 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.3799560Z ok   release asset diffctx-1.20.0-x86_64-unknown-linux-gnu.tar.gz (unauthenticated): 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.3814116Z ok   packaging/npm/checksums.json keys = install.js targets: diffctx-1.20.0-aarch64-apple-darwin.tar.gz diffctx-1.20.0-aarch64-pc-windows-msvc.zip diffctx-1.20.0-aarch64-unknown-linux-gnu.tar.gz diffctx-1.20.0-x86_64-apple-darwin.tar.gz diffctx-1.20.0-x86_64-pc-windows-msvc.zip diffctx-1.20.0-x86_64-unknown-linux-gnu.tar.gz
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.4415944Z ok   PyPI latest: 1.20.0
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5757096Z ok   PyPI cp310-abi3 wheel manylinux_2_28_x86_64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5775958Z ok   PyPI cp314-cp314t wheel manylinux_2_28_x86_64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5795160Z ok   PyPI cp310-abi3 wheel manylinux_2_28_aarch64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5814424Z ok   PyPI cp314-cp314t wheel manylinux_2_28_aarch64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5839533Z ok   PyPI cp310-abi3 wheel macosx_[0-9_]+_arm64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5860392Z ok   PyPI cp314-cp314t wheel macosx_[0-9_]+_arm64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5880717Z ok   PyPI cp310-abi3 wheel macosx_[0-9_]+_x86_64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5900189Z ok   PyPI cp314-cp314t wheel macosx_[0-9_]+_x86_64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5919241Z ok   PyPI cp310-abi3 wheel win_amd64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5937615Z ok   PyPI cp314-cp314t wheel win_amd64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5955886Z ok   PyPI cp310-abi3 wheel win_arm64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:11.5973950Z ok   PyPI cp314-cp314t wheel win_arm64: 1
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:12.2318775Z ok   npm latest: 1.20.0
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:12.3628289Z ok   crates.io max_stable_version: 1.20.0
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:12.5996527Z ok   ghcr.io/nikolay-e/diffctx:1.20.0: 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:12.6911826Z ok   docker.io/nikolajer/diffctx:1.20.0: 200
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:12.9115521Z ok   MCP registry latest: 1.20.0
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:12.9141639Z ok   bucket/diffctx.json (Scoop): 1.20.0
+Every channel serves the released version	Probe every channel	2026-12-03T12:44:12.9168775Z 0 channel(s) disagree
