@@ -42,6 +42,7 @@ resolve::CandidateReason::LabelSelector variant LabelSelector
 resolve::CandidateReason::Macro variant Macro
 resolve::CandidateReason::NameSuffix variant NameSuffix
 resolve::CandidateReason::NoRelease variant NoRelease
+resolve::CandidateReason::OtherUnit variant OtherUnit
 resolve::CandidateReason::Overloaded variant Overloaded
 resolve::CandidateReason::SearchPath variant SearchPath
 resolve::CandidateReason::UntypedReceiver variant UntypedReceiver
@@ -125,7 +126,6 @@ vocabulary::RelationKind::TestsReach variant TestsReach
 vocabulary::RelationKind::TypeUse variant TypeUse
 vocabulary::RelationKind::Writes variant Writes
 vocabulary::RelationKind::name fn (self) -> &'static str
-vocabulary::RelationKind::parse fn (name: &str) -> Option<Self>
 vocabulary::absence_strength fn (path: &str, relation: RelationKind) -> Absence
 vocabulary::family mod
 vocabulary::family::Family enum derive(Clone, Copy, Debug, Eq, Hash, PartialEq)

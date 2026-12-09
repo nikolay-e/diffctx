@@ -87,10 +87,6 @@ impl RelationKind {
         Self::TestsReach,
     ];
 
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.name() == name)
-    }
-
     pub const fn name(self) -> &'static str {
         match self {
             Self::Calls => "calls",
@@ -298,14 +294,11 @@ mod tests {
     }
 
     #[test]
-    fn each_relation_is_spelled_once_and_every_variant_round_trips() {
+    fn each_relation_is_spelled_once_and_names_a_kind() {
         for relation in crate::resolve::Relation::ALL {
             let kind = kind_of_use(relation);
             assert_eq!(kind.name(), relation.name(), "{relation:?}");
-            assert_eq!(RelationKind::parse(kind.name()), Some(kind));
-        }
-        for kind in RelationKind::ALL {
-            assert_eq!(RelationKind::parse(kind.name()), Some(kind), "{kind:?}");
+            assert!(RelationKind::ALL.contains(&kind));
         }
         let names: std::collections::BTreeSet<&str> =
             RelationKind::ALL.iter().map(|k| k.name()).collect();
