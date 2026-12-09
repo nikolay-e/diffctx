@@ -15,14 +15,19 @@ use crate::impact::output::{reason_names, stops_of};
 use crate::impact::symbol::{MAX_TEXTUAL_SHOWN, MAX_UNTESTED_NAMED, TEXTUAL_MATCH};
 use crate::impact::unanalysed::OUTSIDE_DEFINITIONS;
 use crate::impact::{MAX_REMOVED_NAME_HITS, MAX_TEST_HOPS, UNANALYSED_EXAMPLES};
+use diffctx_base::paths::DisplayPath;
 use diffctx_snapshot::resource::LimitReason;
 
 /// A definition as the text names it: `path::symbol (lines)`, or `path:lines`.
 pub fn place(path: &str, symbol: Option<&str>, lines: &str) -> String {
     match symbol {
-        Some(symbol) => format!("{path}::{symbol} ({lines})"),
-        None => format!("{path}:{lines}"),
+        Some(symbol) => format!("{}::{symbol} ({lines})", DisplayPath(path)),
+        None => format!("{}:{lines}", DisplayPath(path)),
     }
+}
+
+fn named_or_path(symbol: &Option<String>, path: &str) -> String {
+    (symbol.clone()).unwrap_or_else(|| DisplayPath(path).to_string())
 }
 
 pub fn label(def: &DefRef) -> String {
@@ -42,7 +47,7 @@ fn unreached(item: &Unreached) -> String {
 fn candidates(name: &str, uses: usize, sites: &[Site]) -> String {
     let at = |via| -> Vec<String> {
         (sites.iter().filter(|s| s.via == via))
-            .map(|s| format!("{}:{}", s.path, s.line))
+            .map(|s| format!("{}:{}", DisplayPath(&s.path), s.line))
             .collect()
     };
     let (calls, reads, embedded) = (at(Via::Call), at(Via::Read), at(Via::Embedded));
@@ -216,7 +221,7 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         return "callers not traced: only comments, formatting or position changed".to_string();
     }
     let stops: Vec<LimitReason> = stops_of(&doc.coverage.limits);
-    let unresolved: Vec<&str> = doc
+    let unresolved: Vec<String> = doc
         .definitions
         .iter()
         .filter(|d| {
@@ -225,13 +230,13 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
                 .any(|g| !matches!(g, Gap::Unaccounted { .. } | Gap::Stopped { .. }))
                 && !d.gaps.iter().any(|g| matches!(g, Gap::Stopped { .. }))
         })
-        .map(|d| d.symbol.as_deref().unwrap_or(&d.path))
+        .map(|d| named_or_path(&d.symbol, &d.path))
         .chain(
             doc.omitted
                 .iter()
                 .flat_map(|o| &o.definitions.items)
                 .filter(|d| d.incomplete)
-                .map(|d| d.def.symbol.as_deref().unwrap_or(&d.def.path)),
+                .map(|d| named_or_path(&d.def.symbol, &d.def.path)),
         )
         .collect();
     // The cap names only the first shed definitions; the others whose search was
@@ -324,8 +329,10 @@ pub fn unanalysed(out: &mut String, doc: &ImpactV2) {
         let mut groups: Vec<(Option<&str>, &str, Vec<String>)> = Vec::new();
         for f in group {
             let shown = match f.lines.first() {
-                Some(l) if f.reason == "parse_partial" => format!("{}:{l}", f.path),
-                _ => f.path.clone(),
+                Some(l) if f.reason == "parse_partial" => {
+                    format!("{}:{l}", DisplayPath(&f.path))
+                }
+                _ => DisplayPath(&f.path).to_string(),
             };
             match groups
                 .iter_mut()
@@ -382,7 +389,7 @@ pub fn unanalysed(out: &mut String, doc: &ImpactV2) {
                 .chunks(2)
                 .map(|run| format!("{}–{}", run[0], run.last().copied().unwrap_or(run[0])))
                 .collect();
-            format!("{}:{}", f.path, runs.join(", "))
+            format!("{}:{}", DisplayPath(&f.path), runs.join(", "))
         })
         .collect();
     if !spans.is_empty() {
@@ -624,7 +631,10 @@ pub fn untested_unlisted(out: &mut String, a: &Answer) {
 fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
     let (mut rows, mut unread) = (Vec::new(), Vec::new());
     for d in &doc.definitions {
-        let named = d.symbol.as_deref().map_or(d.path.as_str(), base_symbol);
+        let named = (d.symbol.as_deref()).map_or_else(
+            || DisplayPath(&d.path).to_string(),
+            |symbol| base_symbol(symbol).to_string(),
+        );
         // A reader of a renamed definition may spell the name it left: the hit does
         // not say which word it holds.
         let spelling = if d
@@ -634,17 +644,20 @@ fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
         {
             format!("{named} or the name it left")
         } else {
-            named.to_string()
+            named.clone()
         };
         for r in d.rows.iter().filter(|r| r.standing == Standing::Name) {
             let at = r.sites.first().map_or(String::new(), |l| format!(":{l}"));
-            rows.push(format!("{}{at} names {named}", r.path));
+            rows.push(format!("{}{at} names {named}", DisplayPath(&r.path)));
         }
         for f in &d.missed_in {
             let why = diffctx_facts::parsers::unanalysed_text(f.reason);
             match f.lines.first() {
-                Some(l) => rows.push(format!("{}:{l} names {spelling} ({why})", f.path)),
-                None => unread.push(format!("{} ({why})", f.path)),
+                Some(l) => rows.push(format!(
+                    "{}:{l} names {spelling} ({why})",
+                    DisplayPath(&f.path)
+                )),
+                None => unread.push(format!("{} ({why})", DisplayPath(&f.path))),
             }
         }
     }
@@ -661,7 +674,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         "Lock files changed (what that reaches is not traced):",
         &doc.inventory.lockfiles,
         usize::MAX,
-        Clone::clone,
+        |p| DisplayPath(p).to_string(),
     );
     layout_only(out, a);
     untested_unlisted(out, a);
@@ -672,11 +685,22 @@ pub fn tail(out: &mut String, a: &Answer) {
         usize::MAX,
         |r| {
             let named = match (r.how, &r.to) {
-                (How::Renamed, Some(to)) => format!("names {} (renamed to {to})", r.target),
-                (How::Removed, Some(word)) => format!("spells {word} (removed from {})", r.target),
-                _ => format!("names {} (deleted)", r.target),
+                (How::Renamed, Some(to)) => format!(
+                    "names {} (renamed to {})",
+                    DisplayPath(&r.target),
+                    DisplayPath(to)
+                ),
+                (How::Removed, Some(word)) => {
+                    format!("spells {word} (removed from {})", DisplayPath(&r.target))
+                }
+                _ => format!("names {} (deleted)", DisplayPath(&r.target)),
             };
-            format!("{}:{} {named} [{}]", r.path, r.line, r.class.name())
+            format!(
+                "{}:{} {named} [{}]",
+                DisplayPath(&r.path),
+                r.line,
+                r.class.name()
+            )
         },
     );
     let (textual, unread) = textual_rows(doc);
@@ -704,7 +728,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         |r| {
             format!(
                 "{}:{} names {} [{}]",
-                r.path,
+                DisplayPath(&r.path),
                 r.line,
                 r.target,
                 r.class.name()
@@ -720,7 +744,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         |r| {
             format!(
                 "{}:{} names {} ({})",
-                r.path,
+                DisplayPath(&r.path),
                 r.line,
                 r.key.as_deref().unwrap_or(""),
                 r.target
@@ -732,7 +756,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         .key_searches
         .iter()
         .filter(|k| k.named == 0 && k.kept_apart.is_empty())
-        .map(|k| format!("{} ({})", k.path, k.keys.join(", ")))
+        .map(|k| format!("{} ({})", DisplayPath(&k.path), k.keys.join(", ")))
         .collect();
     if !unnamed.is_empty() {
         let _ = writeln!(
@@ -757,7 +781,7 @@ pub fn tail(out: &mut String, a: &Answer) {
             .map(|r| {
                 format!(
                     "{}:{} spells {} [{}]",
-                    r.path,
+                    DisplayPath(&r.path),
                     r.line,
                     r.key.as_deref().unwrap_or(""),
                     r.class.name()
@@ -766,7 +790,7 @@ pub fn tail(out: &mut String, a: &Answer) {
             .collect();
         let heading = format!(
             "Documents and comments outside the diff that spell a key changed in {} (they read nothing):",
-            search.path
+            DisplayPath(&search.path)
         );
         list(
             out,
@@ -782,8 +806,12 @@ pub fn tail(out: &mut String, a: &Answer) {
         &doc.named.collections,
         usize::MAX,
         |r| match &r.collection {
-            Some(c) => format!("{}:{} reads collection {c}", r.path, r.line),
-            None => format!("{}:{} reads a collection named at run time", r.path, r.line),
+            Some(c) => format!("{}:{} reads collection {c}", DisplayPath(&r.path), r.line),
+            None => format!(
+                "{}:{} reads a collection named at run time",
+                DisplayPath(&r.path),
+                r.line
+            ),
         },
     );
     listed(
@@ -792,8 +820,8 @@ pub fn tail(out: &mut String, a: &Answer) {
         &doc.contracts,
         usize::MAX,
         |c| match &c.symbol {
-            Some(s) => format!("{} {}::{s}", c.kind, c.path),
-            None => format!("{} {}", c.kind, c.path),
+            Some(s) => format!("{} {}::{s}", c.kind, DisplayPath(&c.path)),
+            None => format!("{} {}", c.kind, DisplayPath(&c.path)),
         },
     );
     // The omitted entry says how many callers it carries and its own budget.
