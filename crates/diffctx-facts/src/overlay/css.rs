@@ -14,7 +14,8 @@ pub(super) fn is_stylesheet(path: &str) -> bool {
 
 /// The rules of `text` as `(class, lines, kind)`: each is named by the class its
 /// first selector ends on (`.nav .btn` styles `btn`); a rule with no class selector
-/// has no name. A class listed after the first selector of a rule is not named.
+/// has no name. A class listed after the first selector of a rule is not named, and
+/// neither is a pseudo-class (`:hover`) or a selector inside its arguments (`:not(.on)`).
 pub(super) fn declarations(text: &str) -> Vec<(Option<String>, (u32, u32), FragmentKind)> {
     let Some(tree) = crate::parsers::parse_tree("css", text) else {
         return Vec::new();
@@ -50,8 +51,14 @@ fn styled_class(rule: Node, text: &str) -> Option<String> {
     let mut last = None;
     let mut stack = vec![first];
     while let Some(node) = stack.pop() {
+        if node.kind() == "arguments" {
+            continue;
+        }
         if node.kind() == "class_name" {
-            if last.is_none_or(|l: Node| l.start_byte() < node.start_byte()) {
+            let pseudo = node
+                .parent()
+                .is_some_and(|p| p.kind() == "pseudo_class_selector");
+            if !pseudo && last.is_none_or(|l: Node| l.start_byte() < node.start_byte()) {
                 last = Some(node);
             }
             continue;
