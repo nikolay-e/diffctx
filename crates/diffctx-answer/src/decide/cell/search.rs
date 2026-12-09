@@ -123,7 +123,9 @@ impl Cell {
         }
         // A name the code computes (`getattr(obj, name)`, `eval`, `globals()[key]`) may
         // be the definition's, and nothing in the text says so.
-        let subjects: Vec<&DefKey> = changed.subjects.iter().map(|s| &s.key).collect();
+        let subjects: Vec<&DefKey> = (changed.subjects.iter().map(|s| &s.key))
+            .chain(&changed.stale)
+            .collect();
         let builds = (changed.subjects.iter())
             .filter_map(|s| self.definition(&s.key))
             .any(|def| matches!(def.kind, DefKind::Class | DefKind::Constructor));
