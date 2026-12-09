@@ -23,6 +23,7 @@ use super::super::changes::{BaseTexts, commit_bounds, lines_of, rel, runtime_tag
 use super::super::dispatch::base_symbol;
 use super::super::entry::{is_jvm_path, jvm_entry_point, registering_decorator, scala_imports};
 use super::super::output::{Caller, ChangedSymbol, Contract};
+use super::super::removed::noted;
 use super::super::tests_reach::TestsReach;
 
 /// The run as the impact answer reads it: nothing here changes while the definitions are traced.
@@ -294,8 +295,8 @@ impl<'a> Impact<'a> {
                     .entry(path.to_string())
                     .or_insert_with(|| {
                         Rc::new(
-                            cells
-                                .head_text(state, path)
+                            noted(state, cells.head_text(state, path))
+                                .flatten()
                                 .map_or_else(Vec::new, |text| scala_imports(&text)),
                         )
                     })

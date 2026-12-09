@@ -16,7 +16,7 @@ use diffctx_occurrence::tokens::Names;
 use super::MAX_REMOVED_NAMES_TRACED;
 use super::MAX_SIGNATURE_LINES;
 use super::dispatch::base_symbol;
-use super::removed::read_or_note;
+use super::removed::{noted, read_or_note};
 
 const SCHEMA_DIRECTORIES: &[&str] = &[
     "migrations",
@@ -44,7 +44,7 @@ const SCHEMA_FILE_EXTENSIONS: &[&str] = &[
 
 /// The files of the definition's group that spell one of `names`, by path as the
 /// answer prints it: what the token index holds, whatever a builder linked. A file
-/// of no group, or a group the run could not read, has none.
+/// of no group has none; a group the run could not read is noted as a gap.
 pub(super) fn spelling_files(
     state: &ScoredState,
     cells: &Cells,
@@ -52,7 +52,7 @@ pub(super) fn spelling_files(
     names: &[String],
 ) -> Vec<String> {
     let Some(tokens) = diffctx_resolve::vocabulary::family::Group::of_name(file)
-        .and_then(|group| cells.group_tokens(state, group))
+        .and_then(|group| noted(state, cells.group_tokens(state, group)))
     else {
         return Vec::new();
     };

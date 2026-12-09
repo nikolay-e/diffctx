@@ -483,7 +483,7 @@ pub(super) fn dead_modules(
         let Some(cell) = cells.of(file).filter(|_| !held.is_empty()) else {
             continue;
         };
-        let Some(bound) = cell.importers_of(file, &state.deleted_files) else {
+        let Some(bound) = noted(state, cell.importers_of(file, &state.deleted_files)) else {
             continue;
         };
         let mut importers: Vec<String> = bound
