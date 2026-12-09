@@ -31,7 +31,8 @@ use diffctx_facts::facts::{
     UseKind,
 };
 use diffctx_snapshot::snapshot::{
-    AnalysisContext, Bytes, Loss, RepoPath, Result, SideTag, SnapshotReader, WorkspaceModel,
+    AnalysisContext, Bytes, Loss, NotAnalysedReason, RepoPath, Result, SideTag, SnapshotReader,
+    WorkspaceModel,
 };
 
 mod assigned;
@@ -56,10 +57,10 @@ impl PythonResolver {
     pub fn open(ctx: &AnalysisContext, side: SideTag, cache: &FactsCache) -> Result<Self> {
         let reader = reader_of(ctx, side);
         let Gathered {
+            listing,
             mut losses,
             files,
             read,
-            ..
         } = gather(
             ctx,
             side,
@@ -72,12 +73,19 @@ impl PythonResolver {
             |file| file.language() == Language::Python,
         )?;
         let computers = computers_of(&files);
-        let engine = Engine::new(
-            Index::build(files, &ctx.workspace),
-            &ctx.workspace,
-            reader,
-            side,
-        );
+        let mut index = Index::build(files, &ctx.workspace);
+        for (path, reason) in &listing.not_analysed {
+            if *reason == NotAnalysedReason::Symlink {
+                let target = match reader.resolve_link(path)? {
+                    Some(file) => Some(file),
+                    None => reader.link_dir(path)?,
+                };
+                if let Some(target) = target {
+                    index.follow(path.as_str(), target.as_str());
+                }
+            }
+        }
+        let engine = Engine::new(index, &ctx.workspace, reader, side);
         let (definitions, bindings) = engine.run(ctx);
         losses.extend(engine.losses.take());
         Ok(Self {
