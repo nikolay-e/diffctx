@@ -17,8 +17,10 @@ pub(super) enum ModuleRes {
     /// A file of a project the importer has no declared dependency on.
     Outside,
     /// Found only under a project the importer names as a requirement without
-    /// saying where it comes from: the name may be that project or an index's.
-    Ambiguous(usize),
+    /// saying where it comes from, or only under no root it searches while the
+    /// same dotted name is a module elsewhere in the repository: the name may be
+    /// any of those files or an installed package.
+    Ambiguous(Vec<usize>),
 }
 
 impl Index {
@@ -218,7 +220,7 @@ impl Index {
                 .into_iter()
                 .find_map(|root| self.find_module(&root.dir, &rest));
             if let Some(found) = weak {
-                return ModuleRes::Ambiguous(found);
+                return ModuleRes::Ambiguous(vec![found]);
             }
         }
         if roots
@@ -227,6 +229,14 @@ impl Index {
         {
             return ModuleRes::Package(dotted.to_string());
         }
-        ModuleRes::External
+        let elsewhere: Vec<usize> = (self.by_module.get(&rest).into_iter().flatten())
+            .copied()
+            .filter(|found| *found != at && reaches(*found))
+            .collect();
+        if elsewhere.is_empty() {
+            ModuleRes::External
+        } else {
+            ModuleRes::Ambiguous(elsewhere)
+        }
     }
 }

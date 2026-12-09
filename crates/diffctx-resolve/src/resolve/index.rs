@@ -91,6 +91,9 @@ pub(super) struct Index {
     pub by_file: HashMap<String, usize>,
     /// Directories holding a Python file anywhere below.
     pub dirs: HashSet<String>,
+    /// Files by every dotted tail of their module path: `lib/core.py` is under
+    /// `lib/core` and `core`.
+    pub by_module: HashMap<String, Vec<usize>>,
     /// Methods and nested classes by name: what an untyped receiver may be.
     pub members: HashMap<Name, Vec<usize>>,
     /// Classes by name: what a base nothing binds may be.
@@ -132,6 +135,21 @@ impl Index {
         for (at, facts) in files.into_iter().enumerate() {
             let path = facts.path.as_str().to_string();
             index.by_file.insert(path.clone(), at);
+            let stem = path
+                .rsplit_once('.')
+                .map_or(path.as_str(), |(stem, _)| stem);
+            let mut tail = stem.strip_suffix("/__init__").unwrap_or(stem);
+            loop {
+                index
+                    .by_module
+                    .entry(tail.to_string())
+                    .or_default()
+                    .push(at);
+                match tail.split_once('/') {
+                    Some((_, rest)) => tail = rest,
+                    None => break,
+                }
+            }
             index.add_dirs(&path);
             let project = workspace.project_of(&path);
             let is_init = path.rsplit('/').next() == Some("__init__.py");
