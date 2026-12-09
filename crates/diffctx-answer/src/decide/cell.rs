@@ -790,6 +790,14 @@ impl Cell {
         at.map(|at| &self.head.definitions()[*at])
     }
 
+    /// The names of the head's definitions in `file` whose bytes hold `site`.
+    pub(crate) fn names_holding(&self, file: &str, site: &Range<u32>) -> Vec<&str> {
+        self.defs_in(file)
+            .filter(|d| d.span.bytes.start <= site.start && site.end <= d.span.bytes.end)
+            .map(|d| d.key.local.name.as_str())
+            .collect()
+    }
+
     /// The definition called `name` whose span is nearest `lines` in `file`.
     fn definition_at(
         &self,

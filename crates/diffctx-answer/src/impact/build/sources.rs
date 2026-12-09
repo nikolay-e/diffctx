@@ -20,7 +20,7 @@ use super::super::callers::{
     references_module,
 };
 use super::super::cells::{
-    FINDING_WEIGHT, KEY_MATCH, Reach, cell_caller, cell_row, lifted_caller,
+    FINDING_WEIGHT, KEY_MATCH, Reach, cell_caller, cell_caller_at, cell_row, lifted_caller,
     owned_by_a_nested_definition, reach_of, scoped_by_the_resolver,
 };
 use super::super::changes::{lines_of, names_of, rel, same_runtime, spelling_files};
@@ -183,7 +183,12 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
         let owner = files
             .fragments
             .get(diffctx_base::paths::join_native(&state.root_dir, &u.file).as_str())
-            .and_then(|frags| cell_caller(frags, u.line));
+            .and_then(|frags| {
+                let holders = cells
+                    .of(&u.file)
+                    .map_or_else(Vec::new, |c| c.names_holding(&u.file, &u.site));
+                cell_caller_at(frags, u.line, &holders)
+            });
         if owner.is_some_and(|frag| within(&frag.id, core)) {
             continue;
         }
