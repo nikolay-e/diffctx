@@ -455,9 +455,11 @@ Token counting (--budget, and the summary line on stderr):
   lists) is charged against it first and the selection spends the remainder.
   A budget smaller than that summary therefore yields the summary alone —
   a changed path is never dropped to fit, because a reader who cannot see what
-  changed is worse off than one who is over budget. There is no --tokenizer
-  flag; o200k_base is pinned so results stay reproducible against the
-  published evaluation.
+  changed is worse off than one who is over budget. (--mode impact is the one
+  exception: when its cap binds it names the first 24 changed files and counts
+  the rest, so a long file list never costs a caller its place in the answer.)
+  There is no --tokenizer flag; o200k_base is pinned so results stay
+  reproducible against the published evaluation.
   --with-raw-diff output is NOT charged to --budget, but IS included in the
   stderr token summary, which always reports the real size of what was written.
 
@@ -583,21 +585,23 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
     parser.add_argument(
         "--no-ignores",
         action="store_true",
-        help="Disable all ignore rules: built-in patterns, project .gitignore, and .diffctx/ignore (a custom -i file still applies)",
+        help="Tree mode only: disable all ignore rules: built-in patterns, project .gitignore, and .diffctx/ignore (a custom -i file still applies); refused with --diff and --symbol",
     )
-    parser.add_argument("--max-depth", type=int, default=None, metavar="N", help="Maximum traversal depth (default: unlimited)")
+    parser.add_argument(
+        "--max-depth", type=int, default=None, metavar="N", help="Tree mode only: maximum traversal depth (default: unlimited)"
+    )
     parser.add_argument("--no-content", action="store_true", help="Skip file contents (structure only)")
     parser.add_argument(
         "--max-file-bytes",
         type=int,
         default=_UNSET,
         metavar="N",
-        help=f"Omit content of files larger than N bytes (default: {DEFAULT_MAX_FILE_BYTES // 1024} KB). Use --no-file-size-limit to include all.",
+        help=f"Tree mode only: omit content of files larger than N bytes (default: {DEFAULT_MAX_FILE_BYTES // 1024} KB). Use --no-file-size-limit to include all.",
     )
     parser.add_argument(
         "--no-file-size-limit",
         action="store_true",
-        help="Include all files regardless of size",
+        help="Tree mode only: include all files regardless of size",
     )
 
     diff_group = parser.add_argument_group("diff context mode")
@@ -627,7 +631,7 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
             "tokenize differently, so leave headroom; see 'Token counting' below): "
             "omit = auto (default: 3x the change's core, clamped to 8000-48000, so a wide diff sits at the "
             "ceiling), N = cap on the whole artifact (change summary charged first), -1 = unlimited, "
-            "0 = strict-zero floor (empty selection; use --full for changed files only)"
+            "0 = strict-zero floor (empty selection; use --full for changed files only). With --mode impact, N caps the answer, which never goes below the least it can truthfully say (a caller may remain at 0) and names the budget that shows more"
         ),
     )
     diff_group.add_argument(
@@ -759,10 +763,10 @@ def _refuse_diff_only_flags(args: argparse.Namespace) -> None:
         )
 
 
-def _warn_tree_only_flags(args: argparse.Namespace) -> None:
+def _refuse_tree_only_flags(args: argparse.Namespace, flag: str) -> None:
     used = _flags_given(args, "max_depth", "max_file_bytes", "no_file_size_limit")
     if used:
-        _warn(f"tree-mode flags ignored with --diff: {', '.join(used)}")
+        _exit_usage_error(f"{', '.join(used)} {'is' if len(used) == 1 else 'are'} tree-mode only and not supported with {flag}")
 
 
 def _refuse_path_spec_flags(args: argparse.Namespace, mode: str) -> None:
@@ -865,7 +869,7 @@ def _refuse_tree_flags_for(args: argparse.Namespace, flag: str) -> None:
     if args.no_ignores:
         _exit_usage_error(f"--no-ignores is not supported with {flag} (git's own ignore rules always apply in diff mode)")
     _refuse_path_spec_flags(args, flag)
-    _warn_tree_only_flags(args)
+    _refuse_tree_only_flags(args, flag)
 
 
 def _resolve_diff_params(args: argparse.Namespace) -> tuple[str | None, int | None, float, float | None, str, int, str]:

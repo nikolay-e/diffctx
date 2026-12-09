@@ -332,13 +332,23 @@ class TestDiffModeJourneys:
         assert f"--diff requires a working tree (bare repository: {bare}" in result.stderr
         assert "must be run in a work tree" not in result.stderr
 
-    def test_tree_mode_flags_are_reported_as_ignored_with_diff(self, diff_repo):
+    def test_tree_mode_flags_are_refused_with_diff(self, diff_repo):
         result = run_diffctx_subprocess(
             [".", "--diff", "HEAD~1..HEAD", "--max-depth", "1", "--max-file-bytes", "10", "--no-file-size-limit", "-q"],
             cwd=diff_repo.path,
         )
-        assert result.returncode == EXIT_OK
-        assert "tree-mode flags ignored with --diff: --max-depth, --max-file-bytes, --no-file-size-limit" in result.stderr
+        assert result.returncode == EXIT_USAGE
+        assert (
+            "--max-depth, --max-file-bytes, --no-file-size-limit are tree-mode only and not supported with --diff"
+            in result.stderr
+        )
+
+    def test_help_states_what_the_impact_answer_does_with_a_cap(self):
+        result = run_diffctx_subprocess(["--help"])
+        flat = " ".join(result.stdout.split())
+        assert "Tree mode only:" in flat
+        assert "names the first 24 changed files" in flat
+        assert "never goes below the least it can truthfully say" in flat
 
     def test_latency_is_logged_at_info_and_absent_from_the_json_artifact(self, diff_repo):
         result = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "-f", "json", "--log-level", "info"], cwd=diff_repo.path)

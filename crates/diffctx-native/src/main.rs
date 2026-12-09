@@ -55,7 +55,9 @@ struct Cli {
 
     /// Token budget for the whole artifact — the change summary is charged
     /// first and the selection spends the remainder: omit = auto, N = cap,
-    /// -1 = unlimited, 0 = no fragments (use --full for changed files only)
+    /// -1 = unlimited, 0 = no fragments (use --full for changed files only).
+    /// With --mode impact, N caps the answer, which never goes below the least
+    /// it can truthfully say (a caller may remain at 0)
     #[arg(long, allow_negative_numbers = true, value_parser = parse_budget)]
     budget: Option<i64>,
 
