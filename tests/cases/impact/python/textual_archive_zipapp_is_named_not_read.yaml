@@ -1,0 +1,29 @@
+name: textual_archive_zipapp_is_named_not_read
+mode: impact
+source: synthetic
+tags: [python, archive, zipapp, false-absence]
+repo:
+  initial_files:
+    shop/pricing.py: |
+      def total(items):
+          return sum(items)
+    shop/checkout.py: |
+      from shop.pricing import total
+
+
+      def charge(items):
+          return total(items)
+    dist/shop.pyz: |
+      archive placeholder: a zipapp whose __main__ calls shop.pricing.total
+  changed_files:
+    shop/pricing.py: |
+      def total(items):
+          return sum(items) + 1
+  commit_message: "pricing: total adds one"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: shop/checkout.py::charge, to: shop/pricing.py::total, kind: calls, resolution: resolved}
+    - {from: dist/shop.pyz, to: shop/pricing.py::total, kind: calls, resolution: unresolved}

@@ -142,7 +142,9 @@ pub(super) fn settle(
     let named = untraced
         .of(state, core, left(), linked)
         .into_iter()
-        .filter(|f| !by_path_only && (nothing_known || runs_script(f)))
+        .filter(|f| {
+            !by_path_only && (nothing_known || runs_script(f) || untraced.survives(&f.path))
+        })
         .map(|file| (file, false))
         .chain(spelled);
     // A config that spells the name is no test: only a test file that does
