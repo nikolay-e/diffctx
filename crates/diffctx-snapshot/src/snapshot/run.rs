@@ -61,13 +61,14 @@ pub fn commit_messages(
     head: &str,
     limit: usize,
     max_chars: usize,
+    pathspec: &[String],
 ) -> Result<Vec<String>> {
     let Some(range) = commit_range(root, base, head)? else {
         return Ok(Vec::new());
     };
     let max = format!("--max-count={limit}");
     // `%B` is the raw message; `%x1e` (record separator) cannot occur in one.
-    let out = run_git(root, &["log", "--format=%B%x1e", &max, &range, "--"])?;
+    let out = git_scoped(root, &["log", "--format=%B%x1e", &max, &range], pathspec)?;
     Ok(out
         .split('\x1e')
         .map(str::trim)
@@ -83,13 +84,20 @@ pub fn commit_messages(
         .collect())
 }
 
+fn git_scoped(root: &Path, args: &[&str], pathspec: &[String]) -> Result<String> {
+    crate::snapshot::validate_pathspec(pathspec)?;
+    let mut all = [args, &["--"]].concat();
+    all.extend(pathspec.iter().map(String::as_str));
+    run_git(root, &all)
+}
+
 /// Commits in `base..head`: the list above stops at `limit`, and a reader told
 /// "20 commits" must learn when the range held more.
-pub fn commit_count(root: &Path, base: &str, head: &str) -> Result<usize> {
+pub fn commit_count(root: &Path, base: &str, head: &str, pathspec: &[String]) -> Result<usize> {
     let Some(range) = commit_range(root, base, head)? else {
         return Ok(0);
     };
-    let out = run_git(root, &["rev-list", "--count", &range, "--"])?;
+    let out = git_scoped(root, &["rev-list", "--count", &range], pathspec)?;
     out.trim().parse().map_err(|_| {
         SnapshotError::Git(format!(
             "git rev-list --count answered '{}', not a number",

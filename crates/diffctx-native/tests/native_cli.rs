@@ -1300,6 +1300,51 @@ fn a_long_range_says_how_many_commits_the_list_left_out() {
     }
 }
 
+/// fj#143: a path scopes the range's commits as it scopes its files: the commits
+/// of `HEAD~3..HEAD` that touch none of `a` are not counted or listed beside it.
+#[test]
+fn a_path_counts_and_lists_only_the_commits_that_touch_it() {
+    let tmp = TempDir::new().expect("tempdir");
+    init_repo(tmp.path());
+    for dir in ["a", "b"] {
+        std::fs::create_dir(tmp.path().join(dir)).unwrap();
+    }
+    std::fs::write(tmp.path().join("a/x.py"), "def f():\n    return 0\n").unwrap();
+    std::fs::write(tmp.path().join("b/y.py"), "def g():\n    return 0\n").unwrap();
+    commit_all(tmp.path(), "base");
+    for (path, subject) in [
+        ("b/y.py", "change b one"),
+        ("b/y.py", "change b two"),
+        ("a/x.py", "change a one"),
+    ] {
+        let text = std::fs::read_to_string(tmp.path().join(path)).unwrap();
+        std::fs::write(tmp.path().join(path), format!("{text}\n# {subject}\n")).unwrap();
+        commit_all(tmp.path(), subject);
+    }
+    for mode in ["pack", "locate"] {
+        let out = run(
+            tmp.path(),
+            &[
+                "a",
+                "--diff",
+                "HEAD~3..HEAD",
+                "--mode",
+                mode,
+                "-f",
+                "json",
+                "-q",
+            ],
+        );
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+        assert_eq!(doc["range"]["commits"], 1, "{mode}");
+        assert_eq!(
+            doc["range"]["messages"],
+            serde_json::json!(["change a one"]),
+            "{mode}"
+        );
+    }
+}
+
 /// #306: an oversized file nobody selected costs the answer nothing — the
 /// run is complete and the cap goes to `capped`; a limit on a changed file
 /// raises the headline and names the file.

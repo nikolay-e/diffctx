@@ -1906,6 +1906,36 @@ fn unresolved_callers_are_not_reported_as_none() {
     assert!(!header(&md).contains(" 0 caller(s)"), "{md}");
 }
 
+/// fj#171: two definitions of one name, each with callers no binding settles, name
+/// the name once in the header, as the C# case
+/// `csharp_two_definitions_of_a_name_list_a_word_match_once` pins in the corpus.
+#[test]
+fn two_definitions_of_a_name_with_unresolved_callers_name_it_once() {
+    let class = |name: &str, n: u32| {
+        format!("namespace App;\n\npublic class {name}\n{{\n    public int Drop() => {n};\n}}\n")
+    };
+    let tmp = repo(
+        &[
+            ("src/Pool.cs", &class("Pool", 1)),
+            ("src/Cache.cs", &class("Cache", 1)),
+            (
+                "src/Program.cs",
+                "namespace App;\n\npublic class Program\n{\n    public static int Main(object x) => x.Drop();\n}\n",
+            ),
+        ],
+        &[
+            ("src/Pool.cs", &class("Pool", 2)),
+            ("src/Cache.cs", &class("Cache", 2)),
+        ],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        header(&md).contains("callers unresolved for `Drop`"),
+        "{md}"
+    );
+    assert_eq!(header(&md).matches("`Drop`").count(), 1, "{md}");
+}
+
 /// A file `.diffctx/ignore` withholds is never named by impact: not by a
 /// definition its hunk removed, not as a deleted file.
 #[test]

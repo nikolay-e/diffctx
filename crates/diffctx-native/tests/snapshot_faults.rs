@@ -280,11 +280,12 @@ fn empty_tree_id_is_an_error_when_git_cannot_name_the_format() {
 fn the_commit_lookups_tell_no_commits_from_a_failed_read() {
     let repo = two_commits();
     let root = repo.path();
-    let messages = diffctx_snapshot::snapshot::commit_messages(root, "HEAD~1", "HEAD", 10, 1000)
-        .expect("read");
+    let messages =
+        diffctx_snapshot::snapshot::commit_messages(root, "HEAD~1", "HEAD", 10, 1000, &[])
+            .expect("read");
     assert_eq!(messages, ["second\n\nwhy it changed"]);
     assert_eq!(
-        diffctx_snapshot::snapshot::commit_count(root, "HEAD~1", "HEAD").expect("read"),
+        diffctx_snapshot::snapshot::commit_count(root, "HEAD~1", "HEAD", &[]).expect("read"),
         1
     );
     assert_eq!(
@@ -293,12 +294,12 @@ fn the_commit_lookups_tell_no_commits_from_a_failed_read() {
     );
     let empty = diffctx_snapshot::snapshot::empty_tree_id(root).expect("read");
     assert_eq!(
-        diffctx_snapshot::snapshot::commit_count(root, &empty, "HEAD")
+        diffctx_snapshot::snapshot::commit_count(root, &empty, "HEAD", &[])
             .expect("a tree holds no commits"),
         0
     );
     assert!(
-        diffctx_snapshot::snapshot::commit_messages(root, &empty, "HEAD", 10, 1000)
+        diffctx_snapshot::snapshot::commit_messages(root, &empty, "HEAD", 10, 1000, &[])
             .expect("a tree holds no commits")
             .is_empty()
     );
@@ -308,11 +309,11 @@ fn the_commit_lookups_tell_no_commits_from_a_failed_read() {
     );
     break_git(&repo);
     assert!(fatal(
-        diffctx_snapshot::snapshot::commit_messages(root, "HEAD~1", "HEAD", 10, 1000)
+        diffctx_snapshot::snapshot::commit_messages(root, "HEAD~1", "HEAD", 10, 1000, &[])
             .expect_err("a failed log is an Err")
     ));
     assert!(fatal(
-        diffctx_snapshot::snapshot::commit_count(root, "HEAD~1", "HEAD")
+        diffctx_snapshot::snapshot::commit_count(root, "HEAD~1", "HEAD", &[])
             .expect_err("a failed count is an Err")
     ));
     assert!(fatal(

@@ -657,7 +657,10 @@ fn resolve_change_set(
     };
     let (commit_count, commit_messages) = match subject_range {
         Some((base, head)) => (
-            unless_cut_short(Some(run), snapshot::commit_count(root_dir, &base, &head))?,
+            unless_cut_short(
+                Some(run),
+                snapshot::commit_count(root_dir, &base, &head, pathspec),
+            )?,
             unless_cut_short(
                 Some(run),
                 snapshot::commit_messages(
@@ -666,6 +669,7 @@ fn resolve_change_set(
                     &head,
                     MAX_COMMIT_MESSAGES,
                     MAX_COMMIT_MESSAGE_CHARS,
+                    pathspec,
                 ),
             )?,
         ),
