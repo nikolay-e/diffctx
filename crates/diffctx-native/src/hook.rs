@@ -8,9 +8,8 @@
 //!   read off the reflog, never predicted from the command text (#508).
 //!   After a `git diff` or `git status` the agent ran on its own, the impact
 //!   of the working tree it just asked about. After a text search for a name
-//!   the pending change edits, that name's callers. Only for a search whose
-//!   path lies inside the repository the session is in: one of its parent or
-//!   of a place beside it is silent, logged `outside-repo`.
+//!   the pending change edits, that name's callers, when the search path lies
+//!   inside the session's repository (else silent, logged `outside-repo`).
 //! * `posttoolusefailure`: the same, for a line whose last command exited
 //!   non-zero (#532).
 //!
@@ -2692,9 +2691,7 @@ fn search_answer(
         return Err("no-symbol");
     }
     let Some(root) = repo_root_checked(payload, search.dir.as_deref())? else {
-        // A search of a place beside the repository the session is in (its
-        // parent, a sibling) is no lookup of this repository's symbols: said
-        // by name, not as the "not-git" of a session with no repository.
+        // A place beside the session's repository is not "not-git".
         let session_in_repo = search.dir.is_some() && repo_root_checked(payload, None)?.is_some();
         return Err(if session_in_repo {
             "outside-repo"
