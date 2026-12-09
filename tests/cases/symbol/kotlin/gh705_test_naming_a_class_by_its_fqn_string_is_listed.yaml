@@ -32,3 +32,11 @@ expect:
       kind: references_path
       resolution: unresolved
       site: 4
+  # Named limit (docs/limits.md, Kotlin): the test file is read, but the gap says
+  # "in a language no cell binds to this definition" for it, a reason that is
+  # wrong for Kotlin; the hedge itself ("finding none does not mean there are none")
+  # stands.
+  partial:
+    src/main/kotlin/pkg/Probe.kt::Probe:
+      calls: unaccounted
+      reads: unaccounted

@@ -232,7 +232,7 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         return "callers not traced: only comments, formatting or position changed".to_string();
     }
     let stops: Vec<LimitReason> = stops_of(&doc.coverage.limits);
-    let unresolved: Vec<String> = doc
+    let mut unresolved: Vec<String> = doc
         .definitions
         .iter()
         .filter(|d| {
@@ -257,6 +257,9 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
             .saturating_sub(o.definitions.items.iter().filter(|d| d.incomplete).count())
     });
     let open = unresolved.len() + unnamed_open;
+    // Two definitions of one name count twice and are named once.
+    let mut seen = std::collections::HashSet::new();
+    unresolved.retain(|n| seen.insert(n.clone()));
     let unresolved_names = {
         let page = Page::of(&unresolved, 3, unnamed_open);
         let shown: Vec<String> = page.shown.iter().map(|n| format!("`{n}`")).collect();
