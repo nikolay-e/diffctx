@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# One binary, the determinism cells (cells.sh), each answered once per RAYON_NUM_THREADS value with a warm cache
-# (a first pass at one thread fills it and is not kept), then the symbol cell under callgrind at the same thread
-# counts. determinism_json.py compares the answers and reads the instruction spread.
+# The determinism cells (cells.sh), each answered once per RAYON_NUM_THREADS value with a warm cache (a first pass
+# at one thread fills it and is not kept) by <bin>, the installed package's diffctx: determinism is a property of
+# the answer a user gets. Then the symbol cell under callgrind at the same thread counts, run by <native-bin> (the
+# release binary: valgrind follows no Python interpreter). determinism_json.py compares the answers and reads the
+# instruction spread.
 # A deadline the run cannot reach (`--timeout 86400`) keeps a loaded runner from turning a slow run into a partial
 # answer that differs for that reason alone.
-# Usage: determinism.sh <bin> <fixture> <out-dir>
+# Usage: determinism.sh <bin> <fixture> <out-dir> <native-bin>
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
@@ -12,6 +14,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 BIN=$1
 FIX=$2
 OUT=$3
+NATIVE=${4:?usage: determinism.sh <bin> <fixture> <out-dir> <native-bin>}
 THREADS=(1 2 3 4 8)
 mkdir -p "$OUT"
 export DIFFCTX_CACHE_DIR="$OUT/cache" DIFFCTX_TOKEN_CACHE_DIR="$OUT/token-cache"
@@ -40,7 +43,7 @@ done
 mkdir -p "$OUT/cg"
 run_cg() {
   RAYON_NUM_THREADS=$1 valgrind --tool=callgrind --callgrind-out-file="$OUT/cg/symbol-$1.cg" \
-    "$BIN" "$FIX" --symbol build_diff_context --timeout 86400 --format json --quiet \
+    "$NATIVE" "$FIX" --symbol build_diff_context --timeout 86400 --format json --quiet \
     >"$OUT/cg/symbol-$1.json" 2>"$OUT/cg/symbol-$1.log"
 }
 slots=$(nproc)
