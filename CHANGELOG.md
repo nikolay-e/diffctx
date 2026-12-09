@@ -93,6 +93,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the command line: 2 000 for impact, the auto budget for locate and pack (the
   tool said 8 000 for all three). The raw diff counts against `max_tokens`.
 
+### Removed
+
+- The plugin no longer hands the install line to each subagent at
+  `SubagentStart`: it was shown 45 times and acted on never.
+
 ### Fixed
 
 - The MCP tool's argument names are accepted as CLI flags: `--diff-ref`,
