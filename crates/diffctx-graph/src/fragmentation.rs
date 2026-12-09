@@ -270,6 +270,7 @@ fn read_file_content(
         LIMITS.max_file_size
     };
     let mut oversized = false;
+    let mut binary_source = false;
     // The side the range ends at first, then the one it started from: a
     // snapshot's file absent from both is not in the snapshot, and the disk's
     // copy would answer for another state (#354).
@@ -287,6 +288,10 @@ fn read_file_content(
             continue;
         }
         if looks_binary(&bytes) {
+            // A file of a language the universe admits that is no text is a hole, not a binary.
+            binary_source |=
+                diffctx_base::languages::get_language_for_file(&abs_path.to_string_lossy())
+                    .is_some();
             continue;
         }
         let (content, lossy) = decode_text(&bytes);
@@ -295,6 +300,8 @@ fn read_file_content(
 
     if oversized {
         FileRead::TooLarge
+    } else if binary_source {
+        FileRead::Lost(diffctx_snapshot::resource::LimitReason::ReadFailed)
     } else {
         FileRead::Unreadable
     }

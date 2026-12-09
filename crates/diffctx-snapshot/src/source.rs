@@ -466,8 +466,23 @@ impl Source {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
     }
 
+    /// The file as UTF-8 text, `None` for no file, a failed read or a file in
+    /// another encoding. The last is a file nobody read, so it is a failed
+    /// read of the run, whichever of the callers asked; a NUL in the leading
+    /// window is a binary, which no caller reads as text.
     pub fn read_to_string(&self, abs_path: &Path) -> Option<String> {
-        String::from_utf8(self.read_bytes(abs_path)?).ok()
+        String::from_utf8(self.read_bytes(abs_path)?)
+            .map_err(|e| {
+                let bytes = e.as_bytes();
+                let window = bytes.len().min(
+                    diffctx_config::config::fragmentation::FRAGMENTATION
+                        .binary_detection_buffer_size,
+                );
+                if !bytes[..window].contains(&0) {
+                    self.note(LimitReason::ReadFailed);
+                }
+            })
+            .ok()
     }
 
     /// Every admitted blob of this side, once per run.

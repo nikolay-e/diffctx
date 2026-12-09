@@ -125,6 +125,7 @@ pub(crate) fn parameter_owners<'f>(
         };
         let Some(calls) = diffctx_facts::parsers::keyword_calls::of_file(&display, &text, name)
         else {
+            run.note(diffctx_snapshot::resource::LimitReason::ReadFailed);
             continue;
         };
         // Imports no extractor could state leave every qualified call unbound: the

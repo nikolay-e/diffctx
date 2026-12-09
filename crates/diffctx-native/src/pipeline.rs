@@ -230,9 +230,11 @@ pub fn build_symbol_impact(
         Ok(state) => state,
         Err(e) => {
             return match e.downcast::<SymbolQueryError>() {
-                Ok(SymbolQueryError { locals, .. }) if !locals.is_empty() => Ok(
-                    diffctx_answer::impact::symbol::symbol_local_output(root_dir, query, locals),
-                ),
+                Ok(SymbolQueryError { locals, limits, .. }) if !locals.is_empty() => {
+                    Ok(diffctx_answer::impact::symbol::symbol_local_output(
+                        root_dir, query, locals, limits,
+                    ))
+                }
                 Ok(mut q) => {
                     let module = if q.malformed {
                         None
@@ -707,7 +709,7 @@ const MAX_SYMBOL_FILES: usize = 256;
 
 /// A `--symbol` the caller can correct: a query that names nothing a
 /// definition could be (`malformed`), or a name nothing defines.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct SymbolQueryError {
     pub message: String,
     pub malformed: bool,
@@ -717,6 +719,9 @@ pub struct SymbolQueryError {
     /// Definitions the name is a local of: the answer when no definition has
     /// it (a nested function that never leaves its function).
     pub(crate) locals: Vec<diffctx_answer::impact::symbol::LocalOf>,
+    /// What limited the run that found them: a file it could not read may
+    /// hold another local of the name.
+    pub(crate) limits: Vec<diffctx_snapshot::resource::LimitReason>,
 }
 
 impl std::fmt::Display for SymbolQueryError {
@@ -744,8 +749,7 @@ fn malformed_symbol(query: &str) -> SymbolQueryError {
             "--symbol takes NAME, PATH:NAME or a qualified Owner.NAME (a name with spaces or punctuation goes in backticks), got {query:?}"
         ),
         malformed: true,
-        named: None,
-        locals: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -961,11 +965,7 @@ fn local_uses(
     use diffctx_facts::facts::{Fact, FileFacts, LocalKind, ModulePath, ProjectId, Receiver};
     let mut found: Vec<diffctx_answer::impact::symbol::LocalOf> = Vec::new();
     for file in files {
-        let Some(bytes) = run.source().read_bytes(file) else {
-            continue;
-        };
-        let Ok(text) = String::from_utf8(bytes) else {
-            run.note(diffctx_snapshot::resource::LimitReason::ReadFailed);
+        let Some(text) = run.source().read_to_string(file) else {
             continue;
         };
         let display = diffctx_base::paths::display_rel_or_abs(root_dir, file);
@@ -1289,9 +1289,9 @@ fn resolve_symbol_change_set(
             if !locals.is_empty() {
                 return Err(SymbolQueryError {
                     message: format!("{name:?} is a local of a definition"),
-                    malformed: false,
-                    named: None,
                     locals,
+                    limits: diffctx_snapshot::resource::classify_limits(run, &[], &|_| false).0,
+                    ..Default::default()
                 }
                 .into());
             }
@@ -1341,9 +1341,8 @@ fn resolve_symbol_change_set(
                 path.map(|p| format!(" in {p}")).unwrap_or_default(),
                 unread
             ),
-            malformed: false,
             named,
-            locals: Vec::new(),
+            ..Default::default()
         }
         .into());
     }

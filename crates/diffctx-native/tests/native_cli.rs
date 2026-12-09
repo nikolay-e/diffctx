@@ -1062,6 +1062,40 @@ fn a_sibling_file_that_is_no_utf8_is_a_failed_read_the_symbol_answer_names() {
     );
 }
 
+/// A caller file that is no UTF-8 is a file nobody read as text: the impact answer for
+/// its callee names the failed read, not "complete" with that caller missing.
+#[test]
+fn a_caller_file_that_is_no_utf8_hedges_the_callees_impact_answer() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    std::fs::write(
+        repo.join("pricing.py"),
+        "def total(xs):\n    return sum(xs)\n",
+    )
+    .expect("write");
+    std::fs::write(
+        repo.join("refund.py"),
+        b"from pricing import total\n\n\ndef refund(xs):\n    return -total(xs)  # caf\xe9\n",
+    )
+    .expect("write");
+    commit_all(repo, "base");
+    std::fs::write(
+        repo.join("pricing.py"),
+        "def total(xs):\n    return sum(xs) + 1\n",
+    )
+    .expect("write");
+    let doc = json_doc(&run(
+        repo,
+        &[".", "--diff", "--mode", "impact", "-q", "-f", "json"],
+    ));
+    assert!(
+        limit_reasons(&doc).contains(&"read_failed".to_string()),
+        "{doc:#}"
+    );
+    assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
+}
+
 /// A file with more fragments than the per-file cap keeps the function the
 /// diff edited as the changed fragment, not a neighbour the cap happened to
 /// keep.

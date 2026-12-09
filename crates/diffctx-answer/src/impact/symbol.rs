@@ -266,10 +266,17 @@ pub fn symbol_module_output(
 
 /// A `--symbol` query that names only locals: one block each, never "no
 /// definition found".
-pub fn symbol_local_output(root_dir: &Path, query: &str, locals: Vec<LocalOf>) -> ImpactOutput {
-    let mut output = symbol_blocks_output(root_dir, query);
-    output.changed = local_blocks(locals);
-    output
+pub fn symbol_local_output(
+    root_dir: &Path,
+    query: &str,
+    locals: Vec<LocalOf>,
+    limits: Vec<diffctx_snapshot::resource::LimitReason>,
+) -> ImpactOutput {
+    ImpactOutput {
+        limits,
+        changed: local_blocks(locals),
+        ..symbol_blocks_output(root_dir, query)
+    }
 }
 
 /// The sealed account of `local` over the body it lives in: the definition that encloses it, or the
