@@ -1,0 +1,39 @@
+name: extract_nfkc_spelled_call_reaches_the_ascii_definition
+mode: impact
+source: synthetic
+tags: [python, extract, identifier, nfkc, callers]
+repo:
+  initial_files:
+    shop/pricing.py: |
+      def total(items):
+          return sum(items)
+    shop/checkout.py: |
+      from shop.pricing import ｔｏｔａｌ
+
+
+      def charge(items):
+          return ｔｏｔａｌ(items)
+    shop/report.py: |
+      from shop import pricing
+
+
+      def summary(items):
+          return pricing.𝑡𝑜𝑡𝑎𝑙(items)
+  changed_files:
+    shop/pricing.py: |
+      def total(items):
+          return sum(items) + 1
+  commit_message: "pricing: total adds one"
+expect:
+  exact: false
+  changed:
+  - shop/pricing.py::total
+  relations:
+  - from: shop/checkout.py::charge
+    to: shop/pricing.py::total
+    kind: calls
+    resolution: resolved
+  - from: shop/report.py::summary
+    to: shop/pricing.py::total
+    kind: calls
+    resolution: resolved

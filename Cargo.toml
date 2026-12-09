@@ -39,6 +39,7 @@ thiserror = "2"
 tiktoken-rs = "=0.12.1"
 toml = "1.1"
 tracing = "0.1"
+unicode-normalization = "0.1"
 wait-timeout = "0.2"
 
 # The tree-sitter grammars: diffctx-facts parses with them (its features lang-core and
