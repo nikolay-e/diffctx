@@ -89,6 +89,7 @@ impl Solved {
         read: Vec<RepoPath>,
     ) -> Self {
         rebind(&definitions, &mut bindings);
+        hedge_units(&definitions, &mut bindings);
         Self {
             by_target: index_targets(&bindings),
             definitions,
@@ -335,6 +336,9 @@ const ALTERNATIVES: [Language; 4] = [
 /// later binding winning at run time: the others refuse the program.
 const REBINDS: [Language; 1] = [Language::Python];
 
+/// The languages whose unnamed module may be several build units, one per top-level directory.
+const UNIT_DIRECTORIES: [Language; 1] = [Language::Swift];
+
 type Entity = (ProjectId, ModulePath, Vec<Name>, Name, Namespace);
 
 /// What a name stands for when the code binds it more than once. A use that a
@@ -431,4 +435,31 @@ fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
         }
     }
     twins
+}
+
+/// A bare name (same scope, module attribute) that lands in the unnamed module's other top-level
+/// directory is a candidate, never a binding: the directories may be separate units.
+fn hedge_units(definitions: &[Definition], bindings: &mut [Binding]) {
+    let top = |path: &str| path.split_once('/').map_or("", |(dir, _)| dir).to_string();
+    let home: HashMap<&DefKey, &str> = (definitions.iter())
+        .map(|d| (&d.key, d.file.as_str()))
+        .collect();
+    for b in bindings {
+        let Resolution::Resolved { target, evidence } = &b.resolution else {
+            continue;
+        };
+        let bare = matches!(
+            evidence.kind,
+            EvidenceKind::SameScope | EvidenceKind::ModuleAttribute
+        );
+        let apart = |file: &&str| top(file) != top(b.file.as_str());
+        let split =
+            UNIT_DIRECTORIES.contains(&target.language) && target.module.as_str().is_empty();
+        if bare && split && home.get(target).is_some_and(apart) {
+            b.resolution = Resolution::Candidate {
+                targets: vec![target.clone()],
+                reason: CandidateReason::OtherUnit,
+            };
+        }
+    }
 }

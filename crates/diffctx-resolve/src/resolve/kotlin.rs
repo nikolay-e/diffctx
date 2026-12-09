@@ -93,37 +93,7 @@ pub(super) fn solve_swift(
         return (Vec::new(), Vec::new(), false);
     }
     let index = Index::build(files.to_vec(), Vec::new(), &ctx.workspace, true);
-    let (definitions, mut bindings, stopped) = Engine::new(index, &ctx.workspace).run(ctx);
-    hedge_across_directories(&definitions, &mut bindings);
-    (definitions, bindings, stopped)
-}
-
-/// The unnamed module may be several build units: a bare name landing in another top-level
-/// directory of it is a candidate, never a binding.
-fn hedge_across_directories(definitions: &[Definition], bindings: &mut [Binding]) {
-    let top = |path: &str| {
-        path.split_once('/')
-            .map_or(String::new(), |(dir, _)| dir.to_string())
-    };
-    let home: HashMap<&DefKey, &str> = (definitions.iter())
-        .map(|d| (&d.key, d.file.as_str()))
-        .collect();
-    for b in bindings {
-        let Resolution::Resolved { target, evidence } = &b.resolution else {
-            continue;
-        };
-        let bare = matches!(
-            evidence.kind,
-            EvidenceKind::SameScope | EvidenceKind::ModuleAttribute
-        );
-        let apart = |file: &&str| top(file) != top(b.file.as_str());
-        if bare && target.module.as_str().is_empty() && home.get(target).is_some_and(apart) {
-            b.resolution = Resolution::Candidate {
-                targets: vec![target.clone()],
-                reason: CandidateReason::OtherUnit,
-            };
-        }
-    }
+    Engine::new(index, &ctx.workspace).run(ctx)
 }
 
 // ---- the header of a definition
