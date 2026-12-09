@@ -1,0 +1,23 @@
+name: py_two_same_body_definitions_after_one_before_name_the_unpaired_gap_on_each
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, unpaired, mutation-kill]
+repo:
+  initial_files:
+    dec.py: "def alpha(x):\n    y = x * 2\n    return y + 1\n"
+    use.py: "from dec import alpha\n\n\ndef run():\n    return alpha(1)\n"
+  changed_files:
+    dec.py: "def beta(x):\n    y = x * 2\n    return y + 1\n\n\ndef gamma(x):\n    y = x * 2\n    return y + 1\n"
+  commit_message: "split alpha into two copies"
+# One body at the base and two equal ones at the head cannot be paired: alpha is
+# gone as far as anyone can tell, and the two copies that stand in the head are
+# each reported with the unpaired gap, never as complete rows with no callers.
+expect:
+  changed: [dec.py::alpha, dec.py::beta, dec.py::gamma]
+  relations:
+    - {from: use.py::run, to: dec.py::alpha, kind: calls, resolution: resolved, site: 5}
+  partial:
+    dec.py::alpha: {calls: unpaired, reads: unpaired}
+    dec.py::beta: {calls: unpaired, reads: unpaired}
+    dec.py::gamma: {calls: unpaired, reads: unpaired}

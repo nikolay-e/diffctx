@@ -1,0 +1,22 @@
+name: py_a_quoted_name_too_short_to_search_is_a_named_gap_not_an_absence
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, reflective-name, name-unsearched, mutation-kill]
+repo:
+  initial_files:
+    svc.py: "def go(x):\n    return x + 1\n"
+    plug.py: "import svc\n\n\ndef dispatch(name):\n    return getattr(svc, name)\n\n\nROUTES = ['go']\n"
+  changed_files:
+    svc.py: "def go(x):\n    return x + 2\n"
+  commit_message: "svc: go adds two"
+# `go` is too short to search as text, but a whole string of the group spells it
+# and no binding explains the string: a reflective use. The answer names the
+# name as never searched; without the string it holds no row at all.
+expect:
+  changed: [svc.py::go]
+  unknowns: {go: common_word}
+  discloses: true
+  no_negative_claims: true
+  partial:
+    svc.py::go: {calls: name_unsearched, reads: name_unsearched}
