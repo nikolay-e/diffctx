@@ -1,0 +1,38 @@
+name: testlink_undetermined_unittest_runner_alias_is_not_no_tests
+mode: impact
+source: synthetic
+tags: [python, tests-reach, g6-1, runner-words]
+repo:
+  initial_files:
+    engine.py: |
+      def compute(x):
+          return x + 1
+    billing.py: |
+      from engine import compute
+
+
+      def invoice():
+          return compute(1)
+    checks.py: |
+      from unittest import TestCase as Base
+      from billing import invoice
+
+
+      class Billing(Base):
+          def runTest(self):
+              self.assertEqual(invoice(), 3)
+  changed_files:
+    engine.py: |
+      def compute(x):
+          return x + 2
+  commit_message: compute adds two
+expect:
+  changed:
+    - engine.py::compute
+  exact: false
+  relations:
+    - {from: billing.py::invoice, to: engine.py::compute, kind: calls}
+  # `python3 -m unittest checks.Billing` runs a test no rule reads as one: the
+  # answer neither names it nor claims there are no tests.
+  tests_open:
+    - billing.py::invoice
