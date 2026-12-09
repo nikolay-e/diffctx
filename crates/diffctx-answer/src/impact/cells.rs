@@ -66,6 +66,17 @@ fn is_script_variable(f: &Fragment) -> bool {
 
 /// The fragment that owns a line of use: the smallest named one around it.
 pub(super) fn cell_caller<'a>(frags: &[&'a Fragment], line: u32) -> Option<&'a Fragment> {
+    cell_caller_at(frags, line, &[])
+}
+
+/// `cell_caller`, where fragments of one span (`x = 1; y = f()` cuts one per statement)
+/// are told apart by the use's bytes: `holders` names the definitions whose span holds
+/// them, and the fragment of one of those owns the use. A tie they cannot break stays.
+pub(super) fn cell_caller_at<'a>(
+    frags: &[&'a Fragment],
+    line: u32,
+    holders: &[&str],
+) -> Option<&'a Fragment> {
     frags
         .iter()
         .copied()
@@ -76,7 +87,13 @@ pub(super) fn cell_caller<'a>(frags: &[&'a Fragment], line: u32) -> Option<&'a F
                 && !f.kind.is_signature()
                 && !is_script_variable(f)
         })
-        .min_by_key(|f| (f.symbol_name.is_none(), f.line_count()))
+        .min_by_key(|f| {
+            let holds = f
+                .symbol_name
+                .as_deref()
+                .is_some_and(|n| holders.contains(&base_symbol(n)));
+            (f.symbol_name.is_none(), f.line_count(), !holds)
+        })
 }
 
 pub(super) fn in_typescript(file: &str) -> bool {
