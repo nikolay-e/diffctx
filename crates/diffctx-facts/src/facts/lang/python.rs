@@ -1724,6 +1724,10 @@ impl<'t> Walker<'t> {
             "type_alias_statement" => self.type_alias(node, cx, d),
             "if_statement" => self.if_statement(node, cx, d),
             "call" => self.call(node, cx, UseKind::Call, d),
+            "subscript" => {
+                self.dict_lookup(node);
+                self.children(node, None, cx, d);
+            }
             "identifier" | "attribute" => self.chain(node, cx, cx.read, d),
             "keyword_argument" => self.visit_field(node, "value", cx, d),
             "type" => self.type_expr(node, cx, d),
@@ -2384,6 +2388,13 @@ impl<'t> Walker<'t> {
                 }
                 ["getattr"] => {
                     self.computed_access(node, arguments.first(), arguments.get(1).copied());
+                }
+                [spelling]
+                    if namespace::DICT_OF.contains(spelling)
+                        && namespace::looked_up_by_key(node) =>
+                {
+                    let key = namespace::lookup_key(node, self.bytes);
+                    self.computed_access(node, arguments.first(), key);
                 }
                 ["eval" | "exec"] => self.computed_name(node, false, false, None),
                 ["globals" | "locals"] if namespace::looked_up_by_key(node) => {

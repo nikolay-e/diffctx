@@ -1,0 +1,35 @@
+name: dynamic_py_dict_vars_dunder_dict_hedges_the_module_functions
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, dict, module, dynamic-name, coverage]
+repo:
+  initial_files:
+    core.py: |
+      def compute(x):
+          return x
+    client.py: |
+      import core
+
+
+      def run(name):
+          return core.__dict__[name](1)
+  changed_files:
+    core.py: |
+      def compute(x):
+          return x + 1
+    client.py: |
+      import core
+
+
+      def run(name):
+          return core.__dict__[name](1)
+  commit_message: "core: compute adds one"
+expect:
+  changed: [core.py::compute]
+  discloses: true
+  no_negative_claims: true
+  partial:
+    core.py::compute:
+      calls: not_traced
+      reads: not_traced
