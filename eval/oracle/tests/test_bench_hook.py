@@ -12,13 +12,15 @@ from pathlib import Path
 
 import bench_hook
 
-STUB = """#!/bin/sh
-cat > /dev/null
-case "$STUB_MODE" in
-  slow) sleep 0 ;;
-esac
-printf '%s %s %s %s %s %s %sms %s call=stub\\n' 1 bench PostToolUse inspect - ok 5 "$PWD" >> "$DIFFCTX_CACHE_DIR/diffctx/hook-runs.log"
-if [ "$STUB_MODE" = deadline ]; then echo "(partial: deadline)"; fi
+STUB = """#!/usr/bin/env python3
+import os
+import sys
+
+sys.stdin.read()
+with open(os.path.join(os.environ["DIFFCTX_CACHE_DIR"], "diffctx", "hook-runs.log"), "a") as log:
+    log.write(f"1 bench PostToolUse inspect - ok 5ms {os.getcwd()} call=stub\\n")
+if os.environ.get("STUB_MODE") == "deadline":
+    print("(partial: deadline)")
 """
 
 
