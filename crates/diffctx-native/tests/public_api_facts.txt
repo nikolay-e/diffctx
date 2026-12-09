@@ -12,7 +12,7 @@ change_class::classify fn ( hunks: &[&DiffHunk], changed_lines: &[String], gener
 change_class::settle_layout fn ( runs: &mut [HunkText], new: Option<&str>, within_deadline: &(dyn Fn() -> bool + Sync), )
 facts mod
 facts use blob::blob_oid
-facts use cache::{ CacheKey, CacheStats, DEFAULT_CAP_BYTES, FINGERPRINT, FactsCache, SCHEMA, default_dir, }
+facts use cache::{ CacheKey, CacheStats, DEFAULT_CAP_BYTES, FINGERPRINT, FactsCache, SCHEMA, Store, StoreRead, default_dir, }
 facts use changes::{DefChange, Delta, Origin, SemanticChangeSet, SemanticDef, semantic_changes}
 facts use changes::{holds_data, members_of}
 facts use extractor::{Extractor, Registry, expired}
