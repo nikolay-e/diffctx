@@ -39,6 +39,24 @@ const CYPRESS_SUFFIX: &str = ".cy";
 /// *is* the word boundary.
 const CAMEL_MARKERS: &[&str] = &["Test", "Tests", "Spec", "Specs"];
 
+/// Directory pairs of a production source set: `FooSpec.scala` beneath one is a
+/// class of the product (Maven, Gradle), whatever its name says.
+const PRODUCTION_SOURCE_SETS: &[[&str; 2]] = &[["src", "main"]];
+
+fn in_production_source_set(path: &Path) -> bool {
+    let dirs: Vec<String> = path
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    dirs.windows(2).any(|pair| {
+        PRODUCTION_SOURCE_SETS
+            .iter()
+            .any(|set| pair[0] == set[0] && pair[1] == set[1])
+    })
+}
+
 fn has_test_directory(path: &Path) -> bool {
     path.components().any(|c| {
         let segment = c.as_os_str().to_string_lossy().to_lowercase();
@@ -87,6 +105,9 @@ fn has_camel_marker(stem: &str) -> bool {
 pub fn is_test_path(path: &Path) -> bool {
     if has_test_directory(path) {
         return true;
+    }
+    if in_production_source_set(path) {
+        return false;
     }
     // `file_stem` strips one extension, so `widget.test.ts` yields
     // `widget.test` and the marker survives as a segment.
@@ -517,6 +538,9 @@ enum Holder {
     /// The object a script holds under the key (vitest's `test: { .. }`), read at
     /// its own level: the `include` of a nested `coverage` object is not its own.
     ScriptBlock(&'static str),
+    /// The commands of `package.json`'s object under the key: the file arguments after
+    /// one of these programs (`tape qa/*.js`, `node --test qa/a.ts`).
+    Scripts(&'static [&'static str]),
 }
 
 /// How the values of a key name files.
@@ -540,6 +564,9 @@ enum Declares {
     /// collected. Pytest's `testpaths` is no such key: `pytest path/x.py` runs a
     /// file outside them.
     Scope,
+    /// Directories the runner takes every file beneath as a test (Nightwatch's
+    /// `src_folders`).
+    Folders,
 }
 
 /// What a pattern without a regular expression is matched against.
@@ -682,6 +709,36 @@ static RUNNERS: &[Runner] = &[
             ("files", Declares::LoadedGlobs),
             ("exclude", Declares::Excludes),
         ],
+        extensions: SCRIPT_EXTENSIONS,
+        against: Against::Path,
+        beneath_root: "",
+    },
+    Runner {
+        config_files: &[
+            ("wdio.conf.*", Holder::Script),
+            ("nightwatch.conf.*", Holder::Script),
+            ("nightwatch.json", Holder::Json(&[])),
+            ("intern.json", Holder::Json(&[])),
+            ("intern.*", Holder::Script),
+        ],
+        keys: &[
+            ("specs", Declares::Globs),
+            ("exclude", Declares::Excludes),
+            ("src_folders", Declares::Folders),
+            ("suites", Declares::Globs),
+        ],
+        extensions: SCRIPT_EXTENSIONS,
+        against: Against::Path,
+        beneath_root: "",
+    },
+    // Only runners that run the files they are given: jest and vitest take a
+    // path on the command line as a filter over what they collected.
+    Runner {
+        config_files: &[(
+            "package.json",
+            Holder::Scripts(&["tape", "mocha", "uvu", "node --test"]),
+        )],
+        keys: &[("scripts", Declares::Globs)],
         extensions: SCRIPT_EXTENSIONS,
         against: Against::Path,
         beneath_root: "",
@@ -844,13 +901,17 @@ impl Declared {
             Declares::RegexExcludes => self
                 .exclude
                 .extend(regex::Regex::new(&value.replace("<rootDir>", "")).ok()),
-            Declares::Scope => {
+            Declares::Scope | Declares::Folders => {
                 let dir = value
                     .trim_start_matches("<rootDir>")
                     .trim_start_matches("./")
                     .trim_matches('/');
                 if !(dir.is_empty() || dir == "." || dir.contains("..")) {
-                    self.scopes.push(dir.to_string());
+                    if matches!(how, Declares::Folders) {
+                        self.include.extend(pattern(&format!("{dir}/**")));
+                    } else {
+                        self.scopes.push(dir.to_string());
+                    }
                 }
             }
         }
@@ -879,7 +940,42 @@ fn values_of(holder: &Holder, text: &str, key: &str) -> Vec<(String, bool)> {
         Holder::Yaml(at) => strings(strings_at(crate::yaml::to_value(text).ok(), at, key)),
         Holder::Script => script_values(text, key),
         Holder::ScriptBlock(scope) => script_values(&object_under(text, scope), key),
+        Holder::Scripts(programs) => strings(script_arguments(text, key, programs)),
     }
+}
+
+/// The file arguments (an extension of a script, or a glob) that follow one of
+/// `programs` in the commands under `key`; the word after a flag is its value
+/// (`--require setup.js`), not a file to run.
+fn script_arguments(text: &str, key: &str, programs: &[&str]) -> Vec<String> {
+    let commands = serde_json::from_str::<serde_json::Value>(text).ok();
+    let mut files = Vec::new();
+    for command in commands
+        .iter()
+        .filter_map(|root| root.get(key)?.as_object())
+        .flat_map(|scripts| scripts.values().filter_map(|c| c.as_str()))
+    {
+        for part in command.split(['&', '|', ';']) {
+            let words: Vec<&str> = part.split_whitespace().collect();
+            for program in programs {
+                let name: Vec<&str> = program.split_whitespace().collect();
+                let Some(at) = words.windows(name.len()).position(|w| w == name) else {
+                    continue;
+                };
+                let rest = &words[at + name.len()..];
+                files.extend(rest.iter().enumerate().filter_map(|(i, word)| {
+                    let word = word.trim_matches(['"', '\'']);
+                    let value_of_flag = i > 0 && rest[i - 1].starts_with('-');
+                    let file = word.contains('*')
+                        || Path::new(word)
+                            .extension()
+                            .is_some_and(|e| SCRIPT_EXTENSIONS.iter().any(|x| e == *x));
+                    (!word.starts_with('-') && !value_of_flag && file).then(|| word.to_string())
+                }));
+            }
+        }
+    }
+    files
 }
 
 /// The strings `key` holds in the objects beneath `at`: a string, or the strings of
