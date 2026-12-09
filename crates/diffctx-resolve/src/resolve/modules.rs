@@ -1,6 +1,8 @@
 //! Where an import lands: the import roots a file's project sees, the
 //! directories the file itself puts on `sys.path`, and relative imports.
 
+use std::collections::HashSet;
+
 use super::index::{Index, Spec, dir_of, join};
 use diffctx_snapshot::snapshot::WorkspaceModel;
 
@@ -179,6 +181,17 @@ impl Index {
         roots
     }
 
+    fn placed_roots(&self) -> &HashSet<String> {
+        self.placed_roots.get_or_init(|| {
+            let mut dirs = HashSet::new();
+            for at in 0..self.files.len() {
+                dirs.extend(self.mention_dirs(at));
+                dirs.extend(self.suite_parents(at));
+            }
+            dirs
+        })
+    }
+
     pub(super) fn resolve_module(
         &self,
         workspace: &WorkspaceModel,
@@ -233,7 +246,14 @@ impl Index {
             .copied()
             .filter(|found| *found != at && reaches(*found))
             .collect();
-        if elsewhere.is_empty() {
+        // A name a root rule places for some files is meant to be absent for the
+        // others: only a name no rule places may be a path nothing records.
+        let placed = self.placed_roots();
+        if elsewhere.is_empty()
+            || elsewhere
+                .iter()
+                .any(|found| placed.contains(&self.files[*found].dir))
+        {
             ModuleRes::External
         } else {
             ModuleRes::Ambiguous(elsewhere)

@@ -1,7 +1,7 @@
 //! The definitions, scopes and imports of every Python file of a snapshot,
 //! indexed for the questions the resolver asks.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -100,6 +100,9 @@ pub(super) struct Index {
     pub classes: HashMap<Name, Vec<usize>>,
     /// The import roots of each file, once found.
     pub roots_cache: RefCell<HashMap<usize, Vec<String>>>,
+    /// The directories some file's `sys.path` edit or test suite puts on the
+    /// path for the files that rule covers, found once.
+    pub placed_roots: OnceCell<HashSet<String>>,
 }
 
 pub(super) fn dir_of(path: &str) -> &str {
