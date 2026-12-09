@@ -264,7 +264,7 @@ fn v2_values_serialize_to_the_documented_shape() {
         serde_json::json!({"total": 3, "items": ["a.py"]})
     );
     assert_eq!(
-        serde_json::to_value(Count { n: 4, exact: false }).unwrap(),
+        serde_json::to_value(Count::at_least(4)).unwrap(),
         serde_json::json!({"n": 4, "exact": false})
     );
     assert_eq!(

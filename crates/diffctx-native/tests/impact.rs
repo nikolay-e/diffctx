@@ -6223,7 +6223,8 @@ fn a_new_parameter_with_a_default_folds_the_calls_that_still_work() {
     assert_eq!(folded["rule"], "check-the-default", "{doc:#}");
     assert_eq!(folded["kind"], "calls", "{doc:#}");
     assert_eq!(folded["count"]["n"], 4, "{doc:#}");
-    assert_eq!(folded["count"]["exact"], true, "{doc:#}");
+    // Whole over the model, which is no witness for an exact count.
+    assert_eq!(folded["count"]["exact"], false, "{doc:#}");
     assert_eq!(folded["parameters"], serde_json::json!(["tax"]), "{doc:#}");
     let examples: Vec<&str> = folded["examples"]
         .as_array()
