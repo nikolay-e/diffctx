@@ -625,6 +625,17 @@ fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
     let (mut rows, mut unread) = (Vec::new(), Vec::new());
     for d in &doc.definitions {
         let named = d.symbol.as_deref().map_or(d.path.as_str(), base_symbol);
+        // A reader of a renamed definition may spell the name it left: the hit does
+        // not say which word it holds.
+        let spelling = if d
+            .change
+            .as_ref()
+            .is_some_and(|c| c.origin.as_deref() == Some("renamed"))
+        {
+            format!("{named} or the name it left")
+        } else {
+            named.to_string()
+        };
         for r in d.rows.iter().filter(|r| r.standing == Standing::Name) {
             let at = r.sites.first().map_or(String::new(), |l| format!(":{l}"));
             rows.push(format!("{}{at} names {named}", r.path));
@@ -632,7 +643,7 @@ fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
         for f in &d.missed_in {
             let why = diffctx_facts::parsers::unanalysed_text(f.reason);
             match f.lines.first() {
-                Some(l) => rows.push(format!("{}:{l} names {named} ({why})", f.path)),
+                Some(l) => rows.push(format!("{}:{l} names {spelling} ({why})", f.path)),
                 None => unread.push(format!("{} ({why})", f.path)),
             }
         }

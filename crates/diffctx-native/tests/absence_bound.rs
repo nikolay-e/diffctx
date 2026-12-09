@@ -150,6 +150,40 @@ fn a_definition_with_no_caller_under_a_model_bound_says_so() {
     assert_eq!(md.matches(marker).count(), 1, "{md}");
 }
 
+/// A module a CronWorkflow names by value (gh#328): the value is listed as text, never
+/// counted as a caller, instead of the answer ending at "0 caller(s)".
+#[test]
+fn a_module_named_by_a_yaml_value_lists_the_value_as_text() {
+    let cron = "kind: CronWorkflow\nspec:\n  arguments:\n    parameters:\n      - {name: control, value: foo_check}\n";
+    let tree = repo(
+        &[("controls/foo_check.py", "LIMIT = 5\n")],
+        &[("deploy/cron-foo-check.yaml", cron)],
+    );
+    let md = symbol(tree.path(), "foo_check");
+    assert!(md.contains("Named in code"), "{md}");
+    assert!(md.contains("deploy/cron-foo-check.yaml:5"), "{md}");
+}
+
+/// A reader of a renamed Terraform variable may spell the name the variable left: its
+/// hit is not labelled as the new name's.
+#[test]
+fn a_hit_for_a_renamed_definition_does_not_claim_the_new_spelling() {
+    let module = |name: &str| format!("variable \"{name}\" {{\n  type = number\n}}\n");
+    let tree = repo(
+        &[
+            ("modules/db/main.tf", &module("db_port")),
+            (
+                "live/prod/terragrunt.hcl",
+                "inputs = {\n  db_port = 5432\n}\n",
+            ),
+        ],
+        &[("modules/db/main.tf", &module("port"))],
+    );
+    let md = impact(tree.path(), "md");
+    assert!(md.contains("live/prod/terragrunt.hcl:2 names"), "{md}");
+    assert!(md.contains("or the name it left"), "{md}");
+}
+
 /// The families the engine reads and the README's tiers are two tables: a
 /// family a tier row does not name would answer with a model and be told it
 /// has none.
