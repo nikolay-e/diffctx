@@ -306,9 +306,14 @@ const FOREIGN_LOADERS: &[(&str, &[&str])] = &[
         "python",
         &["CDLL", "WinDLL", "PyDLL", "LoadLibrary", "dlopen", "cdef"],
     ),
-    ("ruby", &["ffi_lib", "attach_function"]),
-    ("lua", &["cdef"]),
+    ("ruby", &["ffi_lib", "attach_function", "PyCall", "pycall"]),
+    ("lua", &["cdef", "python"]),
+    ("javascript", PYODIDE),
+    ("typescript", PYODIDE),
 ];
+
+/// Pyodide's entry points: a script that runs Python names its functions by their bare name.
+const PYODIDE: &[&str] = &["pyimport", "runPython", "runPythonAsync", "loadPyodide"];
 
 /// The archives a language's loader imports code from, and no cell opens.
 const CODE_ARCHIVES: &[(&str, &[&str])] = &[("python", &["pyz", "pyzw", "zip"])];
@@ -888,7 +893,7 @@ impl UntracedNamers {
         for name in spelled_name(core).into_iter().chain(left) {
             let named = self.named_in(name, |p| {
                 !is_code_file(p)
-                    || ((linked || unread_code(p))
+                    || ((linked || unread_code(p) || self.foreign.contains(p))
                         && diffctx_resolve::vocabulary::family::Group::of_name(p) != own)
             });
             for (path, line) in named {
