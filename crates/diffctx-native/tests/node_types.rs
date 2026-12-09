@@ -40,7 +40,6 @@ const SCOPES: &[(&str, Option<&[&str]>)] = &[
     ("parsers/mod.rs", None),
     ("parsers/tree_sitter_strategy.rs", None),
     ("parsers/tree_sitter_strategy/node_kind.rs", None),
-    ("parsers/def_kinds.rs", None),
     (LANG_CONFIG_FILE, None),
     ("facts/lexical.rs", None),
     ("facts/lang/mod.rs", None),
