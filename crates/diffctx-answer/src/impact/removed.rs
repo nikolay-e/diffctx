@@ -39,16 +39,29 @@ pub(super) fn read_or_note<T: Default>(
     state: &ScoredState,
     read: diffctx_snapshot::snapshot::Result<T>,
 ) -> T {
-    read.unwrap_or_else(|e| {
-        tracing::warn!("impact: a git read failed ({e}); its answer is unknown");
-        // A read the deadline cut short is the deadline, not a file that failed.
-        state.run.note(if e.is_interruption() {
-            diffctx_snapshot::resource::LimitReason::Deadline
-        } else {
-            diffctx_snapshot::resource::LimitReason::ReadFailed
-        });
-        T::default()
-    })
+    noted(state, read.map_err(anyhow::Error::from)).unwrap_or_default()
+}
+
+/// A read or resolution the answer depends on, or `None` with the run marked:
+/// the caller names what it could not read instead of reading a failure as
+/// an empty value.
+pub(crate) fn noted<T>(state: &ScoredState, read: anyhow::Result<T>) -> Option<T> {
+    match read {
+        Ok(value) => Some(value),
+        Err(e) => {
+            tracing::warn!("impact: a read failed ({e}); its answer is unknown");
+            // A read the deadline cut short is the deadline, not a file that failed.
+            let interrupted = e
+                .downcast_ref::<diffctx_snapshot::snapshot::SnapshotError>()
+                .is_some_and(diffctx_snapshot::snapshot::SnapshotError::is_interruption);
+            state.run.note(if interrupted {
+                diffctx_snapshot::resource::LimitReason::Deadline
+            } else {
+                diffctx_snapshot::resource::LimitReason::ReadFailed
+            });
+            None
+        }
+    }
 }
 
 /// The named definitions of each file in view, by repo-relative path: what

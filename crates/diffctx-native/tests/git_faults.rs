@@ -665,6 +665,26 @@ fn a_stalled_open_of_the_working_tree_is_a_partial_symbol_answer() {
     fx.assert_no_survivors();
 }
 
+/// The any-case search that finds the SQL files of a name is a read the answer
+/// depends on: refused, it left the files out and the answer complete.
+#[test]
+fn a_refused_any_case_search_is_a_failed_read_the_symbol_answer_names() {
+    let fx = fixture();
+    let out = fx.symbol("-i", "fail", "total");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc = json(&out);
+    assert!(
+        doc["coverage"]["limits"]
+            .to_string()
+            .contains("read_failed"),
+        "{doc}"
+    );
+}
+
 /// The last commit edits `vault.py`, which `.diffctx/ignore` withholds.
 fn withheld_change() -> Fixture {
     let fx = fixture();

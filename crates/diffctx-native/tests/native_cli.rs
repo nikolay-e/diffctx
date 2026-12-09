@@ -1036,6 +1036,32 @@ fn a_non_utf8_changed_file_is_decoded_and_disclosed() {
     assert!(!doc["fragments"].as_array().unwrap().is_empty(), "{doc}");
 }
 
+/// `--symbol helper` also owes the locals other definitions give the name. The file
+/// that holds one is read as text for that search: one that is no UTF-8 was skipped,
+/// and the answer stayed whole over a file nobody read.
+#[test]
+fn a_sibling_file_that_is_no_utf8_is_a_failed_read_the_symbol_answer_names() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    std::fs::write(
+        repo.join("lib.py"),
+        "def helper():\n    return 1\n\n\ndef run():\n    return helper()\n",
+    )
+    .expect("write");
+    std::fs::write(
+        repo.join("outer.py"),
+        b"def outer():\n    def helper():\n        return '\xe9'\n    return helper()\n",
+    )
+    .expect("write");
+    commit_all(repo, "initial");
+    let doc = json_doc(&run(repo, &[".", "--symbol", "helper", "-f", "json", "-q"]));
+    assert!(
+        limit_reasons(&doc).contains(&"read_failed".to_string()),
+        "{doc}"
+    );
+}
+
 /// A file with more fragments than the per-file cap keeps the function the
 /// diff edited as the changed fragment, not a neighbour the cap happened to
 /// keep.

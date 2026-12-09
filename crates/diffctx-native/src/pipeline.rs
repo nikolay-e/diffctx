@@ -32,6 +32,7 @@ use diffctx_graph::scoring::{ScoringResult, create_scoring_strategy};
 use diffctx_select::postpass;
 use diffctx_select::utility::InformationNeed;
 use diffctx_snapshot::candidate_files;
+use diffctx_snapshot::resource::reason_for;
 use diffctx_snapshot::snapshot;
 use diffctx_snapshot::source::{Admitted, Source, Why};
 use diffctx_snapshot::{diff_parse, grep};
@@ -255,13 +256,12 @@ pub fn build_symbol_impact(
         }
     };
     let _in_run = state.run.enter();
+    let locals = sibling_locals(&state.root_dir, query, &state.scope, &state.run);
     let mut output =
         diffctx_answer::impact::build::build_impact(&state, None, Some(query), Some(deadline));
     output
         .changed
-        .extend(diffctx_answer::impact::symbol::local_blocks(
-            sibling_locals(root_dir, query, paths, &state.run),
-        ));
+        .extend(diffctx_answer::impact::symbol::local_blocks(locals));
     Ok(output)
 }
 
@@ -269,22 +269,19 @@ pub fn build_symbol_impact(
 /// definitions it has: a nested `helper` shadowing a module-level one is a use the
 /// answer owes, not one the module-level definition's answer may hide.
 fn sibling_locals(
-    root_dir: &Path,
+    root: &Path,
     query: &str,
-    paths: &[String],
+    scope: &[String],
     run: &diffctx_snapshot::resource::RunContext,
 ) -> Vec<diffctx_answer::impact::symbol::LocalOf> {
-    let Some((None, segments)) = diffctx_answer::impact::symbol::parse_symbol_query(query) else {
-        return Vec::new();
+    let name = match diffctx_answer::impact::symbol::parse_symbol_query(query) {
+        Some((None, segments)) if segments.len() == 1 => segments[0],
+        _ => return Vec::new(),
     };
-    let &[name] = segments.as_slice() else {
-        return Vec::new();
-    };
-    let root = dunce::canonicalize(root_dir).unwrap_or_else(|_| root_dir.to_path_buf());
-    grep::grep_files_with_word(&root, &run.source(), name, paths).map_or_else(
-        |_| Vec::new(),
-        |named| local_uses(&root, &named.rows, name, run),
-    )
+    grep::grep_files_with_word(root, &run.source(), name, scope)
+        .inspect_err(|e| run.note(reason_for(e)))
+        .map(|named| local_uses(root, &named.rows, name, run))
+        .unwrap_or_default()
 }
 
 /// Line count for an untracked file, or `None` when it is binary — the same
@@ -964,7 +961,11 @@ fn local_uses(
     use diffctx_facts::facts::{Fact, FileFacts, LocalKind, ModulePath, ProjectId, Receiver};
     let mut found: Vec<diffctx_answer::impact::symbol::LocalOf> = Vec::new();
     for file in files {
-        let Some(text) = run.source().read_to_string(file) else {
+        let Some(bytes) = run.source().read_bytes(file) else {
+            continue;
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
+            run.note(diffctx_snapshot::resource::LimitReason::ReadFailed);
             continue;
         };
         let display = diffctx_base::paths::display_rel_or_abs(root_dir, file);
@@ -1125,9 +1126,8 @@ fn resolve_symbol_change_set(
     let mut withheld = named.withheld;
     let mut files = named.rows;
     // SQL folds the case of a routine's name: its files are searched in any case.
-    if let Ok(folded) =
-        grep::grep_files_with_word_any_case(root_dir, &run.source(), name, &pathspec)
-    {
+    let folded = grep::grep_files_with_word_any_case(root_dir, &run.source(), name, &pathspec);
+    if let Ok(folded) = folded.inspect_err(|e| run.note(reason_for(e))) {
         withheld.extend(folded.withheld);
         withheld.sort();
         withheld.dedup();
