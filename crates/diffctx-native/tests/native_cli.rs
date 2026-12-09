@@ -1970,6 +1970,41 @@ fn an_empty_range_says_it_changes_nothing_and_exits_four() {
     assert!(!stderr.contains("clean working tree"), "{stderr}");
 }
 
+/// A symbol query has no diff: it exits 0 on a clean tree and its definitions claim no change.
+#[test]
+fn a_symbol_query_claims_no_change_and_exits_zero() {
+    let tmp = code_change_repo();
+    let out = run(tmp.path(), &[".", "--symbol", "add", "-f", "json", "-q"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let doc = json_doc(&out);
+    let definitions = doc["definitions"].as_array().expect("definitions");
+    assert!(!definitions.is_empty(), "{doc}");
+    for d in definitions {
+        assert!(d.get("change").is_none(), "{d}");
+    }
+
+    let diff = run(
+        tmp.path(),
+        &[
+            ".",
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "json",
+        ],
+    );
+    let doc = json_doc(&diff);
+    let definitions = doc["definitions"].as_array().expect("definitions");
+    assert!(!definitions.is_empty(), "{doc}");
+    assert!(
+        definitions.iter().all(|d| d.get("change").is_some()),
+        "{doc}"
+    );
+}
+
 /// #410: `--symbol PATH:NAME` reads `PATH` from the path the run was given:
 /// from `src/`, `a.rs:build` is `src/a.rs`; under `sub/`, `x.py:f` is
 /// `sub/x.py`, not a same-named file elsewhere.
