@@ -1,0 +1,26 @@
+name: stray_yaml_scalar_equal_to_a_component_stem_names_no_path
+mode: impact
+source: gh#673
+issue_state: open
+tags: [typescript, named-by, decoy]
+repo:
+  initial_files:
+    web/src/Sandbox.tsx: |
+      export function Sandbox() {
+        return null;
+      }
+    site/entries/049.yaml: |
+      examples:
+        - lang: yaml
+          tab: Sandbox
+          label: Sandbox
+  changed_files:
+    web/src/Sandbox.tsx: |
+      export function Sandbox() {
+        return 1;
+      }
+  commit_message: "Sandbox returns a value"
+expect:
+  # `tab: Sandbox` spells a component name, not the path web/src/Sandbox.tsx
+  exact: false
+  not_named_by: [site/entries/049.yaml]
