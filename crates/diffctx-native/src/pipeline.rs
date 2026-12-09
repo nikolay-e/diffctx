@@ -32,6 +32,7 @@ use diffctx_graph::scoring::{ScoringResult, create_scoring_strategy};
 use diffctx_select::postpass;
 use diffctx_select::utility::InformationNeed;
 use diffctx_snapshot::candidate_files;
+use diffctx_snapshot::resource::reason_for;
 use diffctx_snapshot::snapshot;
 use diffctx_snapshot::source::{Admitted, Source, Why};
 use diffctx_snapshot::{diff_parse, grep};
@@ -229,9 +230,11 @@ pub fn build_symbol_impact(
         Ok(state) => state,
         Err(e) => {
             return match e.downcast::<SymbolQueryError>() {
-                Ok(SymbolQueryError { locals, .. }) if !locals.is_empty() => Ok(
-                    diffctx_answer::impact::symbol::symbol_local_output(root_dir, query, locals),
-                ),
+                Ok(SymbolQueryError { locals, limits, .. }) if !locals.is_empty() => {
+                    Ok(diffctx_answer::impact::symbol::symbol_local_output(
+                        root_dir, query, locals, limits,
+                    ))
+                }
                 Ok(mut q) => {
                     let module = if q.malformed {
                         None
@@ -255,13 +258,12 @@ pub fn build_symbol_impact(
         }
     };
     let _in_run = state.run.enter();
+    let locals = sibling_locals(&state.root_dir, query, &state.scope, &state.run);
     let mut output =
         diffctx_answer::impact::build::build_impact(&state, None, Some(query), Some(deadline));
     output
         .changed
-        .extend(diffctx_answer::impact::symbol::local_blocks(
-            sibling_locals(root_dir, query, paths, &state.run),
-        ));
+        .extend(diffctx_answer::impact::symbol::local_blocks(locals));
     Ok(output)
 }
 
@@ -269,22 +271,19 @@ pub fn build_symbol_impact(
 /// definitions it has: a nested `helper` shadowing a module-level one is a use the
 /// answer owes, not one the module-level definition's answer may hide.
 fn sibling_locals(
-    root_dir: &Path,
+    root: &Path,
     query: &str,
-    paths: &[String],
+    scope: &[String],
     run: &diffctx_snapshot::resource::RunContext,
 ) -> Vec<diffctx_answer::impact::symbol::LocalOf> {
-    let Some((None, segments)) = diffctx_answer::impact::symbol::parse_symbol_query(query) else {
-        return Vec::new();
+    let name = match diffctx_answer::impact::symbol::parse_symbol_query(query) {
+        Some((None, segments)) if segments.len() == 1 => segments[0],
+        _ => return Vec::new(),
     };
-    let &[name] = segments.as_slice() else {
-        return Vec::new();
-    };
-    let root = dunce::canonicalize(root_dir).unwrap_or_else(|_| root_dir.to_path_buf());
-    grep::grep_files_with_word(&root, &run.source(), name, paths).map_or_else(
-        |_| Vec::new(),
-        |named| local_uses(&root, &named.rows, name, run),
-    )
+    grep::grep_files_with_word(root, &run.source(), name, scope)
+        .inspect_err(|e| run.note(reason_for(e)))
+        .map(|named| local_uses(root, &named.rows, name, run))
+        .unwrap_or_default()
 }
 
 /// Line count for an untracked file, or `None` when it is binary — the same
@@ -303,7 +302,7 @@ fn count_text_lines(source: &Source, path: &Path) -> Option<u32> {
     const CHUNK: usize = 64 * 1024;
 
     let bytes = source.read_bytes(path)?;
-    if diffctx_graph::fragmentation::looks_binary(&bytes[..bytes.len().min(CHUNK)]) {
+    if diffctx_snapshot::resource::looks_binary(&bytes[..bytes.len().min(CHUNK)]) {
         return None;
     }
     let newlines = bytes.iter().filter(|b| **b == b'\n').count() as u32;
@@ -710,7 +709,7 @@ const MAX_SYMBOL_FILES: usize = 256;
 
 /// A `--symbol` the caller can correct: a query that names nothing a
 /// definition could be (`malformed`), or a name nothing defines.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct SymbolQueryError {
     pub message: String,
     pub malformed: bool,
@@ -720,6 +719,9 @@ pub struct SymbolQueryError {
     /// Definitions the name is a local of: the answer when no definition has
     /// it (a nested function that never leaves its function).
     pub(crate) locals: Vec<diffctx_answer::impact::symbol::LocalOf>,
+    /// What limited the run that found them: a file it could not read may
+    /// hold another local of the name.
+    pub(crate) limits: Vec<diffctx_snapshot::resource::LimitReason>,
 }
 
 impl std::fmt::Display for SymbolQueryError {
@@ -747,8 +749,7 @@ fn malformed_symbol(query: &str) -> SymbolQueryError {
             "--symbol takes NAME, PATH:NAME or a qualified Owner.NAME (a name with spaces or punctuation goes in backticks), got {query:?}"
         ),
         malformed: true,
-        named: None,
-        locals: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -1125,9 +1126,8 @@ fn resolve_symbol_change_set(
     let mut withheld = named.withheld;
     let mut files = named.rows;
     // SQL folds the case of a routine's name: its files are searched in any case.
-    if let Ok(folded) =
-        grep::grep_files_with_word_any_case(root_dir, &run.source(), name, &pathspec)
-    {
+    let folded = grep::grep_files_with_word_any_case(root_dir, &run.source(), name, &pathspec);
+    if let Ok(folded) = folded.inspect_err(|e| run.note(reason_for(e))) {
         withheld.extend(folded.withheld);
         withheld.sort();
         withheld.dedup();
@@ -1289,9 +1289,9 @@ fn resolve_symbol_change_set(
             if !locals.is_empty() {
                 return Err(SymbolQueryError {
                     message: format!("{name:?} is a local of a definition"),
-                    malformed: false,
-                    named: None,
                     locals,
+                    limits: diffctx_snapshot::resource::classify_limits(run, &[], &|_| false).0,
+                    ..Default::default()
                 }
                 .into());
             }
@@ -1341,9 +1341,8 @@ fn resolve_symbol_change_set(
                 path.map(|p| format!(" in {p}")).unwrap_or_default(),
                 unread
             ),
-            malformed: false,
             named,
-            locals: Vec::new(),
+            ..Default::default()
         }
         .into());
     }

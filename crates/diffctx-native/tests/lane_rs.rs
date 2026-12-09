@@ -273,7 +273,7 @@ fn an_inline_test_is_a_test_link_not_an_untested_caller() {
         md.lines()
             .next()
             .unwrap_or("")
-            .ends_with("5 caller(s), 1 caller(s) without a static test link"),
+            .ends_with("5 caller(s) (heuristic model), 1 caller(s) without a static test link"),
         "{md}"
     );
     let out = run(tmp.path(), &[".", "--symbol", "poll_current", "-f", "json"]);

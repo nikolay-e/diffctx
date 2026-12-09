@@ -506,17 +506,15 @@ impl Cell {
 
     /// Whether a call spanning `line` of `file` at the head reaches a definition by a
     /// name the code computes (`getattr(obj, name)`, `globals()[key]`, `eval`).
-    pub(crate) fn computes_name_at(&self, file: &str, line: u32) -> bool {
-        let Ok(path) = RepoPath::new(file) else {
-            return false;
+    pub(crate) fn computes_name_at(&self, file: &str, line: u32) -> Result<bool> {
+        let path = RepoPath::new(file)?;
+        let Some(facts) = facts_of(&self.ctx, SideTag::Head, &self.cache, &path)? else {
+            return Ok(false);
         };
-        let Ok(Some(facts)) = facts_of(&self.ctx, SideTag::Head, &self.cache, &path) else {
-            return false;
-        };
-        facts.blob.facts.iter().any(|fact| {
+        Ok(facts.blob.facts.iter().any(|fact| {
             matches!(fact, Fact::ComputedName { site, .. }
                 if (site.lines.0..=site.lines.1).contains(&line))
-        })
+        }))
     }
 
     /// Whether Jackson calls the Java definition at the head, by where it is: a
@@ -527,14 +525,12 @@ impl Cell {
     }
 
     /// The imports `file` states at the head, without the package it declares.
-    pub(crate) fn imports_at(&self, file: &str) -> Vec<Import> {
-        let Ok(path) = RepoPath::new(file) else {
-            return Vec::new();
+    pub(crate) fn imports_at(&self, file: &str) -> Result<Vec<Import>> {
+        let path = RepoPath::new(file)?;
+        let Some(facts) = facts_of(&self.ctx, SideTag::Head, &self.cache, &path)? else {
+            return Ok(Vec::new());
         };
-        let Ok(Some(facts)) = facts_of(&self.ctx, SideTag::Head, &self.cache, &path) else {
-            return Vec::new();
-        };
-        facts
+        Ok(facts
             .blob
             .facts
             .iter()
@@ -544,19 +540,17 @@ impl Cell {
                 }
                 _ => None,
             })
-            .collect()
+            .collect())
     }
 
     /// The strings of `file` at the head that span `line`, with what their
     /// position in the file's tree holds them as. A Go package's callable strings
     /// count only where the package itself resolves a name by string (`Lookup`,
     /// `MethodByName`, `FieldByName`).
-    pub(crate) fn held_strings_at(&self, file: &str, line: u32) -> Vec<(HeldAs, String)> {
-        let Ok(path) = RepoPath::new(file) else {
-            return Vec::new();
-        };
-        let Some(strings) = self.held_strings_in(&path) else {
-            return Vec::new();
+    pub(crate) fn held_strings_at(&self, file: &str, line: u32) -> Result<Vec<(HeldAs, String)>> {
+        let path = RepoPath::new(file)?;
+        let Some(strings) = self.held_strings_in(&path)? else {
+            return Ok(Vec::new());
         };
         let mut held: Vec<(HeldAs, String)> = strings
             .iter()
@@ -570,17 +564,15 @@ impl Cell {
         {
             held.retain(|(how, _)| *how != HeldAs::Callable);
         }
-        held
+        Ok(held)
     }
 
-    fn held_strings_in(&self, path: &RepoPath) -> Option<Rc<Vec<HeldString>>> {
+    fn held_strings_in(&self, path: &RepoPath) -> Result<Option<Rc<Vec<HeldString>>>> {
         let known = self.held_strings.borrow().get(path).cloned();
         if let Some(known) = known {
-            return known;
+            return Ok(known);
         }
-        let Ok(facts) = facts_of(&self.ctx, SideTag::Head, &self.cache, path) else {
-            return None;
-        };
+        let facts = facts_of(&self.ctx, SideTag::Head, &self.cache, path)?;
         let strings = facts.map(|f| {
             Rc::new(
                 f.blob
@@ -596,7 +588,7 @@ impl Cell {
         self.held_strings
             .borrow_mut()
             .insert(path.clone(), strings.clone());
-        strings
+        Ok(strings)
     }
 
     /// The head text of `file` and the byte ranges of its string literals, as the
@@ -642,15 +634,17 @@ impl Cell {
             })
     }
 
-    fn framework_entries_in(&self, side: SideTag, path: &RepoPath) -> Option<Rc<Vec<EntryPoint>>> {
+    fn framework_entries_in(
+        &self,
+        side: SideTag,
+        path: &RepoPath,
+    ) -> Result<Option<Rc<Vec<EntryPoint>>>> {
         let key = (path.clone(), side);
         let known = self.framework_entries.borrow().get(&key).cloned();
         if let Some(known) = known {
-            return known;
+            return Ok(known);
         }
-        let Ok(facts) = facts_of(&self.ctx, side, &self.cache, path) else {
-            return None;
-        };
+        let facts = facts_of(&self.ctx, side, &self.cache, path)?;
         let entries = facts.map(|f| {
             Rc::new(
                 f.blob
@@ -666,26 +660,26 @@ impl Cell {
         self.framework_entries
             .borrow_mut()
             .insert(key, entries.clone());
-        entries
+        Ok(entries)
     }
 
     /// The entries a framework makes of the definition at the head, by where it
     /// is: what the facts state of who calls it (a route, a scheduled job, a
     /// command, a tool, a fixture). Empty for a definition no rule matches, and
-    /// for one the facts do not hold.
+    /// for one the facts do not hold; an `Err` where the file could not be read.
     pub(crate) fn framework_entries_at(
         &self,
         file: &str,
         name: &str,
         lines: (u32, u32),
-    ) -> Vec<(EntryKind, Framework)> {
+    ) -> Result<Vec<(EntryKind, Framework)>> {
         let Some(def) = self.first_definition_at(file, name, lines) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let Some(entries) = self.framework_entries_in(SideTag::Head, &def.file) else {
-            return Vec::new();
+        let Some(entries) = self.framework_entries_in(SideTag::Head, &def.file)? else {
+            return Ok(Vec::new());
         };
-        entries
+        Ok(entries
             .iter()
             .filter_map(|entry| match &entry.target {
                 Scope::Def(local) if *local == def.key.local => {
@@ -693,7 +687,7 @@ impl Cell {
                 }
                 _ => None,
             })
-            .collect()
+            .collect())
     }
 
     /// The entries a framework made of the definition a range removed, read off
@@ -704,14 +698,12 @@ impl Cell {
         file: &str,
         name: &str,
         lines: (u32, u32),
-    ) -> Vec<(EntryKind, Framework)> {
-        let Ok(path) = RepoPath::new(file) else {
-            return Vec::new();
+    ) -> Result<Vec<(EntryKind, Framework)>> {
+        let path = RepoPath::new(file)?;
+        let Some(entries) = self.framework_entries_in(SideTag::Base, &path)? else {
+            return Ok(Vec::new());
         };
-        let Some(entries) = self.framework_entries_in(SideTag::Base, &path) else {
-            return Vec::new();
-        };
-        entries
+        Ok(entries
             .iter()
             .filter(|entry| {
                 matches!(&entry.target, Scope::Def(local) if local.name.as_str() == name)
@@ -719,7 +711,7 @@ impl Cell {
                     && lines.0 <= entry.site.lines.1
             })
             .filter_map(|entry| Some((entry.kind, entry.framework.clone()?)))
-            .collect()
+            .collect())
     }
 
     /// Whether the definition at the head is a function, method or class with

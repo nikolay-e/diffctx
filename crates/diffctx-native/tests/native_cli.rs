@@ -1036,6 +1036,74 @@ fn a_non_utf8_changed_file_is_decoded_and_disclosed() {
     assert!(!doc["fragments"].as_array().unwrap().is_empty(), "{doc}");
 }
 
+/// `--symbol helper` also owes the locals other definitions give the name. The file
+/// that holds one is read as text for that search, and one in another encoding is
+/// read lossily, as the fragmenter reads it: the local is found and nothing is
+/// hedged. A file that cannot be read at all is the failed read of
+/// `an_unreadable_file_is_a_disclosed_loss_not_the_end_of_the_run`.
+#[test]
+fn a_sibling_file_that_is_no_utf8_is_read_lossily_by_the_symbol_answer() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    std::fs::write(
+        repo.join("lib.py"),
+        "def helper():\n    return 1\n\n\ndef run():\n    return helper()\n",
+    )
+    .expect("write");
+    std::fs::write(
+        repo.join("outer.py"),
+        b"def outer():\n    def helper():\n        return '\xe9'\n    return helper()\n",
+    )
+    .expect("write");
+    commit_all(repo, "initial");
+    let doc = json_doc(&run(repo, &[".", "--symbol", "helper", "-f", "json", "-q"]));
+    assert!(
+        !limit_reasons(&doc).contains(&"read_failed".to_string()),
+        "{doc}"
+    );
+    assert!(doc.to_string().contains("outer.py"), "{doc}");
+}
+
+/// A Latin-1 caller file is read lossily, as the fragmenter reads it: the impact
+/// answer for its callee lists it, with no failed read.
+#[test]
+fn a_latin1_caller_file_is_found_as_a_caller() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    std::fs::write(
+        repo.join("pricing.py"),
+        "def total(xs):\n    return sum(xs)\n",
+    )
+    .expect("write");
+    std::fs::write(
+        repo.join("refund.py"),
+        b"from pricing import total\n\n\ndef refund(xs):\n    # caf\xe9\n    return -total(xs), \"caf\xe9\"\n",
+    )
+    .expect("write");
+    commit_all(repo, "base");
+    std::fs::write(
+        repo.join("pricing.py"),
+        "def total(xs):\n    return sum(xs) + 1\n",
+    )
+    .expect("write");
+    let doc = json_doc(&run(
+        repo,
+        &[".", "--diff", "--mode", "impact", "-q", "-f", "json"],
+    ));
+    assert!(
+        !limit_reasons(&doc).contains(&"read_failed".to_string()),
+        "{doc:#}"
+    );
+    let total = doc["definitions"]
+        .as_array()
+        .and_then(|d| d.iter().find(|c| c["symbol"] == "total"))
+        .unwrap_or_else(|| panic!("total missing: {doc:#}"));
+    let callers = total["rows"].as_array().expect("callers");
+    assert!(callers.iter().any(|c| c["symbol"] == "refund"), "{doc:#}");
+}
+
 /// A file with more fragments than the per-file cap keeps the function the
 /// diff edited as the changed fragment, not a neighbour the cap happened to
 /// keep.

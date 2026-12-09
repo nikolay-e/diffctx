@@ -13,6 +13,7 @@ use diffctx_config::config::limits::LIMITS;
 use diffctx_config::config::tokenization::TOKENIZATION;
 use diffctx_facts::parsers::fragment_file;
 use diffctx_snapshot::candidate_files::normalize_path;
+use diffctx_snapshot::resource::looks_binary;
 use diffctx_snapshot::source::Source;
 
 // Content reaching here is already-decoded UTF-8 text, so the only reliable
@@ -76,14 +77,6 @@ static KNOWN_BINARY_EXTENSIONS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
     .into_iter()
     .collect()
 });
-
-/// A NUL in the leading window is the binary test every reader shares — the
-/// untracked line counter, the blob reader and the working-tree reader — so
-/// the same file is text or binary whichever store it is read from.
-pub fn looks_binary(bytes: &[u8]) -> bool {
-    let window = bytes.len().min(FRAGMENTATION.binary_detection_buffer_size);
-    bytes[..window].contains(&0)
-}
 
 fn has_generated_filename(name: &str) -> bool {
     GENERATED_FILENAME_PATTERNS
@@ -270,6 +263,7 @@ fn read_file_content(
         LIMITS.max_file_size
     };
     let mut oversized = false;
+    let mut binary_source = false;
     // The side the range ends at first, then the one it started from: a
     // snapshot's file absent from both is not in the snapshot, and the disk's
     // copy would answer for another state (#354).
@@ -287,6 +281,10 @@ fn read_file_content(
             continue;
         }
         if looks_binary(&bytes) {
+            // A file of a language the universe admits that is no text is a hole, not a binary.
+            binary_source |=
+                diffctx_base::languages::get_language_for_file(&abs_path.to_string_lossy())
+                    .is_some();
             continue;
         }
         let (content, lossy) = decode_text(&bytes);
@@ -295,6 +293,8 @@ fn read_file_content(
 
     if oversized {
         FileRead::TooLarge
+    } else if binary_source {
+        FileRead::Lost(diffctx_snapshot::resource::LimitReason::ReadFailed)
     } else {
         FileRead::Unreadable
     }

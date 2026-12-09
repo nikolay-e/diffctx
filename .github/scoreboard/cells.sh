@@ -2,6 +2,7 @@
 # Sourced by the measuring scripts. The cells are fixed commits of this repository, not relative refs, so that a cell
 # means the same thing on every sha; each is anchored by a pushed tag `bitcheck/<sha>`.
 FIXTURE_SHA=99ff4abc
+SCOREBOARD_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Instructions and git processes: <name>|<arguments after the repository>.
 CPU_CELLS=(
@@ -35,4 +36,31 @@ bit_cells() {
   for symbol in "${SYMBOLS[@]}"; do
     printf 'symbol__%s|--symbol %s\n' "$symbol" "$symbol"
   done
+}
+
+# The revision a cell analyses: the end of its --diff range, else the fixture commit.
+analysed_rev() {
+  local pattern='--diff [^ ]*\.\.\.?([0-9a-f]+)'
+  if [[ $1 =~ $pattern ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    printf '%s\n' "$FIXTURE_SHA"
+  fi
+}
+
+# cell_fixture <repo> <out-dir> <cell arguments>: prints a checkout of the cell's analysed revision. Both binaries read
+# it, so the working tree and the analysed tree are one universe; same_universe.py fails the cell when they are not.
+# A new checkout is settled first (index refresh, untracked cache): the first reader of a fresh one pays git's index
+# write, which would count against whichever binary runs first.
+cell_fixture() {
+  local rev dir
+  rev=$(analysed_rev "$3")
+  dir=$2/fixture-$rev
+  if [ ! -d "$dir" ]; then
+    git -C "$1" worktree add --detach "$dir" "$rev" >&2
+    git -C "$dir" update-index -q --refresh >&2
+    git -C "$dir" status --porcelain >/dev/null
+  fi
+  python3 -I "$SCOREBOARD_DIR/same_universe.py" "$dir" "$rev" >&2 || return 1
+  printf '%s\n' "$dir"
 }

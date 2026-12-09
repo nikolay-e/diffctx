@@ -1,12 +1,18 @@
 //! The cells of a run: the spelled lines the token index reads for them, and how they merge.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+
+use std::ops::Range;
+
+use std::rc::Rc;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
 
 use anyhow::Result;
+
+use rustc_hash::FxHashMap;
 
 use crate::run_provenance::state::ScoredState;
 
@@ -32,6 +38,35 @@ struct Bare {
     cache: FactsCache,
 }
 
+/// A head file's text, the byte ranges of its string literals and the lines each
+/// one spans: read once per file for the run, whatever the number of lines asked.
+pub(crate) struct StringPieces {
+    pub text: String,
+    pub ranges: Vec<Range<usize>>,
+    /// The first and last line of each range.
+    pub lines: Vec<(u32, u32)>,
+}
+
+impl StringPieces {
+    fn new(text: String, ranges: Vec<Range<u32>>) -> Self {
+        let newlines: Vec<usize> = memchr::memchr_iter(b'\n', text.as_bytes()).collect();
+        let line_of = |at: usize| 1 + newlines.partition_point(|&n| n < at) as u32;
+        let ranges: Vec<Range<usize>> = ranges
+            .into_iter()
+            .map(|range| range.start as usize..range.end as usize)
+            .collect();
+        let lines = ranges
+            .iter()
+            .map(|range| (line_of(range.start), line_of(range.end.saturating_sub(1))))
+            .collect();
+        Self {
+            text,
+            ranges,
+            lines,
+        }
+    }
+}
+
 /// What a search for spelled keys found, and the files it could not look in.
 #[derive(Default)]
 pub(crate) struct Spelled {
@@ -55,7 +90,8 @@ pub(crate) struct Cells {
     tokens: Arc<TokenIndex>,
     range: Option<String>,
     symbol: bool,
-    bare: OnceCell<Option<Bare>>,
+    bare: OnceCell<std::result::Result<Bare, String>>,
+    strings: RefCell<FxHashMap<String, Option<Rc<StringPieces>>>>,
 }
 
 impl Cells {
@@ -94,36 +130,37 @@ impl Cells {
             range: range.map(str::to_string),
             symbol,
             bare: OnceCell::new(),
+            strings: RefCell::default(),
         }
     }
 
     /// The head of a run that opened no cell, read for the files of a group;
-    /// `None` when it cannot be read.
-    fn bare(&self, state: &ScoredState) -> Option<&Bare> {
+    /// an error when it cannot be read.
+    fn bare(&self, state: &ScoredState) -> Result<&Bare> {
         self.bare
             .get_or_init(|| {
-                let Ok(ctx) = context(state, self.range.as_deref(), self.symbol) else {
-                    return None;
-                };
+                let ctx = context(state, self.range.as_deref(), self.symbol)
+                    .map_err(|e| format!("{e:#}"))?;
                 let cache = FactsCache::user();
-                if self.tokens.bind(&ctx, &cache).is_err() {
-                    return None;
-                }
-                Some(Bare { ctx, cache })
+                self.tokens
+                    .bind(&ctx, &cache)
+                    .map_err(|e| format!("{e:#}"))?;
+                Ok(Bare { ctx, cache })
             })
             .as_ref()
+            .map_err(|reason| anyhow::anyhow!("the head snapshot cannot be read: {reason}"))
     }
 
-    /// The files of `group` and what they spell, when the head can be read.
+    /// The files of `group` and what they spell; an error when the head cannot be read.
     pub(crate) fn group_tokens(
         &self,
         state: &ScoredState,
         group: Group,
-    ) -> Option<Arc<GroupTokens>> {
+    ) -> Result<Arc<GroupTokens>> {
         if self.cells.is_empty() {
             self.bare(state)?;
         }
-        Some(self.tokens.group(group))
+        Ok(self.tokens.group(group))
     }
 
     /// The lines of the head's files that hold one of `needles` (fixed strings),
@@ -133,13 +170,12 @@ impl Cells {
     /// A file of no language the index groups is read whole when it is small, and
     /// a file the index could not tokenise (past the size cap) is not searched.
     pub(crate) fn spelled_lines(&self, state: &ScoredState, needles: &[String]) -> Result<Spelled> {
-        if self.cells.is_empty() && self.bare(state).is_none() {
-            anyhow::bail!("the head snapshot cannot be read");
-        }
-        let (ctx, cache) = match (self.cells.first(), self.bare.get()) {
-            (Some(cell), _) => (&cell.ctx, &cell.cache),
-            (None, Some(Some(bare))) => (&bare.ctx, &bare.cache),
-            _ => anyhow::bail!("the head snapshot cannot be read"),
+        let (ctx, cache) = match self.cells.first() {
+            Some(cell) => (&cell.ctx, &cell.cache),
+            None => {
+                let bare = self.bare(state)?;
+                (&bare.ctx, &bare.cache)
+            }
         };
         let listing = cache.listing(&ctx.head)?;
         let wanted: Vec<Names> = needles
@@ -249,52 +285,59 @@ impl Cells {
 
     /// What the tree of `rel` holds as a string on `line`, read by the cell that
     /// answers for it, else by any: every cell reads the same head.
-    pub(crate) fn held_strings_at(&self, rel: &str, line: u32) -> Vec<(HeldAs, String)> {
-        self.of(rel)
-            .or_else(|| self.cells.first())
-            .map_or_else(Vec::new, |cell| cell.held_strings_at(rel, line))
-    }
-
-    /// The head text of `rel` and the byte ranges of its string literals, read by
-    /// the cell that answers for it, else by any.
-    pub(crate) fn string_pieces(
+    pub(crate) fn held_strings_at(
         &self,
         rel: &str,
-    ) -> anyhow::Result<Option<(String, Vec<std::ops::Range<u32>>)>> {
+        line: u32,
+    ) -> anyhow::Result<Vec<(HeldAs, String)>> {
         self.of(rel)
             .or_else(|| self.cells.first())
-            .map_or(Ok(None), |cell| cell.string_pieces(rel))
+            .map_or_else(|| Ok(Vec::new()), |cell| cell.held_strings_at(rel, line))
+    }
+
+    /// The head text of `rel` and its string literals, read by the cell that
+    /// answers for it, else by any: once per file for the run.
+    pub(crate) fn string_pieces(&self, rel: &str) -> anyhow::Result<Option<Rc<StringPieces>>> {
+        if let Some(known) = self.strings.borrow().get(rel) {
+            return Ok(known.clone());
+        }
+        let read = self
+            .of(rel)
+            .or_else(|| self.cells.first())
+            .map_or(Ok(None), |cell| cell.string_pieces(rel))?
+            .map(|(text, ranges)| Rc::new(StringPieces::new(text, ranges)));
+        self.strings
+            .borrow_mut()
+            .insert(rel.to_string(), read.clone());
+        Ok(read)
     }
 
     /// The imports of `rel` at the head, read by the cell that answers for it,
     /// else by any: every cell reads the same head.
-    pub(crate) fn imports_at(&self, rel: &str) -> Vec<Import> {
+    pub(crate) fn imports_at(&self, rel: &str) -> anyhow::Result<Vec<Import>> {
         self.of(rel)
             .or_else(|| self.cells.first())
-            .map_or_else(Vec::new, |cell| cell.imports_at(rel))
+            .map_or_else(|| Ok(Vec::new()), |cell| cell.imports_at(rel))
     }
 
-    /// The text of `rel` at the head, read from the snapshot the cells read.
-    pub(crate) fn head_text(&self, state: &ScoredState, rel: &str) -> Option<String> {
-        if self.cells.is_empty() {
-            self.bare(state)?;
-        }
-        let ctx = match (self.cells.first(), self.bare.get()) {
-            (Some(cell), _) => &cell.ctx,
-            (None, Some(Some(bare))) => &bare.ctx,
-            _ => return None,
+    /// The text of `rel` at the head, read from the snapshot the cells read; an
+    /// error when that snapshot cannot be read, `None` for a file it does not hold.
+    pub(crate) fn head_text(&self, state: &ScoredState, rel: &str) -> Result<Option<String>> {
+        let ctx = match self.cells.first() {
+            Some(cell) => &cell.ctx,
+            None => &self.bare(state)?.ctx,
         };
         let Ok(path) = RepoPath::new(rel) else {
-            return None;
+            return Ok(None);
         };
         match ctx.head.read(&path) {
-            Ok(bytes) => bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+            Ok(bytes) => Ok(bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned())),
             Err(e) => {
                 tracing::warn!("impact: {rel} was not read at the head ({e})");
                 state
                     .run
                     .note_file(diffctx_snapshot::resource::reason_for(&e), rel.to_string());
-                None
+                Ok(None)
             }
         }
     }

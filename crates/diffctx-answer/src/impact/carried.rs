@@ -2,14 +2,15 @@
 //! the string literals of its tree: the whole literal, in whatever layout, never
 //! the one line a search hit.
 
-use std::ops::Range;
+use std::rc::Rc;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 
 use super::ScoredState;
 use super::keys::{called, word_char};
-use crate::decide::cells::Cells;
+use super::removed::noted;
+use crate::decide::cells::{Cells, StringPieces};
 
 /// The lines that hand code to an interpreter: the flag as an argument of its own
 /// (`"-c"`), or `python -c` spelled inside a shell string.
@@ -31,8 +32,7 @@ const FLAGS: [&str; 6] = ["-c", "-e", "-r", "-p", "--eval", "--command"];
 /// A head file's text and the byte ranges of its string literals, whole: a piece
 /// keeps its delimiters.
 pub(super) struct Strings {
-    text: String,
-    pieces: Vec<Range<usize>>,
+    read: Rc<StringPieces>,
 }
 
 impl Strings {
@@ -47,27 +47,13 @@ impl Strings {
                 .note(diffctx_snapshot::resource::LimitReason::ReadFailed);
             None
         });
-        let (text, ranges) = read?;
-        Some(Self {
-            text,
-            pieces: ranges
-                .into_iter()
-                .map(|range| range.start as usize..range.end as usize)
-                .collect(),
-        })
-    }
-
-    fn line_of(&self, at: usize) -> u32 {
-        1 + self.text.as_bytes()[..at]
-            .iter()
-            .filter(|&&b| b == b'\n')
-            .count() as u32
+        Some(Self { read: read? })
     }
 
     /// What piece `at` holds, without its prefix and delimiters, so the first
     /// word of a command string stays in command position.
     fn content(&self, at: usize) -> &str {
-        let raw = &self.text[self.pieces[at].clone()];
+        let raw = &self.read.text[self.read.ranges[at].clone()];
         let opened = raw.trim_start_matches(['r', 'R', 'b', 'B', 'u', 'U', 'f', 'F']);
         let body = if opened.starts_with(['"', '\'', '`', '#']) {
             opened.trim_start_matches(['"', '\'', '`', '#'])
@@ -78,9 +64,9 @@ impl Strings {
     }
 
     fn covering(&self, line: u32) -> impl Iterator<Item = usize> + '_ {
-        (0..self.pieces.len()).filter(move |&at| {
-            let range = &self.pieces[at];
-            self.line_of(range.start) <= line && line <= self.line_of(range.end.saturating_sub(1))
+        (0..self.read.ranges.len()).filter(move |&at| {
+            let (first, last) = self.read.lines[at];
+            first <= line && line <= last
         })
     }
 
@@ -109,19 +95,20 @@ impl Strings {
     /// The string handed after the flag in piece `flag`: the next literal, or the
     /// one a name the argument spells is assigned.
     fn argument_after(&self, flag: usize) -> Option<String> {
-        let between = |to: usize| &self.text[self.pieces[flag].end..self.pieces[to].start];
+        let (text, pieces) = (&self.read.text, &self.read.ranges);
+        let between = |to: usize| &text[pieces[flag].end..pieces[to].start];
         let separator = |c: char| c.is_whitespace() || c == ',';
-        if flag + 1 < self.pieces.len() && between(flag + 1).chars().all(separator) {
+        if flag + 1 < pieces.len() && between(flag + 1).chars().all(separator) {
             return Some(self.content(flag + 1).to_string());
         }
-        let rest = self.text[self.pieces[flag].end..].trim_start_matches(separator);
+        let rest = text[pieces[flag].end..].trim_start_matches(separator);
         let name: String = rest.chars().take_while(|&c| word_char(c)).collect();
         if name.is_empty() {
             return None;
         }
-        (0..self.pieces.len())
+        (0..pieces.len())
             .find(|&at| {
-                self.text[..self.pieces[at].start]
+                text[..pieces[at].start]
                     .trim_end()
                     .strip_suffix('=')
                     .map(|head| head.trim_end().trim_end_matches(':'))
@@ -173,7 +160,7 @@ pub(super) fn names_in_carried_code(
         if super::callers::is_document(path) {
             continue;
         }
-        let Some(text) = cells.head_text(state, path) else {
+        let Some(text) = noted(state, cells.head_text(state, path)).flatten() else {
             continue;
         };
         let carrying: Vec<(u32, &str)> = (1..)

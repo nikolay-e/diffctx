@@ -264,7 +264,7 @@ fn v2_values_serialize_to_the_documented_shape() {
         serde_json::json!({"total": 3, "items": ["a.py"]})
     );
     assert_eq!(
-        serde_json::to_value(Count { n: 4, exact: false }).unwrap(),
+        serde_json::to_value(Count::at_least(4)).unwrap(),
         serde_json::json!({"n": 4, "exact": false})
     );
     assert_eq!(
@@ -372,7 +372,7 @@ fn a_v1_answer_maps_to_v2_field_by_field() {
     assert_eq!(total["coverage"]["calls"]["complete"], true);
     assert_eq!(
         json["summary"]["callers"],
-        serde_json::json!({"n": 1, "exact": true})
+        serde_json::json!({"n": 1, "exact": false})
     );
     assert_eq!(json["summary"]["definitions"], 1);
 }

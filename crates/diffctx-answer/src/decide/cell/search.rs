@@ -327,14 +327,12 @@ impl Cell {
     /// The type that declared the member a removed override overrode, as the base
     /// side bound it: calls of that member reached the override, and at the head
     /// nothing says they no longer do. `the supertype it overrides` when the base
-    /// could not name it (an external supertype).
-    pub(super) fn overridden_via(&self, changed: &Changed) -> Option<String> {
+    /// could not name it (an external supertype); the gap when the base was not read.
+    pub(super) fn overridden_via(&self, changed: &Changed) -> Result<Option<String>, Gap> {
         if changed.how != How::Removed {
-            return None;
+            return Ok(None);
         }
-        let Ok(base) = self.base() else {
-            return None;
-        };
+        let base = self.base()?;
         let own = |b: &&Binding| {
             b.relation == Relation::Overrides
                 && b.file.as_str() == changed.file
@@ -343,8 +341,10 @@ impl Cell {
                     .iter()
                     .any(|key| matches!(&b.from, Scope::Def(local) if *local == key.local))
         };
-        let binding = base.bindings().iter().find(own)?;
-        Some(
+        let Some(binding) = base.bindings().iter().find(own) else {
+            return Ok(None);
+        };
+        Ok(Some(
             binding
                 .targets()
                 .first()
@@ -353,6 +353,6 @@ impl Cell {
                     || "the supertype it overrides".to_string(),
                     |holder| format!("`{}`", holder.as_str()),
                 ),
-        )
+        ))
     }
 }

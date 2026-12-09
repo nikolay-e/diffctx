@@ -665,6 +665,26 @@ fn a_stalled_open_of_the_working_tree_is_a_partial_symbol_answer() {
     fx.assert_no_survivors();
 }
 
+/// The any-case search that finds the SQL files of a name is a read the answer
+/// depends on: refused, it left the files out and the answer complete.
+#[test]
+fn a_refused_any_case_search_is_a_failed_read_the_symbol_answer_names() {
+    let fx = fixture();
+    let out = fx.symbol("-i", "fail", "total");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc = json(&out);
+    assert!(
+        doc["coverage"]["limits"]
+            .to_string()
+            .contains("read_failed"),
+        "{doc}"
+    );
+}
+
 /// The last commit edits `vault.py`, which `.diffctx/ignore` withholds.
 fn withheld_change() -> Fixture {
     let fx = fixture();
@@ -1350,6 +1370,103 @@ fn a_removed_method_is_never_unreferenced_when_a_read_of_the_base_side_failed() 
     assert!(
         broken.is_empty(),
         "{} of {struck} failed base reads left an answer that names fewer callers of `run` and says nothing\n{}",
+        broken.len(),
+        broken.join("\n")
+    );
+}
+
+/// A module the range deletes, and the one file that still imports it.
+fn deleted_module() -> Fixture {
+    let tmp = scratch();
+    let repo = tmp.path().join("repo");
+    git(&repo, &["init", "-q", "."]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    git(&repo, &["config", "user.name", "diffctx tests"]);
+    std::fs::create_dir_all(repo.join("pkg")).unwrap();
+    std::fs::write(repo.join("pkg/__init__.py"), "").unwrap();
+    let models = (0..10)
+        .map(|i| format!("class Model{i}:\n    name = \"\"\n"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    std::fs::write(repo.join("pkg/schema.py"), models).unwrap();
+    std::fs::write(
+        repo.join("use.py"),
+        "from pkg.schema import Model0\n\n\ndef build():\n    return Model0()\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "initial"]);
+    std::fs::remove_file(repo.join("pkg/schema.py")).unwrap();
+    git(&repo, &["commit", "-qam", "drop the schema module"]);
+    Fixture {
+        tmp,
+        range: "HEAD~1..HEAD".to_string(),
+    }
+}
+
+/// A read of the base side that fails is no reason to answer a deleted module
+/// without its importers and without saying so: every base read is struck in
+/// turn, and the answer names the importer, or the run discloses a limit, or the
+/// run is an error. A failed read of the importers' base (`importers_of`) read as
+/// "no importers" left the module a line of its own with none and the run clean.
+#[test]
+fn a_deleted_module_never_loses_its_importers_when_the_base_read_failed() {
+    let fx = deleted_module();
+    let no_cache = fx.tmp.path().join("no-cache");
+    std::fs::write(&no_cache, "").unwrap();
+    let no_cache = no_cache.to_str().expect("utf-8 path").to_string();
+    let args = Query::Impact.args(&fx.range, "");
+    let importers = |doc: &serde_json::Value| {
+        doc["deleted_modules"]["items"][0]["importers"] == serde_json::json!(["use.py"])
+    };
+    let clean = fx.run_with(
+        "no-such-verb",
+        "none",
+        &args,
+        &[("DIFFCTX_CACHE_DIR", no_cache.as_str())],
+    );
+    assert!(
+        clean.status.success(),
+        "{}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    let clean = json(&clean);
+    assert!(
+        importers(&clean),
+        "the clean run must name the importer: {clean:#}"
+    );
+    let mut broken: Vec<String> = Vec::new();
+    let mut struck = 0;
+    loop {
+        let at = format!("base:{struck}");
+        let out = fx.run_with(
+            "no-such-verb",
+            "none",
+            &args,
+            &[
+                ("DIFFCTX_CACHE_DIR", no_cache.as_str()),
+                ("DIFFCTX_TEST_READ_FAULT", at.as_str()),
+            ],
+        );
+        if !String::from_utf8_lossy(&out.stderr).contains("failed on purpose") {
+            break;
+        }
+        if out.status.success() {
+            let doc = json(&out);
+            if !impact_disclosed(&doc) && !importers(&doc) {
+                broken.push(format!("base read {struck}: {doc}"));
+            }
+        }
+        struck += 1;
+        assert!(struck < 5_000, "the sweep never ended");
+    }
+    assert!(
+        struck > 0,
+        "no base read was struck, so the sweep measures nothing"
+    );
+    assert!(
+        broken.is_empty(),
+        "{} of {struck} failed base reads left a deleted module without its importer and said nothing\n{}",
         broken.len(),
         broken.join("\n")
     );

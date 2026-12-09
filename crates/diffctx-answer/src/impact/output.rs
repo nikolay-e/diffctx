@@ -338,9 +338,9 @@ pub struct Folded {
     pub rule: &'static str,
     /// The relation kind the rows are: `calls`, `type_use`, `overrides`, ...
     pub kind: &'static str,
-    /// How many rows. Exact only when `exact`; otherwise at least.
+    /// How many rows. Exact only under a `Searched` basis; otherwise at least.
     pub count: usize,
-    pub exact: bool,
+    pub(crate) basis: crate::answer::v2::Basis,
     /// The first three, tests first, then by path and line, so the same change names the same ones.
     pub examples: Vec<String>,
     /// For `check-the-default`: the parameters the change added.

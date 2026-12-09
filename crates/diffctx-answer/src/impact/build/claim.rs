@@ -13,6 +13,7 @@ use super::super::changes::{lines_of, rel};
 use super::super::coverage::{absence, search_coverage};
 use super::super::dispatch::enclosing_class;
 use super::super::output::{Caller, ChangedSymbol, UnanalysedFile, Unknown};
+use super::super::removed::noted;
 use super::super::unanalysed::{
     MAX_UNTRACED_NAMERS, callable_by_name, left_words, role_stem, searched_as_text, spelled_name,
     unaccounted_rows,
@@ -158,9 +159,9 @@ pub(super) fn settle(
     for (file, literal) in named {
         let on_computed = literal
             && cells.of(&file.path).is_some_and(|cell| {
-                file.lines
-                    .iter()
-                    .any(|line| cell.computes_name_at(&file.path, *line))
+                file.lines.iter().any(|line| {
+                    noted(state, cell.computes_name_at(&file.path, *line)).unwrap_or(false)
+                })
             });
         if !missed_in.iter().any(|m| m.path == file.path)
             && !(literal

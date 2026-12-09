@@ -58,7 +58,8 @@ fn an_absence_names_the_bound_of_its_languages_tier() {
     );
     let doc = impact_json(python.path());
     assert_eq!(doc["summary"]["bound"], "model", "{doc:#}");
-    assert_eq!(doc["summary"]["callers"]["exact"], true, "{doc:#}");
+    // A zero over the model is the model's finding: its count is never exact.
+    assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
     let md = impact(python.path(), "md");
     assert!(
         md.contains("0 caller(s) outside the diff (heuristic model)"),
@@ -95,6 +96,35 @@ fn an_absence_names_the_bound_of_its_languages_tier() {
     );
     let doc = impact_json(ruby.path());
     assert!(doc["summary"].get("bound").is_none(), "{doc:#}");
+}
+
+/// The bound is the answer's basis, not a property of an empty list: one resolved
+/// caller leaves the count a model finding, in the words and in the JSON.
+#[test]
+fn a_resolved_caller_leaves_the_model_bound_on_the_count() {
+    let rates = |k: u32| format!("def quote(x):\n    return x * {k}\n");
+    let python = repo(
+        &[
+            ("app/__init__.py", ""),
+            ("app/rates.py", &rates(2)),
+            (
+                "app/api.py",
+                "from app.rates import quote\n\n\ndef handler(x):\n    return quote(x)\n",
+            ),
+        ],
+        &[("app/rates.py", &rates(3))],
+    );
+    let doc = impact_json(python.path());
+    assert_eq!(doc["summary"]["callers"]["n"], 1, "{doc:#}");
+    assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
+    assert_eq!(doc["summary"]["bound"], "model", "{doc:#}");
+    let search = &doc["definitions"][0]["coverage"]["calls"];
+    assert_eq!(search["complete"], true, "{doc:#}");
+    let md = impact(python.path(), "md");
+    assert!(
+        md.contains("1 caller(s) outside the diff (heuristic model)"),
+        "{md}"
+    );
 }
 
 /// Two classes define `speak`; only the one the annotation names has a caller.

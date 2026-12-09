@@ -1826,7 +1826,7 @@ fn a_call_in_a_long_function_is_the_function_s_call() {
     );
     assert!(!md.contains("processA["), "{md}");
     assert!(
-        md.contains("3 caller(s), 1 caller(s) without a static test link"),
+        md.contains("3 caller(s) (heuristic model), 1 caller(s) without a static test link"),
         "{md}"
     );
 }

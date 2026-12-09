@@ -466,8 +466,19 @@ impl Source {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
     }
 
+    /// The file as text, `None` for no file, a failed read or a binary (a NUL in
+    /// the leading window). Bytes in another encoding are decoded lossily, as
+    /// the fragmenter does: names are ASCII and found on it, so the file is
+    /// read, not lost.
     pub fn read_to_string(&self, abs_path: &Path) -> Option<String> {
-        String::from_utf8(self.read_bytes(abs_path)?).ok()
+        match String::from_utf8(self.read_bytes(abs_path)?) {
+            Ok(text) => Some(text),
+            Err(e) => {
+                let bytes = e.as_bytes();
+                (!crate::resource::looks_binary(bytes))
+                    .then(|| String::from_utf8_lossy(bytes).into_owned())
+            }
+        }
     }
 
     /// Every admitted blob of this side, once per run.

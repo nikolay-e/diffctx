@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use super::v2::unlisted::Unreached;
-use super::v2::{Bound, DefRef, Gap, GuardState, How, ImpactV2, Listing, Range, Standing};
+use super::v2::{Basis, Bound, DefRef, Gap, GuardState, How, ImpactV2, Listing, Range, Standing};
 use super::{Answer, Page};
 use crate::decide::gap::{Site, Via};
 use crate::impact::dispatch::base_symbol;
@@ -279,15 +279,16 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         format!("callers unresolved for {unresolved_names}")
     } else {
         // A count of nothing is an absence: said as one only with the scope whole.
-        let mut p = match (tally.callers.exact, callers) {
-            (false, 0) if scope.ends_with("analysed files") => format!("no caller found{scope}"),
-            (false, 0) => format!("no caller found{scope} in the analysed scope"),
-            // A count without its witness is the least there are: said as that.
-            (false, n) => format!("at least {n} caller(s){scope}{folded_note}"),
-            (true, 0) if tally.bound == Some(Bound::Model) => {
-                format!("0 caller(s){scope}{folded_note} (heuristic model)")
+        let mut p = match (tally.callers.basis, callers) {
+            (Basis::Unread, 0) if scope.ends_with("analysed files") => {
+                format!("no caller found{scope}")
             }
-            (true, n) => format!("{n} caller(s){scope}{folded_note}"),
+            (Basis::Unread, 0) => format!("no caller found{scope} in the analysed scope"),
+            // A count without its witness is the least there are: said as that.
+            (Basis::Unread, n) => format!("at least {n} caller(s){scope}{folded_note}"),
+            // Whole over the model, whatever the count: the qualifier is the basis's.
+            (Basis::Bounded, n) => format!("{n} caller(s){scope}{folded_note} (heuristic model)"),
+            (Basis::Searched, n) => format!("{n} caller(s){scope}{folded_note}"),
         };
         if open > 0 {
             let _ = write!(p, ", callers unresolved for {unresolved_names}");
@@ -569,7 +570,7 @@ fn untested(out: &mut String, a: &Answer) {
         ""
     };
     // Without a complete scope, no caller found is all the run can say.
-    let uncalled = if doc.coverage.scope.complete {
+    let uncalled = if doc.coverage.scope.complete() {
         match a.tally.bound {
             Some(Bound::Model) => format!(
                 "Changed, no static caller found among the candidates (heuristic model){link}:"

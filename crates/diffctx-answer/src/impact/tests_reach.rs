@@ -30,7 +30,7 @@ use super::cells::{cell_caller, lifted_caller};
 use super::changes::{rel, runtime_tag, spelling_files};
 use super::dispatch::{base_symbol, enclosing_class, is_constructor};
 use super::output::TestLink;
-use super::removed::read_or_note;
+use super::removed::{noted, noted_or_default, read_or_note};
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
 use super::rust;
 use super::{Cells, Fragment, FragmentId, FragmentKind, Link, MAX_TEST_HOPS, ScoredState};
@@ -302,7 +302,7 @@ impl<'a> TestsReach<'a> {
     pub(super) fn unread_naming(&self, caller: &Fragment, own: &str) -> Option<String> {
         let name = caller.symbol_name.as_deref().map(base_symbol)?;
         let group = Group::of_name(own)?;
-        let tokens = self.cells.group_tokens(self.state, group)?;
+        let tokens = noted(self.state, self.cells.group_tokens(self.state, group))?;
         let names = Names::new([name]);
         self.unread
             .iter()
@@ -546,7 +546,14 @@ impl<'a> TestsReach<'a> {
     ) -> (String, Vec<&'a Fragment>) {
         let asked = cell
             .map_or_else(Vec::new, |cell| {
-                cell.framework_entries_at(shown, name, (fixture.start_line(), fixture.end_line()))
+                noted_or_default(
+                    self.state,
+                    cell.framework_entries_at(
+                        shown,
+                        name,
+                        (fixture.start_line(), fixture.end_line()),
+                    ),
+                )
             })
             .into_iter()
             .find(|(kind, _)| *kind == EntryKind::Fixture)
@@ -887,7 +894,7 @@ fn in_source_scopes(
     }
     let names = Names::new(markers.iter().copied());
     let spells = Group::of_name(shown)
-        .and_then(|group| cells.group_tokens(state, group))
+        .and_then(|group| noted(state, cells.group_tokens(state, group)))
         .and_then(|tokens| tokens.spells(shown, &names));
     if spells != Some(true) {
         return Vec::new();

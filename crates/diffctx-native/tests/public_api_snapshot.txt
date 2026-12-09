@@ -43,10 +43,6 @@ resource::CoverageStatus::Complete variant Complete
 resource::CoverageStatus::Degraded variant Degraded
 resource::CoverageStatus::Partial variant Partial
 resource::CoverageStatus::as_str fn (self) -> &'static str
-resource::DEFAULT_MAX_CANDIDATE_FILES const usize
-resource::DEFAULT_MAX_EDGE_CONTRIBUTIONS const u64
-resource::DEFAULT_MAX_NEEDS const usize
-resource::DEFAULT_MAX_SOURCE_BYTES const u64
 resource::LimitReason enum derive(, Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize)
 resource::LimitReason::Cancelled variant Cancelled
 resource::LimitReason::CandidateLimit variant CandidateLimit
@@ -135,6 +131,7 @@ resource::current_changed_lines fn () -> Option<Arc<diffctx_base::changed_lines:
 resource::current_check fn () -> bool
 resource::current_head_rev fn () -> Option<String>
 resource::current_source fn () -> crate::source::Source
+resource::looks_binary fn (bytes: &[u8]) -> bool
 resource::memoized fn <T, E>( kind: &'static str, key: &std::path::Path, f: impl FnOnce() -> Result<T, E>, ) -> Result<T, E>
 resource::poll_current fn (i: usize, every: usize, produced: u64) -> bool
 resource::poll_current_every fn (i: usize, every: usize) -> bool

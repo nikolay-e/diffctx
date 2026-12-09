@@ -79,13 +79,6 @@ def refuse_unfounded_sandbox_claim() -> None:
         raise SystemExit(f"{SANDBOX_VARIABLE}=1 refused: no container is detected (/.dockerenv or the cgroup); unset it")
 
 
-def _succeeds(command: list[str], cwd: Path, env: dict[str, str], timeout: int) -> bool:
-    try:
-        return subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=timeout, check=False).returncode == 0
-    except subprocess.TimeoutExpired:
-        return False
-
-
 def plan_python(ctx: Context) -> Plan:
     # A repository's own `[tool.pyright] include` narrows what scip-python reads (click's old pins keep 24 of 70 files);
     # a pyrightconfig.json outranks it, so the oracle indexes every file.
@@ -118,6 +111,46 @@ def _read_config(config: Path) -> dict:
         return {}
 
 
+def _extends_resolves(config_dir: Path, name: str) -> bool:
+    """Whether TypeScript would find the config a tsconfig `extends`: a relative file, or a package from a `node_modules`
+    of the config's directory or above. A package that maps its configs through `exports` is believed."""
+    if name.startswith((".", "/")):
+        base = (config_dir / name).resolve()
+        return base.is_file() or base.with_name(base.name + ".json").is_file()
+    for folder in (config_dir, *config_dir.parents):
+        base = folder / "node_modules" / name
+        if base.is_file() or base.with_name(base.name + ".json").is_file() or (base / "tsconfig.json").is_file():
+            return True
+        manifest = base / "package.json"
+        if manifest.is_file():
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+            except ValueError:
+                return True
+            if "exports" in data or (base / str(data.get("tsconfig", "")).lstrip("./")).is_file():
+                return True
+    return False
+
+
+def drop_unresolved_extends(config: Path) -> None:
+    """Remove from a repository's tsconfig the `extends` entries that do not resolve (a package its failed install never
+    brought): scip-typescript refuses the whole project over one, and says "no files got indexed". Rewritten as plain JSON
+    only when an entry is dropped; a file this reader cannot parse is left as it is."""
+    data = _read_config(config)
+    declared = data.get("extends")
+    if not declared:
+        return
+    names = [declared] if isinstance(declared, str) else [n for n in declared if isinstance(n, str)]
+    kept = [name for name in names if _extends_resolves(config.parent, name)]
+    if len(kept) == len(names):
+        return
+    if not kept:
+        del data["extends"]
+    else:
+        data["extends"] = kept[0] if isinstance(declared, str) else kept
+    config.write_text(json.dumps(data), encoding="utf-8")
+
+
 def _is_solution_style(data: dict) -> bool:
     """A tsconfig that only lists `references` compiles no file itself: scip-typescript then reads just the projects it names."""
     return data.get("files") == [] and "include" not in data and bool(data.get("references"))
@@ -131,7 +164,8 @@ def cover_everything(tree: Path) -> None:
     it picks the JavaScript-aware config only when no `.ts` file turns up in its first thousand paths, and the
     installed `node_modules` always holds `.d.ts` files, so a JavaScript repository was indexed with a config
     that ignores JavaScript (express: "no files got indexed"). The oracle's config extends the repository's, so
-    module resolution, `paths` and `jsx` stay, and the repository's file is kept as tsconfig.repo.json.
+    module resolution, `paths` and `jsx` stay, and the repository's file is kept as tsconfig.repo.json,
+    less an `extends` that does not resolve.
     """
     config = tree / "tsconfig.json"
     options = dict(COVERING_OPTIONS)
@@ -141,6 +175,7 @@ def cover_everything(tree: Path) -> None:
         if existing.get("oracleCovering"):
             return
         config.rename(tree / REPO_CONFIG)
+        drop_unresolved_extends(tree / REPO_CONFIG)
         if _is_solution_style(existing):
             options.update(RESOLUTION_OPTIONS)
         else:
@@ -151,10 +186,25 @@ def cover_everything(tree: Path) -> None:
     config.write_text(json.dumps(body), encoding="utf-8")
 
 
+INSTALL_FAILURE = ".oracle-install-failure"  # in the tree: why `npm install` failed, for a caller that reports a failed index
+NPM_FLAGS = ["--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock"]
+
+
+def install_dependencies(ctx: Context) -> None:
+    """`npm install`, again with `--legacy-peer-deps` when it fails (a peer-dependency conflict of an old lockfile is the
+    usual cause). A failure that remains does not stop the index: INSTALL_FAILURE keeps what npm said."""
+    failure = _tail(["npm", "install", *NPM_FLAGS], ctx.tree, ctx.env, ctx.timeout)
+    tried = "npm install"
+    if failure and failure != "timeout":
+        failure = _tail(["npm", "install", *NPM_FLAGS, "--legacy-peer-deps"], ctx.tree, ctx.env, ctx.timeout)
+        tried = "npm install, also with --legacy-peer-deps,"
+    if failure:
+        (ctx.tree / INSTALL_FAILURE).write_text(f"{tried} failed: {failure}", encoding="utf-8")
+
+
 def plan_typescript(ctx: Context) -> Plan:
     if ctx.install and (ctx.tree / "package.json").exists():
-        flags = ["--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock"]
-        _succeeds(["npm", "install", *flags], ctx.tree, ctx.env, ctx.timeout)
+        install_dependencies(ctx)
     cover_everything(ctx.tree)
     return Plan([str(TOOLS / "node_modules" / ".bin" / "scip-typescript"), "index", f"--output={ctx.out}"], ctx.env)
 
@@ -202,6 +252,7 @@ GRADLE_OPTS = "-Dorg.gradle.daemon=false -Xmx4g"
 # snapshots (`maven.test.skip.exec` wins over it), docker-maven-plugin needs a daemon the build container lacks, and a
 # formatting check (spotless) or a bytecode analysis (spotbugs) fails a snapshot on the plugin's own JDK, not on its code.
 # Test sources are still compiled: callers live there (`maven.test.skip` would drop them).
+# The screen and every set's index round run this one command.
 MAVEN_BUILD_COMMAND = [
     "--batch-mode",
     "clean",
@@ -211,6 +262,15 @@ MAVEN_BUILD_COMMAND = [
     "-Ddocker.skip=true",
     "-Dspotless.check.skip=true",
     "-Dspotbugs.skip=true",
+    # Steps that need what a throwaway tree lacks: signing keys at `verify`, a `.git` directory, a Node download.
+    "-Dgpg.skip=true",
+    "-Dmaven.gitcommitid.skip=true",
+    "-Dskip.npm=true",
+    "-Dskip.installnodenpm=true",
+    "-Dskip.yarn=true",
+    "-Dskip.installnodeyarn=true",
+    "-Dskip.pnpm=true",
+    "-Dskip.installnodepnpm=true",
 ]
 
 

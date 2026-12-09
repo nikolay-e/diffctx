@@ -198,14 +198,21 @@ jobs:
             cargo-rust-${{ runner.os }}-release-
             cargo-${{ runner.os }}-
 
-      - name: Build the release binary from this head
-        run: cargo build --release --locked --bin diffctx
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: '0.13.13'
+          python-version: '3.12'
 
-      - name: Hand the binary to the measure jobs
+      # The answers are the installed package's: the gates never drive target/release/diffctx.
+      - name: Build the wheel from this head
+        run: eval/installed-wheel.sh build "$RUNNER_TEMP/dist"
+
+      - name: Hand the wheel to the measure jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: diffctx-bin
-          path: target/release/diffctx
+          name: diffctx-wheel
+          path: ${{ runner.temp }}/dist/*.whl
           retention-days: 2
           if-no-files-found: error
 
@@ -282,6 +289,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         # On the 1000-case stream each test of these families runs 20-40 minutes, so one job ran past three hours;
         # `rest` skips exactly these, so a family added here leaves it on its own.
@@ -352,6 +360,8 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      # with metamorphic's 4, the oracle never holds more than 24 of the plan's 40 job slots, so CI keeps runners
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       ORACLE_CORPUS: ${{ matrix.corpus }}
@@ -361,21 +371,9 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Keep the oracle's cache and the binary outside the Cargo workspace
+      - name: Keep the oracle's cache outside the Cargo workspace
         run: |
           echo "ORACLE_CACHE=${RUNNER_TEMP}/oracle-cache" >> "$GITHUB_ENV"
-          echo "DIFFCTX_BIN=${RUNNER_TEMP}/bin/diffctx" >> "$GITHUB_ENV"
-
-      - name: Get the binary built from this head
-        if: needs.plan.outputs.index_only != 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: diffctx-bin
-          path: ${{ runner.temp }}/bin
-
-      - name: Make it executable
-        if: needs.plan.outputs.index_only != 'true'
-        run: chmod +x "$DIFFCTX_BIN" && "$DIFFCTX_BIN" --version
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
@@ -384,6 +382,20 @@ jobs:
           python-version: '3.12'
           enable-cache: true
           cache-dependency-glob: eval/oracle/uv.lock
+
+      - name: Get the wheel built from this head
+        if: needs.plan.outputs.index_only != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: diffctx-wheel
+          path: ${{ runner.temp }}/dist
+
+      - name: Install it; the binary under test is the installed package's
+        if: needs.plan.outputs.index_only != 'true'
+        run: |
+          set -euo pipefail
+          bin="$(eval/installed-wheel.sh install "$(ls "$RUNNER_TEMP"/dist/*.whl)" "$RUNNER_TEMP/wheel")"
+          echo "DIFFCTX_BIN=${bin}" >> "$GITHUB_ENV"
 
       - name: Set up Node
         if: ${{ matrix.language == 'typescript' }}
@@ -397,16 +409,31 @@ jobs:
         with:
           toolchain: "1.100.0"
 
+      # Full Temurin versions, so the action resolves no "latest" from the remote (a Cloudflare 403 failed a job
+      # there once); the step that follows runs only after a failure of this one, which is transient.
       - name: JDK 8, 11, 17 and 21 for the toolchains of the builds
+        id: jdk
         if: ${{ matrix.language == 'java' || matrix.language == 'kotlin' }}
+        continue-on-error: true
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with:
           distribution: temurin
           java-version: |
-            8
-            11
-            17
-            21
+            8.0.512+9
+            11.0.33+10
+            17.0.21+9
+            21.0.13+9
+
+      - name: JDK 8, 11, 17 and 21, once more
+        if: ${{ steps.jdk.outcome == 'failure' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            8.0.512+9
+            11.0.33+10
+            17.0.21+9
+            21.0.13+9
 
       - name: Restore the indexes of this repository (the exact key, never a run's)
         id: index-cache
@@ -514,15 +541,16 @@ jobs:
           enable-cache: true
           cache-dependency-glob: eval/oracle/uv.lock
 
-      - name: Get the binary, the parts and the suite logs
+      - name: Get the wheel, the parts and the suite logs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           path: ${{ runner.temp }}/artifacts
 
       - name: Oracle self-test
         run: |
-          chmod +x "$RUNNER_TEMP/artifacts/diffctx-bin/diffctx"
-          bin="$RUNNER_TEMP/artifacts/diffctx-bin/diffctx"
+          set -euo pipefail
+          wheel="$(ls "$RUNNER_TEMP"/artifacts/diffctx-wheel/*.whl)"
+          bin="$(eval/installed-wheel.sh install "$wheel" "$RUNNER_TEMP/wheel")"
           uv run --frozen --directory eval/oracle python run.py selftest --bin "$bin"
 
       - name: Join the counters of a blind round and gate every budget

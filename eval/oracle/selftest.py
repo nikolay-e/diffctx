@@ -18,6 +18,7 @@ from pathlib import Path
 import gitrepo
 from changed import changed_definitions
 from compare import compare, make_resolver, parse_answer
+from installed import require_installed_package
 from measure import impact_args, run_diffctx
 from model import Relation
 from scipindex import Index
@@ -227,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
     if options.bin is None:
         parser.error("give --bin or set DIFFCTX_BIN")
+    require_installed_package(options.bin)
     failed = False
     with tempfile.TemporaryDirectory(prefix="oracle-selftest-") as scratch:
         for name, fixture in FIXTURES.items():

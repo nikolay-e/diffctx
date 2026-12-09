@@ -18,6 +18,11 @@
 //                                loses no caller row without a count, limit or gap
 // every_cap_is_a_row             every cap constant of the crates that cut input is a row
 //                                of drop_sites.txt; a new one fails until it has a row
+// a_forced_fault_never_leaves_a_false_claim
+//                                each `fault` row names a run that injects a failed read, a
+//                                failed search or an undecodable file; the answer is an error,
+//                                a disclosed loss or the clean answer, never a smaller one that
+//                                looks complete (unix: the run drives a `git` shim)
 //
 // What stays red is listed in drop_sweep_known_red.txt with its reason, held in both
 // directions. Knobs:
@@ -317,7 +322,7 @@ fn no_case_leaves_a_false_claim() {
             .collect();
     let known: BTreeMap<String, String> = known_red()
         .into_iter()
-        .filter(|(name, _)| !name.starts_with("cap:"))
+        .filter(|(name, _)| !name.starts_with("cap:") && !name.starts_with("fault:"))
         .collect();
     settle("no_case_leaves_a_false_claim", &found, &known);
 }
@@ -583,6 +588,439 @@ fn every_cap_is_a_row() {
     );
 }
 
+// ---- the fault axis ----
+
+// What a `fault` row of the table is forced by: a run that injects one fault into the
+// engine's reads and holds the answer to one rule, never a smaller answer that looks
+// complete. `-` is a site no run forces yet. The runs live in `faults` (unix: the git shim).
+const FAULT_SCENARIOS: [&str; 6] = [
+    // every blob read struck in turn, on a repository whose files all spell the name
+    "reads:lib",
+    // every blob read struck in turn, on a change that removes a definition and a script
+    "reads:removed",
+    // the loss account: a failed `git grep` and a struck head read, alone and together
+    "loss-account",
+    // `--symbol` while `git grep` fails
+    "grep:symbol",
+    // a caller file that is not UTF-8, asked as impact and as symbol
+    "decode",
+    "decode:symbol",
+];
+
+#[cfg(unix)]
+mod faults {
+    use std::collections::BTreeSet;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
+    use serde_json::Value;
+    use tempfile::TempDir;
+
+    use super::support::answer::{changed_rows, impact_disclosed, relations};
+    use super::support::fake_git::FAKE_GIT;
+    use super::support::{commit_all, diffctx_unclocked, init_repo};
+
+    const LIB: &str = "def f(a):\n    return a\n";
+    const LIB_CHANGED: &str = "def f(a):\n    return a + 1\n";
+    const CALLER: &[u8] = b"from lib import f\n\n\ndef main():\n    return f(1)\n";
+    const TEST_OF_LIB: &str = "from lib import f\n\n\ndef test_f():\n    assert f(1) == 1\n";
+    // A reader that decodes the file as UTF-8 cannot read this line.
+    const NOT_UTF8: &[u8] = b"# \xff\n";
+    const MAX_STRIKES: usize = 500;
+    const GREP_FAILS: [(&str, &str); 2] = [("FAKE_GIT_TARGET", "grep"), ("FAKE_GIT_MODE", "fail")];
+
+    #[derive(Clone, Copy)]
+    enum Query {
+        Impact,
+        Symbol,
+    }
+
+    impl Query {
+        fn args(self) -> &'static [&'static str] {
+            match self {
+                Self::Impact => &[
+                    ".",
+                    "--diff",
+                    "HEAD~1..HEAD",
+                    "--mode",
+                    "impact",
+                    "-f",
+                    "json",
+                    "-q",
+                ],
+                Self::Symbol => &[".", "--symbol", "f", "-f", "json", "-q"],
+            }
+        }
+    }
+
+    // What a struck run must show beyond the rule every run is held to.
+    #[derive(Clone, Copy)]
+    enum Check {
+        Plain,
+        // A recorded loss leaves no definition complete and gapless.
+        NoCompleteOnLoss,
+        // A recorded loss leaves the definition `f` stopped by a read.
+        StoppedOnLoss,
+    }
+
+    struct Rig {
+        tmp: TempDir,
+    }
+
+    fn real_git() -> String {
+        let out = Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .expect("locate git");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    // A repository `build` fills, beside a `git` that fails the call it is told to.
+    fn rig(build: impl FnOnce(&Path)) -> Rig {
+        let tmp = TempDir::new().expect("tempdir");
+        let repo = tmp.path().join("repo");
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let fake = bin.join("git");
+        std::fs::write(&fake, FAKE_GIT).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A file where the cache directory belongs: no blob is served from disk, so every
+        // read of the run is counted.
+        std::fs::write(tmp.path().join("no-cache"), "").unwrap();
+        init_repo(&repo);
+        build(&repo);
+        Rig { tmp }
+    }
+
+    impl Rig {
+        fn run(&self, query: Query, env: &[(&str, &str)]) -> Output {
+            let dir = self.tmp.path();
+            let path = format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let mut command = diffctx_unclocked();
+            command
+                .current_dir(dir.join("repo"))
+                .args(query.args())
+                .env("PATH", path)
+                .env("REAL_GIT", real_git())
+                .env("FAKE_GIT_TARGET", "no-such-verb")
+                .env("FAKE_GIT_MODE", "none")
+                .env("FAKE_GIT_PIDS", dir.join("pids"))
+                .env("FAKE_GIT_CALLS", dir.join("calls"))
+                .env("DIFFCTX_CACHE_DIR", dir.join("no-cache"))
+                .env("DIFFCTX_NO_MARKER", "1");
+            for (key, value) in env {
+                command.env(key, value);
+            }
+            command.output().expect("run diffctx")
+        }
+    }
+
+    fn put(repo: &Path, rel: &str, bytes: &[u8]) {
+        let path: PathBuf = repo.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    // `lib.py` changes; `app.py` and the test both spell `f`.
+    fn lib_repo(caller: &[u8]) -> Rig {
+        rig(|repo| {
+            put(repo, "lib.py", LIB.as_bytes());
+            put(repo, "app.py", caller);
+            put(repo, "tests/test_lib.py", TEST_OF_LIB.as_bytes());
+            commit_all(repo, "base");
+            put(repo, "lib.py", LIB_CHANGED.as_bytes());
+            commit_all(repo, "change");
+        })
+    }
+
+    // The last commit removes `legacy` (which `old.py` calls) and a script `ops.md` names.
+    fn removed_repo() -> Rig {
+        rig(|repo| {
+            put(
+                repo,
+                "pricing.py",
+                b"def total(items):\n    return sum(items)\n\n\ndef legacy(items):\n    return items\n",
+            );
+            put(
+                repo,
+                "checkout.py",
+                b"from pricing import total\n\n\ndef charge(cart):\n    return total(cart)\n",
+            );
+            put(
+                repo,
+                "old.py",
+                b"from pricing import legacy\n\n\ndef use_legacy(cart):\n    return legacy(cart)\n",
+            );
+            put(repo, "scripts/rotate.sh", b"echo rotate\n");
+            put(repo, "ops.md", b"Run scripts/rotate.sh weekly.\n");
+            commit_all(repo, "base");
+            put(
+                repo,
+                "pricing.py",
+                b"def total(items):\n    return sum(items) * 3\n",
+            );
+            std::fs::remove_file(repo.join("scripts/rotate.sh")).unwrap();
+            commit_all(repo, "drop legacy and the script");
+        })
+    }
+
+    fn claims_of(doc: &Value) -> BTreeSet<String> {
+        let mut all = relations(doc);
+        all.extend(changed_rows(doc));
+        all
+    }
+
+    fn json(out: &Output) -> Result<Value, String> {
+        serde_json::from_slice(&out.stdout)
+            .map_err(|e| format!("exit 0 with stdout that is not JSON ({e})"))
+    }
+
+    // What the clean run claims; a clean run that claims nothing measures nothing.
+    fn truth(rig: &Rig, query: Query) -> Result<BTreeSet<String>, String> {
+        let out = rig.run(query, &[]);
+        if !out.status.success() {
+            return Err(format!(
+                "the clean run failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ));
+        }
+        let claims = claims_of(&json(&out)?);
+        if claims.is_empty() {
+            return Err("the clean run claimed nothing, so the run measures nothing".to_string());
+        }
+        Ok(claims)
+    }
+
+    fn definition_f(doc: &Value) -> Option<&Value> {
+        doc["definitions"]
+            .as_array()?
+            .iter()
+            .find(|d| d["symbol"] == "f")
+    }
+
+    fn stopped_by_a_read(definition: &Value) -> bool {
+        definition["gaps"].as_array().is_some_and(|gaps| {
+            gaps.iter().any(|g| {
+                g["kind"] == "stopped" && g["reasons"] == serde_json::json!(["read_failed"])
+            })
+        })
+    }
+
+    fn lost_a_read(doc: &Value) -> bool {
+        doc["coverage"]["limits"]
+            .as_array()
+            .is_some_and(|limits| limits.iter().any(|reason| reason == "read_failed"))
+    }
+
+    // A failed fault ends the run with an error that names it, or leaves an answer that
+    // owns up to a loss, or leaves the answer the clean run gave.
+    fn judge(truth: &BTreeSet<String>, out: &Output, check: Check) -> Result<(), String> {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if !out.status.success() {
+            return match out.status.code() {
+                Some(1..=4) if !stderr.trim().is_empty() => Ok(()),
+                code => Err(format!(
+                    "exit {code:?} with stderr {stderr:?}: an error names what failed and exits with its code"
+                )),
+            };
+        }
+        let doc = json(out)?;
+        if lost_a_read(&doc) {
+            match check {
+                Check::Plain => {}
+                Check::NoCompleteOnLoss => {
+                    let whole: Vec<String> = doc["definitions"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|d| {
+                            d["coverage"]["calls"]["complete"] == true
+                                && d["gaps"].as_array().is_none_or(Vec::is_empty)
+                        })
+                        .map(|d| d["symbol"].to_string())
+                        .collect();
+                    if !whole.is_empty() {
+                        return Err(format!("a lost read left {whole:?} complete and gapless"));
+                    }
+                }
+                Check::StoppedOnLoss => {
+                    if definition_f(&doc).is_some_and(|d| !stopped_by_a_read(d)) {
+                        return Err(
+                            "a lost read hid the stop a failed search made on `f`".to_string()
+                        );
+                    }
+                }
+            }
+        }
+        if impact_disclosed(&doc) || &claims_of(&doc) == truth {
+            return Ok(());
+        }
+        Err(format!(
+            "a smaller answer that looks complete\nmissing: {:?}\nextra: {:?}",
+            truth.difference(&claims_of(&doc)).collect::<Vec<_>>(),
+            claims_of(&doc).difference(truth).collect::<Vec<_>>()
+        ))
+    }
+
+    // Every blob read of the run struck in turn (`spec` is the knob's value for the n-th),
+    // judged; the findings, and how many reads were struck.
+    fn strikes(
+        rig: &Rig,
+        query: Query,
+        truth: &BTreeSet<String>,
+        extra: &[(&str, &str)],
+        spec: fn(usize) -> String,
+        check: Check,
+    ) -> (Vec<String>, usize) {
+        let mut findings = Vec::new();
+        for n in 0..MAX_STRIKES {
+            let at = spec(n);
+            let mut env = vec![("DIFFCTX_TEST_READ_FAULT", at.as_str())];
+            env.extend_from_slice(extra);
+            let out = rig.run(query, &env);
+            if !String::from_utf8_lossy(&out.stderr).contains("injected read fault") {
+                return (findings, n);
+            }
+            if let Err(why) = judge(truth, &out, check) {
+                findings.push(format!("blob read {n}: {why}"));
+            }
+        }
+        panic!("the strikes never ended");
+    }
+
+    fn settled(findings: Vec<String>, struck: usize) -> Option<String> {
+        if struck == 0 {
+            return Some("no read was struck, so the run measures nothing".to_string());
+        }
+        (!findings.is_empty()).then(|| findings.join("\n"))
+    }
+
+    fn reads(rig: &Rig, check: Check) -> Option<String> {
+        let truth = match truth(rig, Query::Impact) {
+            Ok(truth) => truth,
+            Err(why) => return Some(why),
+        };
+        let (findings, struck) = strikes(rig, Query::Impact, &truth, &[], |n| n.to_string(), check);
+        settled(findings, struck)
+    }
+
+    // fj#397: the excuse of a lost file is its path alone, so a read no search names, or a
+    // failed search no path records, leaves the definition complete.
+    fn loss_account() -> Option<String> {
+        let rig = lib_repo(CALLER);
+        let truth = match truth(&rig, Query::Impact) {
+            Ok(truth) => truth,
+            Err(why) => return Some(why),
+        };
+        let mut found = Vec::new();
+        let alone = rig.run(Query::Impact, &GREP_FAILS);
+        match json(&alone) {
+            Ok(doc) if definition_f(&doc).is_some_and(|d| !stopped_by_a_read(d)) => {
+                found.push("a failed search alone does not stop `f`".to_string());
+            }
+            Ok(_) => {}
+            Err(why) => found.push(why),
+        }
+        let head: fn(usize) -> String = |n| format!("head:{n}");
+        let (beside, _) = strikes(
+            &rig,
+            Query::Impact,
+            &truth,
+            &GREP_FAILS,
+            head,
+            Check::StoppedOnLoss,
+        );
+        found.extend(
+            beside
+                .into_iter()
+                .map(|why| format!("beside a failed search, {why}")),
+        );
+        let (struck, count) = strikes(
+            &rig,
+            Query::Impact,
+            &truth,
+            &[],
+            head,
+            Check::NoCompleteOnLoss,
+        );
+        found.extend(struck);
+        settled(found, count)
+    }
+
+    fn grep_symbol() -> Option<String> {
+        let rig = lib_repo(CALLER);
+        let truth = match truth(&rig, Query::Symbol) {
+            Ok(truth) => truth,
+            Err(why) => return Some(why),
+        };
+        judge(&truth, &rig.run(Query::Symbol, &GREP_FAILS), Check::Plain).err()
+    }
+
+    fn decode(query: Query) -> Option<String> {
+        let truth = match truth(&lib_repo(CALLER), query) {
+            Ok(truth) => truth,
+            Err(why) => return Some(why),
+        };
+        let mut broken = CALLER.to_vec();
+        broken.extend_from_slice(NOT_UTF8);
+        judge(&truth, &lib_repo(&broken).run(query, &[]), Check::Plain).err()
+    }
+
+    // The finding of the run a row is forced by, `None` when the answer held its rule.
+    pub(super) fn run(forced: &str) -> Option<String> {
+        match forced {
+            "-" => Some("no run forces this site".to_string()),
+            "reads:lib" => reads(&lib_repo(CALLER), Check::NoCompleteOnLoss),
+            "reads:removed" => reads(&removed_repo(), Check::Plain),
+            "loss-account" => loss_account(),
+            "grep:symbol" => grep_symbol(),
+            "decode" => decode(Query::Impact),
+            "decode:symbol" => decode(Query::Symbol),
+            other => panic!("`{other}` is no fault run"),
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_forced_fault_never_leaves_a_false_claim() {
+    let forced: BTreeMap<String, String> = rows(TABLE)
+        .into_iter()
+        .filter(|row| row[0] == "fault")
+        .map(|row| (row[1].clone(), row[2].clone()))
+        .collect();
+    assert!(!forced.is_empty(), "no fault row in {TABLE}");
+    let runs: Vec<String> = forced
+        .values()
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let finding: BTreeMap<String, Option<String>> =
+        in_parallel(&runs, |forced| (forced.clone(), faults::run(forced)))
+            .into_iter()
+            .collect();
+    let found: BTreeMap<String, String> = forced
+        .iter()
+        .filter_map(|(site, by)| {
+            finding[by]
+                .clone()
+                .map(|finding| (format!("fault:{site}"), finding))
+        })
+        .collect();
+    let known: BTreeMap<String, String> = known_red()
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("fault:"))
+        .collect();
+    settle("a_forced_fault_never_leaves_a_false_claim", &found, &known);
+}
+
 // ---- the table itself ----
 
 #[test]
@@ -603,6 +1041,30 @@ fn the_table_is_well_formed_and_its_witnesses_exist() {
                 3,
                 "a cap row is `cap | file:NAME | forced by`: {row:?}"
             ),
+            "fault" => {
+                assert_eq!(
+                    row.len(),
+                    3,
+                    "a fault row is `fault | file:fn | forced by`: {row:?}"
+                );
+                let (file, name) = row[1]
+                    .rsplit_once(':')
+                    .unwrap_or_else(|| panic!("a fault site is `<file>:<fn>`: {row:?}"));
+                let path = repo_root().join("crates").join(file);
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+                    panic!("fault site {}: read {}: {e}", row[1], path.display())
+                });
+                assert!(
+                    text.contains(&format!("fn {name}")),
+                    "{file} declares no `fn {name}`: {row:?}"
+                );
+                assert!(
+                    row[2] == "-" || FAULT_SCENARIOS.contains(&row[2].as_str()),
+                    "fault {} is forced by `{}`, which is no run of FAULT_SCENARIOS",
+                    row[1],
+                    row[2]
+                );
+            }
             other => panic!("{TABLE}: a row of kind `{other}`: {row:?}"),
         }
     }

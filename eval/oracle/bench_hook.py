@@ -16,7 +16,7 @@ on it). A repository or a commit that is gone is skipped, with the reason counte
 
 The replay times a real binary, so it needs a quiet machine:
 
-    python bench_hook.py --bin <built diffctx> --out <dir>
+    python bench_hook.py --bin <installed wheel's diffctx> --out <dir>
 
 Exit status: 0 when no replayed run ended `partial: deadline`, 1 when one did, 2 on a usage error.
 """
@@ -36,6 +36,8 @@ import time
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from installed import require_installed_package
 
 DEFAULT_LOGS = ("~/.cache/diffctx/hook-runs.log.1", "~/.cache/diffctx/hook-runs.log")
 RANGE = re.compile(r"^([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})$")
@@ -330,7 +332,9 @@ def report(summary: dict[str, object]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--bin", required=True, help="the diffctx binary to run the hook with")
+    parser.add_argument(
+        "--bin", required=True, help="the installed wheel's diffctx to run the hook with (eval/installed-wheel.sh local)"
+    )
     parser.add_argument(
         "--out",
         required=True,
@@ -364,6 +368,7 @@ def main(argv: list[str] | None = None) -> int:
     if not os.access(binary, os.X_OK):
         print(f"bench_hook: {binary} is not an executable", file=sys.stderr)
         return 2
+    require_installed_package(Path(binary))
     logs = [Path(p).expanduser() for p in (args.log or DEFAULT_LOGS)]
     entries, unparsed = parse_log(logs)
     chosen, skipped = window(entries, set(args.skip_session), args.events, args.triggered)

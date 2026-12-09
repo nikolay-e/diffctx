@@ -14,7 +14,7 @@ use super::super::cells::cell_symbol;
 use super::super::changes::{head_of, rel};
 use super::super::dispatch::base_symbol;
 use super::super::output::{ChangedSymbol, Contract, Unknown};
-use super::super::removed::{removed_definitions, removed_route};
+use super::super::removed::{noted_or_default, removed_definitions, removed_route};
 
 use super::context::{Findings, Impact};
 use super::targets::Targets;
@@ -65,10 +65,12 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             if sym.unresolved.is_none() {
                 let cell = cells.of(&entry.file)?;
                 let name = base_symbol(&entry.name);
-                let route = cell
-                    .removed_entries_at(&entry.file, name, entry.lines)
-                    .into_iter()
-                    .find(|(kind, _)| *kind == EntryKind::Route);
+                let route = noted_or_default(
+                    state,
+                    cell.removed_entries_at(&entry.file, name, entry.lines),
+                )
+                .into_iter()
+                .find(|(kind, _)| *kind == EntryKind::Route);
                 if let Some((_, route)) = route {
                     sym.unresolved = Some(removed_route(
                         state,

@@ -41,7 +41,9 @@ eval/oracle/run.sh --fast                          # the `oracle` label subset
 eval/oracle/run.sh                                 # the full corpus
 ```
 
-`DIFFCTX_BIN` defaults to `target/release/diffctx`. Results are written to
+`DIFFCTX_BIN` defaults to the `diffctx` of this tree's wheel, installed into
+a venv by `eval/installed-wheel.sh local`: the oracle measures the installed
+package, never `target/release/diffctx`. Results are written to
 `eval/oracle/out/latest`: `cells.jsonl`, `relations.jsonl`, `commits.jsonl`,
 `silent_loss.jsonl`, `indexes.jsonl`, `unmapped.jsonl`, `bench.json`,
 `report.md`, `report.json`.

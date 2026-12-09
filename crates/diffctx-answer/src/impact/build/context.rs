@@ -23,6 +23,7 @@ use super::super::changes::{BaseTexts, commit_bounds, lines_of, rel, runtime_tag
 use super::super::dispatch::base_symbol;
 use super::super::entry::{is_jvm_path, jvm_entry_point, registering_decorator, scala_imports};
 use super::super::output::{Caller, ChangedSymbol, Contract};
+use super::super::removed::{noted, noted_or_default};
 use super::super::tests_reach::TestsReach;
 
 /// The run as the impact answer reads it: nothing here changes while the definitions are traced.
@@ -267,9 +268,13 @@ impl<'a> Impact<'a> {
         let path = self.rel_cow(f.path());
         let path = path.as_ref();
         let stated_entry = f.symbol_name.as_deref().map(base_symbol).and_then(|name| {
-            cells
-                .of(path)?
-                .framework_entries_at(path, name, (f.start_line(), f.end_line()))
+            let entries = noted(
+                state,
+                cells
+                    .of(path)?
+                    .framework_entries_at(path, name, (f.start_line(), f.end_line())),
+            )?;
+            entries
                 .into_iter()
                 .find(|(kind, _)| *kind != EntryKind::Fixture)
         });
@@ -294,14 +299,14 @@ impl<'a> Impact<'a> {
                     .entry(path.to_string())
                     .or_insert_with(|| {
                         Rc::new(
-                            cells
-                                .head_text(state, path)
+                            noted(state, cells.head_text(state, path))
+                                .flatten()
                                 .map_or_else(Vec::new, |text| scala_imports(&text)),
                         )
                     })
                     .clone()
             } else {
-                Rc::new(cells.imports_at(path))
+                Rc::new(noted_or_default(state, cells.imports_at(path)))
             };
             jvm_entry_point(f, imports.as_slice(), stated.as_deref()).or_else(|| {
                 let name = f.symbol_name.as_deref().map(base_symbol)?;
@@ -324,9 +329,11 @@ impl<'a> Impact<'a> {
             .map(base_symbol)
             .is_some_and(|name| {
                 cells.of(path).is_some_and(|cell| {
-                    cell.framework_entries_at(path, name, (f.start_line(), f.end_line()))
-                        .into_iter()
-                        .any(|(kind, _)| kind == EntryKind::Tool)
+                    noted(
+                        self.state,
+                        cell.framework_entries_at(path, name, (f.start_line(), f.end_line())),
+                    )
+                    .is_some_and(|entries| entries.iter().any(|(kind, _)| *kind == EntryKind::Tool))
                 })
             })
     }

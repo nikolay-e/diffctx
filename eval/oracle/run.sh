@@ -7,14 +7,15 @@
 # or, when this script itself runs inside one, in place with ORACLE_SANDBOX=1. The variable alone is refused where no
 # container is detected (/.dockerenv or the cgroup), and a plan that would run such tooling here is refused.
 #
-# DIFFCTX_BIN is the diffctx under test (default: target/release/diffctx). Optional inputs to the report:
+# DIFFCTX_BIN is the diffctx under test (default: this tree's wheel, built and installed by eval/installed-wheel.sh; never
+# target/release/diffctx: the oracle measures the installed package). Optional inputs to the report:
 # DIFFCTX_ORACLE_REPORT (the YAML corpus), ORACLE_METAMORPHIC_REPORT and ORACLE_FAULTS_REPORT (a JSON file or
 # a `cargo test` log each).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${here}/../.." && pwd)"
-export DIFFCTX_BIN="${DIFFCTX_BIN:-${root}/target/release/diffctx}"
+export DIFFCTX_BIN="${DIFFCTX_BIN:-$("${root}/eval/installed-wheel.sh" local)}"
 out="${here}/out/latest"
 select_args=()
 measure_args=()
@@ -48,7 +49,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ ! -x "${DIFFCTX_BIN}" ]; then
-  echo "DIFFCTX_BIN=${DIFFCTX_BIN} is not an executable; build it: cargo build --release --bin diffctx" >&2
+  echo "DIFFCTX_BIN=${DIFFCTX_BIN} is not an executable; install the wheel: eval/installed-wheel.sh local" >&2
   exit 2
 fi
 

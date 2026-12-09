@@ -370,6 +370,17 @@ def test_a_seed_file_loads_through_extends_with_its_own_seed_and_repositories(tm
     assert all(r.sha == "a" * 40 and r.url.endswith(".git") for r in loaded.repos)
 
 
+def test_a_seed_file_header_names_a_language_the_set_took_fewer_of_and_why():
+    chosen = {lang: [entry(f"o/{lang}-1")] for lang in LANGUAGES if lang != "kotlin"} | {"kotlin": []}
+    pins = {e["full_name"]: "a" * 40 for group in chosen.values() for e in group}
+    fewer = [{"language": "kotlin", "count": 0, "reason": "two complete repositories, both in set 5"}]
+    text = seeds.seed_file(6, 99, "2026-12-09", True, "2026-11-27", chosen, "2026-12-09", pins, fewer)
+
+    assert "# kotlin is short, 0 repositories: two complete repositories, both in set 5.\n" in text
+    assert "is short" not in seeds.seed_file(6, 99, "2026-12-09", True, "2026-11-27", chosen, "2026-12-09", pins)
+    assert tomllib.loads(text)["sampling"]["seed"] == 99
+
+
 def test_the_subprojects_a_settings_file_includes_are_read_for_the_plugins_the_root_build_does_not_name():
     settings = {"settings.gradle.kts": 'rootProject.name = "x"\ninclude(":app", ":libs:core")\ninclude "docs"\n'}
 
@@ -421,3 +432,14 @@ def test_a_replacement_needs_a_pool_name_and_a_reason():
             pools(), {"set": [{"number": 2, "seed": 1, "replaced": [{"name": "x/unknown", "reason": "timeout"}]}]}
         )
     assert seeds.replaced_names(pools(), {"set": [{"number": 2, "seed": 1}]}) == set()
+
+
+def test_a_pool_at_the_limit_is_not_read_further(monkeypatch):
+    monkeypatch.setattr(seeds, "POOL_SIZE", 10)
+    monkeypatch.setattr(seeds, "POOL_LIMIT", 40)
+    items = [repository(f"o{n}/r{n}", 1000 - n, language="Go") for n in range(100)]
+    earlier = [{**seeds.candidate(item, "MIT"), "feasible": False, "reason": "out"} for item in items[:45]]
+    api = Github(items)
+
+    assert seeds.read_pool(api, "go", AS_OF, set(), 800, 9, earlier) == earlier and not api.paths
+    assert len(seeds.read_pool(Github(items), "go", AS_OF, set(), 800, 9, earlier[:35], read="2026-12-09")) <= 40

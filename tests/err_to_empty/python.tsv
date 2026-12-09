@@ -1,0 +1,26 @@
+# path	function	form	code; a multiset, read both ways by tests/test_err_to_empty.py
+src/diffctx/_app.py	_configure_windows_utf8	except-pass	except (AttributeError, ValueError, OSError)
+src/diffctx/_app.py	_handle_clipboard	except-log-return-empty	except ClipboardError
+src/diffctx/_native/graph_analytics.py	_recent_commit_counts	except-return-empty	except (OSError, subprocess.TimeoutExpired)
+src/diffctx/cli.py	_find_in_diffctx_dir	except-return-empty	except OSError
+src/diffctx/cli.py	_run_hook	except-pass	except Exception
+src/diffctx/ignore.py	_find_ignore_files_via_git	except-return-empty	except (subprocess.SubprocessError, OSError)
+src/diffctx/ignore.py	_get_output_file_pattern	except-log-return-empty	except (ValueError, OSError)
+src/diffctx/ignore.py	_is_file	except-return-empty	except OSError
+src/diffctx/ignore.py	_process_parent_ignore_file	except-return-empty	except ValueError
+src/diffctx/mcp/fetch.py	_blob_at	except-return-empty	except (OSError, subprocess.TimeoutExpired)
+src/diffctx/mcp/fetch.py	_is_contained	except-return-empty	except (OSError, ValueError, RuntimeError)
+src/diffctx/mcp/fetch.py	_worktree_text	except-return-empty	except OSError
+src/diffctx/mcp/legacy.py	_contained_match	except-return-empty	except ValueError
+src/diffctx/mcp/legacy.py	_is_contained	except-return-empty	except (OSError, ValueError)
+src/diffctx/mcp/server.py	git	except-return-empty	except (OSError, subprocess.TimeoutExpired)
+src/diffctx/tree.py	__post_init__	except-assign-empty	except (OSError, RuntimeError)
+src/diffctx/tree.py	_create_node	except-log-return-empty	except OSError
+src/diffctx/tree.py	_is_depth_pruned	except-return-empty	except OSError
+src/diffctx/tree.py	_process_entry	except-log-return-empty	except (OSError, ValueError)
+src/diffctx/tree.py	_try_charset_normalizer	except-pass	except ImportError
+src/diffctx/tree.py	is_output_file	except-return-empty	except (OSError, RuntimeError)
+src/diffctx/tree.py	printable	except-pass	except UnicodeEncodeError
+src/diffctx/writer.py	_replaces_atomically	except-return-empty	except OSError
+src/diffctx/writer.py	_write_to_stdout_with_wrapper	except-assign-empty	except AttributeError
+src/diffctx/writer.py	_write_to_stdout_with_wrapper	except-return-empty	except BrokenPipeError

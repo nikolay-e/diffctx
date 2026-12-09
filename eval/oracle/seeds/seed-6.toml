@@ -1,0 +1,114 @@
+# Seed set 6 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 1385170412
+# (one draw of the operating system's CSPRNG on 2026-12-03). Pins read with `git ls-remote <url> HEAD` on 2026-12-09;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+# kotlin is short, 0 repositories: two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 1385170412
+
+[[repo]]
+name = "mitmproxy--mitmproxy"
+url = "https://github.com/mitmproxy/mitmproxy.git"
+language = "python"
+license = "MIT"
+sha = "ea511942c7c154cc50ea567546bc503ecac8684c"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "agentscope-ai--agentscope"
+url = "https://github.com/agentscope-ai/agentscope.git"
+language = "python"
+license = "Apache-2.0"
+sha = "d98b36e7da4c2640f49b4815c09aca430ff2f333"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "lm-sys--FastChat"
+url = "https://github.com/lm-sys/FastChat.git"
+language = "python"
+license = "Apache-2.0"
+sha = "587d5cfa1609a43d192cedb8441cac3c17db105d"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "darkreader--darkreader"
+url = "https://github.com/darkreader/darkreader.git"
+language = "typescript"
+license = "MIT"
+sha = "a5720d957ab3adca86959fdc297f345d87bafbf3"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "react-bootstrap--react-bootstrap"
+url = "https://github.com/react-bootstrap/react-bootstrap.git"
+language = "typescript"
+license = "MIT"
+sha = "d5ebc9cf46b55f9383368c494d7902e707026e20"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "ant-design--ant-design-pro"
+url = "https://github.com/ant-design/ant-design-pro.git"
+language = "typescript"
+license = "MIT"
+sha = "c70e0d89525933c4dab373143d486c93331392fb"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "firecracker-microvm--firecracker"
+url = "https://github.com/firecracker-microvm/firecracker.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "90f750c9a2cf77a1857f70b997de928da6e315e3"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "denisidoro--navi"
+url = "https://github.com/denisidoro/navi.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "7cc5d42b22f223bd205b85f61cc75ba6fd2c54c7"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "pion--webrtc"
+url = "https://github.com/pion/webrtc.git"
+language = "go"
+license = "MIT"
+sha = "a96521237741bee52dc330b4ddaaeccadae73614"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "dtm-labs--dtm"
+url = "https://github.com/dtm-labs/dtm.git"
+language = "go"
+license = "BSD-3-Clause"
+sha = "18146ee53bafbf094b1a5f12ca7e8a29bdb57edd"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "uber--kraken"
+url = "https://github.com/uber/kraken.git"
+language = "go"
+license = "Apache-2.0"
+sha = "da21e10f0aa844b462c9667e75909ed637da0ec3"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "pac4j--pac4j"
+url = "https://github.com/pac4j/pac4j.git"
+language = "java"
+license = "Apache-2.0"
+sha = "8a5f19cd7738c3886997c2f253da060852dde1e8"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "spring-projects--spring-petclinic"
+url = "https://github.com/spring-projects/spring-petclinic.git"
+language = "java"
+license = "Apache-2.0"
+sha = "1a87d2987d2cb7bd4247859db286b068cad1c40c"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "komoot--photon"
+url = "https://github.com/komoot/photon.git"
+language = "java"
+license = "Apache-2.0"
+sha = "bca194dd74781ab9980ae236dce783c17ef5a374"  # pragma: allowlist secret gitleaks:allow

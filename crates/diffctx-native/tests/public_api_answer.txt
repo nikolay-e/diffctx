@@ -93,8 +93,8 @@ answer::v2::Class::Implementation variant Implementation
 answer::v2::Class::Reexports variant Reexports
 answer::v2::Class::Reference variant Reference
 answer::v2::Count struct derive(Clone, Copy, Debug, Eq, JsonSchema, PartialEq, Serialize)
-answer::v2::Count.exact field bool
 answer::v2::Count.n field usize
+answer::v2::Count::at_least fn (n: usize) -> Self
 answer::v2::DefRef struct derive(Clone, Debug, Eq, JsonSchema, PartialEq, Serialize)
 answer::v2::DefRef.lines field String
 answer::v2::DefRef.path field String
@@ -288,9 +288,7 @@ answer::v2::RunCoverage.scope field Search
 answer::v2::RunCoverage.unanalysed field Listing<UnanalysedFile>
 answer::v2::RunCoverage.untraced_omitted field usize
 answer::v2::Search struct derive(Clone, Debug, JsonSchema, Serialize)
-answer::v2::Search.complete field bool
 answer::v2::Search.gaps field Vec<Gap>
-answer::v2::Search::of fn (coverage: &decide::coverage::Coverage, name: &str) -> Self
 answer::v2::Searched struct derive(Clone, Debug, JsonSchema, Serialize)
 answer::v2::Searched.calls field Search
 answer::v2::Searched.reads field Search
@@ -573,7 +571,6 @@ impact::output::DeletedModule.more_importers field Option<usize>
 impact::output::DeletedModule.path field String
 impact::output::Folded struct derive(Clone)
 impact::output::Folded.count field usize
-impact::output::Folded.exact field bool
 impact::output::Folded.examples field Vec<String>
 impact::output::Folded.kind field &'static str
 impact::output::Folded.parameters field Vec<String>
@@ -706,7 +703,7 @@ impact::symbol::is_textual fn (c: &Caller) -> bool
 impact::symbol::layout_only_names fn (output: &ImpactOutput) -> impl Iterator<Item = &str>
 impact::symbol::local_blocks fn (locals: Vec<LocalOf>) -> Vec<ChangedSymbol>
 impact::symbol::parse_symbol_query fn (query: &str) -> Option<(Option<&str>, Vec<&str>)>
-impact::symbol::symbol_local_output fn (root_dir: &Path, query: &str, locals: Vec<LocalOf>) -> ImpactOutput
+impact::symbol::symbol_local_output fn ( root_dir: &Path, query: &str, locals: Vec<LocalOf>, limits: Vec<diffctx_snapshot::resource::LimitReason>, ) -> ImpactOutput
 impact::symbol::symbol_module_output fn ( root_dir: &Path, query: &str, deadline: Instant, ) -> anyhow::Result<Option<ImpactOutput>>
 impact::symbol::symbol_named fn ( root_dir: &Path, source: &diffctx_snapshot::source::Source, lines: Vec<(String, u32, String)>, unread: Vec<UnanalysedFile>, limits: Vec<diffctx_snapshot::resource::LimitReason>, ) -> Option<SymbolNamed>
 impact::symbol::symbol_named_output fn (root_dir: &Path, query: &str, named: SymbolNamed) -> ImpactOutput

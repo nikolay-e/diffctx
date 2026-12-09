@@ -31,7 +31,7 @@ use super::changes::{changed_rels, spelled_lines};
 use super::output::{PathReference, StaleReference};
 use super::removed::{
     MAX_NAMED_BY, MAX_NAMED_BY_PER_TARGET, MAX_STALE_PER_TARGET, MAX_STALE_REFERENCES,
-    PROJECT_MANIFESTS, read_or_note,
+    PROJECT_MANIFESTS, noted, read_or_note,
 };
 use super::{Cells, ScoredState};
 use spelling::{Reader, Spellings};
@@ -429,9 +429,10 @@ pub(super) fn stale_references(
     let landed: FxHashMap<&str, FxHashSet<String>> = targets
         .iter()
         .filter_map(|(target, _)| {
-            let found = cells
-                .of(target)?
-                .importers_of(target, &state.deleted_files)?;
+            let found = noted(
+                state,
+                cells.of(target)?.importers_of(target, &state.deleted_files),
+            )?;
             Some((target.as_str(), found.into_iter().collect()))
         })
         .collect();
