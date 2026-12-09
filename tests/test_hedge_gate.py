@@ -61,11 +61,18 @@ def gap(kind, *sites):
     return {"kind": kind, "sites": [{"path": p, "line": 1, "via": "call"} for p in sites]}
 
 
-def regressions(rel, base, head):
-    """The transitions the gate labels REGRESSION for one case, as (kind, direction, target)."""
+def undeclared(rel):
+    """The case as a spec that declares no partial answer for any definition."""
+    spec = case(rel)
+    spec["expect"].pop("partial")
+    return spec
+
+
+def regressions(rel, base, head, spec=None):
+    """The transitions the gate labels REGRESSION for one case (or the given spec), as (kind, direction, target)."""
     mode, lang, stem = rel.split("/")
     norms = {"BASE": norm.normalize(base), "HEAD": norm.normalize(head)}
-    rows = compare.compare_case(case(rel), lang, mode, stem, norms, "BASE", "HEAD", None, {})
+    rows = compare.compare_case(spec or case(rel), lang, mode, stem, norms, "BASE", "HEAD", None, {})
     return sorted((r["kind"], r["direction"], r["target"]) for r in rows if r["label"] == "REGRESSION")
 
 
@@ -127,7 +134,7 @@ def test_a_gap_on_a_site_the_same_answer_resolves_stays_flagged():
         v2_def("main.py", "helper", [(*SECOND[:3], "reference", "resolved")], [gap("unlanded", "main.py")]),
         v2_def("main.py", "helper", [(*FIRST[:3], "call", "resolved")], local_of="main.py::first"),
     )
-    assert regressions(NESTED, base, head) == [("def:coverage", "hedge", "main.py::helper")]
+    assert regressions(NESTED, base, head, undeclared(NESTED)) == [("def:coverage", "hedge", "main.py::helper")]
 
 
 TS = "symbol/typescript/ts_object_literal_store_action_declared_in_an_interface_is_a_definition"
@@ -171,18 +178,25 @@ def test_a_resolved_row_lost_beside_a_textual_one_stays_flagged():
     assert ("row", "lost", "shop.erl::price <- shop.erl::total") in regressions(ERLANG, ERL_BASE, head)
 
 
-def test_a_hedge_no_case_declares_stays_flagged():
-    base = v1(v1_def("pricing/pricing.go", "Total", [("checkout/checkout.go", "Charge", 9, "resolved", "call")]))
-    head = v2(
-        v2_def(
-            "pricing/pricing.go",
-            "Total",
-            [("checkout/checkout.go", "Charge", 9, "call", "resolved")],
-            [gap("unaccounted", "x.go")],
-        )
+GO = "impact/go/go_function_after_a_stray_top_level_token_still_names_its_call"
+GO_BASE = v1(v1_def("pricing/pricing.go", "Total", [("checkout/checkout.go", "Charge", 9, "resolved", "call")]))
+GO_HEAD = v2(
+    v2_def(
+        "pricing/pricing.go",
+        "Total",
+        [("checkout/checkout.go", "Charge", 9, "call", "resolved")],
+        [gap("unaccounted", "x.go")],
     )
-    found = regressions("impact/go/go_function_after_a_stray_top_level_token_still_names_its_call", base, head)
+)
+
+
+def test_a_hedge_no_case_declares_stays_flagged():
+    found = regressions(GO, GO_BASE, GO_HEAD, undeclared(GO))
     assert found == [("def:coverage", "hedge", "pricing/pricing.go::Total")]
+
+
+def test_a_hedge_the_case_declares_is_no_regression():
+    assert regressions(GO, GO_BASE, GO_HEAD) == []
 
 
 @pytest.mark.parametrize("symbol", ["text", "Item.text"])
