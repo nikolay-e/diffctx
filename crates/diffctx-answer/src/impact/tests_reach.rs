@@ -937,15 +937,18 @@ fn repo_holds_test_file(
     declared: &TestFilter,
     wanted: impl Fn(&Path) -> bool,
 ) -> bool {
-    match state.run.source().list() {
-        Ok(listing) => state.run.bounded(&listing.blobs).any(|b| {
+    let listing = noted(
+        state,
+        state.run.source().list().map_err(anyhow::Error::from),
+    );
+    listing.is_some_and(|listing| {
+        state.run.bounded(&listing.blobs).any(|b| {
             wanted(&b.path)
                 && declared.runs(&diffctx_base::paths::to_posix_display(
                     b.path.to_string_lossy(),
                 ))
-        }),
-        Err(_) => false,
-    }
+        })
+    })
 }
 
 /// Whether a script's facts hold a call of a test registrar: `describe(`, `it(`,
