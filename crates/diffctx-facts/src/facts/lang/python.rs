@@ -2382,13 +2382,8 @@ impl<'t> Walker<'t> {
                 ["importlib", "import_module"] | ["import_module"] | ["__import__"] => {
                     self.dynamic_import(arguments.first(), cx);
                 }
-                ["getattr"]
-                    if arguments
-                        .get(1)
-                        .is_none_or(|n| self.plain_string(*n).is_none()) =>
-                {
-                    let prefix = arguments.get(1).and_then(|n| self.literal_prefix(*n));
-                    self.computed_name(node, true, false, prefix);
+                ["getattr"] => {
+                    self.computed_access(node, arguments.first(), arguments.get(1).copied());
                 }
                 ["eval" | "exec"] => self.computed_name(node, false, false, None),
                 ["globals" | "locals"] if namespace::looked_up_by_key(node) => {
