@@ -95,7 +95,7 @@ pub(super) fn read<'a, 't>(
     // has no signature of: the fields a class gained.
     let compatible = query.is_none()
         && py.is_none_or(|def| def.new_parameters().is_empty())
-        && compatible_extension(core, &core_hunks);
+        && compatible_extension(core, &core_hunks, cx.by_id.values().copied());
     let symbol = core.symbol_name.as_deref();
     let member = is_member(core, file_of(core));
     let stem = Path::new(core.path())

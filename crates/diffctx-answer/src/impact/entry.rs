@@ -497,10 +497,13 @@ fn declares_member(line: &str) -> bool {
 
 /// Whether every hunk in the definition only added fields or parameters
 /// that carry a default (#388): the call sites keep working, so they are
-/// counted instead of listed.
-pub(super) fn compatible_extension(
+/// counted instead of listed. A class with a subclass is no such change: the
+/// subclass's own fields come after the inherited ones, and a default before
+/// a field without one fails at import.
+pub(super) fn compatible_extension<'f>(
     core: &Fragment,
     hunks: &[&diffctx_base::changed_lines::HunkText],
+    mut fragments: impl Iterator<Item = &'f Fragment>,
 ) -> bool {
     let head_end = core.start_line() + declaration_head(&core.content).lines().count() as u32;
     !hunks.is_empty()
@@ -543,4 +546,24 @@ pub(super) fn compatible_extension(
                     && new[old.len()..].iter().all(|p| defaulted(p))
             }
         })
+        && !(core.kind.is_container() && subclassed(core, &mut fragments))
+}
+
+fn subclassed<'f>(core: &Fragment, fragments: &mut impl Iterator<Item = &'f Fragment>) -> bool {
+    let Some(name) = core.symbol_name.as_deref().map(base_symbol) else {
+        return false;
+    };
+    fragments.any(|f| {
+        f.id != core.id
+            && f.kind.is_container()
+            && supertypes(
+                &f.content,
+                Path::new(f.path())
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or(""),
+            )
+            .iter()
+            .any(|s| s == name)
+    })
 }
