@@ -2,6 +2,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::snapshot::error::{Result, SnapshotError};
 
 /// A blob's bytes, shared: a read is handed to several consumers.
@@ -45,7 +47,8 @@ impl fmt::Display for Oid {
 ///
 /// A Windows drive (`C:/x`) or share (`\\host\x`) names a location, so it is
 /// no path here. A backslash elsewhere is an ordinary filename character on POSIX.
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct RepoPath(String);
 
 impl RepoPath {
