@@ -26,7 +26,7 @@ expect:
     to: db.host
     kind: reads
     resolution: candidate
-    site: 4
+    site: 3
   - from: deploy/check.sh
     to: db.host
     kind: reads

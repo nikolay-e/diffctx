@@ -78,6 +78,8 @@ impact/config/k7_renamed_directory_is_named_with_its_slash_a_glob_or_a_paths_fil
 impact/config/k7_renamed_operation_id_is_named_where_a_client_calls_it proven openapi.yaml has no kind/apiVersion object: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
 impact/config/k7_renamed_short_key_is_named_where_a_script_still_spells_it proven docker-compose.yml and config.yml are plain keys: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
 symbol/config/config_symbol_name_only_in_yaml_and_shell proven no definition has the name: the symbol answer is text-only (symbol_named) and claims nothing
+symbol/config/nameonly_dotted_config_key_in_yaml_and_shell proven no definition has the name: the symbol answer is text-only (symbol_named) and claims nothing
+symbol/config/nameonly_script_basename_with_a_dot proven no definition has the name: the symbol answer is text-only (symbol_named) and claims nothing
 impact/sql/sql_migration_drop_column_names_its_users proven the added migration is ALTER TABLE only: the SQL reader defines routines and views, not tables or columns
 impact/sql/sql_migration_rename_column_names_its_users proven the added migration is ALTER TABLE only: the SQL reader defines routines and views, not tables or columns
 impact/sql/sql_migration_rename_table_names_its_users proven the added migration is ALTER TABLE only: the SQL reader defines routines and views, not tables or columns

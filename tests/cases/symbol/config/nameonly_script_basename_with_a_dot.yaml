@@ -26,7 +26,7 @@ expect:
     to: cleanup_old.sh
     kind: reads
     resolution: candidate
-    site: 4
+    site: 3
   - from: ops/rotate.sh
     to: cleanup_old.sh
     kind: reads
