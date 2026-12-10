@@ -94,6 +94,8 @@ pub(super) struct TestsReach<'a> {
     by_rel: FxHashMap<String, Vec<&'a Fragment>>,
     /// The path the answer prints for each path a fragment spells.
     rel_of: FxHashMap<&'a str, String>,
+    /// Every path of the repository, as the answer prints it.
+    repo_paths: Vec<String>,
     /// The source files no cell reads whose name a test file's asks for.
     named: FxHashSet<String>,
     test_fragments: Vec<&'a Fragment>,
@@ -309,6 +311,7 @@ impl<'a> TestsReach<'a> {
             cells,
             by_rel,
             rel_of,
+            repo_paths,
             named,
             test_fragments,
             test_fragment_files,
@@ -332,28 +335,24 @@ impl<'a> TestsReach<'a> {
         }
     }
 
-    /// Whether a file outside the test scopes spells a word of its language's
-    /// runners: the tests it may hold are neither in view nor absent.
+    /// Whether a file of the repository outside the test scopes spells a word of
+    /// its language's runners, a file with no fragment too (`__test__ = {...}`):
+    /// the tests it may hold are neither in view nor absent.
     fn undetermined(&self) -> bool {
         *self.undetermined.get_or_init(|| {
-            self.state
-                .run
-                .bounded(&self.rel_of)
-                .any(|(&spelled, shown)| {
-                    let words = runner_words(shown);
-                    !words.is_empty()
-                        && !self.test_fragment_files.contains(spelled)
-                        && !self.test_spans.contains_key(shown)
-                        && !supports_runner(shown)
-                        && self
-                            .state
-                            .run
-                            .source()
-                            .read_to_string(Path::new(spelled))
-                            .is_some_and(|text| {
-                                words.iter().any(|word| names_word(&text, word, &[]))
-                            })
-                })
+            self.state.run.bounded(&self.repo_paths).any(|shown| {
+                let words = runner_words(shown);
+                !words.is_empty()
+                    && !self.is_test_file(shown)
+                    && !self.test_spans.contains_key(shown.as_str())
+                    && !supports_runner(shown)
+                    && self
+                        .state
+                        .run
+                        .source()
+                        .read_to_string(&self.state.root_dir.join(shown))
+                        .is_some_and(|text| words.iter().any(|word| names_word(&text, word, &[])))
+            })
         })
     }
 
