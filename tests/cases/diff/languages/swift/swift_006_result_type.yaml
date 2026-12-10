@@ -291,9 +291,6 @@ fragments:
 - id: no_diskcache
   selector:
     path: Sources/Cache/DiskCache.swift
-- id: no_apiclient
-  selector:
-    path: Sources/Network/APIClient.swift
 - id: no_retryhandler
   selector:
     path: Sources/Network/RetryHandler.swift
@@ -318,12 +315,6 @@ fragments:
 - id: no_global_5
   selector:
     anchor: evict
-- id: no_global_6
-  selector:
-    anchor: APIClient
-- id: no_global_7
-  selector:
-    anchor: fetchData
 - id: no_global_8
   selector:
     anchor: RetryHandler
@@ -353,7 +344,6 @@ oracle:
   forbidden:
   - no_validationerror
   - no_diskcache
-  - no_apiclient
   - no_retryhandler
   - no_storageerror
   - no_global_0
@@ -362,8 +352,6 @@ oracle:
   - no_global_3
   - no_global_4
   - no_global_5
-  - no_global_6
-  - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10

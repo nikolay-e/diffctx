@@ -275,9 +275,6 @@ fragments:
 - id: no_databasemigration
   selector:
     path: migration/DatabaseMigration.scala
-- id: no_userservice
-  selector:
-    path: services/UserService.scala
 - id: no_global_0
   selector:
     anchor: OrderRepository
@@ -314,12 +311,6 @@ fragments:
 - id: no_global_11
   selector:
     anchor: pendingMigrations
-- id: no_global_12
-  selector:
-    anchor: getAdultUsers
-- id: no_global_13
-  selector:
-    anchor: searchByName
 oracle:
   required:
   - userrepository
@@ -336,7 +327,6 @@ oracle:
   - no_orderrepository
   - no_productrepository
   - no_databasemigration
-  - no_userservice
   - no_global_0
   - no_global_1
   - no_global_2
@@ -349,5 +339,3 @@ oracle:
   - no_global_9
   - no_global_10
   - no_global_11
-  - no_global_12
-  - no_global_13

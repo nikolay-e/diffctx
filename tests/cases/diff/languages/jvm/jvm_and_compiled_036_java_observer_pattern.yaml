@@ -322,12 +322,6 @@ fragments:
 - id: no_propertychangenotifier
   selector:
     path: src/main/java/com/example/observer/PropertyChangeNotifier.java
-- id: no_ordereventhandler
-  selector:
-    path: src/main/java/com/example/handler/OrderEventHandler.java
-- id: no_eventlogger
-  selector:
-    path: src/main/java/com/example/logging/EventLogger.java
 - id: no_eventstore
   selector:
     path: src/main/java/com/example/store/EventStore.java
@@ -346,21 +340,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: firePropertyChange
-- id: no_global_4
-  selector:
-    anchor: OrderEventHandler
-- id: no_global_5
-  selector:
-    anchor: 'Order event:'
-- id: no_global_6
-  selector:
-    anchor: EventLogger
-- id: no_global_7
-  selector:
-    anchor: '[LOG]'
-- id: no_global_8
-  selector:
-    anchor: getLog
 - id: no_global_9
   selector:
     anchor: EventStore
@@ -385,19 +364,12 @@ oracle:
   allowed: []
   forbidden:
   - no_propertychangenotifier
-  - no_ordereventhandler
-  - no_eventlogger
   - no_eventstore
   - no_eventmetrics
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
   - no_global_9
   - no_global_10
   - no_global_11

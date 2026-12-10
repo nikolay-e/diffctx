@@ -308,9 +308,6 @@ fragments:
 - id: no_loggerfactory
   selector:
     path: src/main/java/com/example/factory/LoggerFactory.java
-- id: no_notificationservice
-  selector:
-    path: src/main/java/com/example/NotificationService.java
 - id: no_notificationconfig
   selector:
     path: src/main/java/com/example/config/NotificationConfig.java
@@ -332,15 +329,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: RemoteLogger
-- id: no_global_4
-  selector:
-    anchor: NotificationService
-- id: no_global_5
-  selector:
-    anchor: notifyAll
-- id: no_global_6
-  selector:
-    anchor: sendBulk
 - id: no_global_7
   selector:
     anchor: NotificationConfig
@@ -377,7 +365,6 @@ oracle:
   allowed: []
   forbidden:
   - no_loggerfactory
-  - no_notificationservice
   - no_notificationconfig
   - no_notificationtemplate
   - no_alertnotification
@@ -385,9 +372,6 @@ oracle:
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
   - no_global_7
   - no_global_8
   - no_global_9

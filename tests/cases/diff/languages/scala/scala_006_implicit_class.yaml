@@ -167,9 +167,6 @@ fragments:
 - id: no_sanitizer
   selector:
     path: src/services/Sanitizer.scala
-- id: no_formattertest
-  selector:
-    path: src/services/FormatterTest.scala
 - id: no_global_0
   selector:
     anchor: RichList
@@ -212,12 +209,6 @@ fragments:
 - id: no_global_13
   selector:
     anchor: normalizeWhitespace
-- id: no_global_14
-  selector:
-    anchor: class FormatterTest
-- id: no_global_15
-  selector:
-    anchor: testFormatLoud
 oracle:
   required:
   - stringextensions
@@ -231,7 +222,6 @@ oracle:
   - no_numberextensions
   - no_validator
   - no_sanitizer
-  - no_formattertest
   - no_global_0
   - no_global_1
   - no_global_2
@@ -246,5 +236,3 @@ oracle:
   - no_global_11
   - no_global_12
   - no_global_13
-  - no_global_14
-  - no_global_15

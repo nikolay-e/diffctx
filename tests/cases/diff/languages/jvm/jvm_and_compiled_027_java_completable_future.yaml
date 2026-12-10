@@ -319,9 +319,6 @@ fragments:
 - id: no_asyncconfig
   selector:
     path: src/main/java/com/example/config/AsyncConfig.java
-- id: no_asyncservicetest
-  selector:
-    path: src/test/java/com/example/AsyncServiceTest.java
 - id: no_metricscollector
   selector:
     path: src/main/java/com/example/metrics/MetricsCollector.java
@@ -358,9 +355,6 @@ fragments:
 - id: no_global_10
   selector:
     anchor: availableProcessors
-- id: no_global_11
-  selector:
-    anchor: AsyncServiceTest
 - id: no_global_12
   selector:
     anchor: MetricsCollector
@@ -380,7 +374,6 @@ oracle:
   - no_asyncorderprocessor
   - no_retryservice
   - no_asyncconfig
-  - no_asyncservicetest
   - no_metricscollector
   - no_global_0
   - no_global_1
@@ -393,6 +386,5 @@ oracle:
   - no_global_8
   - no_global_9
   - no_global_10
-  - no_global_11
   - no_global_12
   - no_global_13

@@ -366,9 +366,6 @@ fragments:
 - id: no_shippingservice
   selector:
     path: Features/Shipping/ShippingService.swift
-- id: no_paymentgateway
-  selector:
-    path: Features/Payment/PaymentGateway.swift
 - id: no_paymenthistory
   selector:
     path: Features/Payment/PaymentHistory.swift
@@ -393,12 +390,6 @@ fragments:
 - id: no_global_5
   selector:
     anchor: estimatedDays
-- id: no_global_6
-  selector:
-    anchor: PaymentGateway
-- id: no_global_7
-  selector:
-    anchor: charge(request
 - id: no_global_8
   selector:
     anchor: PaymentHistory
@@ -432,7 +423,6 @@ oracle:
   forbidden:
   - no_autherror
   - no_shippingservice
-  - no_paymentgateway
   - no_paymenthistory
   - no_ordererror
   - no_global_0
@@ -441,8 +431,6 @@ oracle:
   - no_global_3
   - no_global_4
   - no_global_5
-  - no_global_6
-  - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10

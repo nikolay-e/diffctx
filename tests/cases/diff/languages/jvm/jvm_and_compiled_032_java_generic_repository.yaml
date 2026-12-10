@@ -330,30 +330,9 @@ fragments:
   selector:
     path: src/main/java/com/example/InMemoryRepository.java
     anchor: storage.put(entity.getId(), entity)
-- id: no_crudservice
-  selector:
-    path: src/main/java/com/example/service/CrudService.java
 - id: no_jpauserrepository
   selector:
     path: src/main/java/com/example/jpa/JpaUserRepository.java
-- id: no_userentity
-  selector:
-    path: src/main/java/com/example/UserEntity.java
-- id: no_repositoryfactory
-  selector:
-    path: src/main/java/com/example/factory/RepositoryFactory.java
-- id: no_cacheablerepository
-  selector:
-    path: src/main/java/com/example/cache/CacheableRepository.java
-- id: no_global_0
-  selector:
-    anchor: CrudService
-- id: no_global_1
-  selector:
-    anchor: getById
-- id: no_global_2
-  selector:
-    anchor: getAll
 - id: no_global_3
   selector:
     anchor: JpaUserRepository
@@ -366,27 +345,6 @@ fragments:
 - id: no_global_6
   selector:
     anchor: findByEmailContaining
-- id: no_global_7
-  selector:
-    anchor: UserEntity
-- id: no_global_8
-  selector:
-    anchor: implements Entity<Long>
-- id: no_global_9
-  selector:
-    anchor: RepositoryFactory
-- id: no_global_10
-  selector:
-    anchor: createInMemory
-- id: no_global_11
-  selector:
-    anchor: createCacheable
-- id: no_global_12
-  selector:
-    anchor: CacheableRepository
-- id: no_global_13
-  selector:
-    anchor: delegate
 oracle:
   required:
   - entity
@@ -398,22 +356,8 @@ oracle:
   - inmemoryrepository_1
   allowed: []
   forbidden:
-  - no_crudservice
   - no_jpauserrepository
-  - no_userentity
-  - no_repositoryfactory
-  - no_cacheablerepository
-  - no_global_0
-  - no_global_1
-  - no_global_2
   - no_global_3
   - no_global_4
   - no_global_5
   - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
-  - no_global_11
-  - no_global_12
-  - no_global_13

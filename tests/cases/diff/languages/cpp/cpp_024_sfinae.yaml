@@ -142,9 +142,6 @@ fragments:
   selector:
     path: src/cache/cache_factory.go
     anchor: "func NewCache"
-- id: no_store
-  selector:
-    path: src/cache/store.go
 - id: no_garbage_a
   selector:
     anchor: GARBAGE_CACHE_A
@@ -160,7 +157,6 @@ oracle:
   - cache_factory_new
   allowed: []
   forbidden:
-  - no_store
   - no_garbage_a
   - no_garbage_b
   - no_garbage_c

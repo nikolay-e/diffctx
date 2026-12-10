@@ -309,6 +309,9 @@ fragments:
 - id: no_cacheable
   selector:
     path: src/Cacheable.php
+- id: no_global_0
+  selector:
+    anchor: getAttributes(Route::class)
 - id: no_global_1
   selector:
     anchor: dispatch
@@ -367,6 +370,7 @@ oracle:
   - no_productcontroller
   - no_authmiddleware
   - no_cacheable
+  - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3

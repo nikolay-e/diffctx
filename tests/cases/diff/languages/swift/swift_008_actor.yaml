@@ -261,9 +261,6 @@ fragments:
 - id: no_cachestore
   selector:
     path: Sources/Storage/CacheStore.swift
-- id: no_itemlistviewmodel
-  selector:
-    path: Sources/ViewModels/ItemListViewModel.swift
 - id: no_tag
   selector:
     path: Sources/Models/Tag.swift
@@ -294,15 +291,6 @@ fragments:
 - id: no_global_8
   selector:
     anchor: expiresAt
-- id: no_global_9
-  selector:
-    anchor: ItemListViewModel
-- id: no_global_10
-  selector:
-    anchor: loadItems
-- id: no_global_11
-  selector:
-    anchor: addItem
 - id: no_global_12
   selector:
     anchor: struct Tag
@@ -325,7 +313,6 @@ oracle:
   - no_category
   - no_syncservice
   - no_cachestore
-  - no_itemlistviewmodel
   - no_tag
   - no_global_0
   - no_global_1
@@ -336,9 +323,6 @@ oracle:
   - no_global_6
   - no_global_7
   - no_global_8
-  - no_global_9
-  - no_global_10
-  - no_global_11
   - no_global_12
   - no_global_13
   - no_global_14

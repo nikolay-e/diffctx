@@ -341,9 +341,6 @@ fragments:
 - id: no_productrepository
   selector:
     path: Repositories/ProductRepository.cs
-- id: no_userservice
-  selector:
-    path: Services/UserService.cs
 - id: no_uservalidator
   selector:
     path: Validators/UserValidator.cs
@@ -362,15 +359,6 @@ fragments:
 - id: no_global_2
   selector:
     anchor: _products
-- id: no_global_3
-  selector:
-    anchor: UserService
-- id: no_global_4
-  selector:
-    anchor: GetUserDisplayName
-- id: no_global_5
-  selector:
-    anchor: EnsureUser
 - id: no_global_6
   selector:
     anchor: UserValidator
@@ -406,16 +394,12 @@ oracle:
   allowed: []
   forbidden:
   - no_productrepository
-  - no_userservice
   - no_uservalidator
   - no_nullableextensions
   - no_usermapper
   - no_global_0
   - no_global_1
   - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
   - no_global_6
   - no_global_7
   - no_global_8

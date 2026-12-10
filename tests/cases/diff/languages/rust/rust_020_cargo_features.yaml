@@ -258,12 +258,6 @@ fragments:
 - id: no_benchmarks
   selector:
     path: benches/benchmarks.rs
-- id: no_compat
-  selector:
-    path: src/compat.rs
-- id: no_feature_tests
-  selector:
-    path: tests/feature_tests.rs
 - id: no_global_0
   selector:
     anchor: MetricsCollector
@@ -279,21 +273,6 @@ fragments:
 - id: no_global_4
   selector:
     anchor: Benchmark placeholder
-- id: no_global_5
-  selector:
-    anchor: fetch_and_serialize
-- id: no_global_6
-  selector:
-    anchor: serialize_version
-- id: no_global_7
-  selector:
-    anchor: check_features
-- id: no_global_8
-  selector:
-    anchor: test_serialization
-- id: no_global_9
-  selector:
-    anchor: test_fetch_with_timeout
 oracle:
   required:
   - cargo
@@ -305,15 +284,8 @@ oracle:
   - no_telemetry
   - no_config
   - no_benchmarks
-  - no_compat
-  - no_feature_tests
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
   - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9

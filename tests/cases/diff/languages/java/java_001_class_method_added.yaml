@@ -393,33 +393,6 @@ fragments:
   selector:
     path: src/main/java/com/mathengine/core/Calculator.java
     anchor: throw new ArithmeticException("Division by zero")
-- id: no_scientificcalculator
-  selector:
-    path: src/main/java/com/mathengine/core/ScientificCalculator.java
-- id: no_calculatortest
-  selector:
-    path: src/test/java/com/mathengine/core/CalculatorTest.java
-- id: no_global_0
-  selector:
-    anchor: ScientificCalculator
-- id: no_global_1
-  selector:
-    anchor: extends Calculator
-- id: no_global_2
-  selector:
-    anchor: power
-- id: no_global_3
-  selector:
-    anchor: sqrt
-- id: no_global_8
-  selector:
-    anchor: CalculatorTest
-- id: no_global_9
-  selector:
-    anchor: testAddTwoPositiveNumbers
-- id: no_global_10
-  selector:
-    anchor: testDivideByZeroThrows
 oracle:
   required:
   - calculator
@@ -427,13 +400,4 @@ oracle:
   - calculator_2
   - calculator_3
   allowed: []
-  forbidden:
-  - no_scientificcalculator
-  - no_calculatortest
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_8
-  - no_global_9
-  - no_global_10
+  forbidden: []

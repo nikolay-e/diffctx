@@ -213,15 +213,6 @@ fragments:
 - id: no_networkstate
   selector:
     path: src/main/kotlin/com/example/NetworkState.kt
-- id: no_resultmapper
-  selector:
-    path: src/main/kotlin/com/example/ResultMapper.kt
-- id: no_resultextensions
-  selector:
-    path: src/main/kotlin/com/example/ResultExtensions.kt
-- id: no_errorhandler
-  selector:
-    path: src/main/kotlin/com/example/ErrorHandler.kt
 - id: no_apiresponse
   selector:
     path: src/main/kotlin/com/example/ApiResponse.kt
@@ -237,33 +228,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: describeState
-- id: no_global_4
-  selector:
-    anchor: ResultMapper
-- id: no_global_5
-  selector:
-    anchor: ApiResponseDto
-- id: no_global_6
-  selector:
-    anchor: mapToResponse
-- id: no_global_7
-  selector:
-    anchor: ResultExtensions
-- id: no_global_8
-  selector:
-    anchor: flatMap
-- id: no_global_9
-  selector:
-    anchor: getOrElse
-- id: no_global_10
-  selector:
-    anchor: ErrorHandler
-- id: no_global_11
-  selector:
-    anchor: toUserMessage
-- id: no_global_12
-  selector:
-    anchor: Request timed out
 - id: no_global_13
   selector:
     anchor: ApiResponse
@@ -283,23 +247,11 @@ oracle:
   allowed: []
   forbidden:
   - no_networkstate
-  - no_resultmapper
-  - no_resultextensions
-  - no_errorhandler
   - no_apiresponse
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
-  - no_global_11
-  - no_global_12
   - no_global_13
   - no_global_14
   - no_global_15

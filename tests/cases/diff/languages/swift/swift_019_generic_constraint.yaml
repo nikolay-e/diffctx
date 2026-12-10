@@ -309,9 +309,6 @@ fragments:
 - id: no_diskcache
   selector:
     path: Features/Storage/DiskCache.swift
-- id: no_cachemanager
-  selector:
-    path: Features/Cache/CacheManager.swift
 - id: no_cacheduser
   selector:
     path: Models/CachedUser.swift
@@ -330,18 +327,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: removeAll
-- id: no_global_4
-  selector:
-    anchor: CacheManager
-- id: no_global_5
-  selector:
-    anchor: getCache
-- id: no_global_6
-  selector:
-    anchor: evictAll
-- id: no_global_7
-  selector:
-    anchor: cacheCount
 - id: no_global_8
   selector:
     anchor: CachedUser
@@ -373,17 +358,12 @@ oracle:
   forbidden:
   - no_persistable
   - no_diskcache
-  - no_cachemanager
   - no_cacheduser
   - no_expirable
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10

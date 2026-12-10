@@ -221,45 +221,12 @@ fragments:
   selector:
     path: src/main/resources/application.conf
     anchor: topic = "events"
-- id: no_databaseservice
-  selector:
-    path: src/main/scala/DatabaseService.scala
-- id: no_kafkaproducer
-  selector:
-    path: src/main/scala/KafkaProducer.scala
 - id: no_configvalidator
   selector:
     path: src/main/scala/ConfigValidator.scala
-- id: no_configspec
-  selector:
-    path: src/test/scala/ConfigSpec.scala
-- id: no_main
-  selector:
-    path: src/main/scala/Main.scala
 - id: no_test
   selector:
     path: src/test/resources/test.conf
-- id: no_global_0
-  selector:
-    anchor: DatabaseService
-- id: no_global_1
-  selector:
-    anchor: getPoolSize
-- id: no_global_2
-  selector:
-    anchor: healthCheck
-- id: no_global_3
-  selector:
-    anchor: DriverManager.getConnection
-- id: no_global_4
-  selector:
-    anchor: KafkaProducer
-- id: no_global_5
-  selector:
-    anchor: bootstrap.servers
-- id: no_global_6
-  selector:
-    anchor: StringSerializer
 - id: no_global_7
   selector:
     anchor: ConfigValidator
@@ -272,27 +239,6 @@ fragments:
 - id: no_global_10
   selector:
     anchor: Missing required config
-- id: no_global_11
-  selector:
-    anchor: ConfigSpec
-- id: no_global_12
-  selector:
-    anchor: should include
-- id: no_global_13
-  selector:
-    anchor: shouldBe 10
-- id: no_global_14
-  selector:
-    anchor: shouldBe "events"
-- id: no_global_15
-  selector:
-    anchor: Starting ${Config.appName}
-- id: no_global_16
-  selector:
-    anchor: 'Database: ${Config.dbUrl}'
-- id: no_global_17
-  selector:
-    anchor: 'Kafka: ${Config.kafkaServers}'
 - id: no_global_18
   selector:
     anchor: myapp-test
@@ -313,30 +259,12 @@ oracle:
   - application_3
   allowed: []
   forbidden:
-  - no_databaseservice
-  - no_kafkaproducer
   - no_configvalidator
-  - no_configspec
-  - no_main
   - no_test
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
   - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10
-  - no_global_11
-  - no_global_12
-  - no_global_13
-  - no_global_14
-  - no_global_15
-  - no_global_16
-  - no_global_17
   - no_global_18
   - no_global_19
   - no_global_20

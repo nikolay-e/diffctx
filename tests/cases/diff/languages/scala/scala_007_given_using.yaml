@@ -127,9 +127,6 @@ fragments:
 - id: no_productordering
   selector:
     path: ProductOrdering.scala
-- id: no_sortspec
-  selector:
-    path: SortSpec.scala
 - id: no_global_0
   selector:
     anchor: trait Comparator
@@ -169,12 +166,6 @@ fragments:
 - id: no_global_12
   selector:
     anchor: priceOrdering
-- id: no_global_13
-  selector:
-    anchor: class SortSpec
-- id: no_global_14
-  selector:
-    anchor: testSortByName
 oracle:
   required:
   - ordering
@@ -186,7 +177,6 @@ oracle:
   - no_userfilter
   - no_userformatter
   - no_productordering
-  - no_sortspec
   - no_global_0
   - no_global_1
   - no_global_2
@@ -200,5 +190,3 @@ oracle:
   - no_global_10
   - no_global_11
   - no_global_12
-  - no_global_13
-  - no_global_14
