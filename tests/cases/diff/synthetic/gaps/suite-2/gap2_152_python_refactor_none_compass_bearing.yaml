@@ -62,6 +62,9 @@ repo:
           return directions[int((bearing + 22.5) / 45) % 8]
   commit_message: "refactor: use direct math imports and simplify bearing"
 fragments:
+- id: changed_file
+  selector:
+    path: navigation/bearing.py
 - id: no_waypoint
   selector:
     path: navigation/waypoint.py
@@ -75,7 +78,8 @@ fragments:
   selector:
     anchor: MAX_WAYPOINTS
 oracle:
-  required: []
+  required:
+  - changed_file
   allowed: []
   forbidden:
   - no_waypoint

@@ -457,6 +457,13 @@ fn run_case_with_scoring(
         ));
     }
 
+    if case.oracle.required.is_empty() != case.oracle.expect_no_fragments {
+        return Err(Failed::from(
+            "a case lists `oracle.required` ids or sets `oracle.expect_no_fragments: true`, \
+             never neither (it would score 100 whatever the output holds) and never both",
+        ));
+    }
+
     // An active `xfail:` marks a case as known-broken. It used to `return
     // Ok(())` here — never running the case at all — so the marker was an
     // unconditional silent skip and an XPASS was unobservable: the day the
@@ -595,6 +602,15 @@ fn run_case_with_scoring(
                 leaked.join(", ")
             )));
         }
+    }
+
+    if case.oracle.expect_no_fragments && !output.fragments.is_empty() {
+        let paths: Vec<&str> = output.fragments.iter().map(|f| f.path.as_str()).collect();
+        return Err(oracle::assertion_failed(format!(
+            "the case expects no fragments, the run emitted {}: {}",
+            paths.len(),
+            paths.join(", ")
+        )));
     }
 
     let oracle = evaluate_oracle(&case, &output);

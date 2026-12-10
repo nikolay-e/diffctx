@@ -59,6 +59,9 @@ repo:
           return max(0, min(255, value))
   commit_message: "refactor: simplify rgb conversion and clamping"
 fragments:
+- id: changed_file
+  selector:
+    path: palette/rgb.py
 - id: no_blend
   selector:
     path: palette/blend.py
@@ -72,7 +75,8 @@ fragments:
   selector:
     anchor: GRADIENT_STEPS
 oracle:
-  required: []
+  required:
+  - changed_file
   allowed: []
   forbidden:
   - no_blend
