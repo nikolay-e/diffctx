@@ -539,13 +539,17 @@ fn the_main_guard_is_module_scope_and_an_entry_not_a_caller() {
 /// a name another file imports, and no definition to report a change of (fj#94).
 #[test]
 fn a_binding_in_a_loop_body_is_a_local_not_a_definition() {
-    for source in [
-        "for n in range(3):\n    b = n\n",
-        "while go():\n    c = 1\n",
-        "for n in range(3):\n    if n:\n        d = n\n",
+    for (source, bound) in [
+        ("for n in range(3):\n    b = n\n", "b"),
+        ("while go():\n    c = 1\n", "c"),
+        ("for n in range(3):\n    if n:\n        d = n\n", "d"),
     ] {
         assert_eq!(lines_of_defs(source), Vec::<String>::new(), "{source}");
-        assert!(!locals(&extract(source)).is_empty(), "{source}");
+        let blob = extract(source);
+        assert!(
+            locals(&blob).iter().any(|l| l.name.as_str() == bound),
+            "{source}"
+        );
     }
     let kept = "for n in range(3):\n    def f(): pass\n";
     assert_eq!(lines_of_defs(kept), ["Function f"]);
