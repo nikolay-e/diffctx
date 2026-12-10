@@ -78,9 +78,10 @@ fn spells_word(text: &str, word: &str) -> bool {
     })
 }
 
-/// How a route table's run (`Run::shallow`) counts: not a hop above the table,
-/// for a caller of `core` only where its route renders `core`, in full where the
-/// table is the definition asked about.
+/// How a route table's run (`Run::shallow`) counts: for `core`, the definition
+/// asked about, only where its route renders `core`, however many hops the table
+/// is above it; in full where the table is the definition asked about; with no
+/// `core`, not above the table.
 #[derive(Clone, Copy)]
 enum Listed<'f> {
     Never,
@@ -542,7 +543,7 @@ impl<'a> TestsReach<'a> {
         link: &Link,
     ) -> (Vec<TestLink>, bool) {
         // Which tables' runs count depends on `core`: an answer for it is not the caller's.
-        let memoed = core.is_none() || !self.runs.entering(caller).any(|run| run.shallow.is_some());
+        let memoed = core.is_none() || !self.runs.listed;
         if let Some(known) = memoed
             .then(|| self.memo.borrow().get(&caller.id).cloned())
             .flatten()
@@ -843,7 +844,11 @@ impl<'a> TestsReach<'a> {
                         via: None,
                     });
                 } else {
-                    found.extend(direct(up, up.symbol_name.as_ref(), Listed::Never));
+                    found.extend(direct(
+                        up,
+                        up.symbol_name.as_ref(),
+                        core.map_or(Listed::Never, Listed::Of),
+                    ));
                     doctests.extend(doctested(up, up.symbol_name.as_ref()));
                 }
             }
