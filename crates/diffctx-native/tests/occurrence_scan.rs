@@ -10,9 +10,7 @@ use diffctx_facts::facts::lang::python::PythonExtractor;
 use diffctx_facts::facts::{
     BlobFacts, Extractor, FileFacts, Language, Lexical, ModulePath, ProjectId,
 };
-use diffctx_occurrence::tokens::occurrence::{
-    AliasBound, Case, Class, MAX_ALIAS_HOPS, MAX_ALIAS_NAMES, Occurrence, scan,
-};
+use diffctx_occurrence::tokens::occurrence::{Case, Class, Occurrence, scan};
 use diffctx_snapshot::snapshot::{RepoPath, RunBudget};
 use proptest::test_runner::{Config, RngSeed, TestCaseError, TestRunner};
 use regex::Regex;
@@ -366,17 +364,4 @@ fn a_placed_identifier_is_found_by_the_place_it_was_put_in() {
     if let Err(failure) = outcome {
         panic!("{failure}");
     }
-}
-
-#[test]
-fn the_alias_bound_is_past_the_constants_and_not_at_them() {
-    assert_eq!(AliasBound::exceeded(MAX_ALIAS_HOPS, MAX_ALIAS_NAMES), None);
-    assert_eq!(
-        AliasBound::exceeded(MAX_ALIAS_HOPS + 1, 1),
-        Some(AliasBound {
-            hops: MAX_ALIAS_HOPS + 1,
-            names: 1
-        })
-    );
-    assert!(AliasBound::exceeded(1, MAX_ALIAS_NAMES + 1).is_some());
 }

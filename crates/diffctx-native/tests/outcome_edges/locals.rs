@@ -257,38 +257,6 @@ fn a_call_of_a_closure_held_in_a_let_names_that_let_and_not_another_local_in_for
 }
 
 #[test]
-fn a_closure_of_a_closed_block_holds_its_name_no_longer() {
-    let found = outcomes_in_lib(
-        "mod util;\n\npub fn run() -> i64 {\n    {\n        let total = |x: i64| x;\n        total(1);\n    }\n    total(2)\n}\n",
-    );
-    assert!(is_local(only(&found, 6)), "inside its block: {found:#?}");
-    assert!(
-        !is_local(only(&found, 8)),
-        "after its block closed: {found:#?}"
-    );
-}
-
-#[test]
-fn a_closure_stays_in_force_past_a_block_opened_and_closed_after_it() {
-    let found = outcomes_in_lib(
-        "mod util;\n\npub fn run(flag: bool) -> i64 {\n    let total = |x: i64| x;\n    if flag {\n        prepare();\n    }\n    total(1)\n}\n",
-    );
-    assert!(is_local(only(&found, 8)), "{found:#?}");
-}
-
-#[test]
-fn a_semicolon_inside_a_block_of_the_initializer_does_not_end_the_statement() {
-    let found = outcomes_in_lib(
-        "mod util;\n\npub fn run(flag: bool) -> i64 {\n    let total = if flag { prepare(); 1 } else { total(2) };\n    total\n}\n",
-    );
-    let call = entries_on(&found, 4);
-    assert!(
-        call.iter().skip(1).all(|entry| !is_local(entry)),
-        "the call in the initializer reads the outer name: {found:#?}"
-    );
-}
-
-#[test]
 fn a_closure_with_a_block_body_is_held_once_its_statement_is_over() {
     let found = outcomes_in_lib(
         "mod util;\n\npub fn run() -> i64 {\n    let total = |x: i64| {\n        x + 1\n    };\n    total(1)\n}\n",

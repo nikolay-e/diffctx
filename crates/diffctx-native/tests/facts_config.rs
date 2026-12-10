@@ -125,7 +125,8 @@ fn the_fields_of_the_table_are_typed_references_and_a_suffix_alone_is_a_candidat
             (Strength::Candidate, "", "fast", None),
         ]
     );
-    // The reference belongs to the object that writes it.
+    // The reference belongs to the object that writes it; `name: cfg`, `name: app` and
+    // `name: MODE` name nothing, so the four above are all there is.
     let deployment = &defs(&blob)[0].local;
     assert!(
         refs[..3]
