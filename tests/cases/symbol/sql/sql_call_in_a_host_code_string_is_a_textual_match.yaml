@@ -86,7 +86,7 @@ expect:
     resolution: candidate
     site: 5
   - from: worker/Refresh.java
-    to: db/V1__fn.sql::refresh_book
+    to: db/V1__fn.sql::lib.refresh_book
     kind: calls
     resolution: unresolved
     site: 2
