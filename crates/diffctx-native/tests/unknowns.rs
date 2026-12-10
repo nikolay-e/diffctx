@@ -580,10 +580,12 @@ fn a_test_that_runs_the_binary_reaches_main() {
 
 /// R1: a word match is listed as text, never counted or rendered as a caller.
 /// #681: a removed shell function whose name sits in another script's path and
-/// argument is no caller, and the shell facts read that script whole, so it is no
-/// textual row either: the cell found no use of the function in it. Forgejo #115: a Python constant named by a shell variable in a
-/// template. A C# method called from another file (the lexical tier: no binding
-/// model reads C#). A resolved Python caller beside them stays a caller.
+/// argument is no caller, and the shell facts read that script whole, so it is
+/// no textual row either: the cell found no use of the function in it.
+/// Forgejo #115: a Python constant named by a shell variable in a template is
+/// a textual row. A C# method called from another file is one too (the lexical
+/// tier: no binding model reads C#). A resolved Python caller beside them
+/// stays a caller.
 #[test]
 fn a_word_match_is_listed_as_text_never_as_a_caller() {
     let tmp = TempDir::new().unwrap();
@@ -1581,9 +1583,11 @@ fn a_name_nothing_defines_is_listed_where_files_spell_it() {
 
 /// #542: `--symbol` reads the files that name the symbol, so a module over
 /// the candidate size cap that subclasses it is a caller, and a test over
-/// it that calls it is a test link. A test over the cap that names only a
-/// caller is not read, and that caller says so instead of reading as
-/// untested. A comment and a string in an over-cap file stay no caller.
+/// it that calls it is a test link. The facts read a test over the cap
+/// whole, so one that calls only a caller links that caller and no hedge
+/// about an unread file is printed; one that spells a caller's name only in a
+/// comment or a string links nothing, and the caller reads untested. A comment
+/// and a string in an over-cap file stay no caller.
 #[test]
 fn a_file_over_the_size_cap_that_names_the_symbol_is_read() {
     let pad = |what: &str, n: usize| -> String {
