@@ -1,0 +1,49 @@
+name: py_two_argument_super_is_a_hedge
+mode: impact
+source: synthetic
+tags: [python, pycg, hedge, coverage]
+repo:
+  initial_files:
+    main.py: |
+      class Base:
+          def save(self):
+              pass
+
+
+      class Middle(Base):
+          def save(self):
+              pass
+
+
+      class Child(Middle):
+          def save(self):
+              super(Middle, self).save()
+
+
+      Child().save()
+  changed_files:
+    main.py: |
+      class Base:
+          def save(self):
+              return 1
+
+
+      class Middle(Base):
+          def save(self):
+              pass
+
+
+      class Child(Middle):
+          def save(self):
+              super(Middle, self).save()
+
+
+      Child().save()
+  commit_message: "main: change the callee"
+expect:
+  # `super(Middle, self).save()` starts the lookup after `Middle`: the two-argument form is a gap on `save`.
+  never_empty: true
+  discloses: true
+  partial:
+    main.py::Base.save:
+      calls: unlanded

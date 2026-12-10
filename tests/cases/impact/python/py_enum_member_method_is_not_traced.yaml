@@ -1,0 +1,53 @@
+name: py_enum_member_method_is_not_traced
+mode: impact
+source: synthetic
+tags: [python, pycg, hedge, coverage]
+repo:
+  initial_files:
+    main.py: |
+      from enum import Enum
+
+
+      class Color(Enum):
+          RED = 1
+          GREEN = 2
+
+          def describe(self):
+              return self.name.lower()
+
+          @classmethod
+          def default(cls):
+              return cls.RED
+
+
+      Color.RED.describe()
+      Color.default()
+  changed_files:
+    main.py: |
+      from enum import Enum
+
+
+      class Color(Enum):
+          RED = 1
+          GREEN = 2
+
+          def describe(self):
+              return self.name.upper()
+
+          @classmethod
+          def default(cls):
+              return cls.RED
+
+
+      Color.RED.describe()
+      Color.default()
+  commit_message: "main: change the callee"
+expect:
+  # `Color.RED.describe()`: a member of an `Enum` is an instance of the class, and calls through `Enum` are
+  # not traced.
+  never_empty: true
+  discloses: true
+  partial:
+    main.py::Color.describe:
+      calls: not_traced
+      reads: not_traced

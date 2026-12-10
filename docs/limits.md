@@ -4,9 +4,10 @@ description: "What the call model cannot follow, and the hedge each limit answer
 
 # Named limits
 
-Where the call model cannot decide an edge it says so: the answer carries a `calls` or `reads` gap
-(`unlanded`), a "possibly called from" row or an entry role, never an empty list. Each limit below is
-pinned by a case under `tests/cases/impact/` that asserts the hedge.
+Where the call model cannot decide an edge, or a dependency's defect hides one, the answer says so: it
+carries a `calls` or `reads` gap (`unlanded`, `not_traced`), a "possibly called from" row or an entry
+role, never an empty list. Each limit below is pinned by a case under `tests/cases/impact/` that asserts
+the hedge.
 
 ## Python
 
@@ -22,6 +23,22 @@ pinned by a case under `tests/cases/impact/` that asserts the hedge.
 - **A call under `if __name__ == "__main__":`** in the file that defines the callee names the
   callee's script entry role, not a caller (`py_main_guard_is_not_a_caller_outside_the_diff`); another
   file's guard call is a caller.
+- **A metaclass `__init__` or `__new__`** runs at the `class` statement with no call written: the
+  statement is named as a possible caller only
+  (`py_metaclass_init_run_by_the_class_statement_is_a_hedge`).
+- **A class stored in a dict by a metaclass hook** (`registry[name] = cls`) and fetched by key has no
+  type at its call: the method called on it is a gap
+  (`py_class_stored_in_a_registry_by_a_metaclass_is_a_hedge`).
+- **`type(name, bases, namespace)`** builds a class from a dict: its methods are gaps
+  (`py_class_built_by_type_with_three_arguments_is_a_hedge`).
+- **`super()` in a cooperative diamond** names the next class by the instance's MRO, and
+  `super(Middle, self)` starts after a named class: both leave the base method's callers a gap
+  (`py_super_in_a_diamond_follows_the_instance_mro_is_a_hedge`, `py_two_argument_super_is_a_hedge`).
+- **A method called on the result of another call** (`Pipeline().add(f).run()`, fluent `return self`)
+  has no receiver type: the callee's callers are a gap
+  (`py_method_called_on_the_result_of_a_call_is_a_hedge`).
+- **A member of an `Enum`** (`Color.RED.describe()`) is an instance of the class, and calls through
+  `Enum` are not traced (`py_enum_member_method_is_not_traced`).
 
 ## Java
 
