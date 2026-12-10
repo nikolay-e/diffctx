@@ -777,15 +777,22 @@ fn imports_at(fx: &Fixture, file: &str, name: &str, line: u32) -> Vec<String> {
 
 const UTIL: &str =
     "pub fn helper() -> u32 {\n    1\n}\n\npub fn other() -> u32 {\n    helper()\n}\n";
+const LEGACY: &str =
+    "pub fn helper() -> u32 {\n    9\n}\n\npub fn other() -> u32 {\n    helper()\n}\n";
 const APP: &str = "use crate::util::helper;\nuse crate::util as u;\n\npub fn a() -> u32 {\n    helper()\n}\n\npub fn b() -> u32 {\n    u::helper() + crate::util::other()\n}\n\npub fn c() -> u32 {\n    super::util::helper()\n}\n";
 
 /// A name reaches an item through its `use`, a renamed module, `crate::`,
-/// `super::` and the module around it.
+/// `super::` and the module around it, and not the same-named item of a module
+/// nothing here names.
 #[test]
 fn paths_reach_items_through_imports_crate_and_super() {
     let fx = package(&[
-        ("src/lib.rs", "pub mod app;\npub mod util;\n"),
+        (
+            "src/lib.rs",
+            "pub mod app;\npub mod legacy;\npub mod util;\n",
+        ),
         ("src/util.rs", UTIL),
+        ("src/legacy.rs", LEGACY),
         ("src/app.rs", APP),
     ]);
     let helper = "src/util.rs::helper";
@@ -817,6 +824,10 @@ fn paths_reach_items_through_imports_crate_and_super() {
         imports_at(&fx, "src/app.rs", "helper", 1),
         ["imports src/util.rs::helper"]
     );
+    assert_eq!(
+        fx.lands_at("src/legacy.rs", "helper", line(LEGACY, "    helper()")),
+        "src/legacy.rs::helper"
+    );
 }
 
 const SHAPES: &str =
@@ -824,14 +835,17 @@ const SHAPES: &str =
 const PRELUDE_RS: &str = "pub use crate::shapes::{area, Square};\n";
 const USER: &str = "use crate::prelude::*;\nuse crate::shapes::area as measure;\n\npub fn f(s: &Square) -> u32 {\n    area(s) + measure(s)\n}\n";
 
-/// A glob, a renamed import and a `pub use` chain all land on the one item.
+/// A glob, a renamed import and a `pub use` chain all land on the one item, not
+/// the same-named function of a module the file does not import.
 #[test]
 fn globs_renames_and_reexports_land_on_the_item() {
+    let rival = "pub fn area(s: &crate::shapes::Square) -> u32 {\n    s.0\n}\n";
     let fx = package(&[
         (
             "src/lib.rs",
-            "pub mod prelude;\npub mod shapes;\npub mod user;\n",
+            "pub mod prelude;\npub mod rival;\npub mod shapes;\npub mod user;\n",
         ),
+        ("src/rival.rs", rival),
         ("src/shapes.rs", SHAPES),
         ("src/prelude.rs", PRELUDE_RS),
         ("src/user.rs", USER),
@@ -880,10 +894,11 @@ fn local_items_shadow_and_inline_modules_see_their_parent() {
     );
 }
 
-const CART: &str = "pub struct Engine {\n    pub gear: u32,\n}\n\nimpl Engine {\n    pub fn new() -> Self {\n        Engine { gear: 1 }\n    }\n\n    pub fn shift(&mut self) {\n        self.gear += 1;\n    }\n\n    pub fn twice(&mut self) {\n        self.shift();\n    }\n}\n\npub struct Car {\n    engine: Engine,\n}\n\nimpl Car {\n    pub fn drive(&mut self) {\n        self.engine.shift();\n    }\n}\n\npub fn build() -> Engine {\n    Engine::new()\n}\n\npub fn run(e: &mut Engine) -> u32 {\n    e.shift();\n    let mut made = Engine::new();\n    made.shift();\n    let mut built = build();\n    built.shift();\n    stranger().shift();\n    e.gear\n}\n";
+const CART: &str = "pub struct Engine {\n    pub gear: u32,\n}\n\nimpl Engine {\n    pub fn new() -> Self {\n        Engine { gear: 1 }\n    }\n\n    pub fn shift(&mut self) {\n        self.gear += 1;\n    }\n\n    pub fn twice(&mut self) {\n        self.shift();\n    }\n}\n\npub struct Car {\n    engine: Engine,\n}\n\nimpl Car {\n    pub fn drive(&mut self) {\n        self.engine.shift();\n    }\n}\n\npub fn build() -> Engine {\n    Engine::new()\n}\n\npub fn run(e: &mut Engine) -> u32 {\n    e.shift();\n    let mut made = Engine::new();\n    made.shift();\n    let mut built = build();\n    built.shift();\n    stranger().shift();\n    e.gear\n}\n\npub struct Wheel {\n    pub gear: u32,\n}\n\nimpl Wheel {\n    pub fn shift(&mut self) {\n        self.gear -= 1;\n    }\n\n    pub fn twice(&mut self) {\n        self.shift();\n    }\n}\n\npub fn spin(w: &mut Wheel) {\n    w.shift();\n}\n";
 
 /// A method is reached through the value whose type the syntax states: `self`,
-/// a field of it, a typed parameter, a constructor, a function's declared return.
+/// a field of it, a typed parameter, a constructor, a function's declared
+/// return; `Wheel` has a `shift` of its own, which none of those reach.
 #[test]
 fn methods_are_reached_through_typed_receivers() {
     let fx = package(&[("src/lib.rs", "pub mod cart;\n"), ("src/cart.rs", CART)]);
@@ -909,7 +924,14 @@ fn methods_are_reached_through_typed_receivers() {
         fx.lands_at("src/cart.rs", "shift", at("self.engine.shift()")),
         shift
     );
-    assert_eq!(fx.lands_at("src/cart.rs", "shift", at("e.shift()")), shift);
+    assert_eq!(
+        fx.lands_at(
+            "src/cart.rs",
+            "shift",
+            at("    e.shift();\n    let mut made")
+        ),
+        shift
+    );
     assert_eq!(
         fx.lands_at("src/cart.rs", "shift", at("made.shift()")),
         shift
@@ -920,7 +942,20 @@ fn methods_are_reached_through_typed_receivers() {
     );
     assert_eq!(
         fx.lands_at("src/cart.rs", "shift", at("stranger().shift()")),
-        format!("candidate(UntypedReceiver) {shift}")
+        format!("candidate(UntypedReceiver) {shift}, src/cart.rs::Wheel.shift")
+    );
+    let wheel = "src/cart.rs::Wheel.shift";
+    assert_eq!(
+        fx.lands_at(
+            "src/cart.rs",
+            "shift",
+            at("        self.shift();\n    }\n}\n\npub fn spin")
+        ),
+        wheel
+    );
+    assert_eq!(
+        fx.lands_at("src/cart.rs", "shift", at("    w.shift();")),
+        wheel
     );
     assert_eq!(
         fx.lands_at("src/cart.rs", "gear", at("    e.gear\n")),
@@ -941,11 +976,12 @@ fn methods_are_reached_through_typed_receivers() {
     );
 }
 
-const SHAPE_RS: &str = "pub trait Shape {\n    fn area(&self) -> f64;\n    fn describe(&self) -> String {\n        format!(\"{}\", self.area())\n    }\n}\n\npub struct Circle(pub f64);\n\nimpl Shape for Circle {\n    fn area(&self) -> f64 {\n        self.0\n    }\n}\n\npub struct Square(pub f64);\n\nimpl Shape for Square {\n    fn area(&self) -> f64 {\n        self.0 * self.0\n    }\n}\n\npub fn via_dyn(s: &dyn Shape) -> f64 {\n    s.area()\n}\n\npub fn via_generic<T: Shape>(s: T) -> f64 {\n    s.area()\n}\n\npub fn via_impl(s: impl Shape) -> f64 {\n    s.area()\n}\n\npub fn direct(c: &Circle) -> f64 {\n    c.area()\n}\n\npub fn defaulted(c: &Circle) -> String {\n    c.describe()\n}\n";
+const SHAPE_RS: &str = "pub trait Shape {\n    fn area(&self) -> f64;\n    fn describe(&self) -> String {\n        format!(\"{}\", self.area())\n    }\n}\n\npub struct Circle(pub f64);\n\nimpl Shape for Circle {\n    fn area(&self) -> f64 {\n        self.0\n    }\n}\n\npub struct Square(pub f64);\n\nimpl Shape for Square {\n    fn area(&self) -> f64 {\n        self.0 * self.0\n    }\n}\n\npub fn via_dyn(s: &dyn Shape) -> f64 {\n    s.area()\n}\n\npub fn via_generic<T: Shape>(s: T) -> f64 {\n    s.area()\n}\n\npub fn via_impl(s: impl Shape) -> f64 {\n    s.area()\n}\n\npub fn direct(c: &Circle) -> f64 {\n    c.area()\n}\n\npub fn defaulted(c: &Circle) -> String {\n    c.describe()\n}\n\npub trait Region {\n    fn area(&self) -> f64;\n}\n\npub struct Blob(pub f64);\n\nimpl Region for Blob {\n    fn area(&self) -> f64 {\n        self.0\n    }\n}\n";
 
 /// A trait object, `impl Tr` and a generic with a bound are every implementer's
 /// method, as candidates; a concrete type's own is resolved; a trait impl
 /// overrides the trait's method; a default method is found through the impl.
+/// `Region` has an `area` too, and no `Shape` value is one of its implementers.
 #[test]
 fn trait_dispatch_is_candidates_and_a_concrete_type_is_resolved() {
     let fx = package(&[
@@ -991,10 +1027,11 @@ fn trait_dispatch_is_candidates_and_a_concrete_type_is_resolved() {
     assert_eq!(fx.lands(header), "src/shape.rs::Shape");
 }
 
-const KINDS: &str = "pub enum Mode {\n    Fast,\n    Slow(u32),\n}\n\npub struct Unit;\n\nmacro_rules! twice {\n    ($e:expr) => {\n        $e + $e\n    };\n}\n\npub fn pick(m: Mode) -> u32 {\n    let _u = Unit;\n    match m {\n        Mode::Fast => 1,\n        Mode::Slow(n) => twice!(n),\n    }\n}\n\npub fn make() -> Mode {\n    Mode::Slow(3)\n}\n\npub fn printed() {\n    println!(\"x\");\n}\n";
+const KINDS: &str = "pub enum Mode {\n    Fast,\n    Slow(u32),\n}\n\npub struct Unit;\n\nmacro_rules! twice {\n    ($e:expr) => {\n        $e + $e\n    };\n}\n\npub fn pick(m: Mode) -> u32 {\n    let _u = Unit;\n    match m {\n        Mode::Fast => 1,\n        Mode::Slow(n) => twice!(n),\n    }\n}\n\npub fn make() -> Mode {\n    Mode::Slow(3)\n}\n\npub fn printed() {\n    println!(\"x\");\n}\n\npub enum Gear {\n    Fast,\n    Slow(u32),\n}\n";
 
 /// Variants, unit structs and macros are definitions; a constructor call
-/// instantiates; the standard library's macros are not the repository's.
+/// instantiates; the standard library's macros are not the repository's. `Gear`
+/// has variants named like `Mode`'s, which a path through `Mode` does not reach.
 #[test]
 fn variants_unit_structs_and_macros_are_found() {
     let fx = package(&[("src/lib.rs", "pub mod kinds;\n"), ("src/kinds.rs", KINDS)]);
@@ -1022,6 +1059,10 @@ fn variants_unit_structs_and_macros_are_found() {
     assert_eq!(
         fx.lands_at("src/kinds.rs", "println", at("println!")),
         "unresolved(Builtin)"
+    );
+    assert_eq!(
+        fx.lands_at("src/kinds.rs", "Slow", at("Mode::Slow(3)")),
+        "src/kinds.rs::Mode.Slow"
     );
     // The enum is read where one of its variants is named.
     assert_eq!(
@@ -1069,11 +1110,14 @@ fn a_declared_path_dependency_is_found_and_an_undeclared_one_is_not() {
     );
 }
 
-/// `mod` declarations and `#[path]` place a file in its crate's module tree.
+/// `mod` declarations and `#[path]` place a file in its crate's module tree: a
+/// file no `mod` names is no module, whatever its name says.
 #[test]
 fn the_module_tree_follows_mod_declarations_and_path_attributes() {
     let leaf = "pub fn go() -> u32 {\n    crate::engine::start() + super::sibling()\n}\n";
     let fx = package(&[
+        ("src/engine.rs", "pub fn start() -> u32 {\n    99\n}\n"),
+        ("src/sibling.rs", "pub fn sibling() -> u32 {\n    3\n}\n"),
         (
             "src/lib.rs",
             "#[path = \"impl/engine.rs\"]\nmod engine;\npub mod outer;\n",
@@ -1096,11 +1140,16 @@ fn the_module_tree_follows_mod_declarations_and_path_attributes() {
 }
 
 /// A crate outside the repository, the standard library and the prelude name
-/// nothing the repository defines.
+/// nothing the repository defines, even a type it also calls `HashMap`.
 #[test]
 fn std_and_outside_crates_are_not_the_repositorys() {
+    let decoy = "pub struct HashMap;\n\nimpl HashMap {\n    pub fn new() -> Self {\n        HashMap\n    }\n\n    pub fn len(&self) -> usize {\n        0\n    }\n}\n";
     let src = "use std::collections::HashMap;\nuse serde::Serialize;\n\npub fn f() -> usize {\n    let m: HashMap<u32, u32> = HashMap::new();\n    let v: Vec<u8> = Vec::new();\n    let n = m.len();\n    n + v.len()\n}\n";
-    let fx = package(&[("src/lib.rs", "pub mod s;\n"), ("src/s.rs", src)]);
+    let fx = package(&[
+        ("src/lib.rs", "pub mod decoy;\npub mod s;\n"),
+        ("src/decoy.rs", decoy),
+        ("src/s.rs", src),
+    ]);
     let at = |needle: &str| line(src, needle);
     assert_eq!(
         fx.lands_at("src/s.rs", "len", at("m.len()")),
@@ -1146,12 +1195,20 @@ fn an_untyped_receiver_is_a_candidate_among_the_types_the_file_names() {
     );
 }
 
-/// An enum's variants come in with `use Enum::*`.
+/// An enum's variants come in with `use Enum::*`, and another enum's of the
+/// same names do not.
 #[test]
 fn a_glob_of_an_enum_brings_its_variants() {
-    let src = "pub enum Mode {\n    Fast,\n    Slow,\n}\n\nuse Mode::*;\n\npub fn pick(m: Mode) -> u32 {\n    match m {\n        Fast => 1,\n        Slow => 2,\n    }\n}\n";
+    let src = "pub enum Gear {\n    Fast,\n    Slow,\n}\n\npub enum Mode {\n    Fast,\n    Slow,\n}\n\nuse Mode::*;\n\npub fn pick(m: Mode) -> u32 {\n    match m {\n        Fast => 1,\n        Slow => 2,\n    }\n}\n";
     let fx = package(&[("src/lib.rs", "pub mod m;\n"), ("src/m.rs", src)]);
-    assert_eq!(fx.lands_at("src/m.rs", "Fast", 10), "src/m.rs::Mode.Fast");
+    assert_eq!(
+        fx.lands_at("src/m.rs", "Fast", line(src, "Fast => 1")),
+        "src/m.rs::Mode.Fast"
+    );
+    assert_eq!(
+        fx.lands_at("src/m.rs", "Slow", line(src, "Slow => 2")),
+        "src/m.rs::Mode.Slow"
+    );
 }
 
 /// A module is public when every `mod` from the crate's root down declares it
@@ -1160,6 +1217,8 @@ fn a_glob_of_an_enum_brings_its_variants() {
 fn a_module_is_public_when_every_mod_to_it_is() {
     let fx = package(&[
         ("src/lib.rs", "pub mod open;\nmod hidden;\n"),
+        ("src/main.rs", "pub mod tool;\n\nfn main() {}\n"),
+        ("src/tool.rs", "pub fn t() {}\n"),
         ("src/open.rs", "pub mod deep;\n\npub fn f() {}\n"),
         ("src/open/deep.rs", "pub fn g() {}\n"),
         ("src/hidden.rs", "pub fn h() {}\n"),
@@ -1169,6 +1228,7 @@ fn a_module_is_public_when_every_mod_to_it_is() {
         ("src/open.rs", true),
         ("src/open/deep.rs", true),
         ("src/hidden.rs", false),
+        ("src/tool.rs", false),
     ] {
         assert_eq!(fx.head.is_public_module(file), public, "{file}");
     }
