@@ -151,10 +151,8 @@ pub(super) fn settle(
     let mut listed_namers = 0;
     let mut unlisted_namers = 0;
     // A string on the line of a call that computes a name (`globals()["handle_" +
-    // kind]`) is that call's route no model traces, named by the verdict or the line.
-    let traced = verdict
-        .as_ref()
-        .is_some_and(decide::verdict::Verdict::not_traced);
+    // kind]`) is that call's route no model traces: the call site is listed as named
+    // whether or not the verdict holds the gap, for it is the evidence of the route.
     let mut computed = false;
     for (file, literal) in named {
         let on_computed = literal
@@ -165,12 +163,11 @@ pub(super) fn settle(
             });
         if !missed_in.iter().any(|m| m.path == file.path)
             && !(literal
-                && ((traced && on_computed)
-                    || verdict.as_ref().is_some_and(|v| {
-                        file.lines
-                            .iter()
-                            .any(|line| v.names_another(&file.path, *line))
-                    })))
+                && verdict.as_ref().is_some_and(|v| {
+                    file.lines
+                        .iter()
+                        .any(|line| v.names_another(&file.path, *line))
+                }))
             && !callers.iter().any(|c| c.path == file.path)
             && !(literal
                 && callers
