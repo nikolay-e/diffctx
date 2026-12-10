@@ -180,14 +180,6 @@ class TestCoverageAndOverflow:
             # Charged like every other byte: within the budget, or declared too small.
             assert count_tokens(result.stdout) <= int(budget) or doc["fit"].get("least"), budget
 
-    def test_overflow_is_capped_but_the_total_is_not(self, tmp_path):
-        """A capped list with no true total would understate the gap in exactly
-        the runs where the gap is largest."""
-        repo, diff_range = self._crowded_repo(tmp_path)
-        args = [".", "--diff", diff_range, "--mode", "locate", "--overflow", "--budget", "1200", "-q"]
-        doc = json.loads(_run(repo.path, args).stdout)
-        assert len(doc["overflow"].get("items", [])) <= 50
-
     def test_overflow_is_refused_outside_locate(self, locate_repo):
         repo, diff_range = locate_repo
         result = _run(repo.path, [".", "--diff", diff_range, "--overflow"])

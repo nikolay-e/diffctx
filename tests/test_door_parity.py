@@ -394,6 +394,7 @@ def test_an_impact_with_nothing_analysed_exits_four_like_the_other_modes(quiet_r
     if _mcp_server() is not None:
         text, refusal = _mcp(quiet_repo, diff_ref="HEAD", mode="impact")
         assert text is not None, refusal
+        assert text.split("\n", 1)[0] == native.stderr.splitlines()[0], (text, native.stderr)
 
 
 @pytest.mark.parametrize(
