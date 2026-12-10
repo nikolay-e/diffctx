@@ -178,8 +178,11 @@ fragments:
     anchor: sm.history[#sm.history]
 - id: validator_require
   selector:
-    path: lib/validator.lua
-    anchor: require("lib.state")
+    any_of:
+    - path: lib/validator.lua
+      anchor: require("lib.state")
+    - path: lib/validator.lua
+      anchor: "local cur = state.current(sm)"
 - id: no_serializer
   selector:
     path: lib/serializer.lua

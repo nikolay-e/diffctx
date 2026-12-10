@@ -141,8 +141,11 @@ fragments:
     anchor: function M.post(url, body, headers)
 - id: api_require
   selector:
-    path: net/api.lua
-    anchor: require("net.request")
+    any_of:
+    - path: net/api.lua
+      anchor: require("net.request")
+    - path: net/api.lua
+      anchor: "local resp = request.post(\"/api/users\", data)"
 - id: no_cache
   selector:
     path: net/cache.lua

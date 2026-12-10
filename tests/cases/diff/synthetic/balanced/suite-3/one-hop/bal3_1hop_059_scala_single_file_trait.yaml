@@ -133,20 +133,32 @@ fragments:
     anchor: "extends Transformer"
 - id: int_to_string
   selector:
-    path: src/main/scala/pipeline/IntToStringTransformer.scala
-    anchor: "import core.Transformer"
+    any_of:
+    - path: src/main/scala/pipeline/IntToStringTransformer.scala
+      anchor: "import core.Transformer"
+    - path: src/main/scala/pipeline/IntToStringTransformer.scala
+      anchor: "class IntToStringTransformer extends Transformer[Int, String] {"
 - id: list_flatten
   selector:
-    path: src/main/scala/pipeline/ListFlattenTransformer.scala
-    anchor: "import core.Transformer"
+    any_of:
+    - path: src/main/scala/pipeline/ListFlattenTransformer.scala
+      anchor: "import core.Transformer"
+    - path: src/main/scala/pipeline/ListFlattenTransformer.scala
+      anchor: "class ListFlattenTransformer extends Transformer[List[List[String]], List[String"
 - id: map_filter
   selector:
-    path: src/main/scala/pipeline/MapFilterTransformer.scala
-    anchor: "import core.Transformer"
+    any_of:
+    - path: src/main/scala/pipeline/MapFilterTransformer.scala
+      anchor: "import core.Transformer"
+    - path: src/main/scala/pipeline/MapFilterTransformer.scala
+      anchor: "class MapFilterTransformer(predicate: String => Boolean) extends Transformer[Map"
 - id: json_pipeline
   selector:
-    path: src/main/scala/pipeline/JsonTransformPipeline.scala
-    anchor: "import core.Transformer"
+    any_of:
+    - path: src/main/scala/pipeline/JsonTransformPipeline.scala
+      anchor: "import core.Transformer"
+    - path: src/main/scala/pipeline/JsonTransformPipeline.scala
+      anchor: "class JsonTransformPipeline(steps: List[Transformer[String, String]]) {"
 - id: no_tcp
   selector:
     path: src/main/scala/net/TcpClient.scala

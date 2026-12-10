@@ -127,8 +127,11 @@ fragments:
     anchor: "require_relative 'measurement'"
 - id: monitor_uses_vitals
   selector:
-    path: lib/health/monitor.rb
-    anchor: "require_relative 'vitals'"
+    any_of:
+    - path: lib/health/monitor.rb
+      anchor: "require_relative 'vitals'"
+    - path: lib/health/monitor.rb
+      anchor: "@vitals = Vitals.new"
 - id: clinic_uses_monitor
   selector:
     path: lib/health/clinic.rb

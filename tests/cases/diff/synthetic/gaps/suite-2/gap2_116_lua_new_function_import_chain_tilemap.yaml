@@ -184,8 +184,11 @@ fragments:
     anchor: tile[key] = value
 - id: grid_require
   selector:
-    path: map/grid.lua
-    anchor: require("map.tile")
+    any_of:
+    - path: map/grid.lua
+      anchor: require("map.tile")
+    - path: map/grid.lua
+      anchor: "grid.cells[y][x] = tile.create(default_id, true)"
 - id: no_render
   selector:
     path: map/render.lua

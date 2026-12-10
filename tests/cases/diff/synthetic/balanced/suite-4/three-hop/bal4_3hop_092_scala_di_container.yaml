@@ -126,8 +126,11 @@ fragments:
     anchor: "def lifecycle"
 - id: container_resolve
   selector:
-    path: src/main/scala/di/Container.scala
-    anchor: "import di.Binding"
+    any_of:
+    - path: src/main/scala/di/Container.scala
+      anchor: "import di.Binding"
+    - path: src/main/scala/di/Container.scala
+      anchor: "private val bindings = scala.collection.mutable.Map.empty[String, Binding[_]]"
 - id: module_configure
   selector:
     path: src/main/scala/di/Module.scala

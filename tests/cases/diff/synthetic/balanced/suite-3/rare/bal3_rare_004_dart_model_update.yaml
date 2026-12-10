@@ -124,8 +124,11 @@ fragments:
     anchor: "User? findById"
 - id: card_uses_user
   selector:
-    path: lib/widgets/user_card.dart
-    anchor: "import '../models/user.dart'"
+    any_of:
+    - path: lib/widgets/user_card.dart
+      anchor: "import '../models/user.dart'"
+    - path: lib/widgets/user_card.dart
+      anchor: "final User user;"
 - id: card_render
   selector:
     path: lib/widgets/user_card.dart

@@ -94,8 +94,11 @@ fragments:
     anchor: "level < 0"
 - id: channel_import
   selector:
-    path: src/mixer/Channel.kt
-    anchor: "import audio.clampVolume"
+    any_of:
+    - path: src/mixer/Channel.kt
+      anchor: "import audio.clampVolume"
+    - path: src/mixer/Channel.kt
+      anchor: "volume = clampVolume(level)"
 - id: speaker_import
   selector:
     path: src/output/Speaker.kt

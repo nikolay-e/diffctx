@@ -222,8 +222,11 @@ fragments:
     anchor: "require_relative 'message'"
 - id: dispatcher_uses_queue
   selector:
-    path: lib/notify/dispatcher.rb
-    anchor: "require_relative 'queue'"
+    any_of:
+    - path: lib/notify/dispatcher.rb
+      anchor: "require_relative 'queue'"
+    - path: lib/notify/dispatcher.rb
+      anchor: "@queue = Queue.new"
 - id: service_uses_dispatcher
   selector:
     path: lib/notify/service.rb

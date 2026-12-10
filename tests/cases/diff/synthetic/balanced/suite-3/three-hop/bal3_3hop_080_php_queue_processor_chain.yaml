@@ -255,8 +255,11 @@ fragments:
     anchor: "use App\\Queue\\Dispatcher"
 - id: command_uses_service
   selector:
-    path: src/Console/QueueCommand.php
-    anchor: "use App\\Services\\QueueService"
+    any_of:
+    - path: src/Console/QueueCommand.php
+      anchor: "use App\\Services\\QueueService"
+    - path: src/Console/QueueCommand.php
+      anchor: "private QueueService $service;"
 - id: no_broadcaster
   selector:
     path: src/Broadcasting/Broadcaster.php

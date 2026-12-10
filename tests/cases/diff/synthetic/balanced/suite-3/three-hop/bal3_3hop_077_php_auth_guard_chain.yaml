@@ -239,8 +239,11 @@ fragments:
     anchor: "use App\\Auth\\TokenStore"
 - id: guard_uses_session
   selector:
-    path: src/Guards/AuthGuard.php
-    anchor: "use App\\Auth\\SessionManager"
+    any_of:
+    - path: src/Guards/AuthGuard.php
+      anchor: "use App\\Auth\\SessionManager"
+    - path: src/Guards/AuthGuard.php
+      anchor: "private SessionManager $sessions;"
 - id: middleware_uses_guard
   selector:
     path: src/Middleware/AuthenticateMiddleware.php

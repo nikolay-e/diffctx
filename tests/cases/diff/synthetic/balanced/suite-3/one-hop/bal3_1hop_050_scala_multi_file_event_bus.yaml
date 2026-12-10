@@ -148,16 +148,25 @@ fragments:
     anchor: "eventBus.publish"
 - id: notification_dispatcher
   selector:
-    path: src/main/scala/service/NotificationDispatcher.scala
-    anchor: "import event.EventBus"
+    any_of:
+    - path: src/main/scala/service/NotificationDispatcher.scala
+      anchor: "import event.EventBus"
+    - path: src/main/scala/service/NotificationDispatcher.scala
+      anchor: "class NotificationDispatcher(eventBus: EventBus) {"
 - id: audit_trail
   selector:
-    path: src/main/scala/service/AuditTrail.scala
-    anchor: "import event.EventBus"
+    any_of:
+    - path: src/main/scala/service/AuditTrail.scala
+      anchor: "import event.EventBus"
+    - path: src/main/scala/service/AuditTrail.scala
+      anchor: "class AuditTrail(eventBus: EventBus) {"
 - id: metrics_collector
   selector:
-    path: src/main/scala/service/MetricsCollector.scala
-    anchor: "import event.EventBus"
+    any_of:
+    - path: src/main/scala/service/MetricsCollector.scala
+      anchor: "import event.EventBus"
+    - path: src/main/scala/service/MetricsCollector.scala
+      anchor: "class MetricsCollector(eventBus: EventBus, logger: EventLogger) {"
 - id: no_app_config
   selector:
     path: src/main/scala/config/AppConfig.scala

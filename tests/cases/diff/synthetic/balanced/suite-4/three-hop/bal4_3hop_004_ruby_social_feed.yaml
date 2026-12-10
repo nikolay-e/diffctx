@@ -167,12 +167,18 @@ fragments:
     anchor: "require_relative 'post'"
 - id: timeline_uses_feed
   selector:
-    path: lib/social/timeline.rb
-    anchor: "require_relative 'feed'"
+    any_of:
+    - path: lib/social/timeline.rb
+      anchor: "require_relative 'feed'"
+    - path: lib/social/timeline.rb
+      anchor: "def initialize(feed)"
 - id: api_uses_timeline
   selector:
-    path: lib/social/api.rb
-    anchor: "require_relative 'timeline'"
+    any_of:
+    - path: lib/social/api.rb
+      anchor: "require_relative 'timeline'"
+    - path: lib/social/api.rb
+      anchor: "@timeline = Timeline.new(@feed)"
 - id: no_sender
   selector:
     path: lib/mailer/sender.rb

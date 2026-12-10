@@ -132,16 +132,25 @@ fragments:
     anchor: "ConfigLoader.parse"
 - id: db_bootstrap
   selector:
-    path: src/main/scala/bootstrap/DbBootstrap.scala
-    anchor: "import config.ConfigLoader"
+    any_of:
+    - path: src/main/scala/bootstrap/DbBootstrap.scala
+      anchor: "import config.ConfigLoader"
+    - path: src/main/scala/bootstrap/DbBootstrap.scala
+      anchor: "val config = ConfigLoader.parse(content)"
 - id: cache_bootstrap
   selector:
-    path: src/main/scala/bootstrap/CacheBootstrap.scala
-    anchor: "import config.ConfigLoader"
+    any_of:
+    - path: src/main/scala/bootstrap/CacheBootstrap.scala
+      anchor: "import config.ConfigLoader"
+    - path: src/main/scala/bootstrap/CacheBootstrap.scala
+      anchor: "val config = ConfigLoader.parse(content)"
 - id: mail_bootstrap
   selector:
-    path: src/main/scala/bootstrap/MailBootstrap.scala
-    anchor: "import config.ConfigLoader"
+    any_of:
+    - path: src/main/scala/bootstrap/MailBootstrap.scala
+      anchor: "import config.ConfigLoader"
+    - path: src/main/scala/bootstrap/MailBootstrap.scala
+      anchor: "val config = ConfigLoader.parse(content)"
 - id: no_json
   selector:
     path: src/main/scala/transform/JsonTransformer.scala

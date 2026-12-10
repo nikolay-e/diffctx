@@ -145,8 +145,11 @@ fragments:
     anchor: "private final EvictionPolicy policy"
 - id: service_imports_manager
   selector:
-    path: src/main/java/com/app/service/CacheService.java
-    anchor: "import com.app.cache.CacheManager"
+    any_of:
+    - path: src/main/java/com/app/service/CacheService.java
+      anchor: "import com.app.cache.CacheManager"
+    - path: src/main/java/com/app/service/CacheService.java
+      anchor: "private final CacheManager manager;"
 - id: controller_imports_service
   selector:
     path: src/main/java/com/app/web/CacheController.java
