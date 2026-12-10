@@ -29,6 +29,7 @@ use diffctx_facts::facts::EntryKind;
 use super::cells::{cell_caller, lifted_caller};
 use super::changes::{rel, runtime_tag, spelling_files};
 use super::dispatch::{base_symbol, enclosing_class, is_constructor};
+use super::keys::spells_word;
 use super::output::TestLink;
 use super::removed::{noted, noted_or_default, read_or_note};
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
@@ -62,20 +63,6 @@ fn runner_words(path: &str) -> &'static [&'static str] {
 fn supports_runner(shown: &str) -> bool {
     let name = shown.rsplit('/').next().unwrap_or(shown);
     name == "conftest.py" || name.contains(".config.")
-}
-
-/// Whether `text` spells `word` whole: `nose` is not `diagnose`.
-fn spells_word(text: &str, word: &str) -> bool {
-    let ident = |c: char| c.is_alphanumeric() || c == '_';
-    let (first, last) = (word.chars().next(), word.chars().next_back());
-    text.match_indices(word).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
-        let after = text[at + word.len()..].chars().next();
-        let apart = |edge: Option<char>, next: Option<char>| {
-            !edge.is_some_and(ident) || !next.is_some_and(ident)
-        };
-        apart(first, before) && apart(last, after)
-    })
 }
 
 /// How a route table's run (`Run::shallow`) counts: for `core`, the definition

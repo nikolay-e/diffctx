@@ -480,6 +480,19 @@ fn spells_qualified(text: &str, spelling: &str, path: &str) -> bool {
     })
 }
 
+/// Whether `text` spells `word` whole: `nose` is not `diagnose`.
+pub(super) fn spells_word(text: &str, word: &str) -> bool {
+    let (first, last) = (word.chars().next(), word.chars().next_back());
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        let apart = |edge: Option<char>, next: Option<char>| {
+            !edge.is_some_and(word_char) || !next.is_some_and(word_char)
+        };
+        apart(first, before) && apart(last, after)
+    })
+}
+
 /// The regex alternation of `names`, each escaped.
 fn alternation<'a>(names: impl Iterator<Item = &'a str>) -> String {
     names.map(regex::escape).collect::<Vec<_>>().join("|")
@@ -1031,13 +1044,7 @@ fn doctested(text: &str, name: &str) -> bool {
     DOCTEST_PROMPTS
         .iter()
         .find_map(|prompt| line.strip_prefix(prompt))
-        .is_some_and(|code| {
-            code.match_indices(name).any(|(at, _)| {
-                let after = code[at + name.len()..].chars().next();
-                !code[..at].chars().next_back().is_some_and(word_char)
-                    && !after.is_some_and(word_char)
-            })
-        })
+        .is_some_and(|code| spells_word(code, name))
 }
 
 /// The lines that call one of `names` — `name(` — where a program of any
