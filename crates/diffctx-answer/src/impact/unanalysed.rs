@@ -620,11 +620,32 @@ fn untraced_needles(
     needles
 }
 
+/// `needles` and the loader words of every language, when anything is searched.
+fn with_loaders(mut needles: Vec<String>) -> Vec<String> {
+    if !needles.is_empty() {
+        needles.extend(
+            FOREIGN_LOADERS
+                .iter()
+                .flat_map(|(_, words)| words.iter().map(|word| (*word).to_string())),
+        );
+    }
+    needles
+}
+
 /// What the readers that plan after the tests' sources search for, announced
 /// with theirs so the run starts one search: the words the changed definitions
 /// are spelled by, and the paths the changed files are named by.
 pub(super) fn later_needles(state: &ScoredState, cores: &[&Fragment]) -> Vec<String> {
-    let mut needles = untraced_needles(cores, &[], &[], &[]);
+    let mut needles = with_loaders(untraced_needles(cores, &[], &[], &[]));
+    let defs: Vec<(String, &str)> = cores
+        .iter()
+        .filter_map(|c| spelled_name(c).map(|name| (rel(state, c.path()), name)))
+        .collect();
+    needles.extend(
+        super::keys::qualified_spellings_of(defs.iter().map(|(file, name)| (file.as_str(), *name)))
+            .into_iter()
+            .map(|(spelling, _)| spelling),
+    );
     needles.extend(super::mentions::named_by_path_needles(state));
     needles
 }
@@ -666,13 +687,7 @@ impl UntracedNamers {
             .map(|(_, name, _)| name.as_str())
             .collect();
         let changed: FxHashSet<String> = changed_rels(state).collect();
-        let loaders = FOREIGN_LOADERS.iter().flat_map(|(_, words)| words.iter());
-        let searched: Vec<String> = needles
-            .iter()
-            .cloned()
-            .chain(loaders.map(|word| (*word).to_string()))
-            .collect();
-        let grepped = spelled_lines(state, diff_range, &searched);
+        let grepped = spelled_lines(state, diff_range, &with_loaders(needles.clone()));
         let mut foreign: FxHashSet<String> = FxHashSet::default();
         let mut rows: FxHashMap<String, Vec<(String, u32)>> = FxHashMap::default();
         let mut read = 0u64;
