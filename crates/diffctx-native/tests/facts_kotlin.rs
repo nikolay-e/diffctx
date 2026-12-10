@@ -333,17 +333,44 @@ fn a_call_on_a_chain_and_an_elvis_that_returns_type_the_receiver() {
 
 #[test]
 fn a_binding_is_visible_from_its_end_to_the_end_of_its_scope() {
-    let facts = kt("fun f(a: Int) {\n    val x = a\n    use(x)\n}\n");
-    let locals: Vec<(&str, LocalKind)> = facts
-        .facts
-        .iter()
-        .filter_map(|fact| match fact {
-            Fact::LocalBinding(l) => Some((l.name.as_str(), l.kind)),
-            _ => None,
-        })
-        .collect();
-    assert!(locals.contains(&("a", LocalKind::Parameter)), "{locals:?}");
-    assert!(locals.contains(&("x", LocalKind::Variable)), "{locals:?}");
+    let source = "fun f(a: Int) {\n    show(a)\n    val x = a\n    show(x)\n}\n";
+    let facts = kt(source);
+    let local = |wanted: &str| {
+        facts
+            .facts
+            .iter()
+            .find_map(|fact| match fact {
+                Fact::LocalBinding(l) if l.name.as_str() == wanted => Some(l),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no binding {wanted}"))
+    };
+    let (a, x) = (local("a"), local("x"));
+    assert_eq!(
+        (a.kind, x.kind),
+        (LocalKind::Parameter, LocalKind::Variable)
+    );
+    assert_eq!(
+        (scope(&a.enclosing), scope(&x.enclosing)),
+        ("f".into(), "f".into())
+    );
+    let first_use = source.find("show(a)").unwrap() as u32;
+    let second_use = source.find("show(x)").unwrap() as u32;
+    assert!(
+        a.site.bytes.start <= first_use && second_use < a.site.bytes.end,
+        "a parameter is visible through the body: {:?}",
+        a.site
+    );
+    assert!(
+        first_use < x.site.bytes.start,
+        "a local is not visible before it is bound: {:?}",
+        x.site
+    );
+    assert!(
+        x.site.bytes.start <= second_use && second_use < x.site.bytes.end,
+        "and is visible from there to the end of its scope: {:?}",
+        x.site
+    );
 }
 
 #[test]
@@ -447,6 +474,10 @@ fn a_parse_error_is_a_loss_and_the_rest_survives() {
 fn facts_come_in_source_order() {
     let facts = kt(SHOP);
     let starts: Vec<u32> = facts.facts.iter().map(|f| f.site().bytes.start).collect();
+    assert!(
+        starts.len() >= 17,
+        "at least the seventeen definitions: {starts:?}"
+    );
     let mut sorted = starts.clone();
     sorted.sort_unstable();
     assert_eq!(starts, sorted);
