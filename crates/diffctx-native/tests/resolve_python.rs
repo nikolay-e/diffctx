@@ -1024,8 +1024,9 @@ fn attribute_names_do_not_bind_across_packages() {
     );
 }
 
-/// gh#425: `Any` states no type, so the call is a candidate; a receiver built by
-/// a factory annotated `-> "Model"` is that class, resolved.
+/// gh#425: `Any` states no type, so the call is a candidate among every method
+/// of the name; a receiver built by a factory annotated `-> "Model"` is that
+/// class, resolved, and the other class with a `generate` is not.
 #[test]
 fn any_typed_receivers_are_candidates_and_factory_built_ones_are_resolved() {
     let fx = snapshot(&[
@@ -1038,13 +1039,17 @@ fn any_typed_receivers_are_candidates_and_factory_built_ones_are_resolved() {
             "from typing import Any\n\n\nclass Research:\n    async def _research(self, key: str, model: Any, prompt: str):\n        return await model.generate(prompt)\n",
         ),
         (
+            "models/other.py",
+            "class Stranger:\n    def generate(self, prompt):\n        return None\n",
+        ),
+        (
             "tests/test_model.py",
             "from models.model import Model\n\n\nasync def test_search():\n    model = await Model.from_config({})\n    assert await model.generate(\"q\")\n",
         ),
     ]);
     assert_eq!(
         fx.lands_at("workflow/nodes.py", "generate", 6),
-        "candidate(AnyReceiver) models/model.py::Model.generate"
+        "candidate(AnyReceiver) models/model.py::Model.generate, models/other.py::Stranger.generate"
     );
     let built = fx.at("tests/test_model.py", "generate", 6);
     assert_eq!(fx.lands(built), "models/model.py::Model.generate");
@@ -1181,6 +1186,7 @@ fn a_literal_dynamic_import_lands_on_its_module() {
     let fx = snapshot(&[
         ("pkg/__init__.py", ""),
         ("pkg/card.py", "def render():\n    return \"old\"\n"),
+        ("card.py", "def render():\n    return \"top\"\n"),
         (
             "pkg/app.py",
             "import importlib\n\n\ndef card():\n    return importlib.import_module(\".card\", __package__)\n",
@@ -1197,11 +1203,12 @@ fn a_literal_dynamic_import_lands_on_its_module() {
         .filter(|b| matches!(b.resolution, Resolution::Module { .. }))
         .map(|b| (fx.lands(b), evidence(b).0))
         .collect();
-    assert!(
-        landed.contains(&(
+    assert_eq!(
+        landed,
+        [(
             "module pkg/card.py".to_string(),
             EvidenceKind::DynamicImport
-        )),
+        )],
         "{dynamic:#?}"
     );
 }
@@ -1251,6 +1258,7 @@ fn a_reexport_is_followed_and_named_in_the_evidence() {
     let fx = snapshot(&[
         ("pkg/__init__.py", "from .core import run\n"),
         ("pkg/core.py", "def run():\n    return 1\n"),
+        ("pkg/legacy.py", "def run():\n    return 0\n"),
         (
             "app.py",
             "from pkg import run\n\n\ndef go():\n    return run()\n",
@@ -1434,6 +1442,10 @@ fn a_classmethod_read_and_a_write_through_the_receiver() {
         .filter(|b| b.relation == Relation::Writes)
         .map(|b| fx.lands(b))
         .collect();
+    assert!(
+        writes.contains(&"k.py::Maker.kind".to_string()),
+        "{writes:?}"
+    );
     assert!(writes.iter().all(|w| !w.contains("Dispatch")), "{writes:?}");
 }
 
@@ -1771,7 +1783,7 @@ fn a_uv_requirement_without_a_source_is_an_ambiguous_module() {
 fn an_optional_annotation_types_the_receiver() {
     let fx = snapshot(&[(
         "cap.py",
-        "from typing import Optional, Union\n\n\nclass Capture:\n    def start(self):\n        return 1\n\n\ndef piped(stream: Capture | None):\n    stream.start()\n\n\ndef old_style(stream: Optional[Capture]):\n    stream.start()\n\n\ndef union(stream: Union[Capture, None]):\n    stream.start()\n\n\ndef assigned():\n    held: Capture | None = None\n    held.start()\n\n\ndef either(stream: Capture | int):\n    stream.start()\n",
+        "from typing import Optional, Union\n\n\nclass Capture:\n    def start(self):\n        return 1\n\n\ndef piped(stream: Capture | None):\n    stream.start()\n\n\ndef old_style(stream: Optional[Capture]):\n    stream.start()\n\n\ndef union(stream: Union[Capture, None]):\n    stream.start()\n\n\ndef assigned():\n    held: Capture | None = None\n    held.start()\n\n\ndef either(stream: Capture | int):\n    stream.start()\n\n\nclass Other:\n    def start(self):\n        return 2\n",
     )]);
     let start = "cap.py::Capture.start";
     for line in [10, 14, 18, 23] {
@@ -1779,7 +1791,7 @@ fn an_optional_annotation_types_the_receiver() {
     }
     assert_eq!(
         fx.lands_at("cap.py", "start", 27),
-        format!("candidate(UntypedReceiver) {start}")
+        format!("candidate(UntypedReceiver) {start}, cap.py::Other.start")
     );
 }
 
@@ -1813,7 +1825,7 @@ fn a_src_layout_without_a_manifest_is_an_import_root() {
 fn a_rebound_parameter_is_read_under_the_class_it_is_rebound_to() {
     let fx = snapshot(&[(
         "alias.py",
-        "URLTypes = str\n\n\nclass URL:\n    def __init__(self, text):\n        self.text = text\n\n    def copy_with(self, path) -> \"URL\":\n        return URL(path)\n\n    @property\n    def username(self):\n        return \"\"\n\n\ndef proxy(url: URLTypes):\n    url = URL(url)\n    if url.username:\n        url = url.copy_with(path=\"x\")\n    return url.username\n",
+        "URLTypes = str\n\n\nclass URL:\n    def __init__(self, text):\n        self.text = text\n\n    def copy_with(self, path) -> \"URL\":\n        return URL(path)\n\n    @property\n    def username(self):\n        return \"\"\n\n\ndef proxy(url: URLTypes):\n    url = URL(url)\n    if url.username:\n        url = url.copy_with(path=\"x\")\n    return url.username\n\n\nclass Other:\n    @property\n    def username(self):\n        return \"o\"\n\n    def copy_with(self, path):\n        return self\n",
     )]);
     assert_eq!(
         fx.lands_at("alias.py", "username", 18),
@@ -1837,7 +1849,7 @@ fn the_members_in_the_middle_of_a_chain_and_a_function_head_are_read() {
     let fx = snapshot(&[
         (
             "chain.py",
-            "class Decoder:\n    def decode(self, chunk):\n        return chunk\n\n\nclass Response:\n    @property\n    def decoder(self) -> Decoder:\n        return Decoder()\n\n    def iter_bytes(self, chunk):\n        yield self.decoder.decode(chunk)\n",
+            "class Decoder:\n    def decode(self, chunk):\n        return chunk\n\n\nclass Response:\n    @property\n    def decoder(self) -> Decoder:\n        return Decoder()\n\n    def iter_bytes(self, chunk):\n        yield self.decoder.decode(chunk)\n\n\nclass Other:\n    def decode(self, chunk):\n        return None\n",
         ),
         (
             "fn.py",
@@ -1861,10 +1873,6 @@ fn candidate_reasons_and_unresolved_reasons_are_told_apart() {
     assert!(!UnresolvedReason::External.is_unknown());
     assert!(!UnresolvedReason::Local.is_unknown());
     assert!(!UnresolvedReason::ExternalBase.is_unknown());
-    assert_ne!(
-        CandidateReason::AnyReceiver,
-        CandidateReason::UntypedReceiver
-    );
 }
 
 /// A variable assigned an attribute chain holds what the chain
@@ -1881,6 +1889,10 @@ fn a_variable_assigned_an_attribute_chain_reads_through_the_type_of_that_chain()
         (
             "pkg/native.py",
             "from pkg.opts import Options\n\n\ndef create(options: Options):\n    internals = options.internals\n    return internals.dns_lookup\n\n\ndef loose(other):\n    internals = other.internals\n    return internals.dns_lookup\n",
+        ),
+        (
+            "pkg/elsewhere.py",
+            "class Elsewhere:\n    dns_lookup = None\n",
         ),
         (
             "pkg/shared.py",
@@ -1917,15 +1929,15 @@ fn a_function_handed_to_functools_partial_is_passed_as_a_value() {
         ),
         (
             "pkg/cli.py",
-            "import functools\n\n\ndef print_local(request):\n    return request\n\n\ndef run(items):\n    return list(map(functools.partial(print_local), items))\n",
+            "import functools\n\n\ndef print_headers(request):\n    return request\n\n\ndef run(items):\n    return list(map(functools.partial(print_headers), items))\n",
         ),
     ]);
     let imported = fx.at("pkg/main.py", "print_headers", 8);
     assert_eq!(imported.relation, Relation::PassesAsValue);
     assert_eq!(fx.lands(imported), "pkg/hooks.py::print_headers");
-    let local = fx.at("pkg/cli.py", "print_local", 9);
+    let local = fx.at("pkg/cli.py", "print_headers", 9);
     assert_eq!(local.relation, Relation::PassesAsValue);
-    assert_eq!(fx.lands(local), "pkg/cli.py::print_local");
+    assert_eq!(fx.lands(local), "pkg/cli.py::print_headers");
 }
 
 /// `from .decorators import command as command` in a package's
