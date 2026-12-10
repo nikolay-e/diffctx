@@ -293,6 +293,7 @@ fn a_use_inside_a_function_belongs_to_it() {
     let blob = extract("fn f() {\n    use std::fmt::Write;\n    let _ = 1;\n}\n");
     let found = imports(&blob);
     assert_eq!(found.len(), 1);
+    assert_eq!(found[0].module.as_str(), "std::fmt");
     assert_eq!(scope(&found[0].enclosing), "def:f");
 }
 
@@ -319,7 +320,11 @@ fn references_name_the_last_segment_and_qualify_it() {
 #[test]
 fn a_local_is_no_reference_and_a_parameter_neither() {
     let lines = ref_lines(
-        "fn f(count: u32) -> u32 {\n    let total = count + 1;\n    let step = |n: u32| n + total;\n    step(total)\n}\n",
+        "fn f(count: u32) -> u32 {\n    let total = count + 1;\n    let step = |n: u32| n + total;\n    let _ = LIMIT;\n    step(total)\n}\n",
+    );
+    assert!(
+        lines.iter().any(|l| l == "Read LIMIT in def:f"),
+        "the module-level name is read, so the absences below are not an empty extraction: {lines:#?}"
     );
     assert!(
         !lines.iter().any(|l| l.contains(" count ")
@@ -445,9 +450,16 @@ fn a_write_to_a_field_is_a_write() {
     let lines = ref_lines(
         "impl C {\n    fn f(&mut self) {\n        self.n = 1;\n        self.n += 1;\n        let _ = self.n;\n    }\n}\n",
     );
-    let writes = lines.iter().filter(|l| l.starts_with("Write n ")).count();
-    assert_eq!(writes, 2, "{lines:#?}");
-    assert!(lines.iter().any(|l| l.starts_with("Read n ")), "{lines:#?}");
+    let writes: Vec<&String> = lines.iter().filter(|l| l.starts_with("Write ")).collect();
+    assert_eq!(
+        writes,
+        ["Write n in def:C::f", "Write n in def:C::f"],
+        "`=` and `+=` write the field: {lines:#?}"
+    );
+    assert!(
+        lines.iter().any(|l| l == "Read n in def:C::f"),
+        "{lines:#?}"
+    );
 }
 
 #[test]
@@ -526,9 +538,14 @@ fn a_closure_parameter_whose_element_is_not_declared_stays_unknown() {
     let blob = extract(
         "fn f(cells: &[Cell], others: &[Other], walk: Walk, pairs: Vec<(Cell, u8)>) {\n    walk.into_iter().any(|a| a.points());\n    pairs.iter().any(|b| b.looks());\n    cells.iter().enumerate().any(|c| c.opens());\n    let cells = others;\n    cells.iter().any(|d| d.draws());\n    cells.chunks(2).any(|e| e.saves());\n}\n",
     );
-    for name in ["points", "looks", "opens", "draws", "saves"] {
+    for name in ["points", "looks", "opens", "saves"] {
         assert_eq!(receiver_of(&blob, name).0, &Receiver::Unknown, "{name}");
     }
+    assert_ne!(
+        receiver_of(&blob, "draws").0,
+        &Receiver::Typed("Cell".into()),
+        "`cells` was rebound to `others`: the element is no longer a Cell"
+    );
 }
 
 #[test]
@@ -622,6 +639,7 @@ fn a_doc_comment_is_a_doc_hash_and_a_plain_one_is_nothing() {
 fn facts_come_in_source_order() {
     let blob = extract("fn a() { b(); }\nfn b() {}\n");
     let starts: Vec<u32> = blob.facts.iter().map(|f| f.site().bytes.start).collect();
+    assert!(starts.len() >= 3, "two definitions and a call: {starts:?}");
     let mut sorted = starts.clone();
     sorted.sort_unstable();
     assert_eq!(starts, sorted);
@@ -637,7 +655,12 @@ fn a_parse_error_is_a_loss_and_the_rest_is_read() {
         "{:?}",
         blob.losses
     );
-    assert!(defs(&blob).iter().any(|d| key(&d.local) == "ok"));
+    let found: Vec<String> = defs(&blob).iter().map(|d| key(&d.local)).collect();
+    assert!(found.contains(&"ok".to_string()), "{found:?}");
+    assert!(
+        found.contains(&"also_ok".to_string()),
+        "the item after the broken one is read: {found:?}"
+    );
 }
 
 #[test]
