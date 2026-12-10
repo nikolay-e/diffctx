@@ -1,8 +1,10 @@
 """Blind rounds: counters of a measured run and nothing of its rows, so a holdout can be measured once and not read.
 
-`counters` reduces one run directory (what `measure` wrote) to sums per language and mode, and per repository to the
-counts coverage is judged by: no commit, no target, no pair, no file name. `run.py blind` joins the counters of many
-jobs and gates them with `gates.toml` as the full report does, through the same verdict lines.
+`counters` reduces one run directory (what `measure` wrote) to sums per language and mode, per language and relation (the
+PRECISE shadow: the answers that state a relation closed and empty, how many of those a truth pair contradicts, and the
+truth and found counts recall is taken from), and per repository to the counts coverage is judged by: no commit, no target,
+no pair, no file name. `run.py blind` joins the counters of many jobs and gates them with `gates.toml` as the full report
+does, through the same verdict lines.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from measure import RUN_FILE
 from tables import budget_label, table
 
 SCHEMA = "diffctx.oracle-blind.v1"
+RELATION_COLUMNS = ["Language", "Relation", "Absence answers", "False absences", "Truth", "Found"]
 GROUP_COLUMNS = ["Language", "Mode", "Cells", "Incomplete complete", "False fold", "Answers", "Missing", "Silent"]
 
 
@@ -27,7 +30,9 @@ def counters(run: Path) -> dict:
     """The counters of one run directory; the rows stay where they are."""
     meta = json.loads((run / RUN_FILE).read_text(encoding="utf-8"))
     groups: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    relations: dict[tuple[str, str], Counter] = defaultdict(Counter)
     for cell in report.read_json_lines(run / "cells.jsonl"):
+        relations[(cell["language"], cell["kind"])].update(truth=cell["truth"], tp=cell["tp"])
         total = groups[(cell["language"], cell["mode"])]
         total["cells"] += 1
         total["counted"] += "incomplete_complete" in cell
@@ -38,6 +43,11 @@ def counters(run: Path) -> dict:
         total["answers"] += 1
         total["missing"] += answer["missing"]
         total["silent"] += answer["silent"]
+    for claim in report.read_json_lines(run / "absences.jsonl"):
+        for kind in claim["absent"]:
+            relations[(claim["language"], kind)]["absences"] += 1
+        for kind in claim["false"]:
+            relations[(claim["language"], kind)]["false_absences"] += 1
     commits = report.read_json_lines(run / "commits.jsonl")
     snapshots = report.read_json_lines(run / "indexes.jsonl")
     languages = {c["repo"]: c["language"] for c in commits if "language" in c}
@@ -48,6 +58,9 @@ def counters(run: Path) -> dict:
         "budget": meta.get("budget"),
         "fresh": bool(meta.get("fresh")),
         "groups": [{"language": language, "mode": mode, **dict(total)} for (language, mode), total in sorted(groups.items())],
+        "relations": [
+            {"language": language, "relation": kind, **dict(total)} for (language, kind), total in sorted(relations.items())
+        ],
         "repos": [
             {
                 "repo": repo,
@@ -62,6 +75,7 @@ def counters(run: Path) -> dict:
     }
 
 
+RELATION_FIELDS = ("absences", "false_absences", "truth", "tp")
 FIELDS = ("cells", "counted", "incomplete_complete", "false_fold", "answers", "missing", "silent")
 
 
@@ -74,10 +88,15 @@ def join(parts: list[dict]) -> dict[str, dict]:
         raise SystemExit("a part was not measured by an engine's own answers (no fresh mark): it decides nothing")
     budgets: dict[str, dict] = {}
     for part in parts:
-        joined = budgets.setdefault(budget_label(part["budget"]), {"engine": part["engine"], "groups": {}, "repos": []})
+        joined = budgets.setdefault(
+            budget_label(part["budget"]), {"engine": part["engine"], "groups": {}, "relations": {}, "repos": []}
+        )
         for group in part["groups"]:
             total = joined["groups"].setdefault((group["language"], group["mode"]), Counter())
             total.update({field: group.get(field, 0) for field in FIELDS})
+        for relation in part.get("relations", []):
+            total = joined["relations"].setdefault((relation["language"], relation["relation"]), Counter())
+            total.update({field: relation.get(field, 0) for field in RELATION_FIELDS})
         joined["repos"] += part["repos"]
     return budgets
 
@@ -137,6 +156,11 @@ def render(budgets: dict[str, dict], verdicts: dict[str, list[dict]]) -> str:
             for (language, mode), group in sorted(joined["groups"].items())
         ]
         parts += ["", f"## Budget: {label} (engine {joined['engine']})", "", table(GROUP_COLUMNS, rows)]
+        shadow = [
+            [language, kind, *(total[field] for field in RELATION_FIELDS)]
+            for (language, kind), total in sorted(joined["relations"].items())
+        ]
+        parts += ["", table(RELATION_COLUMNS, shadow)]
         parts += report.render_verdict(verdicts[label])
     return "\n".join(parts) + "\n"
 
@@ -157,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
             label: {
                 "engine": joined["engine"],
                 "groups": [{"language": k[0], "mode": k[1], **dict(v)} for k, v in sorted(joined["groups"].items())],
+                "relations": [{"language": k[0], "relation": k[1], **dict(v)} for k, v in sorted(joined["relations"].items())],
                 "repos": joined["repos"],
                 "verdict": verdicts[label],
             }

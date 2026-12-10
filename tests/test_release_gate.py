@@ -603,7 +603,8 @@ def test_the_upper_bound_must_be_three_over_n(gate: Setup, bound: float, n: int,
         (["seed-6", "seed-5"], "GREEN"),
         (["seed-2"], "RED"),
         (["seed-3", "seed-2"], "RED"),
-        (["seed-7"], "RED"),
+        (["seed-7", "seed-8"], "GREEN"),
+        (["seed-9"], "RED"),
         (["visible"], "RED"),
         ([], "RED"),
     ],
@@ -613,8 +614,8 @@ def test_a_precise_cell_may_name_only_the_blind_sets(gate: Setup, data: list[str
     assert [row[5] for row in rows if row[1] == "python/calls data"] == [verdict], rows
 
 
-def test_the_blind_sets_of_the_table_are_exactly_seed_3_to_6() -> None:
-    assert TABLE["precise"]["cells"]["data_among"] == ["seed-3", "seed-4", "seed-5", "seed-6"]
+def test_the_blind_sets_of_the_table_are_exactly_seed_3_to_8() -> None:
+    assert TABLE["precise"]["cells"]["data_among"] == [f"seed-{n}" for n in range(3, 9)]
     assert TABLE["precise"]["cells"]["upper_bound_numerator"] == 3
 
 

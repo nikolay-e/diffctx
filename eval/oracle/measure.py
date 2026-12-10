@@ -24,7 +24,16 @@ from pathlib import Path
 
 import gitrepo
 from changed import ChangedDefinition, changed_definitions
-from compare import CONSTRUCTORS, compare, make_resolver, missing_definition, parse_answer, silent_loss, unlisted_named
+from compare import (
+    CONSTRUCTORS,
+    absence_claims,
+    compare,
+    make_resolver,
+    missing_definition,
+    parse_answer,
+    silent_loss,
+    unlisted_named,
+)
 from corpus import Corpus, Repo, load_corpus
 from delta import Delta, classify
 from enclosure import uncovered
@@ -38,7 +47,15 @@ from stale import pairing, renamed_answer, still_named
 from truth import Snapshot, relations_to
 
 SCORED_STATUSES = ("modified", "added", "moved", "renamed")
-RESULT_FILES = ("cells.jsonl", "relations.jsonl", "silent_loss.jsonl", "commits.jsonl", "indexes.jsonl", "unmapped.jsonl")
+RESULT_FILES = (
+    "cells.jsonl",
+    "absences.jsonl",
+    "relations.jsonl",
+    "silent_loss.jsonl",
+    "commits.jsonl",
+    "indexes.jsonl",
+    "unmapped.jsonl",
+)
 RUN_FILE = "run.json"
 ANSWERS = "answers"  # the engine's raw answers, one file per query: a later scoring rule re-scores them with --replay
 
@@ -383,6 +400,9 @@ def _write_scored(sink: Sink, context: dict, target: Definition, relations: list
         row.update(context)
     sink.write("cells.jsonl", cells)
     sink.write("relations.jsonl", details)
+    claim = absence_claims(target, cells, answer)
+    if claim:
+        sink.write("absences.jsonl", [{**claim, **context}])
 
 
 def drop_trees(git_dir: Path, repo: str, sha: str) -> None:
