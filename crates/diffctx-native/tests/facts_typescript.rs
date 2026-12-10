@@ -7,8 +7,8 @@ use std::sync::atomic::AtomicBool;
 
 use diffctx_facts::facts::lang::typescript::{JavaScript, TypeScript};
 use diffctx_facts::facts::{
-    BlobFacts, Def, Disambig, Export, Extractor, Fact, Import, ImportKind, Initializer, LocalKey,
-    Namespace, Receiver, Ref, Scope, Star, Visibility,
+    BlobFacts, Def, DefKind, Disambig, Export, Extractor, Fact, Import, ImportKind, Initializer,
+    LocalKey, Namespace, Receiver, Ref, Scope, Star, Visibility,
 };
 use diffctx_snapshot::snapshot::{Loss, RunBudget};
 
@@ -311,12 +311,6 @@ export async function load() {
         ]
     );
     assert!(refs(&facts).contains(&"Call React.lazy in def Card".to_string()));
-}
-
-#[test]
-fn a_dynamic_specifier_that_is_not_a_literal_states_no_import() {
-    let facts = ts("export function pick(name: string) { return import(name); }");
-    assert!(imports(&facts).is_empty());
 }
 
 #[test]
@@ -1214,7 +1208,7 @@ fn a_function_value_that_leaves_its_function_is_a_definition_like_a_declaration(
 #[test]
 fn an_import_the_code_computes_is_a_computed_import_and_a_literal_one_is_not() {
     let facts = ts(
-        "export async function load(name: string) {\n  const a = await import(`./${name}`);\n  const b = require(name);\n  const c = await import('./lit');\n  const d = require('./lit2');\n  return [a, b, c, d];\n}\n",
+        "export async function load(name: string) {\n  const a = await import(`./${name}`);\n  const b = require(name);\n  const c = await import('./lit');\n  const d = require('./lit2');\n  const e = await import(name);\n  return [a, b, c, d, e];\n}\n",
     );
     let computed: Vec<(u32, String, ImportKind)> = facts
         .facts
@@ -1229,6 +1223,7 @@ fn an_import_the_code_computes_is_a_computed_import_and_a_literal_one_is_not() {
         [
             (2, "def load".to_string(), ImportKind::Dynamic),
             (3, "def load".to_string(), ImportKind::Require),
+            (6, "def load".to_string(), ImportKind::Dynamic),
         ]
     );
     let literal: Vec<&str> = facts
@@ -1567,4 +1562,41 @@ exports.keep = function () {};
     );
     assert!(refs(&facts).contains(&"Call trim in def proto.handle.next".to_string()));
     assert!(locals(&facts).contains(&"Closure trim in def proto.handle".to_string()));
+}
+
+#[test]
+fn an_accessor_pair_is_two_properties_and_a_method_named_get_is_a_method() {
+    let facts = ts(r#"export class Box {
+  get size(): number { return 1; }
+  set size(n: number) {}
+  get(key: string) { return key; }
+  set(key: string, value: number) {}
+}
+"#);
+    let pair: Vec<&Def> = definitions(&facts)
+        .into_iter()
+        .filter(|def| def.local.name.as_str() == "size")
+        .collect();
+    assert_eq!(
+        pair.iter().map(|def| def.kind).collect::<Vec<_>>(),
+        [DefKind::Property, DefKind::Property]
+    );
+    assert_ne!(
+        key(&pair[0].local),
+        key(&pair[1].local),
+        "the twins are told apart by their key"
+    );
+    assert_eq!(def_named(&facts, "Box.get").kind, DefKind::Method);
+    assert_eq!(def_named(&facts, "Box.set").kind, DefKind::Method);
+}
+
+#[test]
+fn an_ambient_function_declaration_is_a_definition() {
+    let facts = ts(
+        "declare function ext(x: number): void;\nexport declare function amb(): void;\nexport function lone(): void;\n",
+    );
+    assert_eq!(
+        defs(&facts),
+        ["ext Function", "amb Function", "lone Function"]
+    );
 }
