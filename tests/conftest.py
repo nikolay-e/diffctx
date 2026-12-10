@@ -61,6 +61,26 @@ def pytest_configure(config):
         _owned_profile = Path(path)
 
 
+def _marker_reason(mark) -> str:
+    # `skip` takes its reason positionally too; `skipif` and `xfail` only as `reason=`.
+    reason = mark.kwargs.get("reason") or (mark.args[0] if mark.name == "skip" and mark.args else "")
+    return reason.strip() if isinstance(reason, str) else ""
+
+
+def pytest_collection_modifyitems(items):
+    # A skip nobody explains hides a dropped check; the reason is what a reader weighs.
+    unreasoned = sorted(
+        {
+            item.nodeid
+            for item in items
+            for mark in item.iter_markers()
+            if mark.name in {"skip", "skipif", "xfail"} and not _marker_reason(mark)
+        }
+    )
+    if unreasoned:
+        raise pytest.UsageError("skip/skipif/xfail without a reason= on: " + ", ".join(unreasoned))
+
+
 @pytest.fixture(autouse=True)
 def _profile_tag(monkeypatch, request):
     monkeypatch.setenv(PROFILE_TAG_ENV, request.node.nodeid)
