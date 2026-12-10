@@ -225,7 +225,7 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
     let exit = judge(
         request.symbol.is_none() && request.profile == Profile::Cli && unanalysed,
         &output.limits,
-        || range_changes_nothing(request),
+        || nothing_changed(request),
         || empty_diff_hint(request, &output.changed_files),
         &mut notes,
     );
@@ -292,7 +292,7 @@ fn locate_delivery(request: &Request) -> Result<Delivery> {
     let exit = judge(
         output.carries_nothing(),
         &output.coverage.limits,
-        || range_changes_nothing(request),
+        || nothing_changed(request),
         || empty_diff_hint(request, &output.inventory.changed.items),
         &mut notes,
     );
@@ -359,7 +359,7 @@ fn pack_delivery(request: &Request, started: Instant) -> Result<Delivery> {
     let exit = judge(
         pack.carries_nothing(),
         limits,
-        || range_changes_nothing(request),
+        || nothing_changed(request),
         || empty_diff_hint(request, &pack.inventory.changed.items),
         &mut notes,
     );
@@ -408,17 +408,15 @@ fn lower_cap(pack: &mut DiffContextOutput, cap: u32, asked: Option<i64>) {
 fn judge(
     nothing_found: bool,
     limits: &[LimitReason],
-    range_changes_nothing: impl FnOnce() -> bool,
+    nothing_changed: impl FnOnce() -> Option<String>,
     hint: impl FnOnce() -> String,
     notes: &mut Vec<Note>,
 ) -> i32 {
     if !nothing_found {
         return 0;
     }
-    if range_changes_nothing() {
-        notes.push(Note::Warning(
-            "the range changes nothing: both ends hold the same files".to_string(),
-        ));
+    if let Some(why) = nothing_changed() {
+        notes.push(Note::Warning(why));
         return EXIT_EMPTY_DIFF;
     }
     let stopped: Vec<String> = limits
@@ -448,17 +446,35 @@ fn redactions_note(count: Option<usize>) -> Option<Note> {
         .map(|n| Note::Detail(format!("{n} credential-shaped string(s) redacted")))
 }
 
-/// Whether the request names a range (`A..B`, `A...B`) and git sees no file differ between the fork
-/// point and its head: the same tree, or no commit between the ends. Exit 4 stays (a published
-/// contract), but the message does not blame a clean tree, binary files or the size cap.
-fn range_changes_nothing(request: &Request) -> bool {
-    request.range.as_deref().is_some_and(|range| {
-        let fork = fork_point_form(range);
-        let args = ["diff", "--name-only", fork.as_str(), "--"];
-        range.contains("..")
-            && diffctx_snapshot::snapshot::run_git(&request.root, &args)
-                .is_ok_and(|names| names.trim().is_empty())
-    })
+/// Why an empty run is right, by git's own count of files that differ: none in a range (the same
+/// tree), or none under the directory the run was narrowed to while others elsewhere differ. Exit 4
+/// stays (a published contract), but the message does not blame a clean tree, binary files or the
+/// size cap.
+fn nothing_changed(request: &Request) -> Option<String> {
+    let range = request.range.as_deref();
+    let rev = fork_point_form(range.unwrap_or("HEAD"));
+    let (top, scope) = pipeline::resolve_scope(&request.root, &request.paths).ok()?;
+    let count = |pathspec: &[String]| {
+        let mut args = vec!["diff", "--name-only", rev.as_str(), "--"];
+        args.extend(pathspec.iter().map(String::as_str));
+        diffctx_snapshot::snapshot::run_git(&top, &args)
+            .ok()
+            .map(|names| names.lines().count())
+    };
+    match count(&[])? {
+        0 => range
+            .is_some_and(|r| r.contains(".."))
+            .then(|| "the range changes nothing: both ends hold the same files".to_string()),
+        elsewhere => (!scope.is_empty() && count(&scope)? == 0).then(|| {
+            format!(
+                "diff produced no semantic context: no file under {} changed in {}, while \
+                 {elsewhere} file(s) elsewhere in the repository did; analyse the repository root \
+                 or a path that holds the change",
+                scope.join(", "),
+                range.unwrap_or("the working tree")
+            )
+        }),
+    }
 }
 
 fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {

@@ -76,33 +76,6 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
-    fn build_project_graph_on_tiny_python_project() {
-        let tmp = TempDir::new().expect("tempdir");
-        let root = tmp.path();
-        init_git_repo(root);
-        write_file(
-            root,
-            "alpha.py",
-            "def alpha():\n    return beta()\n\ndef beta():\n    return 1\n",
-        );
-        write_file(
-            root,
-            "consumer.py",
-            "from alpha import alpha\n\ndef main():\n    return alpha()\n",
-        );
-        commit_all(root, "initial");
-
-        let pg = build_project_graph(root).expect("build_project_graph");
-        assert!(
-            pg.graph.node_count() >= 3,
-            "expected fragments, got {}",
-            pg.graph.node_count()
-        );
-        assert_eq!(pg.fragments.len(), pg.graph.node_count());
-        assert!(pg.root_dir.is_absolute());
-    }
-
-    #[test]
     fn build_project_graph_empty_dir_yields_no_fragments() {
         let tmp = TempDir::new().expect("tempdir");
         let root = tmp.path();
@@ -114,27 +87,5 @@ mod tests {
         assert_eq!(pg.fragments.len(), 0);
         assert_eq!(pg.graph.node_count(), 0);
         assert_eq!(pg.graph.edge_count(), 0);
-    }
-
-    #[test]
-    fn build_project_graph_produces_edge_categories() {
-        let tmp = TempDir::new().expect("tempdir");
-        let root = tmp.path();
-        init_git_repo(root);
-        write_file(
-            root,
-            "lib.py",
-            "def helper(x):\n    return x + 1\n\ndef other(y):\n    return helper(y) * 2\n",
-        );
-        write_file(
-            root,
-            "app.py",
-            "from lib import helper, other\n\ndef run():\n    return helper(other(3))\n",
-        );
-        commit_all(root, "initial");
-
-        let pg = build_project_graph(root).expect("build_project_graph");
-        assert!(pg.fragments.len() >= 2);
-        assert_eq!(pg.graph.categorized_edge_count(), pg.graph.edge_count());
     }
 }

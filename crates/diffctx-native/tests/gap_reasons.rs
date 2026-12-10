@@ -1386,3 +1386,37 @@ fn a_limit_line_carries_one_label() {
     assert!(md.contains("callers not resolved: "), "{md}");
     assert!(!md.contains("not resolved: callers not determined"), "{md}");
 }
+
+/// A run narrowed to a directory the range left alone names that directory and the change
+/// elsewhere; it does not blame a clean tree, a binary file or the size cap. Exit 4 stays.
+#[test]
+fn a_subtree_the_range_left_alone_is_named_as_the_cause() {
+    let tmp = repo(
+        &[
+            ("pkg/a.py", "def a():\n    return 1\n"),
+            ("other/b.py", "def b():\n    return 1\n"),
+        ],
+        &[("other/b.py", "def b():\n    return 2\n")],
+    );
+    let run = |subtree: Option<&str>, mode: &str| {
+        diffctx_unclocked()
+            .current_dir(tmp.path().join(subtree.unwrap_or(".")))
+            .args([".", "--diff", "HEAD~1..HEAD", "--mode", mode])
+            .output()
+            .expect("run diffctx")
+    };
+    for mode in ["pack", "impact", "locate"] {
+        assert!(run(None, mode).status.success(), "{mode} from the root");
+        let out = run(Some("pkg"), mode);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(4), "{mode}: {stderr}");
+        assert!(stderr.contains("no semantic context"), "{mode}: {stderr}");
+        assert!(
+            stderr.contains("pkg") && stderr.contains("1 file(s) elsewhere"),
+            "{mode}: {stderr}"
+        );
+        for false_cause in ["clean working tree", "binary-only", "size cap"] {
+            assert!(!stderr.contains(false_cause), "{mode}: {stderr}");
+        }
+    }
+}
