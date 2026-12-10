@@ -13,8 +13,9 @@
 //                                failure, and a case `identity_without_account.txt` calls a
 //                                blocker fails no check that says something false (a
 //                                shortfall of recall is what the lists are for). A case
-//                                `known_below_threshold.txt` parks is skipped: that ledger
-//                                already judges its run, in both directions, in yaml_cases
+//                                `known_below_threshold.txt` parks is judged the same way:
+//                                the ledger holds its score, yaml_cases judges nothing else
+//                                of it, and a false claim is never a shortfall
 // a_cap_is_never_silent          each case of the corpus, asked under three budgets, is
 //                                never `empty` where the unbudgeted answer is not, and
 //                                loses no caller row without a count, limit or gap
@@ -137,8 +138,8 @@ struct Judged {
     witness: bool,
 }
 
-// The cases `known_below_threshold.txt` parks: red in yaml_cases, which holds the list in
-// both directions.
+// The cases `known_below_threshold.txt` parks: their score is held in yaml_cases in both
+// directions, and a false claim in them is judged here.
 fn parked() -> BTreeSet<String> {
     lines_of("known_below_threshold.txt")
         .iter()
@@ -304,7 +305,7 @@ fn settle(what: &str, found: &BTreeMap<String, String>, known: &BTreeMap<String,
         .collect();
     assert!(
         new.is_empty(),
-        "{what}: {} case(s) leave a false claim; {KNOWN_RED} holds `cap:` and `fault:` rows only, a case's own run is judged against known_below_threshold.txt\n\n{}",
+        "{what}: {} case(s) leave a false claim; {KNOWN_RED} holds `cap:` and `fault:` rows only, a case's own false claim has no row, fix it or the case\n\n{}",
         new.len(),
         new.join("\n\n")
     );
@@ -320,11 +321,7 @@ fn settle(what: &str, found: &BTreeMap<String, String>, known: &BTreeMap<String,
 
 #[test]
 fn no_case_leaves_a_false_claim() {
-    let parked = parked();
-    let cases: Vec<Judged> = judged_cases()
-        .into_iter()
-        .filter(|case| !parked.contains(&case.named.name))
-        .collect();
+    let cases = judged_cases();
     assert!(!cases.is_empty(), "no case to judge");
     let found: BTreeMap<String, String> =
         in_parallel(&cases, |case| (case.named.name.clone(), judge_case(case)))
@@ -332,6 +329,55 @@ fn no_case_leaves_a_false_claim() {
             .filter_map(|(name, finding)| finding.map(|finding| (name, finding)))
             .collect();
     settle("no_case_leaves_a_false_claim", &found, &BTreeMap::new());
+}
+
+// A parked case is judged as a non-witness: a miss is noise, a relation the case calls a
+// decoy and the answer lists firmly is a false claim. Here `shop/checkout.py` is a real
+// caller of `total`, planted as its decoy.
+#[test]
+fn a_parked_case_with_a_false_claim_is_red() {
+    const PLANTED: &str = r#"name: planted_false_claim
+mode: impact
+source: gh#343
+repo:
+  initial_files:
+    shop/__init__.py: ""
+    shop/pricing.py: |
+      def total(items):
+          return sum(i.price for i in items)
+    shop/checkout.py: |
+      from shop.pricing import total
+
+
+      def charge(cart):
+          return cart.pay(total(cart.items))
+  changed_files:
+    shop/pricing.py: |
+      def total(items):
+          return round(sum(i.price for i in items) * 1.19, 2)
+  commit_message: "pricing: totals include VAT"
+expect:
+  changed: [shop/pricing.py::total]
+  decoys:
+    "shop/pricing.py::total": [shop/checkout.py]
+"#;
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("planted_false_claim.yaml");
+    std::fs::write(&path, PLANTED).expect("write the planted case");
+    let parked = Judged {
+        named: Named {
+            name: "impact/python/planted_false_claim".to_string(),
+            mode: Mode::Impact,
+            language: "python".to_string(),
+            path,
+        },
+        witness: false,
+    };
+    let finding = judge_case(&parked).expect("a decoy the answer lists is a false claim");
+    assert!(
+        finding.contains("decoy `shop/checkout.py` is related to `shop/pricing.py::total`"),
+        "{finding}"
+    );
 }
 
 // ---- the cap axis ----

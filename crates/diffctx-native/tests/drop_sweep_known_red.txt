@@ -2,7 +2,7 @@
 #   cap:<case> | <reason>              a_cap_is_never_silent
 #   fault:<file>:<fn> | <reason>       a_forced_fault_never_leaves_a_false_claim
 # A row that fails nothing fails the run, so a row cannot outlive its fix. The release gate
-# is an empty file. A case's own clean run has no row here: yaml_cases judges it against
-# known_below_threshold.txt, and the sweep skips a case that file parks. Fill it from a
+# is an empty file. A case's own false claim has no row here, a parked case's included:
+# known_below_threshold.txt holds its score, never a false claim. Fill it from a
 # report: run with DIFFCTX_DROP_IGNORE_RED=1 and DIFFCTX_DROP_REPORT=<file>, which gets one
 # `<case> | <finding>` line per red case.
