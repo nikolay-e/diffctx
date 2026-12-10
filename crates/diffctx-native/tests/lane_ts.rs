@@ -896,17 +896,23 @@ fn functions_nested_in_a_factory_closure_are_locals_with_their_uses() {
             &long.replace("String(alpha(x))", "String(alpha(x + 1))"),
         )],
     );
-    // The change is inside `beta`, which is no definition: no entry of the
-    // answer is `beta`.
+    // The change is inside `beta`, which is no definition: the definition it
+    // belongs to is the factory's `useStore`, which nothing outside calls.
     let changed = impact(tmp.path());
-    assert!(
-        changed["definitions"]
-            .as_array()
-            .expect("changed")
-            .iter()
-            .all(|c| c["symbol"] != "beta" && c["symbol"] != "alpha"),
-        "{changed:#}"
-    );
+    assert_eq!(definitions(&changed), set(&[]), "{changed:#}");
+    let no_caller: BTreeSet<String> = changed["unlisted"]["no_caller"]["items"]
+        .as_array()
+        .expect("no_caller")
+        .iter()
+        .map(|c| {
+            format!(
+                "{}::{}",
+                c["path"].as_str().unwrap(),
+                c["symbol"].as_str().unwrap()
+            )
+        })
+        .collect();
+    assert_eq!(no_caller, set(&["src/long.ts::useStore"]), "{changed:#}");
     for path in ["src/store.ts", "src/long.ts"] {
         let at = |name: &str| format!("{path}:{name}");
         let alpha = symbol(tmp.path(), &at("alpha"));
@@ -988,7 +994,10 @@ fn a_bare_ampersand_in_jsx_text_is_text() {
         &[("api.ts", &API.replace("return 1;", "return 3;"))],
     );
     let out = impact(tmp.path());
-    assert!(callers(&out, "api.ts", "load").contains("call Panel.tsx::Panel"));
+    assert_eq!(
+        callers(&out, "api.ts", "load"),
+        set(&["call Panel.tsx::Panel"])
+    );
     assert_eq!(missed_in(&out, "api.ts", "load"), set(&["Broken.tsx"]));
     let apps = symbol(tmp.path(), "apps");
     assert_eq!(callers(&apps, "api.ts", "apps"), set(&[]));
