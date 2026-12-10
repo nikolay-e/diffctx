@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use diffctx_facts::facts::{DefKind, FactsCache, FileFacts, Lexical, facts_of};
 use diffctx_occurrence::tokens::occurrence::{
-    Basis, Entry, FileOutcomes, Outcome, Reason, View, Witness, admitted, counts_against, outcomes,
+    Basis, Entry, FileOutcomes, Outcome, Reason, View, Witness, counts_against, outcomes,
 };
 use diffctx_resolve::resolve::{
     Binding, CResolver, CandidateReason, Definition, Evidence, EvidenceKind, GoResolver,
@@ -434,11 +434,9 @@ fn a_call_that_lands_in_the_override_family_is_a_dispatch_candidate() {
     );
     let call = on(&found, 6);
     assert_eq!(call.relation, Some(Relation::Calls));
-    assert!(
-        matches!(
-            call.outcome,
-            Outcome::Candidate(Reason::Dispatch | Reason::Resolver(CandidateReason::Dispatch))
-        ),
+    assert_eq!(
+        call.outcome,
+        Outcome::Candidate(Reason::Dispatch),
         "{call:#?}"
     );
 }
@@ -732,7 +730,7 @@ fn a_bare_name_heading_a_chain_is_what_an_import_binds_it_to_elsewhere() {
 }
 
 #[test]
-fn a_bare_name_heading_a_chain_stays_a_candidate_where_the_import_binds_the_subject() {
+fn a_bare_name_heading_a_chain_is_a_read_of_what_the_import_binds_it_to() {
     let world = snapshot(&[
         (
             "lib.py",
@@ -744,9 +742,9 @@ fn a_bare_name_heading_a_chain_stays_a_candidate_where_the_import_binds_the_subj
         ),
     ]);
     let found = world.outcomes(world.def("lib.py", "Foo"), "app.py", &["Foo"]);
-    let head = on(&found, 5);
-    assert!(
-        matches!(head.outcome, Outcome::Ours | Outcome::Candidate(_)),
+    assert_eq!(
+        shape(on(&found, 5)),
+        ("ours", "resolved", Some(Relation::Reads)),
         "the import binds the name to the subject: {found:#?}"
     );
 }
@@ -776,10 +774,9 @@ fn a_bare_name_heading_a_chain_in_the_class_body_stays_a_candidate() {
         "class Runner:\n    def run(self):\n        return 1\n\n    doc = run.__doc__\n",
     )]);
     let found = world.outcomes(world.def("lib.py", "Runner.run"), "lib.py", &["run"]);
-    let head = on(&found, 5);
     assert!(
-        matches!(head.outcome, Outcome::Ours | Outcome::Candidate(_)),
-        "inside the class a bare name is the member: {found:#?}"
+        matches!(on(&found, 5).outcome, Outcome::Candidate(_)),
+        "inside the class a bare name is the member, never another object's: {found:#?}"
     );
 }
 
@@ -970,9 +967,22 @@ fn an_unbound_spelling_counts_against_the_relations_the_kind_admits() {
     ));
     assert!(!counts_against(unbound, DefKind::Function, Relation::Reads));
     assert!(counts_against(unbound, DefKind::Variable, Relation::Reads));
-    for kind in [DefKind::Function, DefKind::Class, DefKind::Variable] {
-        assert!(!admitted(kind).is_empty());
-    }
+    assert!(counts_against(
+        unbound,
+        DefKind::Class,
+        Relation::Instantiates
+    ));
+    assert!(!counts_against(unbound, DefKind::Class, Relation::Calls));
+    assert!(counts_against(
+        unbound,
+        DefKind::Interface,
+        Relation::TypeUses
+    ));
+    assert!(!counts_against(
+        unbound,
+        DefKind::Interface,
+        Relation::Instantiates
+    ));
     let imported = Entry {
         relation: Some(Relation::Imports),
         ..unbound.clone()
@@ -1016,10 +1026,12 @@ fn the_name_an_import_takes_from_a_module_of_its_own_name_stays_a_reference() {
         "{found:#?}"
     );
     let name = on(&found, 2);
-    assert!(
-        matches!(name.outcome, Outcome::Ours | Outcome::Candidate(_)),
+    assert_eq!(
+        name.outcome,
+        Outcome::Candidate(Reason::WideBinding),
         "the imported name is the subject: {found:#?}"
     );
+    assert_eq!(name.relation, Some(Relation::Imports));
 }
 
 const OVER: &str = "package o;\n\nclass Over {\n    int add(int a) {\n        return a;\n    }\n\n    int add(long a) {\n        return 0;\n    }\n\n    int add(int a, int b) {\n        return a + b;\n    }\n\n    void use() {\n        add(1);\n    }\n}\n";
