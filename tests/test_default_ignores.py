@@ -191,6 +191,9 @@ KEPT_LOOKALIKES = [
     "src/index.ts",
 ]
 
+# The directories above an ignored name that no default names: the tree lists a directory that exists, empty.
+LISTED_EMPTY_PARENTS = {"packages/app/node_modules/dep.js": {"packages", "app"}}
+
 
 @pytest.mark.parametrize("ignored", IGNORED_BY_DEFAULT)
 def test_default_ignores_hide_the_tool_and_build_litter_and_nothing_near_it(tmp_path, ignored):
@@ -203,7 +206,7 @@ def test_default_ignores_hide_the_tool_and_build_litter_and_nothing_near_it(tmp_
     names = get_all_files_in_tree(map_directory(project))
 
     kept_names = {"project"} | {part for rel in KEPT_LOOKALIKES for part in rel.split("/")}
-    assert names == kept_names
+    assert names == kept_names | LISTED_EMPTY_PARENTS.get(ignored, set())
 
 
 def _project_with_every_ignore_layer(temp_project):
