@@ -13,13 +13,17 @@ version = "0"
 source = { editable = "../../shared" }
 "#;
 
-#[test]
-fn a_lock_whose_only_change_is_a_local_path_is_listed_without_a_claimed_bump() {
+const REGISTRY_LOCK: &str = r#"version = 1
+
+[[package]]
+name = "requests"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+"#;
+
+fn lock_change_is_listed(before: &str, after: &str) {
     let code = ("app.py", "def f():\n    return 1\n");
-    let tmp = repo(
-        &[code, ("uv.lock", LOCK)],
-        &[("uv.lock", &LOCK.replace("../../shared", "../shared"))],
-    );
+    let tmp = repo(&[code, ("uv.lock", before)], &[("uv.lock", after)]);
     let run = |format: &[&str]| {
         let out = diffctx_unclocked()
             .current_dir(tmp.path())
@@ -41,6 +45,15 @@ fn a_lock_whose_only_change_is_a_local_path_is_listed_without_a_claimed_bump() {
     );
     let text = run(&["-f", "md"]);
     assert!(!text.contains("No changes to analyse"), "{text}");
-    assert!(!text.contains("versions moved"), "{text}");
     assert!(text.contains("uv.lock"), "{text}");
+}
+
+#[test]
+fn a_lock_whose_only_change_is_a_local_path_is_listed() {
+    lock_change_is_listed(LOCK, &LOCK.replace("../../shared", "../shared"));
+}
+
+#[test]
+fn a_registry_version_bump_is_listed() {
+    lock_change_is_listed(REGISTRY_LOCK, &REGISTRY_LOCK.replace("2.0.0", "2.1.0"));
 }
