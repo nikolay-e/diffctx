@@ -3,7 +3,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::answer::render::place;
+use crate::answer::render::raw_place;
 
 use diffctx_base::container::within;
 
@@ -199,9 +199,9 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
                 Some(frag) => {
                     let frag = scoped_by_the_resolver(file_of(frag), frag, u);
                     let owner = lifted_caller(file_of(frag), frag);
-                    place(&u.file, owner.symbol_name.as_deref(), &lines_of(&owner.id))
+                    raw_place(&u.file, owner.symbol_name.as_deref(), &lines_of(&owner.id))
                 }
-                None => place(&u.file, None, &u.line.to_string()),
+                None => raw_place(&u.file, None, &u.line.to_string()),
             });
         } else if let Some(frag) = frag {
             sources.push((frag, FINDING_WEIGHT, Some(reach_of(u))));

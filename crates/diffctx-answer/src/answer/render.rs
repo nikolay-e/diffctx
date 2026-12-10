@@ -18,11 +18,22 @@ use crate::impact::unanalysed::OUTSIDE_DEFINITIONS;
 use crate::impact::{MAX_REMOVED_NAME_HITS, MAX_TEST_HOPS, UNANALYSED_EXAMPLES};
 use diffctx_snapshot::resource::LimitReason;
 
-/// A definition as the text names it: `path::symbol (lines)`, or `path:lines`.
+/// A definition as the text names it: `path::symbol (lines)`, or `path:lines`,
+/// the path escaped for a line.
 pub fn place(path: &str, symbol: Option<&str>, lines: &str) -> String {
+    placed(DisplayPath(path), symbol, lines)
+}
+
+/// The same with the raw path: the labels the model carries, parsed back into
+/// definitions, never the escaped ones.
+pub fn raw_place(path: &str, symbol: Option<&str>, lines: &str) -> String {
+    placed(path, symbol, lines)
+}
+
+fn placed(path: impl std::fmt::Display, symbol: Option<&str>, lines: &str) -> String {
     match symbol {
-        Some(symbol) => format!("{}::{symbol} ({lines})", DisplayPath(path)),
-        None => format!("{}:{lines}", DisplayPath(path)),
+        Some(symbol) => format!("{path}::{symbol} ({lines})"),
+        None => format!("{path}:{lines}"),
     }
 }
 

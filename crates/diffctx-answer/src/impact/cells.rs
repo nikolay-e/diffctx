@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::answer::render::place;
+use crate::answer::render::raw_place;
 
 use crate::decide::{self};
 
@@ -331,7 +331,7 @@ pub(super) fn cell_symbol(
         verdict
             .also_changed()
             .filter(|u| (u.standing == Standing::Resolved) == resolved)
-            .map(|u| place(&u.file, None, &u.line.to_string()))
+            .map(|u| raw_place(&u.file, None, &u.line.to_string()))
             .collect()
     };
     let (also_changed, possibly_also_changed) = (users(true), users(false));

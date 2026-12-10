@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::answer::render::place;
+use crate::answer::render::raw_place;
 use crate::decide::cells::Cells;
 use crate::run_provenance::state::ScoredState;
 
@@ -227,7 +227,7 @@ impl<'a> Impact<'a> {
     }
 
     pub(super) fn core_place(&self, core: &Fragment) -> String {
-        place(
+        raw_place(
             &self.rel_cow(core.path()),
             core.symbol_name.as_deref(),
             &lines_of(&core.id),

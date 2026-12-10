@@ -1,6 +1,6 @@
 //! The definitions with no fragment of their own: each traced from the facts layer's entry alone.
 
-use crate::answer::render::place;
+use crate::answer::render::raw_place;
 
 use crate::decide::{self};
 
@@ -76,7 +76,7 @@ pub(super) fn trace<'t>(
                 decide::changed::How::Edited { layout_only: true }
             )
         {
-            found.layout_only.push(place(
+            found.layout_only.push(raw_place(
                 &entry.file,
                 Some(entry.name.as_str()).filter(|_| entry.symbol().is_some()),
                 &format!("{}-{}", entry.lines.0, entry.lines.1),
@@ -109,7 +109,7 @@ pub(super) fn trace<'t>(
         // A definition with no fragment has no test link computed: with tests in
         // view it keeps its row, which claims none; the list that says "no static
         // test link" is for the answer that has no tests to say it against.
-        let named = place(&sym.path, sym.symbol.as_deref(), &sym.lines);
+        let named = raw_place(&sym.path, sym.symbol.as_deref(), &sym.lines);
         let in_a_test_file = tests.is_test_file(&sym.path);
         let all = sym.coverage.all();
         match all.witness().filter(|_| callerless && verdict.complete()) {
