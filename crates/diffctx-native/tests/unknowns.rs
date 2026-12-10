@@ -2350,6 +2350,16 @@ fn assert_no_negative_claim(md: &str) {
     }
 }
 
+/// The changed test is named as entered by its runner: the absence of every hedge
+/// is then a finding about that test, not about an answer that listed nothing.
+fn assert_run_by_runner(md: &str, test: &str) {
+    assert!(
+        md.lines()
+            .any(|l| l.contains(test) && l.ends_with("test (run by the test runner)")),
+        "{test}: {md}"
+    );
+}
+
 /// #671, #401, #664: a test is run by its runner. `TestCase` methods and
 /// their helpers, pytest fixtures and parametrized tests, a Go `TestGreet`,
 /// a Kotlin JUnit `@Test`: none is hedged, none is a gap. A queried one names
@@ -2371,6 +2381,7 @@ fn a_test_is_run_by_its_runner() {
     );
     let md = impact_markdown(unittest.path());
     assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "test_tool.py::test_one");
     let queried = symbol_markdown(unittest.path(), "run_tool");
     assert!(
         queried.contains("test (run by the test runner)"),
@@ -2391,7 +2402,9 @@ fn a_test_is_run_by_its_runner() {
             "import pytest\nfrom app import f\n\n\n@pytest.fixture\ndef item():\n    return 2\n\n\n@pytest.mark.parametrize('v', [1, 2, 3])\ndef test_f(v, item):\n    assert f(v) == v\n",
         )],
     );
-    assert_no_negative_claim(&impact_markdown(pytest.path()));
+    let md = impact_markdown(pytest.path());
+    assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "tests/test_app.py::test_f");
 
     let go = repo(
         &[
@@ -2410,7 +2423,9 @@ fn a_test_is_run_by_its_runner() {
             "package ex\n\nimport \"testing\"\n\nfunc TestGreet(t *testing.T) {\n\tif Greet() != \"hi\" {\n\t\tt.Fatal(1)\n\t}\n}\n",
         )],
     );
-    assert_no_negative_claim(&impact_markdown(go.path()));
+    let md = impact_markdown(go.path());
+    assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "greet_test.go::TestGreet");
 
     // #664: a JUnit `@Test` whose body calls an inherited helper (the
     // released wheel read it as "callers not resolved: calls through
@@ -2439,7 +2454,9 @@ fn a_test_is_run_by_its_runner() {
             ),
         )],
     );
-    assert_no_negative_claim(&impact_markdown(kotlin.path()));
+    let md = impact_markdown(kotlin.path());
+    assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "CartTest.kt::the cart page answers");
 }
 
 /// Python has no block scope: a name bound in the main guard is a module-level
