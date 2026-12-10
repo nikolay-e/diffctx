@@ -7191,7 +7191,11 @@ fn a_definition_the_range_adds_is_named_with_the_changed_definitions_that_use_it
         "{doc:#}"
     );
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
-    assert!(md.contains("helper"), "{md}");
+    assert!(
+        md.contains("- changed, used only by definitions changed in this range: app.py::helper (")
+            && md.contains("(used by app.py::run ("),
+        "{md}"
+    );
 }
 
 /// A removed definition a line still names at the head is a broken reference
