@@ -21,7 +21,6 @@ crates/diffctx-answer/src/answer/render.rs	unanalysed	let-discard	let _ = writel
 crates/diffctx-answer/src/decide/cell.rs	fixed_losses	err-arm-empty	Err(_) => None,
 crates/diffctx-answer/src/decide/cells.rs	spelled_lines	if-let-ok-no-else	if let Ok(at) = listing
 crates/diffctx-answer/src/impact/changes.rs	number	err-arm-empty	Err(_) => None,
-crates/diffctx-answer/src/impact/tests_reach.rs	repo_holds_test_file	err-arm-empty	Err(_) => false,
 crates/diffctx-answer/src/impact/text.rs	reachable	let-discard	let _ = write!(line, " and {more} more");
 crates/diffctx-answer/src/impact/text.rs	reachable	let-discard	let _ = write!(line, " via {via}");
 crates/diffctx-answer/src/impact/text.rs	reachable	let-discard	let _ = write!(line, "::{name}");
