@@ -1736,22 +1736,7 @@ impl<'t> Declarer<'t> {
     }
 
     fn function(&mut self, node: Node<'t>, container: Vec<Name>, exported: bool) {
-        let Some(name_node) = field(node, "name") else {
-            return;
-        };
-        self.add(Spec {
-            node,
-            outer: outer_of(node),
-            name_node,
-            name: text(self.src, name_node).to_string(),
-            container,
-            kind: DefKind::Function,
-            type_namespace: false,
-            visibility: visibility_for(exported),
-            signature: signature(self.src, &[node]),
-            body: body_of(node),
-            owner: true,
-        });
+        self.declare(node, container, exported, DefKind::Function, body_of(node));
     }
 
     fn class(&mut self, node: Node<'t>, container: Vec<Name>, exported: bool) {
@@ -1923,12 +1908,17 @@ impl<'t> Declarer<'t> {
         });
     }
 
-    fn interface(&mut self, node: Node<'t>, container: Vec<Name>, exported: bool) {
-        let Some(name_node) = field(node, "name") else {
-            return;
-        };
+    /// A declaration named by its `name` that owns its body, and the container its members sit in.
+    fn declare(
+        &mut self,
+        node: Node<'t>,
+        container: Vec<Name>,
+        exported: bool,
+        kind: DefKind,
+        body: Body<'t>,
+    ) -> Option<Vec<Name>> {
+        let name_node = field(node, "name")?;
         let name = text(self.src, name_node).to_string();
-        let body = field(node, "body");
         let mut inner = container.clone();
         inner.push(Name::from(name.as_str()));
         self.add(Spec {
@@ -1937,14 +1927,23 @@ impl<'t> Declarer<'t> {
             name_node,
             name,
             container,
-            kind: DefKind::Interface,
-            type_namespace: true,
+            kind,
+            type_namespace: matches!(kind, DefKind::Interface | DefKind::TypeAlias),
             visibility: visibility_for(exported),
-            signature: signature(self.src, &[node]),
-            body: body.map_or(Body::Absent, Body::Members),
+            signature: signature(self.src, &[node]).filter(|_| kind != DefKind::Enum),
+            body,
             owner: true,
         });
-        if let Some(body) = body {
+        Some(inner)
+    }
+
+    fn interface(&mut self, node: Node<'t>, container: Vec<Name>, exported: bool) {
+        let body = field(node, "body");
+        let kind = DefKind::Interface;
+        let members = body.map_or(Body::Absent, Body::Members);
+        if let (Some(inner), Some(body)) =
+            (self.declare(node, container, exported, kind, members), body)
+        {
             self.type_members(body, &inner);
         }
     }
@@ -1977,26 +1976,12 @@ impl<'t> Declarer<'t> {
     }
 
     fn type_alias(&mut self, node: Node<'t>, container: Vec<Name>, exported: bool) {
-        let Some(name_node) = field(node, "name") else {
+        let value = field(node, "value");
+        let kind = DefKind::TypeAlias;
+        let whole = value.map_or(Body::Absent, Body::Whole);
+        let Some(inner) = self.declare(node, container, exported, kind, whole) else {
             return;
         };
-        let name = text(self.src, name_node).to_string();
-        let value = field(node, "value");
-        let mut inner = container.clone();
-        inner.push(Name::from(name.as_str()));
-        self.add(Spec {
-            node,
-            outer: outer_of(node),
-            name_node,
-            name,
-            container,
-            kind: DefKind::TypeAlias,
-            type_namespace: true,
-            visibility: visibility_for(exported),
-            signature: signature(self.src, &[node]),
-            body: value.map_or(Body::Absent, Body::Whole),
-            owner: true,
-        });
         // `type Prefs = { softPrefs: string[] }` declares its members as an
         // interface does.
         if let Some(object) = value.filter(|v| v.kind() == "object_type") {
@@ -2005,26 +1990,11 @@ impl<'t> Declarer<'t> {
     }
 
     fn enumeration(&mut self, node: Node<'t>, container: Vec<Name>, exported: bool) {
-        let Some(name_node) = field(node, "name") else {
+        let body = field(node, "body");
+        let members = body.map_or(Body::Absent, Body::Members);
+        let Some(inner) = self.declare(node, container, exported, DefKind::Enum, members) else {
             return;
         };
-        let name = text(self.src, name_node).to_string();
-        let body = field(node, "body");
-        let mut inner = container.clone();
-        inner.push(Name::from(name.as_str()));
-        self.add(Spec {
-            node,
-            outer: outer_of(node),
-            name_node,
-            name,
-            container,
-            kind: DefKind::Enum,
-            type_namespace: false,
-            visibility: visibility_for(exported),
-            signature: None,
-            body: body.map_or(Body::Absent, Body::Members),
-            owner: true,
-        });
         #[allow(
             clippy::disallowed_methods,
             reason = "an enum without a body has no members"

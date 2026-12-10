@@ -867,11 +867,6 @@ const RED: &[(&str, &str)] = &[
         "impact/typescript/js_prototype_extension_of_a_builtin_type_is_possibly_called",
         "the answer counts the function stored into a member (`String.prototype.shout = shout`) as written to the place it leaks to; the resolver reads its name on the right side",
     ),
-    (
-        "impact/typescript/resolver_ts_module_augmentation_of_a_changed_interface_is_listed",
-        "G2.8: the resolver states no `type_use` from the `declare module` block of src/aug.ts to \
-         the interface it merges into in src/core.ts",
-    ),
 ];
 
 #[test]
