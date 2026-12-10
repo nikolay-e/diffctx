@@ -204,7 +204,7 @@ impl<'a> TestsReach<'a> {
         for f in state.run.bounded(rust_functions) {
             tests_at.entry(f.path()).or_insert_with(|| {
                 let text = state.run.source().read_to_string(Path::new(f.path()));
-                // A read that failed is noted on the run by the source itself.
+                // A read that failed is a loss of its path on the run.
                 text.map_or_else(Vec::new, |t| {
                     diffctx_facts::parsers::rust_tests::test_functions(&t).unwrap_or_else(|e| {
                         tracing::warn!("impact: {} is not read as UTF-8 ({e})", f.path());

@@ -7,7 +7,6 @@
 
 fault:diffctx-answer/src/decide/cell.rs:importers_of | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cells.rs:bare | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
-fault:diffctx-answer/src/decide/cells.rs:names_loss_of | unmeasured: forced by `loss-account`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cell/changes.rs:computes_name_at | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cell/changes.rs:imports_at | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cell/changes.rs:held_strings_at | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green

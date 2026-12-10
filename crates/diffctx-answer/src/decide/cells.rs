@@ -270,14 +270,6 @@ impl Cells {
             .find(|cell| cell.family.group().has_path(rel))
     }
 
-    /// Whether the search for a definition in `rel` names `lost` in its own gap: a
-    /// file of the group its cell reads. A file the run could not read there leaves
-    /// that search an unaccounted gap, never a stop.
-    pub(crate) fn names_loss_of(&self, rel: &str, lost: &str) -> bool {
-        self.of(rel)
-            .is_some_and(|cell| cell.family.group().has_path(lost))
-    }
-
     /// The cell that answers for `rel`.
     pub(crate) fn of(&self, rel: &str) -> Option<&Cell> {
         self.cells.iter().find(|cell| cell.owns(rel))

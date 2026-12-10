@@ -446,12 +446,16 @@ impl Source {
             .map(|bytes| bytes.map(|b| b[..].to_vec()))
     }
 
-    /// `read`, with a failure noted on the run and read as no file.
+    /// `read`, with a failure read as no file. A deadline or an oversized blob is
+    /// noted on the run; a failed read is a loss of its path, which `lost_reads` lists.
     pub fn read_bytes(&self, abs_path: &Path) -> Option<Vec<u8>> {
         match self.read(abs_path) {
             Ok(bytes) => bytes,
             Err(e) => {
-                self.note(crate::resource::reason_for(&e));
+                let reason = crate::resource::reason_for(&e);
+                if reason != LimitReason::ReadFailed {
+                    self.note(reason);
+                }
                 None
             }
         }

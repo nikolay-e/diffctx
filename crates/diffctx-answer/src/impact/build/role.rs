@@ -6,10 +6,10 @@ use crate::decide::{self};
 use diffctx_base::types::Fragment;
 
 use diffctx_facts::facts::framework;
+use diffctx_occurrence::tokens::occurrence::Hedge;
 
 use super::super::callers::is_code_file;
 use super::super::cells::{cell_unknown, in_typescript};
-use super::super::changes::rel;
 use super::super::dispatch::{base_symbol, dispatch_route, enclosing_class};
 use super::super::entry::{Entered, http_handler_base, is_program_main};
 use super::super::output::{Caller, Unknown};
@@ -187,10 +187,14 @@ pub(super) fn of(
         .map(|gap| cell_unknown(&gap, &shown))
         .or(unresolved);
     // Read after the search: a stop noted while it ran, or before it
-    // began, leaves its callers a lower bound. A file of the definition's own group
-    // the run could not read is named by the search's gap, not a stop of it.
-    let file = rel(state, core.path());
-    let stops = state.run.stops(|lost| cx.cells.names_loss_of(&file, lost));
+    // began, leaves its callers a lower bound. A file the run could not read that
+    // the search's own verdict names is its gap's to say, not a stop of it.
+    let stops = state.run.stops(|lost| {
+        verdict.as_ref().is_some_and(|v| {
+            (v.hedges().iter())
+                .any(|(_, h)| matches!(h, Hedge::Unread { file, .. } if file.as_str() == lost))
+        })
+    });
     let unresolved = if stops.is_empty() {
         unresolved
     } else {

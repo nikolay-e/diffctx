@@ -115,7 +115,6 @@ cap | diffctx-snapshot/src/snapshot/workspace/rust.rs:MAX_MODULE_DEPTH | -
 
 fault | diffctx-answer/src/decide/cell.rs:importers_of | reads:lib
 fault | diffctx-answer/src/decide/cells.rs:bare | reads:lib
-fault | diffctx-answer/src/decide/cells.rs:names_loss_of | loss-account
 fault | diffctx-answer/src/decide/cell/changes.rs:computes_name_at | reads:lib
 fault | diffctx-answer/src/decide/cell/changes.rs:imports_at | reads:lib
 fault | diffctx-answer/src/decide/cell/changes.rs:held_strings_at | reads:lib
