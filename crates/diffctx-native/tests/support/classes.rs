@@ -323,7 +323,7 @@ pub(crate) fn in_shard(case: &str) -> bool {
 // The synthetic proofs that have nothing to run, with the reason. A run that
 // checked no variant passes whatever the engine does, so `conclude` fails one
 // that is not listed here, and a listed one that checks a variant.
-const NOT_MODELLED: [(&str, &str); 7] = [
+const NOT_MODELLED: [(&str, &str); 8] = [
     (
         "B/c/typed receiver",
         "C has no receiver type: a call binds by name",
@@ -341,6 +341,10 @@ const NOT_MODELLED: [(&str, &str); 7] = [
         "a Dockerfile has no receiver type",
     ),
     ("B/dockerfile/free call", "a Dockerfile is its own consumer"),
+    (
+        "corpus B/dockerfile",
+        "its callers are Dockerfiles, compose and CI yaml, a Makefile: none has an import, a type or a package clause to strip",
+    ),
     (
         "B/shell/typed receiver",
         "a shell function has no receiver type",
