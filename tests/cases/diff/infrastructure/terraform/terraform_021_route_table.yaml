@@ -8,6 +8,7 @@ tags:
 - difficulty:easy
 xfail:
   category: low-relevance-threshold-tuning
+  reason: "public_routes.tf, the public route table, is selected next to nat.tf, which the new private route table references; the forbidden sibling takes the score to zero"
 repo:
   initial_files:
     network.tf: |

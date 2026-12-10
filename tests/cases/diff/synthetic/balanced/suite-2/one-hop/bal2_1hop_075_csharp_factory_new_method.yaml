@@ -7,6 +7,7 @@ tags:
 - difficulty:hard
 xfail:
   category: weak-csharp-discovery
+  reason: "C# is Tier 3 (README language tiers): no binding model, so NotificationDispatcher, the caller of the changed factory, is not selected; only the factory and its products are emitted"
 repo:
   initial_files:
     src/Factories/NotificationFactory.cs: |

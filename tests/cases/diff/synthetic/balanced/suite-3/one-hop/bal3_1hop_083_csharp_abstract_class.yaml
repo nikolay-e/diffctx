@@ -7,6 +7,7 @@ tags:
 - difficulty:hard
 xfail:
   category: weak-csharp-discovery
+  reason: "C# is Tier 3 (README language tiers): no binding model, so the four classes deriving from the changed BaseEntity are not selected; only the changed file is emitted"
 repo:
   initial_files:
     src/Base/BaseEntity.cs: |

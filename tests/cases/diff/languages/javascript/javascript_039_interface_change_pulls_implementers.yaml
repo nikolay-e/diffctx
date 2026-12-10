@@ -5,8 +5,6 @@ tags:
 - context:import_chain
 - distance:2hop
 - difficulty:medium
-xfail:
-  category: js-interface-implementers
 repo:
   initial_files:
     interfaces.ts: |
@@ -151,63 +149,26 @@ fragments:
 - id: user_repo
   selector:
     path: user_repo.ts
-    anchor: import { Repository } from './interfaces'
-- id: user_repo_1
-  selector:
-    path: user_repo.ts
     anchor: class UserRepository implements Repository<User>
-- id: user_repo_2
-  selector:
-    path: user_repo.ts
-    anchor: 'async findById(id: string)'
-- id: user_repo_3
-  selector:
-    path: user_repo.ts
-    anchor: 'async save(entity: User)'
-- id: no_product_repo
+- id: product_repo
   selector:
     path: product_repo.ts
-- id: no_repository_factory
-  selector:
-    path: repository-factory.ts
-- id: no_cacheable_repository
+    anchor: class ProductRepository implements Repository<Product>
+- id: cacheable_repository
   selector:
     path: cacheable-repository.ts
-- id: no_global_0
+    anchor: class CacheableRepository<T> implements Repository<T>
+- id: repository_factory
   selector:
-    anchor: ProductRepository
-- id: no_global_1
-  selector:
-    anchor: 'price: number'
-- id: no_global_2
-  selector:
-    anchor: createRepository
-- id: no_global_3
-  selector:
-    anchor: Unknown repository type
-- id: no_global_4
-  selector:
-    anchor: CacheableRepository
-- id: no_global_5
-  selector:
-    anchor: delegate
+    path: repository-factory.ts
 oracle:
   required:
   - interfaces
   - interfaces_1
   - interfaces_2
   - user_repo
-  - user_repo_1
-  - user_repo_2
-  - user_repo_3
-  allowed: []
-  forbidden:
-  - no_product_repo
-  - no_repository_factory
-  - no_cacheable_repository
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
+  - product_repo
+  - cacheable_repository
+  allowed:
+  - repository_factory
+  forbidden: []

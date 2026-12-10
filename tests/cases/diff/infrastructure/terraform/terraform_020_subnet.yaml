@@ -8,6 +8,7 @@ tags:
 - difficulty:easy
 xfail:
   category: terraform-sibling-over-discovery
+  reason: "db_network.tf, a sibling subnet with a literal CIDR, is selected while variables.tf (var.vpc_cidr behind aws_vpc.main.cidr_block, which the new subnet reads) is not"
 repo:
   initial_files:
     network.tf: |
