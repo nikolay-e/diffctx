@@ -170,7 +170,7 @@ fragments:
   selector:
     path: src/main/java/com/gaming/validation/PlayerAvailabilityChecker.java
     anchor: "public void requireAvailable(String playerId) {"
-- id: unrelated_repo
+- id: checker_reads_repo
   selector:
     path: src/main/java/com/gaming/PlayerRepository.java
     anchor: "Player findById(String playerId);"
@@ -189,10 +189,10 @@ oracle:
   - matchmaking_require_call
   - checker_class
   - checker_require_method
+  - checker_reads_repo
   allowed:
   - spectator_uses_checker
   forbidden:
-  - unrelated_repo
   - no_garbage_a
   - no_garbage_b
   - no_garbage_c
