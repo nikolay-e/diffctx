@@ -235,17 +235,18 @@ impl diffctx_base::fit::Shed for LocateOutput {
         let Some(at) = victim else {
             return false;
         };
-        let shed = self.items.remove(at);
+        let it = self.items.remove(at);
         self.overflow.total += 1;
         if self.lists_overflow {
+            let at = self.overflow.items.partition_point(|o| o.score >= it.score);
             let pointer = OverflowItem {
-                path: shed.path,
-                lines: shed.lines,
-                score: shed.score,
-                tokens: shed.tokens,
+                path: it.path,
+                lines: it.lines,
+                score: it.score,
+                tokens: it.tokens,
                 why: "shed to fit the budget".to_string(),
             };
-            self.overflow.items.insert(0, pointer);
+            self.overflow.items.insert(at, pointer);
             self.overflow.items.truncate(MAX_OVERFLOW_ITEMS);
         }
         self.summary = Summary::of(&self.items);
