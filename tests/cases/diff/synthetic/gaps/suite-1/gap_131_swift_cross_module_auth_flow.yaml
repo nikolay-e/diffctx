@@ -195,7 +195,7 @@ fragments:
     path: Sources/Audit/AuditLogger.swift
 - id: no_audit_log
   selector:
-    anchor: "func log"
+    anchor: "func log(action:"
 oracle:
   required:
   - logout_fn

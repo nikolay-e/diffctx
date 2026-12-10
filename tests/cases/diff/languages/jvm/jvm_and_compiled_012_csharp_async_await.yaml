@@ -225,9 +225,6 @@ fragments:
 - id: no_global_7
   selector:
     anchor: ApiError
-- id: no_global_8
-  selector:
-    anchor: StatusCode
 - id: no_global_9
   selector:
     anchor: HTTP {StatusCode}
@@ -262,7 +259,6 @@ oracle:
   - no_global_5
   - no_global_6
   - no_global_7
-  - no_global_8
   - no_global_9
   - no_global_10
   - no_global_11

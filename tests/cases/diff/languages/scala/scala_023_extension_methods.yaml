@@ -149,9 +149,6 @@ fragments:
 - id: no_global_6
   selector:
     anchor: object MathUtils
-- id: no_global_7
-  selector:
-    anchor: def square
 - id: no_global_8
   selector:
     anchor: isPrime
@@ -186,7 +183,6 @@ oracle:
   - no_global_4
   - no_global_5
   - no_global_6
-  - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10

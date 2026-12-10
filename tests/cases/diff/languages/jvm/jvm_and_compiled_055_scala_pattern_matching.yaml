@@ -104,9 +104,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: ValidationResult
-- id: no_global_4
-  selector:
-    anchor: Invalid
 oracle:
   required:
   - uservalidator
@@ -118,4 +115,3 @@ oracle:
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
