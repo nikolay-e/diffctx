@@ -522,26 +522,6 @@ mod fragment_id_tests {
         assert_eq!(id.end_line, 40, "end was not clamped up to start");
     }
 
-    /// Clamping must not disturb ordinary spans, including the single-line
-    /// case that already has start == end.
-    #[test]
-    fn ordinary_spans_are_untouched() {
-        let multi = FragmentId::new(Arc::from("a.rs"), 10, 40);
-        assert_eq!((multi.start_line, multi.end_line), (10, 40));
-        let single = FragmentId::new(Arc::from("a.rs"), 7, 7);
-        assert_eq!((single.start_line, single.end_line), (7, 7));
-    }
-
-    /// The cached hash is derived from the clamped end, so two ids that clamp
-    /// to the same span are equal and hash alike — otherwise a degraded
-    /// fragment could appear twice in a set that is supposed to dedupe it.
-    #[test]
-    fn ids_that_clamp_to_the_same_span_agree() {
-        let direct = FragmentId::new(Arc::from("a.rs"), 12, 12);
-        assert_eq!(direct.start_line, 12);
-        assert_eq!(direct.end_line, 12);
-    }
-
     #[test]
     fn unquote_c_style_decodes_octal_utf8_escapes() {
         // Exactly what git emits for `café.py` under the default

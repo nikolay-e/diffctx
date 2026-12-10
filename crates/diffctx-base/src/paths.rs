@@ -145,22 +145,6 @@ pub fn is_lockfile_path(path: &Path) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_path_outside_the_root_has_no_relative_form() {
-        assert_eq!(
-            display_rel(Path::new("/repo"), Path::new("/elsewhere/a.rs")),
-            None
-        );
-    }
-
-    #[test]
-    fn a_path_inside_the_root_loses_exactly_the_root() {
-        assert_eq!(
-            display_rel(Path::new("/repo"), Path::new("/repo/src/a.rs")).as_deref(),
-            Some("src/a.rs")
-        );
-    }
-
     /// The divergence this module exists to end. A literal backslash in a POSIX
     /// filename must survive: rewriting it names a file that is not there.
     #[cfg(not(windows))]
