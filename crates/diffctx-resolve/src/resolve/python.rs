@@ -784,6 +784,11 @@ impl<'a> Engine<'a> {
                     if !self.reachable(f, id) {
                         return unresolved(plain, UnresolvedReason::OutsideProject);
                     }
+                    let pair = self.accessor_pair(id);
+                    if pair.len() > 1 {
+                        let reason = CandidateReason::Overloaded;
+                        return self.finish(f, use_kind, Outcome::Candidates { ids: pair, reason });
+                    }
                     let relation = relation_for(use_kind, self.ix.defs[id].def.kind);
                     (
                         relation,
@@ -894,19 +899,13 @@ impl<'a> Engine<'a> {
             if depth > 0 && depth < scope.len() && !self.is_function(f, prefix) {
                 continue;
             }
-            if let Some(ids) = file.children.get(prefix) {
-                let named: Vec<usize> = ids
-                    .iter()
-                    .copied()
-                    .filter(|id| self.ix.defs[*id].def.local.name == *name)
-                    .collect();
-                if let Some(id) = self.ix.primary(&named) {
-                    return Some(Hit {
-                        entity: self.entity_of_def(id),
-                        kind: EvidenceKind::SameScope,
-                        through: Vec::new(),
-                    });
-                }
+            let named = twins::named_in(&self.ix.defs, &file.children, prefix, name);
+            if let Some(id) = self.ix.primary(&named) {
+                return Some(Hit {
+                    entity: self.entity_of_def(id),
+                    kind: EvidenceKind::SameScope,
+                    through: Vec::new(),
+                });
             }
             if let Some(hit) = self.lookup_import(f, prefix, name) {
                 return Some(hit);
@@ -986,6 +985,12 @@ impl<'a> Engine<'a> {
             ModuleRes::Ambiguous(gs) => Entity::DoubtfulModule(gs),
             ModuleRes::Missing => Entity::Unknown,
         }
+    }
+
+    fn accessor_pair(&self, id: usize) -> Vec<usize> {
+        let rec = &self.ix.defs[id];
+        let twins = self.ix.files[rec.file].by_path.get(&rec.path);
+        twins::accessor_pair(&self.ix.defs, twins, id)
     }
 
     fn keys_of(&self, ids: &[usize]) -> Vec<DefKey> {
@@ -1073,20 +1078,13 @@ impl<'a> Engine<'a> {
             return None;
         }
         let file = &self.ix.files[g];
-        let top: Path = Vec::new();
         let mut fallback = None;
-        if let Some(ids) = file.children.get(&top) {
-            let named: Vec<usize> = ids
-                .iter()
-                .copied()
-                .filter(|id| self.ix.defs[*id].def.local.name == *name)
-                .collect();
-            if let Some(id) = self.ix.primary(&named) {
-                if !self.ix.is_fallback(id) {
-                    return Some(self.entity_of_def(id));
-                }
-                fallback = Some(id);
+        let named = twins::named_in(&self.ix.defs, &file.children, &[], name);
+        if let Some(id) = self.ix.primary(&named) {
+            if !self.ix.is_fallback(id) {
+                return Some(self.entity_of_def(id));
             }
+            fallback = Some(id);
         }
         for rec in file
             .imports
@@ -1490,14 +1488,8 @@ impl<'a> Engine<'a> {
 
     fn own_members(&self, class: usize, name: &Name) -> Vec<usize> {
         let rec = &self.ix.defs[class];
-        let Some(ids) = self.ix.files[rec.file].children.get(&rec.path) else {
-            return Vec::new();
-        };
-        let named: Vec<usize> = ids
-            .iter()
-            .copied()
-            .filter(|id| self.ix.defs[*id].def.local.name == *name)
-            .collect();
+        let children = &self.ix.files[rec.file].children;
+        let named = twins::named_in(&self.ix.defs, children, &rec.path, name);
         self.ix.primary(&named).into_iter().collect()
     }
 
