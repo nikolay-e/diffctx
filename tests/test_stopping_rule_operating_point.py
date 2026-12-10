@@ -230,6 +230,22 @@ def test_the_measurement_harnesses_score_the_shipped_tau():
         ), f"{rel} no longer passes an unspecified tau"
 
 
+def test_contextbench_hands_an_unspecified_tau_to_the_engine():
+    """`--tau` defaults to None. The harness once resolved it by reading the
+    pipeline signature's default, which is None too, so `float(None)` raised
+    on every run without an explicit --tau. The engine resolves it per scorer;
+    the harness never assigns a tau of its own."""
+    import ast
+
+    source = (Path(__file__).resolve().parent.parent / "eval/workflows/contextbench.py").read_text(encoding="utf-8")
+    assigned = [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "tau" for t in node.targets)
+    ]
+    assert not assigned, f"contextbench.py assigns its own tau at line(s) {assigned}; pass None through"
+
+
 def test_the_shipped_tau_keeps_the_changed_file(stopping_repo):
     """The stop must never cost the change itself. Whatever it prunes, the
     fragments carrying the diff are the one thing the output cannot omit."""
