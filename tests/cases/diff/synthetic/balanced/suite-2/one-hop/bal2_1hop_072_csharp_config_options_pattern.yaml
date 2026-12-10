@@ -5,6 +5,9 @@ tags:
 - context:import_chain
 - distance:1hop
 - difficulty:hard
+xfail:
+  category: language_support
+  reason: "C# is Tier 3 (not modelled): the consumers of SmtpOptions are not linked to it, so only the changed file is emitted"
 repo:
   initial_files:
     src/Options/SmtpOptions.cs: |
