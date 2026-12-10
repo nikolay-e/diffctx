@@ -363,6 +363,7 @@ pub(super) fn cell_symbol(
         possibly_also_changed,
         change: Some(crate::answer::v2::Change::of(def)),
         new_parameters: def.new_parameters(),
+        unread: Some(decide::verdict::Verdict::unread_files(Some(verdict))),
         ..ChangedSymbol::bare(
             def.file.clone(),
             def.symbol(),
