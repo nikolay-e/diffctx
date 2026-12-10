@@ -24,14 +24,6 @@ pub(super) fn span(world: &World, file: &str, needle: &str, nth: usize) -> Span 
     )
 }
 
-/// The first spelling of `needle` inside the first spelling of `context` in `file`.
-pub(super) fn within(world: &World, file: &str, context: &str, needle: &str) -> Span {
-    let outer = span(world, file, context, 0);
-    let inner = context.find(needle).expect("the needle in its context") as u32;
-    let start = outer.bytes.start + inner;
-    Span::new(start..start + needle.len() as u32, outer.lines)
-}
-
 pub(super) fn resolved(target: &DefKey) -> Resolution {
     Resolution::Resolved {
         target: target.clone(),
