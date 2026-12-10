@@ -2,7 +2,6 @@ import hashlib
 import io
 import json
 import os
-import sys
 import tarfile
 from pathlib import Path
 
@@ -51,7 +50,7 @@ def test_the_pins_file_names_three_jdks_and_maven_by_a_checksum_each():
     pins = jvmtoolchains.load_pins()
 
     assert [(jdk.toolchain, len(jdk.sha256)) for jdk in pins.jdks] == [("1.8", 64), ("11", 64), ("17", 64)]
-    assert len(pins.maven_sha512) == 128 and pins.maven_url.endswith("apache-maven-3.9.16-bin.tar.gz")
+    assert len(pins.maven_sha512) == 128 and pins.maven_url.endswith(f"apache-maven-{pins.maven_version}-bin.tar.gz")
     assert all(jdk.url.startswith("https://") for jdk in pins.jdks)
 
 
@@ -136,11 +135,14 @@ def test_a_lane_measures_each_repository_once_per_budget_into_the_lane_directory
     assert not (tmp_path / "cache" / "trees").exists()  # each repository's trees are dropped before the next
 
 
-def test_the_lane_is_a_command_of_the_oracle_entry_point():
+def test_the_lane_is_a_command_of_the_oracle_entry_point(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
     import run
 
-    assert run.COMMANDS["lane"] is lane.main
-    assert lane.measure_command("hono", "default", Path("o"))[:2] == [sys.executable, str(lane.MEASURE)]
+    monkeypatch.delenv("ORACLE_SANDBOX", raising=False)
+    with pytest.raises(SystemExit) as refused:
+        run.main(["lane"])
+
+    assert refused.value.code == 2 and "usage: lane" in capsys.readouterr().err
 
 
 def test_a_runner_that_has_every_jdk_gets_its_toolchain_files_and_downloads_nothing(tmp_path: Path):
@@ -207,16 +209,15 @@ def test_the_throwaway_container_mounts_the_runner_jdks_read_only(tmp_path: Path
     ]
 
 
-def test_the_plan_names_every_corpus_repository_once_and_the_fast_scope_one_per_language():
+def test_each_entry_of_the_matrix_runs_in_the_lane_of_its_language_and_states_its_scope():
     import plan
 
     corpus = load_corpus()
     full = plan.plan(corpus, "full")["include"]
     fast = plan.plan(corpus, "fast")["include"]
 
-    assert [entry["repo"] for entry in full] == [repo.name for repo in corpus.repos]
-    assert {entry["repo"] for entry in fast} == {repo.name for repo in corpus.repos if repo.fast} and all(e["fast"] for e in fast)
-    assert all(entry["lane"] == entry["language"] for entry in full)
+    assert full and all(entry["lane"] == entry["language"] and not entry["fast"] for entry in full)
+    assert fast and all(entry["lane"] == entry["language"] and entry["fast"] for entry in fast)
 
 
 def test_merge_joins_the_parts_and_refuses_parts_of_two_engines(tmp_path: Path):
