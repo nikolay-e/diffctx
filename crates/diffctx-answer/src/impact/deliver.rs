@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::answer::render::place;
+use crate::answer::render::raw_place;
 
 use crate::answer::{Answer, RenderCtx};
 
@@ -671,7 +671,7 @@ fn fold_rows(output: &mut ImpactOutput) {
                             .sites
                             .first()
                             .map_or_else(|| c.lines.clone(), |site| format!("{site}-{site}"));
-                        place(&c.path, c.symbol.as_deref(), &line)
+                        raw_place(&c.path, c.symbol.as_deref(), &line)
                     })
                     .collect(),
                 parameters: if rule == "check-the-default" {
