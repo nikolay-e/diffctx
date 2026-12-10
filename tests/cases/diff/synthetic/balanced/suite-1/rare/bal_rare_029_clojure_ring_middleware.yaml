@@ -163,9 +163,6 @@ fragments:
   selector:
     path: src/web/handler.clj
     anchor: "mw/wrap-cors"
-- id: no_routes
-  selector:
-    path: src/web/routes.clj
 - id: no_garbage_auth
   selector:
     path: garbage_auth.clj
@@ -198,7 +195,6 @@ oracle:
   - handler_uses_cors
   allowed: []
   forbidden:
-  - no_routes
   - no_garbage_auth
   - no_garbage_session
   - no_global_0

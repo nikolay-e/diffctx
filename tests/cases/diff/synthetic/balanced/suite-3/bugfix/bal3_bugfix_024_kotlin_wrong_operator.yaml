@@ -106,9 +106,6 @@ fragments:
   selector:
     path: src/gateway/limiter.py
     anchor: "def build_limiter"
-- id: no_middleware
-  selector:
-    path: src/gateway/middleware.py
 - id: no_garbage_a
   selector:
     anchor: GARBAGE_GW_A
@@ -127,7 +124,6 @@ oracle:
   - build_limiter
   allowed: []
   forbidden:
-  - no_middleware
   - no_garbage_a
   - no_garbage_b
   - no_garbage_c

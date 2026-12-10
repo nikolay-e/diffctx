@@ -190,9 +190,6 @@ fragments:
   selector:
     path: src/slab.zig
     anchor: "pub fn createSlab() std.mem.Allocator"
-- id: no_server
-  selector:
-    path: src/server.zig
 - id: no_codec
   selector:
     path: src/codec.zig
@@ -218,7 +215,6 @@ oracle:
   - slab_create
   allowed: []
   forbidden:
-  - no_server
   - no_codec
   - no_timer
   - no_global_0

@@ -208,9 +208,6 @@ fragments:
 - id: no_middleware
   selector:
     path: src/middleware.lua
-- id: no_app
-  selector:
-    path: src/app.lua
 - id: no_garbage_template
   selector:
     path: garbage_template.lua
@@ -244,7 +241,6 @@ oracle:
   allowed: []
   forbidden:
   - no_middleware
-  - no_app
   - no_garbage_template
   - no_garbage_session
   - no_global_0

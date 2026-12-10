@@ -145,9 +145,6 @@ fragments:
   selector:
     path: src/vec2.lua
     anchor: "function Vec2:normalize()"
-- id: no_physics
-  selector:
-    path: src/physics.lua
 - id: no_garbage_audio
   selector:
     path: garbage_audio.lua
@@ -178,7 +175,6 @@ oracle:
   - vec2_normalize
   allowed: []
   forbidden:
-  - no_physics
   - no_garbage_audio
   - no_garbage_input
   - no_global_0

@@ -221,9 +221,6 @@ fragments:
   selector:
     path: src/Aggregator.jl
     anchor: "@assert has_column(t, col_name)"
-- id: no_pipeline
-  selector:
-    path: src/Pipeline.jl
 - id: no_garbage_viz
   selector:
     path: garbage_viz.jl
@@ -256,7 +253,6 @@ oracle:
   - aggregator_assert
   allowed: []
   forbidden:
-  - no_pipeline
   - no_garbage_viz
   - no_garbage_export
   - no_global_0

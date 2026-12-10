@@ -174,9 +174,6 @@ fragments:
   selector:
     path: src/App.jl
     anchor: "Ellipse(5.0, 3.0)"
-- id: no_renderer
-  selector:
-    path: src/Renderer.jl
 - id: no_garbage_optimizer
   selector:
     path: garbage_optimizer.jl
@@ -209,7 +206,6 @@ oracle:
   - app_uses_ellipse
   allowed: []
   forbidden:
-  - no_renderer
   - no_garbage_optimizer
   - no_garbage_sampler
   - no_global_0

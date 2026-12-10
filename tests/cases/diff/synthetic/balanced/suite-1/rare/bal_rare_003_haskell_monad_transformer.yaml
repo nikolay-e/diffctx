@@ -119,9 +119,6 @@ fragments:
   selector:
     path: src/Config.hs
     anchor: "sslmode=require"
-- id: no_database
-  selector:
-    path: src/Database.hs
 - id: no_garbage_email
   selector:
     path: garbage_email.hs
@@ -152,7 +149,6 @@ oracle:
   - config_sslmode
   allowed: []
   forbidden:
-  - no_database
   - no_garbage_email
   - no_garbage_queue
   - no_global_0

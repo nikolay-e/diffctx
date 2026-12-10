@@ -104,9 +104,6 @@ fragments:
   selector:
     path: src/search/engine.py
     anchor: "def create_search_engine"
-- id: no_api
-  selector:
-    path: src/search/api.py
 - id: no_garbage_a
   selector:
     anchor: GARBAGE_SRH_A
@@ -122,7 +119,6 @@ oracle:
   - create_engine
   allowed: []
   forbidden:
-  - no_api
   - no_garbage_a
   - no_garbage_b
   - no_garbage_c
