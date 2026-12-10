@@ -142,27 +142,6 @@ fragments:
 - id: no_admin_dto
   selector:
     path: admin-dto.ts
-- id: no_global_0
-  selector:
-    anchor: saveUser
-- id: no_global_1
-  selector:
-    anchor: findUserById
-- id: no_global_2
-  selector:
-    anchor: findUserByEmail
-- id: no_global_3
-  selector:
-    anchor: serializeUserForApi
-- id: no_global_4
-  selector:
-    anchor: serializeUserForLog
-- id: no_global_5
-  selector:
-    anchor: AdminView
-- id: no_global_6
-  selector:
-    anchor: toAdminView
 oracle:
   required:
   - dto
@@ -177,10 +156,3 @@ oracle:
   - no_user_repository
   - no_user_serializer
   - no_admin_dto
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6

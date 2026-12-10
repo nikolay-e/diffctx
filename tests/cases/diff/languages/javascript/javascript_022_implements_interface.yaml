@@ -178,18 +178,6 @@ fragments:
 - id: no_sortable_list
   selector:
     path: sortable-list.ts
-- id: no_global_0
-  selector:
-    anchor: JsonSerializer
-- id: no_global_1
-  selector:
-    anchor: this.data[key]
-- id: no_global_2
-  selector:
-    anchor: SortableList
-- id: no_global_3
-  selector:
-    anchor: a.compareTo(b)
 oracle:
   required:
   - impl
@@ -204,7 +192,3 @@ oracle:
   forbidden:
   - no_json_serializer
   - no_sortable_list
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3

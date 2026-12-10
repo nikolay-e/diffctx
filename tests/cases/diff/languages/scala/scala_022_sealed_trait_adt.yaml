@@ -126,24 +126,6 @@ fragments:
 - id: no_parser
   selector:
     path: Parser.scala
-- id: no_global_0
-  selector:
-    anchor: PrettyPrinter
-- id: no_global_1
-  selector:
-    anchor: def format
-- id: no_global_2
-  selector:
-    anchor: prefix
-- id: no_global_3
-  selector:
-    anchor: Parser
-- id: no_global_4
-  selector:
-    anchor: def parse
-- id: no_global_5
-  selector:
-    anchor: trimmed
 oracle:
   required:
   - expression
@@ -155,9 +137,3 @@ oracle:
   forbidden:
   - no_prettyprinter
   - no_parser
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5

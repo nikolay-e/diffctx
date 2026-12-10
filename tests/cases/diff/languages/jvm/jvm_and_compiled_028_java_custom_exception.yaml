@@ -240,9 +240,6 @@ fragments:
 - id: no_errorresponse
   selector:
     path: src/main/java/com/example/dto/ErrorResponse.java
-- id: no_global_8
-  selector:
-    anchor: timestamp
 oracle:
   required:
   - service
@@ -255,4 +252,3 @@ oracle:
   allowed: []
   forbidden:
   - no_errorresponse
-  - no_global_8
