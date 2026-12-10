@@ -686,7 +686,6 @@ fn the_terraform_corpus_is_answered_as_the_list_says() {
             }
         }
     }
-    assert!(cases.len() >= 11, "the walk found {} cases", cases.len());
     let (mut green, mut idle, mut disputed) = (0, 0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
@@ -723,6 +722,10 @@ fn the_terraform_corpus_is_answered_as_the_list_says() {
         unexpected.join("\n\n"),
         stale.join("\n")
     );
+
+    // 22 cases, 9 of them assert nothing a resolver answers: a walk that lost
+    // cases, or cases that all went idle, must not pass as green.
+    assert!(green >= 12, "{green} of {} cases were judged", cases.len());
 }
 
 // ---- the shapes
@@ -785,7 +788,12 @@ const NET: &str = "variable \"cidr\" {}\n\noutput \"vpc\" {\n  value = var.cidr\
 
 #[test]
 fn a_module_call_reaches_its_directory_and_a_source_that_is_no_path_reaches_nothing() {
-    let fx = snapshot(&[("main.tf", CALLER), ("modules/net/main.tf", NET)]);
+    // `modules/other` declares the same output and variable and no call sources it.
+    let fx = snapshot(&[
+        ("main.tf", CALLER),
+        ("modules/net/main.tf", NET),
+        ("modules/other/main.tf", NET),
+    ]);
     let value = 20;
     assert_eq!(
         fx.lands_at("main.tf", "vpc", value),
@@ -838,7 +846,11 @@ fn a_directory_no_call_sources_is_entered_from_outside() {
 
 #[test]
 fn an_argument_of_a_call_is_a_write_of_the_variable_of_the_called_module() {
-    let fx = snapshot(&[("main.tf", CALLER), ("modules/net/main.tf", NET)]);
+    let fx = snapshot(&[
+        ("main.tf", CALLER),
+        ("modules/net/main.tf", NET),
+        ("modules/other/main.tf", NET),
+    ]);
     let written = fx.at("main.tf", "cidr", 3);
     assert_eq!(written.relation, Relation::Writes);
     assert_eq!(fx.lands(written), "modules/net/main.tf::var.cidr");
