@@ -215,8 +215,6 @@ struct Expect {
 struct Case {
     mode: String,
     #[serde(default)]
-    dispute: Option<String>,
-    #[serde(default)]
     tags: Vec<String>,
     repo: Files,
     #[serde(default)]
@@ -901,17 +899,13 @@ fn the_typescript_corpus_is_answered_as_the_list_says() {
         }
     }
     assert!(cases.len() >= 35, "the walk found {} cases", cases.len());
-    let (mut green, mut idle, mut disputed) = (0, 0, 0);
+    let (mut green, mut idle) = (0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
     for (name, path) in &cases {
         let raw = fs::read_to_string(path).expect("a case file");
         let case: Case = diffctx_base::yaml::from_str(&raw)
             .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        if case.dispute.is_some() {
-            disputed += 1;
-            continue;
-        }
         let listed = RED.iter().find(|(n, _)| n == name);
         match (run_case(&case), listed) {
             (Verdict::NotApplicable, _) => idle += 1,
@@ -927,7 +921,7 @@ fn the_typescript_corpus_is_answered_as_the_list_says() {
     }
     eprintln!(
         "typescript corpus: {} cases, {green} green, {} red as listed, {idle} assert nothing the \
-         resolver answers, {disputed} disputed",
+         resolver answers",
         cases.len(),
         RED.len()
     );
@@ -954,6 +948,11 @@ fn es_imports_bind_in_every_form() {
         (
             "src/app.ts",
             "import main, { helper as h, LIMIT } from './lib';\nimport * as lib from './lib';\nimport type { Shape } from './lib';\n\nexport function run(s: Shape): number {\n  return main() + h() + LIMIT + lib.helper() + s.area();\n}\n",
+        ),
+        // The same names in a module `app.ts` never imports: no import form binds to them.
+        (
+            "src/other.ts",
+            "export default function main() { return 10; }\nexport function helper() { return 20; }\nexport const LIMIT = 30;\nexport interface Shape { width(): number }\n",
         ),
     ]);
     let default = fx.at("src/app.ts", "main", 6);
@@ -998,6 +997,10 @@ fn barrels_are_followed_and_named_in_the_evidence() {
     let fx = snapshot(&[
         ("src/core/a.ts", "export function alpha() { return 1; }\n"),
         ("src/core/b.ts", "export function beta() { return 2; }\n"),
+        // Decoys: a `gamma` the barrel does not export (the alias is not its name), and an
+        // `alpha` of a module the barrel does not re-export.
+        ("src/core/c.ts", "export function gamma() { return 3; }\n"),
+        ("src/stray/a.ts", "export function alpha() { return 9; }\n"),
         (
             "src/core/index.ts",
             "export * from './a';\nexport { beta as gamma } from './b';\n",
@@ -1238,6 +1241,12 @@ fn receivers_are_typed_by_new_annotations_fields_and_factories() {
             "src/use.ts",
             "import { ItemsService, make } from './items';\nimport type { Clock } from './items';\n\nconst shared = new ItemsService('/x/');\nclass Page {\n  constructor(private readonly svc: ItemsService, private clock: Clock) {}\n  run() { return this.svc.byIds([]); }\n  tick() { return this.clock.now(); }\n}\nexport function viaFactory() { const s = make(); return s.byIds([]); }\nexport function viaNew() { let t = new ItemsService('/y/'); return t.byIds([]); }\nexport function viaModule() { return shared.byIds([]); }\nexport async function awaited() { const u = await make(); return u.byIds([]); }\n",
         ),
+        // A class `use.ts` never imports, with the same method and factory names: typing
+        // the receiver is what keeps every call on `ItemsService`.
+        (
+            "src/stranger.ts",
+            "export class Stranger {\n  byIds(ids: string[]): string[] { return ids; }\n}\nexport function make(): Stranger { return new Stranger(); }\n",
+        ),
     ]);
     let own = fx.at("src/items.ts", "byIds", 4);
     assert_eq!(fx.lands(own), "src/items.ts::ItemsService.byIds");
@@ -1277,6 +1286,11 @@ fn a_class_property_arrow_is_a_method_of_its_class() {
         (
             "tests/manager.test.ts",
             "import { Manager } from '../src/manager';\n\nit('submits', () => {\n  const m = new Manager();\n  expect(m.submit(true)).toBe(1);\n});\n",
+        ),
+        // Another class with the same arrow-property names: `new Manager()` picks the class.
+        (
+            "src/queue.ts",
+            "export class Queue {\n  private readonly passes = (): boolean => true;\n  submit = (correct: boolean): number => (this.passes() ? 1 : 0);\n}\n",
         ),
     ]);
     assert_eq!(
@@ -1517,6 +1531,11 @@ fn commonjs_require_and_exports_bind_like_modules() {
             "app.js",
             "const { run } = require('./lib/main');\nrun(1);\n",
         ),
+        // The same names in a module `main.js` never requires.
+        (
+            "lib/other.js",
+            "function pad(s) { return s; }\nfunction trim(s) { return s; }\nmodule.exports = { pad, trim };\n",
+        ),
     ]);
     assert_eq!(fx.lands_at("lib/main.js", "pad", 3), "lib/util.js::pad");
     let trimmed = fx.at("lib/main.js", "trim", 3);
@@ -1728,17 +1747,13 @@ fn unplaced_imports_are_candidates_by_name_and_defaults_by_default_exports() {
         fx.lands_at("web/src/page.ts", "Banner", 5),
         "candidate(ImportUnresolved) web/src/api.ts::Banner"
     );
-    assert!(
-        fx.imports_of("web/src/page.ts")
-            .iter()
-            .any(|b| b.name.as_str() == "raw"
-                && matches!(
-                    b.resolution,
-                    Resolution::Resolved { .. } | Resolution::Module { .. }
-                )),
-        "{:#?}",
-        fx.imports_of("web/src/page.ts")
-    );
+    let raw: Vec<String> = fx
+        .imports_of("web/src/page.ts")
+        .iter()
+        .filter(|b| b.name.as_str() == "raw")
+        .map(|b| fx.lands(b))
+        .collect();
+    assert_eq!(raw, ["module web/public/sw.js"]);
 }
 
 /// An import of a symlink holds the module it names.
