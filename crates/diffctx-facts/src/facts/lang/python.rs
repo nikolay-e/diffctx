@@ -404,6 +404,9 @@ struct Walker<'t> {
     /// by the variable (see `scan_mutations`).
     mutations: HashMap<String, Vec<Node<'t>>>,
     types: HashMap<String, TypeName>,
+    /// The names a function declares `global`, by that function: its bindings of them are
+    /// writes of the module's name, no locals.
+    globals: HashSet<(Scope, String)>,
 }
 
 impl<'t> Walker<'t> {
@@ -426,6 +429,7 @@ impl<'t> Walker<'t> {
             module_values: HashMap::new(),
             mutations: HashMap::new(),
             types: HashMap::new(),
+            globals: HashSet::new(),
         }
     }
 
@@ -1541,6 +1545,12 @@ impl<'t> Walker<'t> {
     // ---- emission
 
     fn local(&mut self, node: Node<'t>, kind: LocalKind, cx: &Cx) {
+        let spelled = self.text(node);
+        let global = (cx.scope.clone(), spelled.to_string());
+        if kind == LocalKind::Variable && self.globals.contains(&global) {
+            self.emit_ref(node, spelled, cx, Receiver::None, UseKind::Write, &[]);
+            return;
+        }
         self.facts.push(Fact::LocalBinding(Local {
             name: Name::new(self.text(node)),
             site: span(node),
@@ -1647,7 +1657,15 @@ impl<'t> Walker<'t> {
         }
         let d = depth + 1;
         match node.kind() {
-            "comment" | "case_pattern" | "global_statement" | "nonlocal_statement" => {}
+            "comment" | "case_pattern" | "nonlocal_statement" => {}
+            "global_statement" => {
+                let mut cursor = node.walk();
+                for name in node.named_children(&mut cursor) {
+                    let spelled = self.text(name);
+                    self.globals.insert((cx.scope.clone(), spelled.to_string()));
+                    self.emit_ref(name, spelled, cx, Receiver::None, UseKind::Write, &[]);
+                }
+            }
             "ERROR" => {
                 let mut cursor = node.walk();
                 for child in node.named_children(&mut cursor) {
