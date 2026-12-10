@@ -25,7 +25,7 @@ def a_case(**changes) -> Case:
 
 
 def test_a_symbol_case_is_asked_through_every_door_and_a_markdown_pack_has_no_rust_door():
-    assert doors.questions(a_case())[0].doors == doors.DOORS
+    assert doors.questions(a_case())[0].doors == ("rust", "wheel", "mcp", "hook")
     pack = doors.questions(a_case(mode="pack", symbol=""))
     assert [(q.qid, q.doors[0]) for q in pack] == [("pack-json", "rust"), ("pack-md", "wheel")]
 
@@ -70,7 +70,9 @@ def test_classify_names_what_was_lost_and_what_appeared():
 
 def test_every_spelling_reaches_the_same_repository(tmp_path):
     placed = doors.place(a_case(), tmp_path)
-    for spelling in doors.SPELLINGS:
+    spellings = ("dot", "abs", "parent", "subdir-up", "worktree", "spaces-abs", "spaces-dot", "unicode-abs")
+    assert doors.SPELLINGS == spellings
+    for spelling in spellings:
         spelled = doors.spell(spelling, placed)
         assert spelled is not None, spelling
         assert (spelled.cwd / spelled.path).resolve() == spelled.root.resolve()
