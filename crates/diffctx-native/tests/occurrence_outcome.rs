@@ -1493,8 +1493,16 @@ fn a_name_in_an_impl_trait_argument_is_no_impl_header_type() {
         "src/lib.rs",
         &["QueryError"],
     );
-    assert_ne!(on(&found, 15).outcome, Outcome::Declaration, "{found:#?}");
-    assert_ne!(on(&found, 9).outcome, Outcome::Declaration, "{found:#?}");
+    assert_eq!(
+        shape(on(&found, 15)),
+        ("ours", "resolved", Some(Relation::TypeUses)),
+        "{found:#?}"
+    );
+    assert_eq!(
+        shape(on(&found, 9)),
+        ("ours", "resolved", Some(Relation::Reads)),
+        "the unit struct as a value: {found:#?}"
+    );
 }
 
 const TRAITS: &str = "pub trait Convert<T> {}\n\npub struct Page;\n\nimpl Convert<i32> for Page {\n}\n\nimpl<T> Convert<T> for Page {\n}\n\nimpl Page {}\n";
@@ -1508,9 +1516,9 @@ fn the_trait_an_impl_header_names_is_no_declaration_of_it_and_the_type_is_a_type
         &["Convert"],
     );
     for line in [5, 8] {
-        assert_ne!(
-            on(&found, line).outcome,
-            Outcome::Declaration,
+        assert_eq!(
+            shape(on(&found, line)),
+            ("ours", "resolved", Some(Relation::Overrides)),
             "line {line}: {found:#?}"
         );
     }
@@ -1616,8 +1624,9 @@ fn a_call_of_the_name_a_local_also_bears_is_no_read_of_the_local() {
     for (lang, file, name, source, call) in SHADOWS {
         let world = snapshot_in(lang, &[(file, source)]);
         let found = world.outcomes(world.def(file, name), file, &[name]);
-        assert!(
-            !matches!(on(&found, call).outcome, Outcome::NotOurs { .. }),
+        assert_eq!(
+            shape(on(&found, call)),
+            ("ours", "resolved", Some(Relation::Calls)),
             "{file}: {found:#?}"
         );
     }
@@ -1703,11 +1712,9 @@ fn a_jvm_parameter_and_a_declarator_are_declared_at_the_name_and_a_call_in_the_i
         ("declaration", "local_site", None),
         "{found:#?}"
     );
-    assert!(
-        !matches!(
-            line[1].outcome,
-            Outcome::Declaration | Outcome::NotOurs { .. }
-        ),
+    assert_eq!(
+        shape(line[1]),
+        ("ours", "resolved", Some(Relation::Calls)),
         "{found:#?}"
     );
 }
@@ -1749,8 +1756,9 @@ fn a_segment_before_a_rust_path_separator_is_no_use_of_a_function_but_names_a_ty
         "{found:#?}"
     );
     let found = world.outcomes(world.def("src/lib.rs", "Reply"), "src/lib.rs", &["Reply"]);
-    assert!(
-        !matches!(on(&found, 14).outcome, Outcome::NotOurs { .. }),
+    assert_eq!(
+        shape(on(&found, 14)),
+        ("ours", "resolved", Some(Relation::Reads)),
         "{found:#?}"
     );
 }
@@ -1764,9 +1772,10 @@ fn a_member_spelled_like_a_local_is_no_plain_read_of_it() {
         "shop/total.go",
         &["Total"],
     );
-    assert!(
-        !matches!(on(&found, 9).outcome, Outcome::NotOurs { .. }),
-        "{found:#?}"
+    assert_eq!(
+        on(&found, 9).outcome,
+        Outcome::Candidate(Reason::Unresolved(UnresolvedReason::UntypedRead)),
+        "`x.Total` reads a member of an untyped object: {found:#?}"
     );
 }
 
