@@ -140,7 +140,7 @@ pub(super) fn settle(
             .is_some_and(|cell| cell.linked_by_name_at(&def.file, &def.name, def.lines))
     });
     let named = untraced
-        .of(state, core, left(), linked)
+        .of(state, core, left(), linked, !nothing_known)
         .into_iter()
         .filter(|f| {
             !by_path_only && (nothing_known || runs_script(f) || untraced.survives(&f.path))

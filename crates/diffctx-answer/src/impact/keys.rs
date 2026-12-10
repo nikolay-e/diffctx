@@ -456,7 +456,8 @@ pub(super) fn qualified_spellings_of<'a>(
 }
 
 /// Whether `text` holds `spelling` as a whole qualified path where a program
-/// reads one: inside a quoted token, or anywhere in a config or a plain file.
+/// reads one: inside a quoted token, or anywhere in a config or a plain file. A
+/// string that goes on with `(` is a call written out as text, no path.
 fn spells_qualified(text: &str, spelling: &str, path: &str) -> bool {
     let reads_values = Reading::of(path).map_or(!super::callers::is_code_file(path), |r| r.values);
     let spans = quoted_spans(text);
@@ -470,6 +471,7 @@ fn spells_qualified(text: &str, spelling: &str, path: &str) -> bool {
                     from <= at
                         && end <= to
                         && !text[end..to].contains(char::is_whitespace)
+                        && !text[end..to].starts_with('(')
                         && !text[from..at]
                             .rsplit('=')
                             .next()
