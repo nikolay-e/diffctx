@@ -192,8 +192,6 @@ struct Expect {
 struct Case {
     mode: String,
     #[serde(default)]
-    dispute: Option<String>,
-    #[serde(default)]
     tags: Vec<String>,
     repo: Files,
     #[serde(default)]
@@ -966,17 +964,13 @@ fn the_python_corpus_is_answered_as_the_list_says() {
         }
     }
     assert!(cases.len() >= 60, "the walk found {} cases", cases.len());
-    let (mut green, mut idle, mut disputed) = (0, 0, 0);
+    let (mut green, mut idle) = (0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
     for (name, path) in &cases {
         let raw = fs::read_to_string(path).expect("a case file");
         let case: Case = diffctx_base::yaml::from_str(&raw)
             .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        if case.dispute.is_some() {
-            disputed += 1;
-            continue;
-        }
         let listed = RED.iter().find(|(n, _)| n == name);
         match (run_case(&case), listed) {
             (Verdict::NotApplicable, _) => idle += 1,
@@ -992,7 +986,7 @@ fn the_python_corpus_is_answered_as_the_list_says() {
     }
     eprintln!(
         "python corpus: {} cases, {green} green, {} red as listed, {idle} assert nothing the \
-         resolver answers, {disputed} disputed",
+         resolver answers",
         cases.len(),
         RED.len()
     );
