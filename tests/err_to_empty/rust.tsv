@@ -55,7 +55,7 @@ crates/diffctx-answer/src/impact/text.rs	write_resolved_callers	let-discard	let 
 crates/diffctx-answer/src/impact/text.rs	write_resolved_callers	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/impact/text.rs	write_spelled	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/impact/text.rs	write_spelled	let-discard	let _ = writeln!(out, " - and {} more", spelled.files - listed);
-crates/diffctx-answer/src/impact/text.rs	write_spelled	let-discard	let _ = writeln!(out, " - {}:{}", row.path, row.line);
+crates/diffctx-answer/src/impact/text.rs	write_spelled	let-discard	let _ = writeln!(out, " - {}:{}", DisplayPath(&row.path), row.line);
 crates/diffctx-answer/src/impact/text.rs	write_too_common	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/impact/text.rs	write_unfinished	let-discard	let _ = writeln!(
 crates/diffctx-base/src/interval.rs	remove_id	if-let-ok-no-else	if let Ok(pos) = intervals.binary_search(&item) {
@@ -101,8 +101,8 @@ crates/diffctx-native/src/artifact.rs	md_path_list	let-discard	let _ = writeln!(
 crates/diffctx-native/src/artifact.rs	md_quoted	let-discard	let _ = writeln!(out, "{prefix}{line}");
 crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(
 crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(
+crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(
 crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(out, " commits: {}", commit_count_shown(&pack.range));
-crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(out, " renamed: {} -> {}", pair.from, pair.to);
 crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(out, " {line}");
 crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(out, " {note}");
 crates/diffctx-native/src/artifact.rs	text	let-discard	let _ = writeln!(out, " {}{line}", if i == 0 { "- " } else { " " });
@@ -110,7 +110,7 @@ crates/diffctx-native/src/artifact.rs	text_fragment	let-discard	let _ = write!(h
 crates/diffctx-native/src/artifact.rs	text_fragment	let-discard	let _ = writeln!(out, " {header}");
 crates/diffctx-native/src/artifact.rs	text_fragment	let-discard	let _ = writeln!(out, " {line}");
 crates/diffctx-native/src/artifact.rs	text_path_list	let-discard	let _ = writeln!(out, " {label}:");
-crates/diffctx-native/src/artifact.rs	text_path_list	let-discard	let _ = writeln!(out, " {}", escape_text_path(path));
+crates/diffctx-native/src/artifact.rs	text_path_list	let-discard	let _ = writeln!(out, " {}", text_path(path));
 crates/diffctx-native/src/artifact.rs	yaml_block	let-discard	let _ = writeln!(out, "{indent} {line}");
 crates/diffctx-native/src/artifact.rs	yaml_block	let-discard	let _ = writeln!(out, "{indent}{key}: \"{}\"", yaml_escape(s, true));
 crates/diffctx-native/src/artifact.rs	yaml_block	let-discard	let _ = writeln!(out, "{indent}{key}: |2{chomp}");

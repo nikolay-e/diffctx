@@ -26,7 +26,7 @@ pub fn place(path: &str, symbol: Option<&str>, lines: &str) -> String {
 
 /// The same with the raw path: the labels the model carries, parsed back into
 /// definitions, never the escaped ones.
-pub fn raw_place(path: &str, symbol: Option<&str>, lines: &str) -> String {
+pub(crate) fn raw_place(path: &str, symbol: Option<&str>, lines: &str) -> String {
     placed(path, symbol, lines)
 }
 

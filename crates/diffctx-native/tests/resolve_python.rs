@@ -929,6 +929,18 @@ const RED: &[(&str, &str)] = &[
         "impact/python/g25_two_statements_on_one_line_name_the_cell_that_calls",
         "the resolver scopes a module-level statement to the module; the cell that calls is the answer's, chosen by the bytes of the statement that holds the use",
     ),
+    (
+        "impact/python/py_class_field_lifted_with_its_value_into_a_new_base_moves_no_field",
+        "which rows a field lifted into a new base moves is the pipeline's change judgement over the definitions; the resolver binds no row",
+    ),
+    (
+        "impact/python/py_module_renamed_with_an_edit_keeps_the_row_of_a_definition_it_did_not_touch",
+        "the row of a definition a renamed and edited module left untouched is the pipeline's change pairing; the resolver states no row",
+    ),
+    (
+        "impact/python/py_removed_defaulted_field_of_an_undecorated_class_keeps_the_class_row",
+        "whether a removed field of an undecorated class leaves the class row is the pipeline's judgement of the construction; the resolver binds every construction",
+    ),
 ];
 
 #[test]
