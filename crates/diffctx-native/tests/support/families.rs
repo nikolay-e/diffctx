@@ -719,8 +719,7 @@ fn before(text: &str, marker: &str, garbage: &str) -> String {
 
 // The caller written by a neighbour language of the group: the same call,
 // another syntax.
-fn neighbour(family: Family, which: Neighbour, definition: &str) -> (String, String) {
-    let _ = definition;
+fn neighbour(family: Family, which: Neighbour) -> (String, String) {
     match (family, which) {
         (Family::Kotlin, Neighbour::Java) => pair(
             "src/main/java/shop/Checkout.java",
@@ -822,7 +821,7 @@ pub(crate) fn with_caller(family: Family, shape: &Shape) -> Repo {
         base.insert((*path).to_string(), (*text).to_string());
     }
     if let Some(which) = shape.neighbour {
-        let (path, mut text) = neighbour(family, which, &definition_path);
+        let (path, mut text) = neighbour(family, which);
         if shape.oversize {
             text.push_str(&padding(p.comment));
         }
