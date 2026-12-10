@@ -473,15 +473,14 @@ fn a_partial_parse_hedges_the_files_that_spell_the_name_and_not_the_others() {
     );
     let doc = impact(tmp.path());
     let load = changed(&doc, "api.swift", "load");
-    let missed: Vec<&str> = load["missed_in"]
+    let mut missed: Vec<&str> = load["missed_in"]
         .as_array()
         .unwrap()
         .iter()
         .map(|f| f["path"].as_str().unwrap())
         .collect();
-    assert!(missed.contains(&"Broken.swift"), "{missed:?}");
-    assert!(missed.contains(&"Panel.swift"), "{missed:?}");
-    assert!(!missed.contains(&"Aside.swift"), "{missed:?}");
+    missed.sort_unstable();
+    assert_eq!(missed, ["Broken.swift", "Panel.swift"]);
     assert_eq!(
         callers(&doc, "api.swift", "load"),
         [
@@ -500,18 +499,26 @@ fn a_cast_with_a_default_in_a_trailing_closure_parses() {
             "func f(_ gaps: [[String: Any]], _ rate: Double) -> Double {{\n    let s = gaps.reduce(0.0) {{ {body} }}\n    return s\n}}\n"
         )
     };
+    // `b.swift` breaks on one line, which proves the coverage block names a
+    // file that does not parse: `a.swift` must be absent beside it.
     let tmp = repo(
-        &[("a.swift", &gaps("$0 + 2 / rate"))],
-        &[("a.swift", &gaps("$0 + Double($1[\"frames\"] as? Int ?? 1)"))],
+        &[
+            ("a.swift", &gaps("$0 + 2 / rate")),
+            ("b.swift", &gaps("$0 + 2 / rate")),
+        ],
+        &[
+            ("a.swift", &gaps("$0 + Double($1[\"frames\"] as? Int ?? 1)")),
+            ("b.swift", &gaps("$0 + (rate +)")),
+        ],
     );
     let doc = impact(tmp.path());
     let unanalysed: Vec<&str> = doc["coverage"]["unanalysed"]["items"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|f| f["path"].as_str())
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
         .collect();
-    assert!(unanalysed.is_empty(), "{doc}");
+    assert_eq!(unanalysed, ["b.swift"], "{doc}");
 }
 
 /// Optional-chained, singleton-chained, and implicit-`self` calls to a Swift
