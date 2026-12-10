@@ -75,7 +75,8 @@ expect:
   discloses: true
   no_negative_claims: true
   # Named limit (docs/limits.md, Java): the one site, Stats.java:11, is printed
-  # twice, as the gap's "possibly called from" and as the possible-caller row.
+  # twice, as the gap's "possibly called from" and as the possible-caller row; the gap
+  # says the call is not traced.
   partial:
     src/main/java/shop/RoleAChecker.java::RoleAChecker.check:
-      calls: [unlanded, not_traced]
+      calls: [not_traced]

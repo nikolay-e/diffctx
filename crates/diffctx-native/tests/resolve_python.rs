@@ -823,6 +823,12 @@ const RED: &[(&str, &str)] = &[
          not resolved to the member",
     ),
     (
+        "symbol/python/gh718_loop_variable_over_an_annotated_list_is_an_unlanded_read",
+        "gh#718: a loop variable over a `list[Frame]` attribute stays untyped, so its reads are \
+         not resolved to the member; the resolver names no definition for the queried \
+         `Frame.last_instruction`, and the unlanded-read gap the case pins is the answer's",
+    ),
+    (
         "impact/python/py_base_handed_to_type_is_reached_by_a_constructor_change",
         "the answer's use of the class handed to `type(...)` sits in the building function; the \
          resolver reports it at the file",

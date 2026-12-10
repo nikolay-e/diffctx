@@ -85,6 +85,11 @@ expect:
     kind: calls
     resolution: candidate
     site: 5
+  - from: worker/Refresh.java
+    to: db/V1__fn.sql::refresh_book
+    kind: calls
+    resolution: unresolved
+    site: 2
   exact: true
   discloses: true
   definitions:
@@ -92,7 +97,8 @@ expect:
   partial:
     # Named limit (docs/limits.md, SQL, gh#459): worker/Refresh.java spells the call inside a
     # Java string. The SQL model does not read a host-language string, so the file is named as
-    # a textual match (no caller row) and the definition's coverage keeps it unaccounted.
+    # a textual match (an unresolved row, never a caller) and the definition's coverage keeps
+    # it unaccounted.
     db/V1__fn.sql::lib.refresh_book:
       calls: unaccounted
       reads: unaccounted

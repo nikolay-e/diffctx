@@ -4,8 +4,8 @@ source: synthetic
 issue_state: closed
 tags: [python, pyw, binding-limit]
 # Named limit (docs/limits.md, Python): a `.pyw` file is read, but no binding model reads it. The
-# answer says "(heuristic model)" and lists the definition among those with no static caller found
-# "among the candidates", so `import gui` in main.py is no resolved caller.
+# answer says "(heuristic model)" and names `run` of main.py a candidate caller, never a resolved
+# one, since `import gui` binds no module to the `.pyw` file.
 repo:
   initial_files:
     app/gui.pyw: |
@@ -25,6 +25,6 @@ repo:
 expect:
   exact: true
   changed: [app/gui.pyw::render]
-  callers:
-    render: []
-  untested: [render]
+  relations:
+    - {from: "app/main.py::run", to: "app/gui.pyw::render", kind: calls, resolution: candidate, site: 5}
+  not_untested: [render]

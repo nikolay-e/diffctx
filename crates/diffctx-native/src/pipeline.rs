@@ -656,23 +656,19 @@ fn resolve_change_set(
         _ => None,
     };
     let (commit_count, commit_messages) = match subject_range {
-        Some((base, head)) => (
-            unless_cut_short(
-                Some(run),
-                snapshot::commit_count(root_dir, &base, &head, pathspec),
-            )?,
-            unless_cut_short(
-                Some(run),
-                snapshot::commit_messages(
-                    root_dir,
-                    &base,
-                    &head,
-                    MAX_COMMIT_MESSAGES,
-                    MAX_COMMIT_MESSAGE_CHARS,
-                    pathspec,
-                ),
-            )?,
-        ),
+        Some((base, head)) => {
+            let count = snapshot::commit_count(root_dir, &base, &head, pathspec);
+            let count = unless_cut_short(Some(run), count)?;
+            let messages = snapshot::commit_messages(
+                root_dir,
+                &base,
+                &head,
+                MAX_COMMIT_MESSAGES,
+                MAX_COMMIT_MESSAGE_CHARS,
+                pathspec,
+            );
+            (count, unless_cut_short(Some(run), messages)?)
+        }
         None => (0, Vec::new()),
     };
 
