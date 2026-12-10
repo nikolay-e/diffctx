@@ -161,7 +161,7 @@ class TestCoverageAndOverflow:
         from diffctx._diffctx import count_tokens
 
         repo, diff_range = self._crowded_repo(tmp_path)
-        for budget in ("200", "1200"):
+        for budget in ("200", "1200", "2400"):
             result = _run(
                 repo.path,
                 [".", "--diff", diff_range, "--mode", "locate", "--overflow", "--budget", budget, "-q"],
@@ -170,10 +170,16 @@ class TestCoverageAndOverflow:
             doc = json.loads(result.stdout)
             entries = doc["overflow"].get("items", [])
             selected = {(i["path"], i["lines"]) for i in doc["items"]}
+            # An overflow that names a count and no entry gives the caller nothing to
+            # request; only a budget below the least the answer can say may leave none.
+            assert entries or doc["overflow"]["total"] == 0 or doc["fit"].get("least"), (budget, doc["overflow"])
             for entry in entries:
                 assert {"path", "lines", "score", "tokens", "why"} <= entry.keys()
                 assert entry["why"], "an overflow entry the caller cannot interpret is noise"
                 assert (entry["path"], entry["lines"]) not in selected, "overflow must not repeat the selection"
+                start, end = (int(n) for n in entry["lines"].split("-"))
+                lines = (repo.path / entry["path"]).read_text(encoding="utf-8").splitlines()
+                assert 1 <= start <= end <= len(lines), f"{entry['path']}:{entry['lines']} is not fetchable"
             scores = [e["score"] for e in entries]
             assert scores == sorted(scores, reverse=True), "overflow is a ranking, not a set"
             assert len(entries) <= min(50, doc["overflow"]["total"])

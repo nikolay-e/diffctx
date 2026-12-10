@@ -48,6 +48,8 @@ pub struct LocateOutput {
     /// a commit message, the one free text locate prints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redactions: Option<diffctx_base::sanitize::Redactions>,
+    #[serde(skip)]
+    lists_overflow: bool,
 }
 
 /// The overflow list is a pointer to what was skipped, not a second selection.
@@ -180,12 +182,13 @@ impl LocateOutput {
 
     /// #300: the budget bounds what the reader receives, and that is the
     /// document as the door prints it — a row per item costs more than the item's
-    /// own tokens. Past the budget: the listed overflow, then context from the
-    /// tail, then a changed file's second and later items; the first item of
-    /// every changed file stays. Each dropped item is counted in `overflow` and
-    /// the cut is recorded as a limit. The overflow entries are in the document
-    /// only when `list_overflow`, and charged then.
+    /// own tokens. Past the budget: context from the tail, then the listed
+    /// overflow, then a changed file's second and later items; the first item of
+    /// every changed file stays. Each dropped item is counted in `overflow` (and
+    /// listed there when `list_overflow`, charged like every other byte) and the
+    /// cut is recorded as a limit.
     pub fn fit_to(&mut self, budget: u32, list_overflow: bool) {
+        self.lists_overflow = list_overflow;
         if !list_overflow {
             self.overflow.items.clear();
         }
@@ -212,30 +215,39 @@ impl LocateOutput {
 }
 
 impl diffctx_base::fit::Shed for LocateOutput {
-    /// A listed overflow entry; then the last context item; then a changed file's
+    /// The last context item; then a listed overflow entry; then a changed file's
     /// second and later items, the first item of every changed file staying. An
-    /// item is counted in `overflow` and the cut is recorded as a limit.
+    /// item is counted in `overflow` (and listed there when asked), and the cut is
+    /// recorded as a limit.
     fn shed_one(&mut self) -> bool {
-        if self.overflow.items.pop().is_some() {
+        let context = self.items.iter().rposition(|i| i.role.is_none());
+        if context.is_none() && self.overflow.items.pop().is_some() {
             return true;
         }
-        let victim = self
-            .items
-            .iter()
-            .rposition(|i| i.role.is_none())
-            .or_else(|| {
-                self.items.iter().enumerate().rev().find_map(|(at, i)| {
-                    self.items[..at]
-                        .iter()
-                        .any(|earlier| earlier.path == i.path)
-                        .then_some(at)
-                })
-            });
+        let victim = context.or_else(|| {
+            self.items.iter().enumerate().rev().find_map(|(at, i)| {
+                self.items[..at]
+                    .iter()
+                    .any(|earlier| earlier.path == i.path)
+                    .then_some(at)
+            })
+        });
         let Some(at) = victim else {
             return false;
         };
-        self.items.remove(at);
+        let shed = self.items.remove(at);
         self.overflow.total += 1;
+        if self.lists_overflow {
+            let pointer = OverflowItem {
+                path: shed.path,
+                lines: shed.lines,
+                score: shed.score,
+                tokens: shed.tokens,
+                why: "shed to fit the budget".to_string(),
+            };
+            self.overflow.items.insert(0, pointer);
+            self.overflow.items.truncate(MAX_OVERFLOW_ITEMS);
+        }
         self.summary = Summary::of(&self.items);
         let reason = diffctx_snapshot::resource::LimitReason::SelectionBudgetExceeded;
         if !self.coverage.limits.contains(&reason) {
@@ -641,6 +653,7 @@ pub fn build_locate(state: &ScoredState, outcome: &SelectionOutcome) -> LocateOu
             items: overflow,
         },
         redactions: (!redactions.is_empty()).then_some(redactions),
+        lists_overflow: false,
         provenance: Some(
             state
                 .provenance
@@ -762,14 +775,8 @@ mod tests {
                     .collect(),
             },
             redactions: None,
+            lists_overflow: false,
         }
-    }
-
-    fn cost(output: &LocateOutput) -> u32 {
-        diffctx_base::tokenizer::count_tokens(&format!(
-            "{}\n",
-            serde_json::to_string(output).unwrap()
-        ))
     }
 
     /// The overflow is counted whether or not it is listed; the entries come only
@@ -787,26 +794,6 @@ mod tests {
         let mut listed = answer(vec![item("a.py", Some("changed"))], 7);
         listed.fit_to(100_000, true);
         assert_eq!(listed.overflow.items.len(), 5);
-    }
-
-    /// A listed overflow is charged, and the first thing a tight budget takes: no
-    /// ranked item goes while an entry of the pointer list is left, and what it
-    /// sheds stays counted.
-    #[test]
-    fn a_listed_overflow_is_charged_and_shed_before_any_item() {
-        let items = vec![
-            item("a.py", Some("changed")),
-            item("b.py", None),
-            item("c.py", None),
-        ];
-        let mut out = answer(items, 7);
-        let full = cost(&out);
-        out.fit_to(full - 1, true);
-        assert_eq!(out.items.len(), 3, "an item went before the overflow");
-        assert!(out.overflow.items.len() < 5);
-        assert_eq!(out.overflow.total, 7);
-        assert!(out.fit.least.is_none());
-        assert!(cost(&out) < full);
     }
 
     /// Below the least the answer can say it says so, and cuts nothing more: the
