@@ -163,7 +163,3 @@ impact/python/gh1030_textual_match_in_a_sibling_project_is_not_listed  # gh#1030
 # A false absence the external suites find (pycg): the answer says `calls` is complete where the caller is a place no row names.
 impact/typescript/ts_default_flip_is_read_through_a_typed_chain  # a key of a defaults object typed by an interface is no write of that member, so its typed readers are not reached
 impact/typescript/ts_manifest_listing_a_package_no_code_requires_any_more_is_stale  # a manifest naming a package whose last import the change removed is not a stale reference
-
-
-# A minified, content-hashed build output is parsed as source: every function of the rebuilt bundle is a changed definition.
-impact/typescript/ts_content_hashed_minified_bundle_rebuilt_under_a_new_name_is_not_parsed_as_source  # gh#1120 open: no generated or minified recognition for a changed file on the impact path
