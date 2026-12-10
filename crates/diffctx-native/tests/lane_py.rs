@@ -301,8 +301,14 @@ fn a_receiver_a_sole_construction_returns_is_a_caller_and_a_choice_a_possible_on
     // `either()` returns one of two constructions: its receiver stays unlanded,
     // a gap in the calls, never a caller.
     assert_eq!(token["coverage"]["calls"]["complete"], false, "{doc}");
-    let unlanded = token["gaps"][0]["sites"][0]["path"].as_str();
-    assert_eq!(unlanded, Some("tests/test_api.py"), "{doc}");
+    assert_eq!(
+        token["gaps"],
+        serde_json::json!([{
+            "kind": "unlanded", "name": "token", "uses": 1,
+            "sites": [{"path": "tests/test_api.py", "line": 18, "via": "call"}]
+        }]),
+        "{doc}"
+    );
     // Control: a function reached through its module.
     let doc = symbol(tmp.path(), "app/auth_mod.py:check");
     assert_eq!(
@@ -809,26 +815,27 @@ fn a_nested_function_has_no_callers_outside_its_function() {
             )
         })
         .collect();
-    // The nested function never leaves `value_of`: it is a local,
-    // its change is `value_of`'s, and the answer has no entry for it. `value_of`
-    // has no caller, so it is listed only if the answer lists a change nothing
-    // calls. The file over the size cap is read whole by the facts layer, so it
-    // is a caller of the module-level function it imports and calls, and a
-    // hedge on neither.
-    assert!(listed.contains("lib/policy.py::cache_control"), "{doc}");
-    assert!(
-        listed.is_subset(&set(&[
-            "lib/policy.py::cache_control",
-            "lib/policy.py::value_of"
-        ])),
-        "{doc}"
-    );
-    let control = changed(&doc, "lib/policy.py", "cache_control");
+    // The nested function never leaves `value_of`: it is a local, its change is
+    // `value_of`'s, and the answer has no entry for it. `value_of` changed and
+    // nothing calls it: it stands in the list of changes with no caller. The
+    // file over the size cap is read whole by the facts layer, so it is the one
+    // caller of the module-level function it imports and calls, and a hedge on
+    // neither.
+    assert_eq!(listed, set(&["lib/policy.py::cache_control"]), "{doc}");
     assert_eq!(
-        control["rows"][0]["path"], "child/src/pkg/domain.py",
+        doc["unlisted"]["no_caller"]["items"],
+        serde_json::json!([{"path": "lib/policy.py", "symbol": "value_of", "lines": "5-12"}]),
         "{doc}"
     );
-    assert!(control["missed_in"].is_null(), "{doc}");
+    assert_eq!(
+        callers(&doc, "lib/policy.py", "cache_control"),
+        set(&["child/src/pkg/domain.py::use"]),
+        "{doc}"
+    );
+    assert!(
+        changed(&doc, "lib/policy.py", "cache_control")["missed_in"].is_null(),
+        "{doc}"
+    );
 }
 
 /// #536: a deleted function is read off the syntax at the base, and only a
@@ -979,7 +986,6 @@ fn an_imported_name_is_no_changed_definition_of_the_importer() {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|c| c["path"] == "api/issues.py")
         .filter_map(|c| c["symbol"].as_str())
         .collect();
     assert_eq!(
@@ -987,10 +993,7 @@ fn an_imported_name_is_no_changed_definition_of_the_importer() {
         set(&["api/app.py::handle"]),
         "{doc}"
     );
-    assert!(
-        !defined.contains("apply_patch") && !defined.contains("revert"),
-        "{defined:?}: {doc}"
-    );
+    assert_eq!(defined, BTreeSet::from(["view"]), "{doc}");
 }
 
 /// A removed module-level constant breaks every importer that still reads
@@ -1055,17 +1058,14 @@ fn every_removed_definition_is_reported_and_a_moved_field_is_not() {
                 "{}::{} {}",
                 c["path"].as_str().unwrap_or(""),
                 c["symbol"].as_str().unwrap_or(""),
-                c["kind"]
-                    .as_str()
-                    .or_else(|| c["change"]["kind"].as_str())
-                    .unwrap_or("")
+                c["change"]["kind"].as_str().unwrap_or("")
             )
         })
         .collect();
     assert_eq!(
         listed,
         set(&[
-            "api.py::ThingUpdate class",
+            "api.py::ThingUpdate edited",
             "api.py::_Facts removed",
             "api.py::ThingCreate removed",
             "api.py::create_thing removed",
