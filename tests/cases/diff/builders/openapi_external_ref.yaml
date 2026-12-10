@@ -20,7 +20,7 @@ repo:
                 content:
                   application/json:
                     schema:
-                      $ref: 'defs/qzk.yaml#/Qzk'
+                      type: object
     defs/qzk.yaml: |
       Qzk:
         type: object
@@ -60,12 +60,12 @@ repo:
           get:
             responses:
               '200':
-                description: every item
+                description: ok
                 content:
                   application/json:
                     schema:
                       $ref: 'defs/qzk.yaml#/Qzk'
-  commit_message: Describe the items response
+  commit_message: Describe the items response with the shared Qzk schema
 fixtures:
   auto_garbage: true
 fragments:

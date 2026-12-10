@@ -7,8 +7,7 @@ tags:
 repo:
   initial_files:
     src/app/boot.clj: |
-      (ns app.boot
-        (:require [lib.tints :as t]))
+      (ns app.boot)
 
       (def width 800)
       (def height 600)
@@ -41,9 +40,10 @@ repo:
       (ns app.boot
         (:require [lib.tints :as t]))
 
-      (def width 1024)
-      (def height 768)
-  commit_message: Larger default window
+      (def width 800)
+      (def height 600)
+      (def accent t/crimson)
+  commit_message: Paint the window with the crimson tint
 fixtures:
   auto_garbage: true
 fragments:
