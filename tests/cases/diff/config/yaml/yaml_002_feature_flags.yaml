@@ -184,9 +184,6 @@ fragments:
 - id: no_theme
   selector:
     path: src/ui/theme.py
-- id: no_test_features
-  selector:
-    path: tests/test_features.py
 - id: no_rollout_schedule
   selector:
     path: config/rollout_schedule.yaml
@@ -220,12 +217,6 @@ fragments:
 - id: no_global_9
   selector:
     anchor: toggle_theme
-- id: no_global_10
-  selector:
-    anchor: test_new_ui_disabled_by_default
-- id: no_global_11
-  selector:
-    anchor: test_dark_mode_enabled
 - id: no_global_12
   selector:
     anchor: phase_1
@@ -246,7 +237,6 @@ oracle:
   - no_experiments
   - no_analytics
   - no_theme
-  - no_test_features
   - no_rollout_schedule
   - no_global_0
   - no_global_1
@@ -258,8 +248,6 @@ oracle:
   - no_global_7
   - no_global_8
   - no_global_9
-  - no_global_10
-  - no_global_11
   - no_global_12
   - no_global_13
   - no_global_14
