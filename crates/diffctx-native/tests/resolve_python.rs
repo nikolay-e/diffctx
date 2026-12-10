@@ -925,6 +925,10 @@ const RED: &[(&str, &str)] = &[
         "impact/python/py_removed_override_keeps_a_caller_in_a_file_the_range_changed_elsewhere",
         "the resolver binds `b.m()` to the inherited `A.m` the head holds and relates nothing to the removed override; keeping the caller of the removed `B.m` as a candidate is the impact layer's removed-row rule",
     ),
+    (
+        "impact/python/g25_two_statements_on_one_line_name_the_cell_that_calls",
+        "the resolver scopes a module-level statement to the module; the cell that calls is the answer's, chosen by the bytes of the statement that holds the use",
+    ),
 ];
 
 #[test]

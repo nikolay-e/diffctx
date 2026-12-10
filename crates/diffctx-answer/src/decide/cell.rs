@@ -17,7 +17,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_facts::facts::{
-    DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, ModulePath,
+    DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, LocalKey, ModulePath,
     ProjectId, Scope, facts_of,
 };
 
@@ -790,11 +790,11 @@ impl Cell {
         at.map(|at| &self.head.definitions()[*at])
     }
 
-    /// The names of the head's definitions in `file` whose bytes hold `site`.
-    pub(crate) fn names_holding(&self, file: &str, site: &Range<u32>) -> Vec<&str> {
+    /// The head's definitions in `file` whose bytes hold `site`.
+    pub(crate) fn holding(&self, file: &str, site: &Range<u32>) -> Vec<&LocalKey> {
         self.defs_in(file)
             .filter(|d| d.span.bytes.start <= site.start && site.end <= d.span.bytes.end)
-            .map(|d| d.key.local.name.as_str())
+            .map(|d| &d.key.local)
             .collect()
     }
 

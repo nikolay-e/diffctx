@@ -20,8 +20,8 @@ use super::super::callers::{
     references_module,
 };
 use super::super::cells::{
-    FINDING_WEIGHT, KEY_MATCH, Reach, cell_caller, cell_caller_at, cell_row, lifted_caller,
-    owned_by_a_nested_definition, reach_of, scoped_by_the_resolver,
+    FINDING_WEIGHT, KEY_MATCH, Reach, another_cell, cell_caller, cell_row, cell_row_in,
+    lifted_caller, owned_by_a_nested_definition, reach_of, scoped_by_the_resolver,
 };
 use super::super::changes::{lines_of, names_of, rel, same_runtime, spelling_files};
 use super::super::dispatch::base_symbol;
@@ -180,19 +180,18 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
             loose.push(cell_row(u));
             continue;
         }
+        let holders = cells
+            .of(&u.file)
+            .map_or_else(Vec::new, |c| c.holding(&u.file, &u.site));
         let owner = files
             .fragments
             .get(diffctx_base::paths::join_native(&state.root_dir, &u.file).as_str())
-            .and_then(|frags| {
-                let holders = cells
-                    .of(&u.file)
-                    .map_or_else(Vec::new, |c| c.names_holding(&u.file, &u.site));
-                cell_caller_at(frags, u.line, &holders)
-            });
+            .and_then(|frags| cell_caller(frags, u.line));
         if owner.is_some_and(|frag| within(&frag.id, core)) {
             continue;
         }
-        let frag = owner.filter(|frag| !owned_by_a_nested_definition(frag, u));
+        let other = owner.and_then(|frag| another_cell(frag, &holders));
+        let frag = owner.filter(|frag| other.is_none() && !owned_by_a_nested_definition(frag, u));
         if u.also_changed {
             called_in_diff = true;
             let users = if u.standing == Standing::Resolved {
@@ -211,7 +210,7 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
         } else if let Some(frag) = frag {
             sources.push((frag, FINDING_WEIGHT, Some(reach_of(u))));
         } else {
-            loose.push(cell_row(u));
+            loose.push(other.map_or_else(|| cell_row(u), |own| cell_row_in(u, Some(own.clone()))));
         }
     }
     also_changed.sort();

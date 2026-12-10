@@ -7,6 +7,7 @@ use crate::answer::render::place;
 use crate::decide::{self};
 
 use diffctx_base::types::{Fragment, FragmentKind};
+use diffctx_facts::facts::LocalKey;
 
 use diffctx_occurrence::tokens::occurrence::Standing;
 
@@ -66,17 +67,6 @@ fn is_script_variable(f: &Fragment) -> bool {
 
 /// The fragment that owns a line of use: the smallest named one around it.
 pub(super) fn cell_caller<'a>(frags: &[&'a Fragment], line: u32) -> Option<&'a Fragment> {
-    cell_caller_at(frags, line, &[])
-}
-
-/// `cell_caller`, where fragments of one span (`x = 1; y = f()` cuts one per statement)
-/// are told apart by the use's bytes: `holders` names the definitions whose span holds
-/// them, and the fragment of one of those owns the use. A tie they cannot break stays.
-pub(super) fn cell_caller_at<'a>(
-    frags: &[&'a Fragment],
-    line: u32,
-    holders: &[&str],
-) -> Option<&'a Fragment> {
     frags
         .iter()
         .copied()
@@ -87,13 +77,17 @@ pub(super) fn cell_caller_at<'a>(
                 && !f.kind.is_signature()
                 && !is_script_variable(f)
         })
-        .min_by_key(|f| {
-            let holds = f
-                .symbol_name
-                .as_deref()
-                .is_some_and(|n| holders.contains(&base_symbol(n)));
-            (f.symbol_name.is_none(), f.line_count(), !holds)
-        })
+        .min_by_key(|f| (f.symbol_name.is_none(), f.line_count()))
+}
+
+/// The definition that owns a use when the fragment around its line is an assignment's
+/// and is not its: one fragment is cut per line, so `x = 1; y = f()` has one, named for
+/// a single statement, and the statement whose bytes hold the use is another's.
+pub(super) fn another_cell<'a>(frag: &Fragment, holders: &[&'a LocalKey]) -> Option<&'a LocalKey> {
+    let [own] = holders else { return None };
+    (frag.kind == FragmentKind::Property
+        && frag.symbol_name.as_deref().map(base_symbol) != Some(own.name.as_str()))
+    .then_some(*own)
 }
 
 pub(super) fn in_typescript(file: &str) -> bool {
@@ -290,12 +284,17 @@ pub(super) const REEXPORT: &str = "reexport";
 /// A caller row as the resolver gave it, for a line no fragment owns: a
 /// script the fragmenter did not cut, or a file past its fragment cap.
 pub(super) fn cell_row(u: &decide::verdict::Use) -> Caller {
-    let reach = reach_of(u);
-    let reexport = u.relation == diffctx_resolve::resolve::Relation::Reexports;
     let within = match &u.scope {
         diffctx_facts::facts::Scope::Def(local) => Some(local.clone()),
         _ => None,
     };
+    cell_row_in(u, within)
+}
+
+/// `cell_row`, in the definition that owns the use when the resolver's scope names none.
+pub(super) fn cell_row_in(u: &decide::verdict::Use, within: Option<LocalKey>) -> Caller {
+    let reach = reach_of(u);
+    let reexport = u.relation == diffctx_resolve::resolve::Relation::Reexports;
     let caller = within.as_ref().map(|local| local.name.as_str().to_string());
     Caller {
         within,
