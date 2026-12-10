@@ -198,8 +198,6 @@ struct Expect {
 #[derive(Deserialize)]
 struct Case {
     mode: String,
-    #[serde(default)]
-    dispute: Option<String>,
     repo: Files,
     #[serde(default)]
     query: Query,
@@ -670,7 +668,9 @@ fn build(case: &Case) -> Fixture {
 enum Verdict {
     /// The case asserts nothing the resolver answers.
     NotApplicable,
-    Green,
+    /// Green, with the number of targets it judged: an impact target no change
+    /// touched is skipped, so a change set read as empty would skip them all.
+    Green(usize),
     Red(Vec<String>),
 }
 
@@ -690,8 +690,10 @@ fn run_case(case: &Case) -> Verdict {
     let changed = changed_in(&fixture);
     let judged = |target: &Node| case.mode != "impact" || !untouched(&fixture, target, &changed);
     let mut failures = Vec::new();
+    let mut judged_targets = 0;
     for (target, list) in &wants {
         if judged(target) {
+            judged_targets += 1;
             judge_target(
                 &fixture,
                 target,
@@ -718,7 +720,7 @@ fn run_case(case: &Case) -> Verdict {
     judge_definitions(&fixture, case, &mut failures);
     judge_unknowns(&fixture, case, &changed, &mut failures);
     if failures.is_empty() {
-        Verdict::Green
+        Verdict::Green(judged_targets)
     } else {
         Verdict::Red(failures)
     }
@@ -741,6 +743,10 @@ const RED: &[(&str, &str)] = &[(
     "the candidate is the removal side's: a read through a receiver nothing types is `UntypedRead` for the resolver, and decide() names the surviving read of a removed member's name as a possible use; no binding states it",
 )];
 
+/// Far below what the corpus judges today; it only fails when the skip that spares an
+/// untouched impact target takes over.
+const MIN_JUDGED: usize = 5;
+
 #[test]
 fn the_c_corpus_is_answered_as_the_list_says() {
     let root = cases_root();
@@ -760,22 +766,21 @@ fn the_c_corpus_is_answered_as_the_list_says() {
         }
     }
     assert!(cases.len() >= 8, "the walk found {} cases", cases.len());
-    let (mut green, mut idle, mut disputed) = (0, 0, 0);
+    let (mut green, mut idle, mut judged) = (0, 0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
     for (name, path) in &cases {
         let raw = fs::read_to_string(path).expect("a case file");
         let case: Case = diffctx_base::yaml::from_str(&raw)
             .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        if case.dispute.is_some() {
-            disputed += 1;
-            continue;
-        }
         let listed = RED.iter().find(|(n, _)| n == name);
         match (run_case(&case), listed) {
             (Verdict::NotApplicable, _) => idle += 1,
-            (Verdict::Green, None) => green += 1,
-            (Verdict::Green, Some((_, reason))) => {
+            (Verdict::Green(targets), None) => {
+                green += 1;
+                judged += targets;
+            }
+            (Verdict::Green(_), Some((_, reason))) => {
                 stale.push(format!("{name} is green now; drop it from RED ({reason})"));
             }
             (Verdict::Red(_), Some(_)) => {}
@@ -786,9 +791,13 @@ fn the_c_corpus_is_answered_as_the_list_says() {
     }
     eprintln!(
         "c corpus: {} cases, {green} green, {} red as listed, {idle} assert nothing the \
-         resolver answers, {disputed} disputed",
+         resolver answers, {judged} targets judged",
         cases.len(),
         RED.len()
+    );
+    assert!(
+        judged >= MIN_JUDGED,
+        "only {judged} targets were judged: the cases are passing by being skipped"
     );
     assert!(
         unexpected.is_empty() && stale.is_empty(),
@@ -816,12 +825,13 @@ fn all_at(fx: &Fixture, file: &str, name: &str, line: u32) -> Vec<String> {
 }
 
 /// A quoted include is read beside the including file and then through the
-/// roots; an angle one that no file answers is the library's; a quoted one that
-/// none answers is an unknown.
+/// roots, never a same-named header of another directory; an angle one that no
+/// file answers is the library's; a quoted one that none answers is an unknown.
 #[test]
 fn includes_land_on_files_or_say_why_not() {
     let fx = snapshot(&[
         ("src/a.h", "int a(void);\n"),
+        ("other/a.h", "int a(void);\n"),
         (
             "src/main.c",
             "#include \"a.h\"\n#include <stdio.h>\n#include \"gone.h\"\n\nint main(void)\n{\n    return a();\n}\n",
@@ -844,7 +854,7 @@ fn includes_land_on_files_or_say_why_not() {
 }
 
 /// A call lands on the definition the linker finds, and a second binding on the
-/// prototype the include shows.
+/// prototype the include shows; a `static` function of another file is neither.
 #[test]
 fn a_prototype_and_its_definition_are_both_bound() {
     let fx = snapshot(&[
@@ -852,6 +862,10 @@ fn a_prototype_and_its_definition_are_both_bound() {
         (
             "src/util.c",
             "#include \"util.h\"\n\nint add(int a, int b)\n{\n    return a + b;\n}\n",
+        ),
+        (
+            "src/other.c",
+            "static int add(int a, int b)\n{\n    return a - b;\n}\n",
         ),
         (
             "src/main.c",
@@ -887,11 +901,13 @@ fn static_reach_is_the_file_or_the_header_that_defines_it() {
     assert_eq!(fx.lands_at("src/b.c", "helper", 8), "src/b.c::helper");
 }
 
-/// A macro a project defines is a candidate, whatever else bears the name.
+/// A macro a project defines is a candidate, whatever else bears the name: the
+/// function `CLAMP` of a file that is not included is not what the call expands to.
 #[test]
 fn a_macro_is_a_candidate_with_its_own_reason() {
     let fx = snapshot(&[
         ("src/m.h", "#define CLAMP(x) ((x) + 1)\n"),
+        ("src/f.c", "int CLAMP(int v)\n{\n    return v;\n}\n"),
         (
             "src/use.c",
             "#include \"m.h\"\n\nint limit(int v)\n{\n    return CLAMP(v);\n}\n",
@@ -905,13 +921,18 @@ fn a_macro_is_a_candidate_with_its_own_reason() {
 }
 
 /// Members are found through a local's type, a typedef, a global and a call's
-/// result; a use of a type is a type use.
+/// result, never on another struct of the same member names; a use of a type
+/// is a type use.
 #[test]
 fn members_are_typed_by_declarations() {
     let fx = snapshot(&[
         (
             "src/node.h",
             "struct node {\n    int value;\n    struct node *next;\n};\n\ntypedef struct node Node;\n\nextern Node head;\n\nNode *make(void);\n",
+        ),
+        (
+            "src/other.h",
+            "struct other {\n    int value;\n    struct other *next;\n};\n",
         ),
         (
             "src/walk.c",
@@ -930,7 +951,8 @@ fn members_are_typed_by_declarations() {
 }
 
 /// A call through a member, a local or a global pointer is a candidate on the
-/// functions whose address the project takes; with none taken it is an unknown.
+/// functions whose address the project takes, not on one nothing takes; with
+/// none taken it is an unknown.
 #[test]
 fn calls_through_pointers_are_candidates_on_address_taken_functions() {
     let ops = "struct ops {\n    int (*open)(int);\n};\n";
@@ -938,19 +960,19 @@ fn calls_through_pointers_are_candidates_on_address_taken_functions() {
         ("src/ops.h", ops),
         (
             "src/ops.c",
-            "#include \"ops.h\"\n\nstatic int do_open(int x)\n{\n    return x;\n}\n\nstruct ops table = { .open = do_open };\n\nint use(struct ops *o, int v)\n{\n    return o->open(v);\n}\n",
+            "#include \"ops.h\"\n\nstatic int do_open(int x)\n{\n    return x;\n}\n\nstatic int do_close(int x)\n{\n    return -x;\n}\n\nstruct ops table = { .open = do_open };\n\nint use(struct ops *o, int v)\n{\n    return o->open(v);\n}\n",
         ),
     ]);
     assert_eq!(
-        with_table.lands_at("src/ops.c", "open", 12),
+        with_table.lands_at("src/ops.c", "open", 17),
         "candidate(Dispatch) src/ops.c::do_open"
     );
     assert_eq!(
-        with_table.lands_at("src/ops.c", "do_open", 8),
+        with_table.lands_at("src/ops.c", "do_open", 13),
         "src/ops.c::do_open"
     );
     assert_eq!(
-        with_table.at("src/ops.c", "do_open", 8).relation,
+        with_table.at("src/ops.c", "do_open", 13).relation,
         Relation::PassesAsValue
     );
     let without = snapshot(&[
@@ -999,8 +1021,9 @@ fn compile_commands_is_a_hint_for_the_include_roots() {
     assert_eq!(imports, ["module a/api/x.h"]);
 }
 
-/// An enumerator is a global read; a variable's definition beats its `extern`
-/// declaration; a definition under `#if` makes a call a candidate.
+/// An enumerator is a global read of the enum the file includes; a variable's
+/// definition beats its `extern` declaration; a definition under `#if` makes a
+/// call a candidate on both branches, never on a `static` of another file.
 #[test]
 fn enumerators_variables_and_conditional_definitions() {
     let fx = snapshot(&[
@@ -1008,6 +1031,7 @@ fn enumerators_variables_and_conditional_definitions() {
             "src/e.h",
             "enum color { RED, GREEN };\n\nextern int level;\n",
         ),
+        ("src/z.h", "enum shade { RED, BLUE };\n"),
         (
             "src/e.c",
             "#include \"e.h\"\n\nint level = 3;\n\nint pick(void)\n{\n    level = RED;\n    return level + GREEN;\n}\n",
@@ -1024,10 +1048,14 @@ fn enumerators_variables_and_conditional_definitions() {
             "src/p.c",
             "#ifdef WIN\nint plat(void) { return 1; }\n#else\nint plat(void) { return 2; }\n#endif\n",
         ),
+        ("src/s.c", "static int plat(void) { return 3; }\n"),
         (
             "src/m.c",
             "int plat(void);\n\nint main(void)\n{\n    return plat();\n}\n",
         ),
     ]);
-    assert!(all_at(&conditional, "src/m.c", "plat", 5)[0].starts_with("candidate(Overloaded)"));
+    let plat = &all_at(&conditional, "src/m.c", "plat", 5)[0];
+    assert!(plat.starts_with("candidate(Overloaded)"), "{plat}");
+    assert_eq!(plat.matches("src/p.c::plat").count(), 2, "{plat}");
+    assert!(!plat.contains("src/s.c"), "{plat}");
 }
