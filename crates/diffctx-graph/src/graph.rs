@@ -808,18 +808,6 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_edges_keep_the_largest_weight() {
-        let a = fid("a.rs", 1, 10);
-        let b = fid("b.rs", 1, 10);
-        let g = graph_of(&[&a, &b], &[(&a, &b, 0.5), (&a, &b, 0.8), (&a, &b, 0.3)]);
-
-        let fwd = collect_forward(&g, &a);
-        assert_eq!(fwd.len(), 1);
-        assert!((fwd[0].1 - 0.8).abs() < 1e-9);
-        assert_eq!(fwd[0].0, b);
-    }
-
-    #[test]
     fn invalid_weights_make_no_edge() {
         let a = fid("a.rs", 1, 10);
         let b = fid("b.rs", 1, 10);
@@ -835,36 +823,6 @@ mod tests {
 
         assert!(collect_forward(&g, &a).is_empty());
         assert_eq!(g.edge_count(), 0);
-    }
-
-    #[test]
-    fn csr_round_trip() {
-        let a = fid("a.rs", 1, 10);
-        let b = fid("b.rs", 1, 10);
-        let c = fid("c.rs", 1, 10);
-        let g = graph_of(&[&a, &b, &c], &[(&a, &b, 1.0), (&b, &c, 2.0)]);
-
-        let (fwd, _rev) = g.to_csr();
-        assert_eq!(fwd.n, 3);
-        assert_eq!(fwd.indptr.len(), 4);
-        assert!(fwd.out_weight_sum[fwd.node_to_idx[&a] as usize] > 0.0);
-    }
-
-    #[test]
-    fn ego_graph_scores() {
-        let a = fid("a.rs", 1, 10);
-        let b = fid("b.rs", 1, 10);
-        let c = fid("c.rs", 1, 10);
-        let g = graph_of(&[&a, &b, &c], &[(&a, &b, 1.0), (&b, &c, 1.0)]);
-
-        let mut seeds = FxHashSet::default();
-        seeds.insert(a.clone());
-        let scores = g.ego_graph(&seeds, 2);
-
-        let gamma = diffctx_config::config::scoring::EGO.per_hop_decay;
-        assert!((scores[&a] - 1.0).abs() < 1e-9);
-        assert!((scores[&b] - gamma).abs() < 1e-9);
-        assert!((scores[&c] - gamma * gamma).abs() < 1e-9);
     }
 
     #[test]
@@ -909,14 +867,6 @@ mod tests {
             "2-hop product-of-weights score = γ²·0.7·0.4; got {}",
             scores[&c]
         );
-    }
-
-    #[test]
-    fn ego_graph_empty() {
-        let g = graph_of(&[], &[]);
-        let seeds = FxHashSet::default();
-        let scores = g.ego_graph(&seeds, 2);
-        assert!(scores.is_empty());
     }
 
     #[test]

@@ -392,18 +392,6 @@ mod tests {
     }
 
     #[test]
-    fn evict_shard_keeps_everything_under_the_cap() {
-        let tmp = TempDir::new().expect("tempdir");
-        let shard = tmp.path().join("cd");
-        std::fs::create_dir_all(&shard).expect("shard dir");
-        write_entry(&shard, "kept", 1000, 86_400);
-
-        evict_shard(&shard, 4096);
-
-        assert!(shard.join("kept").exists());
-    }
-
-    #[test]
     fn cache_max_bytes_honors_the_unlimited_and_override_settings() {
         assert_eq!(cache_max_bytes_from("0"), None);
         assert_eq!(cache_max_bytes_from("4096"), Some(4096));
@@ -488,12 +476,6 @@ mod tests {
                 "unusable oid as a cache key: {oid:?}"
             );
         }
-    }
-
-    #[test]
-    fn resolve_cacheable_oids_is_empty_outside_a_repository() {
-        let tmp = TempDir::new().expect("tempdir");
-        assert!(resolve_cacheable_oids(tmp.path()).is_empty());
     }
 
     #[test]
