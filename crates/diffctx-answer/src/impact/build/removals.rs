@@ -32,7 +32,7 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
     let in_a_hunk = |id: &FragmentId| cx.in_a_hunk(id);
     let link = |user: &Fragment, used: &Fragment| cx.link(user, used);
     let reaches_file = |test: &Fragment, caller: &Fragment| cx.reaches_file(test, caller);
-    let removed = diffctx_base::profile::phase("impact.removed");
+    let _removed = diffctx_base::profile::phase("impact.removed");
     if query.is_none() && state.run.check() {
         let mut defined: FxHashMap<&str, FxHashSet<String>> = FxHashMap::default();
         for (n, p) in defined_in {
@@ -85,6 +85,7 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             // Every removed definition of a cell language is reported, private ones
             // too: with the readers the head still has, or as one nothing references.
             listed_alone.insert((sym.path.clone(), entry.display_name()));
+            found.traced_names.push(entry.name.clone());
             let contract = entry.public.then(|| Contract {
                 path: sym.path.clone(),
                 symbol: entry.symbol(),
@@ -144,5 +145,4 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             }
         }
     }
-    drop(removed);
 }
