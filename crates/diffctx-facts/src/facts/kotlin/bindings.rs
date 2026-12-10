@@ -3,9 +3,88 @@ use std::ops::Range;
 use tree_sitter::Node;
 
 use super::{
-    Binding, child, declared_name, declared_type, elvis_source, first_child_type, initializer_call,
-    last_type_name, name_of, name_text, text,
+    Binding, KotlinFacts, child, declared_name, declared_type, elvis_source, first_child_type,
+    first_user_type, initializer_call, last_type_name, name_of, name_text, text, written_type,
 };
+
+/// Types whose type argument is their element.
+const SEQUENCES: &str =
+    "List MutableList ArrayList Set MutableSet Collection Iterable Sequence Array";
+
+/// Methods whose lambda takes the element as its one parameter.
+const ELEMENT_METHODS: &str = "map mapNotNull flatMap filter filterNot forEach onEach any all none \
+    count find first firstOrNull last lastOrNull sumOf groupBy associateBy associateWith partition \
+    sortedBy sortedByDescending maxByOrNull minByOrNull distinctBy takeWhile dropWhile";
+
+/// Methods that give back the elements they were called on.
+const ELEMENT_STEPS: &str = "filter filterNot filterNotNull sorted sortedBy sortedDescending \
+    sortedByDescending reversed distinct distinctBy take drop takeWhile dropWhile onEach toList \
+    toSet asSequence";
+
+fn listed(words: &str, word: &str) -> bool {
+    words.split(' ').any(|w| w == word)
+}
+
+/// The type argument a written sequence type holds: `List<Cart>` is `Cart`.
+fn first_child_element(node: &Node, bytes: &[u8]) -> Option<String> {
+    let user_type = first_user_type(written_type(node)?)?;
+    if !listed(SEQUENCES, &last_type_name(user_type, bytes)?) {
+        return None;
+    }
+    last_type_name(
+        child(child(user_type, "type_arguments")?, "type_projection")?,
+        bytes,
+    )
+}
+
+/// The receiver and the name of a `receiver.method(…)` call.
+fn method_call<'t>(call: Node<'t>, bytes: &'t [u8]) -> Option<(Node<'t>, &'t str)> {
+    let callee = call
+        .named_child(0)
+        .filter(|c| c.kind() == "navigation_expression")?;
+    let method = child(callee, "navigation_suffix")
+        .and_then(|s| child(s, "simple_identifier"))
+        .and_then(|n| text(n, bytes))?;
+    Some((callee.named_child(0)?, method))
+}
+
+/// What the sequence an expression walks is made of, when it is a typed name
+/// or a typed name through the methods that keep its elements.
+fn element_of(expression: Node, bytes: &[u8], facts: &KotlinFacts) -> Option<String> {
+    match expression.kind() {
+        "simple_identifier" => {
+            let name = name_text(expression, bytes)?;
+            facts
+                .binding_at(name, expression.start_byte())?
+                .element
+                .clone()
+        }
+        "call_expression" => {
+            let (receiver, method) = method_call(expression, bytes)?;
+            listed(ELEMENT_STEPS, method).then(|| element_of(receiver, bytes, facts))?
+        }
+        _ => None,
+    }
+}
+
+/// What the parameter of a lambda or a loop holds: the element of the sequence
+/// `receiver.map { … }` or `for (x in receiver)` walks.
+fn walked_element(node: &Node, bytes: &[u8], facts: &KotlinFacts) -> Option<String> {
+    if node.kind() == "for_statement" {
+        let mut cursor = node.walk();
+        let walked = node
+            .children(&mut cursor)
+            .skip_while(|c| c.kind() != "in")
+            .nth(1)?;
+        return element_of(walked, bytes, facts);
+    }
+    let call = (node.parent().filter(|p| p.kind() == "annotated_lambda"))
+        .and_then(|a| a.parent())
+        .and_then(|s| s.parent())
+        .filter(|c| c.kind() == "call_expression")?;
+    let (receiver, method) = method_call(call, bytes)?;
+    listed(ELEMENT_METHODS, method).then(|| element_of(receiver, bytes, facts))?
+}
 
 /// What a type test or a cast proves about a name: inside the code the test
 /// guards, the name has the tested type (`if (x is Repo) x.load()`).
@@ -192,12 +271,13 @@ pub(super) fn local_binding(node: &Node, bytes: &[u8], bindings: &mut Vec<Bindin
     bindings.push(Binding {
         init_call: initializer_call(node, bytes),
         alias: elvis_source(node, bytes),
+        element: child(*node, "variable_declaration").and_then(|v| first_child_element(&v, bytes)),
         ..Binding::new(name, declared_type(node, bytes), start, scope)
     });
 }
 
 /// Parameters, lambda parameters, loop and `catch` variables.
-pub(super) fn parameter_bindings(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
+pub(super) fn parameter_bindings(node: &Node, bytes: &[u8], facts: &mut KotlinFacts) {
     let scope = match node.kind() {
         "parameter" => std::iter::successors(node.parent(), Node::parent)
             .find(|p| {
@@ -207,27 +287,40 @@ pub(super) fn parameter_bindings(node: &Node, bytes: &[u8], bindings: &mut Vec<B
                 )
             })
             .map(|f| f.byte_range()),
-        "lambda_parameters" => node.parent().map(|l| l.byte_range()),
         _ => Some(node.byte_range()),
     };
     let Some(scope) = scope else {
         return;
     };
+    let mut element = walked_element(node, bytes, facts);
+    let implicit = node.kind() == "lambda_literal"
+        && child(*node, "lambda_parameters").is_none()
+        && (element.is_some() || facts.binding_at("it", node.start_byte()).is_some());
+    let bindings = &mut facts.bindings;
+    if implicit {
+        let it = Binding::new("it".to_string(), element.take(), scope.start, scope.clone());
+        bindings.push(it);
+    }
     let mut push = |n: Node| {
         if let Some(name) = name_of(&n, bytes) {
-            bindings.push(Binding::new(
-                name,
-                first_child_type(&n, bytes),
-                scope.start,
-                scope.clone(),
-            ));
+            let written = first_child_type(&n, bytes);
+            bindings.push(Binding {
+                element: first_child_element(&n, bytes),
+                ..Binding::new(
+                    name,
+                    written.or_else(|| element.take()),
+                    scope.start,
+                    scope.clone(),
+                )
+            });
         }
     };
     match node.kind() {
         "parameter" => push(*node),
         _ => {
-            let mut cursor = node.walk();
-            let vars: Vec<Node> = node
+            let holder = child(*node, "lambda_parameters").unwrap_or(*node);
+            let mut cursor = holder.walk();
+            let vars: Vec<Node> = holder
                 .children(&mut cursor)
                 .filter(|c| c.kind() == "variable_declaration")
                 .collect();
