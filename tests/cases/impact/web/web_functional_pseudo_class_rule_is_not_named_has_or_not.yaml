@@ -1,0 +1,47 @@
+name: web_functional_pseudo_class_rule_is_not_named_has_or_not
+mode: impact
+source: gh#1149
+issue_state: closed
+tags:
+- web
+- css
+- classes
+repo:
+  initial_files:
+    web/index.html: |
+      <div class="box"></div>
+      <div class="card"></div>
+    web/app.html: |
+      <script>
+      const seen = new Map();
+      if (seen.has("k") && seen.not("k")) { seen.set("k", 1); }
+      </script>
+    web/a.css: |
+      .box:has([data-x]) { align-items: flex-start; }
+      .card:where(.item) { gap: 1px; }
+  changed_files:
+    web/a.css: |
+      .box:has([data-x]) { align-items: center; }
+      .card:where(.item) { gap: 2px; }
+  commit_message: Change functional pseudo-class rules
+expect:
+  changed:
+  - web/a.css::box
+  - web/a.css::card
+  relations:
+  - from: web/index.html
+    to: web/a.css::box
+    kind: reads
+    resolution: resolved
+    site: 1
+  - from: web/index.html
+    to: web/a.css::card
+    kind: reads
+    resolution: resolved
+    site: 2
+  exact: true
+  decoys:
+    web/a.css::box:
+    - web/app.html
+    web/a.css::card:
+    - web/app.html
