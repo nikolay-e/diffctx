@@ -8281,25 +8281,34 @@ fn a_stage_name_joined_to_a_variable_or_a_flag_in_a_shell_line_stays_a_hedge_not
     }
 }
 
+/// A word that spells a stage name where no instruction reads it as one is no use of the stage and
+/// no hedge: a plain word of a shell line, a continued line, an `ARG` of the same name, and a word on
+/// the first line of the file, where there is nothing before it to look at.
 #[test]
-fn a_stage_name_as_a_plain_word_of_a_shell_line_is_no_reference_and_no_hedge() {
-    for line in ["RUN echo tools now", "RUN apk add go && \\\ntools ./..."] {
-        let tmp = stage_repo(line);
+fn a_stage_name_spelled_as_a_plain_word_is_no_reference_and_no_hedge() {
+    for (why, before, after) in [
+        (
+            "plain word",
+            "",
+            "\nFROM alpine:3.20 AS final\nRUN echo tools now\nCMD [\"true\"]\n",
+        ),
+        (
+            "continued line",
+            "",
+            "\nFROM alpine:3.20 AS final\nRUN apk add go && \\\ntools ./...\nCMD [\"true\"]\n",
+        ),
+        ("ARG of the same name", "ARG tools=x\n", ""),
+        ("first line of the file", "RUN echo tools\n", ""),
+    ] {
+        let file = |n: u8| format!("{before}FROM alpine:3.20 AS tools\nRUN echo {n}\n{after}");
+        let tmp = repo(&[("Dockerfile", &file(1))], &[("Dockerfile", &file(2))]);
         let doc = impact(tmp.path(), "HEAD~1..HEAD");
-        assert_eq!(doc["definitions"], serde_json::json!([]), "{line}: {doc:#}");
+        assert_eq!(doc["definitions"], serde_json::json!([]), "{why}: {doc:#}");
         assert_eq!(
             doc["unlisted"]["no_caller"]["items"][0]["symbol"], "tools",
-            "{line}: {doc:#}"
+            "{why}: {doc:#}"
         );
     }
-}
-
-#[test]
-fn a_stage_name_an_arg_of_the_first_line_spells_is_no_reference_and_no_hedge() {
-    let file = |n: u8| format!("ARG tools=x\nFROM alpine:3.20 AS tools\nRUN echo {n}\n");
-    let tmp = repo(&[("Dockerfile", &file(1))], &[("Dockerfile", &file(2))]);
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(doc["definitions"], serde_json::json!([]), "{doc:#}");
 }
 
 #[test]
@@ -8397,14 +8406,6 @@ fn a_file_whose_blob_cannot_be_read_stops_the_answer_instead_of_calling_it_compl
                     .is_some_and(|d| d.contains("app/bus.py"))
         });
     assert!(names_the_file, "no gap names the unreadable file: {doc:#}");
-}
-
-#[test]
-fn a_stage_name_on_the_first_line_of_the_file_is_read_without_looking_before_it() {
-    let file = |n: u8| format!("RUN echo tools\nFROM alpine:3.20 AS tools\nRUN echo {n}\n");
-    let tmp = repo(&[("Dockerfile", &file(1))], &[("Dockerfile", &file(2))]);
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(doc["definitions"], serde_json::json!([]), "{doc:#}");
 }
 
 /// A use inside an object-literal arrow of a changed method is listed under `also_changed`
