@@ -1,0 +1,24 @@
+name: py_second_target_of_an_unpacking_self_assignment_is_a_field_with_its_readers
+mode: symbol
+source: synthetic
+issue_state: open
+tags: [python, field, tuple-unpack, symbol]
+repo:
+  initial_files:
+    geo/__init__.py: ""
+    geo/point.py: |
+      class Point:
+          def __init__(self, lat: float, lon: float) -> None:
+              self.lat, self.lon = lat, lon
+    geo/view.py: |
+      from geo.point import Point
+
+
+      def east(p: Point) -> float:
+          return p.lon
+query:
+  symbol: lon
+expect:
+  definitions: [geo/point.py::lon]
+  relations:
+    - {from: geo/view.py::east, to: geo/point.py::lon, kind: reads, site: 5}
