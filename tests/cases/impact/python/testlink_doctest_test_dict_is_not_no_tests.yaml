@@ -1,0 +1,38 @@
+name: testlink_doctest_test_dict_is_not_no_tests
+mode: impact
+source: synthetic
+tags: [python, tests-reach, g6-1, runner-words, doctest]
+repo:
+  initial_files:
+    engine.py: |
+      def compute(x):
+          return x + 1
+    billing.py: |
+      from engine import compute
+
+
+      def invoice():
+          return compute(1)
+    checks.py: |
+      __test__ = {
+          "invoice": """
+          >>> from billing import invoice
+          >>> invoice()
+          2
+          """,
+      }
+  changed_files:
+    engine.py: |
+      def compute(x):
+          return x + 2
+  commit_message: compute adds two
+expect:
+  changed:
+    - engine.py::compute
+  exact: false
+  relations:
+    - {from: billing.py::invoice, to: engine.py::compute, kind: calls}
+  # `python3 -m doctest checks.py` runs the examples of the `__test__` dict: a test
+  # no rule reads as one, so the answer neither names it nor claims there are none.
+  tests_open:
+    - billing.py::invoice

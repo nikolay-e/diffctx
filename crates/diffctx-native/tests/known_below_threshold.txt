@@ -166,3 +166,9 @@ impact/python/gh1030_textual_match_in_a_sibling_project_is_not_listed  # gh#1030
 # A false absence the external suites find (pycg): the answer says `calls` is complete where the caller is a place no row names.
 impact/typescript/ts_default_flip_is_read_through_a_typed_chain  # a key of a defaults object typed by an interface is no write of that member, so its typed readers are not reached
 impact/typescript/ts_manifest_listing_a_package_no_code_requires_any_more_is_stale  # a manifest naming a package whose last import the change removed is not a stale reference
+
+# Truth-row gates written ahead of their engine fix (G1.6, G2.8, G6.1): the answer is right when the use or the declaration it cannot name is hedged or listed.
+impact/typescript/dynamic_ts_namespace_import_object_values_is_a_gap  # G1.6: `Object.values(ns)` reaches every export of a namespace import; the callers stay a clean count beside a resolved caller
+impact/typescript/dynamic_ts_instance_computed_key_is_a_gap  # G1.6: `(new Svc() as any)[names[0]](1)` is no hedged use of Svc.run: the count stays complete
+impact/typescript/resolver_ts_module_augmentation_of_a_changed_interface_is_listed  # G2.8: a `declare module` block merged into a changed interface is not listed beside the interface's users
+impact/python/testlink_doctest_test_dict_is_not_no_tests  # G6.1: `python3 -m doctest checks.py` runs the examples of a `__test__` dict; `billing.py::invoice` is not stated as a caller whose test search is open

@@ -1,0 +1,38 @@
+name: named_by_path_rows_past_the_cap_are_counted_not_dropped
+mode: impact
+source: gh#673
+tags: [config, named-by-path, shedding, lg-p1]
+repo:
+  initial_files:
+    docs/security/secrets.md: |
+      # Secrets
+
+      rotate monthly
+    infra/part1.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part2.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part3.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part4.yaml: |
+      resources:
+        - docs/security/secrets.md
+    infra/part5.yaml: |
+      resources:
+        - docs/security/secrets.md
+  changed_files:
+    docs/security/secrets.md: |
+      # Secrets
+
+      rotate weekly
+  commit_message: Change the secrets doc that five files name by path
+expect:
+  never_empty: true
+  no_negative_claims: true
+  # The section lists at most three consumers of one file and counts the rest: a
+  # reader sees how many named it that the answer does not list ("and 2 more").
+  not_listed: 2
+  exact: false
