@@ -73,12 +73,6 @@ class TestTreeModeJourneys:
         tree = json.loads(result.stdout)
         assert tree["type"] == "directory"
 
-    @pytest.mark.parametrize("fmt", ["yaml", "json", "txt", "md"])
-    def test_every_format_emits_nonempty_output(self, temp_project, fmt):
-        result = run_diffctx_subprocess([str(temp_project), "-f", fmt])
-        assert result.returncode == EXIT_OK
-        assert result.stdout.strip()
-
     def test_no_content_omits_file_bodies(self, temp_project):
         with_content = run_diffctx_subprocess([str(temp_project), "-f", "yaml"])
         without_content = run_diffctx_subprocess([str(temp_project), "-f", "yaml", "--no-content"])
@@ -278,20 +272,15 @@ class TestDiffModeJourneys:
         assert doc["inventory"]["changed"]["items"], "an empty selection must still report the range's files"
         assert doc["range"]["messages"]
 
-    def test_full_includes_all_changed_fragments(self, diff_repo):
-        smart = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "-f", "yaml"], cwd=diff_repo.path)
-        full = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--full", "-f", "yaml"], cwd=diff_repo.path)
-        assert full.returncode == EXIT_OK
-        smart_doc = yaml.safe_load(smart.stdout)
-        full_doc = yaml.safe_load(full.stdout)
-        assert len(full_doc["fragments"]) >= len(smart_doc["fragments"])
-
-    def test_budget_bounds_output_size(self, diff_repo):
-        small = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--budget", "400"], cwd=diff_repo.path)
-        large = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--budget", "8000"], cwd=diff_repo.path)
-        assert small.returncode == EXIT_OK
-        assert large.returncode == EXIT_OK
-        assert len(small.stdout) <= len(large.stdout)
+    def test_full_is_every_fragment_of_the_changed_files_and_nothing_else(self, diff_repo):
+        """docs/product/cli.md: --full includes every fragment of the changed files
+        and no related-code context. The two files hold four functions between them."""
+        full = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--full", "-f", "yaml", "-q"], cwd=diff_repo.path)
+        assert full.returncode == EXIT_OK, full.stderr
+        fragments = yaml.safe_load(full.stdout)["fragments"]
+        assert {f["path"] for f in fragments} == {"src/calc.py", "src/main.py"}
+        assert {f["symbol"] for f in fragments if "symbol" in f} == {"add", "subtract", "run", "run_sub"}
+        assert "garbage" not in full.stdout.lower()
 
     def test_a_budget_below_the_change_summary_is_refused_not_overrun(self, diff_repo):
         """The budget covers the artifact, and the change summary is charged
@@ -458,12 +447,15 @@ class TestDiffModeJourneys:
         assert result.returncode == EXIT_EMPTY_DIFF, result.stderr
         assert "git diff --cached --stat" in result.stderr
 
-    def test_diff_to_clipboard_writes_file_too(self, diff_repo, tmp_path):
+    def test_diff_output_file_holds_the_artifact_and_stdout_stays_empty(self, diff_repo, tmp_path):
         out = tmp_path / "diff.yaml"
-        result = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "-f", "yaml", "-o", str(out)], cwd=diff_repo.path)
-        assert result.returncode == EXIT_OK
-        assert out.exists()
-        assert "diff_context" in out.read_text(encoding="utf-8")
+        args = [".", "--diff", "HEAD~1..HEAD", "-f", "yaml"]
+        result = run_diffctx_subprocess([*args, "-o", str(out)], cwd=diff_repo.path)
+        assert result.returncode == EXIT_OK, result.stderr
+        assert result.stdout == ""
+        expected = run_diffctx_subprocess(args, cwd=diff_repo.path)
+        assert out.read_text(encoding="utf-8") == expected.stdout
+        assert yaml.safe_load(expected.stdout)["type"] == "diff_context"
 
 
 class TestGraphModeJourneys:

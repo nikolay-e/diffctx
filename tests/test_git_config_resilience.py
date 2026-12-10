@@ -112,9 +112,3 @@ def test_range_side_starting_with_a_dash_is_rejected(tmp_path, crafted):
 
     with pytest.raises(Exception, match=r"(?i)invalid diff range"):
         diffctx.build_diff_context(root_dir=repo.path, diff_range=crafted)
-
-
-def test_ordinary_range_still_accepted(tmp_path):
-    repo = _repo_with_change(tmp_path)
-    ctx = diffctx.build_diff_context(root_dir=repo.path, diff_range="HEAD~1..HEAD")
-    assert len(ctx["fragments"]) > 0

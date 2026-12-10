@@ -45,75 +45,34 @@ def test_directory_with_only_ignored(temp_project, run_mapper_yaml):
 
 
 def test_filenames_with_special_yaml_chars(temp_project, run_mapper_yaml):
-    """Test: file names with YAML special characters (manual writer check)."""
-
-    # Basic special characters
-    (temp_project / "-startswithdash.txt").touch()
-    (temp_project / "quotes'single'.txt").touch()
-    (temp_project / "bracket[].txt").touch()
-    (temp_project / "curly{}.txt").touch()
-    (temp_project / "percent%.txt").touch()
-    (temp_project / "ampersand&.txt").touch()
-
-    # YAML reserved words and values
-    (temp_project / "true").touch()
-    (temp_project / "false").touch()
-    (temp_project / "null").touch()
-    (temp_project / "yes").touch()
-    (temp_project / "no").touch()
-    (temp_project / "on").touch()
-    (temp_project / "off").touch()
-
-    # Files with quotes that need escaping
-    try:
-        # Windows doesn't support double quotes in filenames
-        (temp_project / 'double"quote.txt').touch()
-    except OSError:
-        # Fall back to another special character on Windows
-        (temp_project / "special@char.txt").touch()
-
-    # Numeric filenames
-    (temp_project / "123").touch()
-    (temp_project / "0.5").touch()
+    """Names a YAML writer must quote come back from the output as the same strings."""
+    names = [
+        "-startswithdash.txt",
+        "quotes'single'.txt",
+        "bracket[].txt",
+        "curly{}.txt",
+        "percent%.txt",
+        "ampersand&.txt",
+        "true",
+        "false",
+        "null",
+        "yes",
+        "no",
+        "on",
+        "off",
+        "123",
+        "0.5",
+        # Windows has no double quote in a filename.
+        "special@char.txt" if sys.platform == "win32" else 'double"quote.txt',
+    ]
+    for name in names:
+        (temp_project / name).touch()
 
     output_path = temp_project / "special_chars_output.yaml"
     assert run_mapper_yaml([".", "-o", str(output_path)])
 
-    result = load_yaml(output_path)
-    all_files = get_all_files_in_tree(result)
-
-    # Check if files were correctly included in the output
-    if (temp_project / "-startswithdash.txt").exists():
-        assert "-startswithdash.txt" in all_files
-    if (temp_project / "quotes'single'.txt").exists():
-        assert "quotes'single'.txt" in all_files
-    if (temp_project / "bracket[].txt").exists():
-        assert "bracket[].txt" in all_files
-    if (temp_project / "curly{}.txt").exists():
-        assert "curly{}.txt" in all_files
-    if (temp_project / "percent%.txt").exists():
-        assert "percent%.txt" in all_files
-    if (temp_project / "ampersand&.txt").exists():
-        assert "ampersand&.txt" in all_files
-
-    # Check YAML reserved words
-    assert "true" in all_files
-    assert "false" in all_files
-    assert "null" in all_files
-    assert "yes" in all_files
-    assert "no" in all_files
-    assert "on" in all_files
-    assert "off" in all_files
-
-    # Check quoted/special filenames
-    if (temp_project / 'double"quote.txt').exists():
-        assert 'double"quote.txt' in all_files
-    elif (temp_project / "special@char.txt").exists():
-        assert "special@char.txt" in all_files
-
-    # Check numeric filenames
-    assert "123" in all_files
-    assert "0.5" in all_files
+    all_files = get_all_files_in_tree(load_yaml(output_path))
+    assert set(names) <= set(all_files), set(names) - set(all_files)
 
 
 def test_filenames_with_spaces(temp_project, run_mapper_yaml):
