@@ -18,7 +18,7 @@ use crate::run_provenance::state::ScoredState;
 
 use diffctx_facts::facts::{
     DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, LocalKey, ModulePath,
-    ProjectId, Scope, facts_of,
+    ProjectId, Scope, facts_of, text_of_facts,
 };
 
 use diffctx_occurrence::tokens::occurrence::debug::Written;
@@ -267,7 +267,7 @@ pub(crate) fn modules_named(
                 facts_of(&ctx, SideTag::Head, &cache, path),
                 ctx.head.read(path),
             ) {
-                (Ok(Some(facts)), Ok(Some(text))) => Some((facts, text)),
+                (Ok(Some(facts)), Ok(Some(text))) => Some((facts, text_of_facts(&text))),
                 _ => None,
             };
             (path.clone(), read)
