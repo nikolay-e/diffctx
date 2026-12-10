@@ -320,11 +320,40 @@ pub(crate) fn in_shard(case: &str) -> bool {
     fnv1a % parts == part - 1
 }
 
+// The synthetic proofs that have nothing to run, with the reason. A run that
+// checked no variant passes whatever the engine does, so `conclude` fails one
+// that is not listed here, and a listed one that checks a variant.
+const NOT_MODELLED: [(&str, &str); 7] = [
+    (
+        "B/c/typed receiver",
+        "C has no receiver type: a call binds by name",
+    ),
+    (
+        "B/config/typed receiver",
+        "a config key has no receiver type",
+    ),
+    (
+        "B/terraform/typed receiver",
+        "a Terraform reference has no receiver type",
+    ),
+    (
+        "B/dockerfile/typed receiver",
+        "a Dockerfile has no receiver type",
+    ),
+    ("B/dockerfile/free call", "a Dockerfile is its own consumer"),
+    (
+        "B/shell/typed receiver",
+        "a shell function has no receiver type",
+    ),
+    ("B/sql/typed receiver", "a SQL object has no receiver type"),
+];
+
 // Appends every finding to `DIFFCTX_CLASS_REPORT` when set, and fails the test
-// when a finding is not on the known-red list or a listed variant passed. A
-// sampled corpus run (DIFFCTX_CLASS_FILTER, _EVERY, _SITE) cannot tell a
-// stale entry from a case it did not run; a part (DIFFCTX_CLASS_SHARD) holds
-// the entries of the cases it ran.
+// when a finding is not on the known-red list or a listed variant passed, or
+// when it checked nothing without being listed in NOT_MODELLED. A sampled
+// corpus run (DIFFCTX_CLASS_FILTER, _EVERY, _SITE) cannot tell a stale entry
+// from a case it did not run, and may run none; a part (DIFFCTX_CLASS_SHARD)
+// holds the entries of the cases it ran, and a corpus part may hold none.
 pub(crate) fn conclude(test: &str, checked: usize, findings: &[Finding]) {
     if let Some(path) = std::env::var_os("DIFFCTX_CLASS_REPORT") {
         let mut file = std::fs::OpenOptions::new()
@@ -336,13 +365,6 @@ pub(crate) fn conclude(test: &str, checked: usize, findings: &[Finding]) {
             writeln!(file, "{}", finding.row(test)).expect("write the report");
         }
     }
-    let red = known_red();
-    let found: BTreeSet<String> = findings.iter().map(|f| f.key(test)).collect();
-    let unexpected: Vec<String> = findings
-        .iter()
-        .filter(|f| !red.contains(&f.key(test)))
-        .map(|f| f.row(test))
-        .collect();
     let sampled = [
         "DIFFCTX_CLASS_FILTER",
         "DIFFCTX_CLASS_EVERY",
@@ -350,6 +372,25 @@ pub(crate) fn conclude(test: &str, checked: usize, findings: &[Finding]) {
     ]
     .iter()
     .any(|knob| std::env::var_os(knob).is_some());
+    let a_corpus_part =
+        test.starts_with("corpus ") && std::env::var_os("DIFFCTX_CLASS_SHARD").is_some();
+    let declared = NOT_MODELLED.iter().any(|(name, _)| *name == test);
+    assert!(
+        checked > 0 || declared || sampled || a_corpus_part,
+        "{test}: checked no variant, which passes whatever the engine does; \
+         list it in NOT_MODELLED with its reason or give it a seed"
+    );
+    assert!(
+        checked == 0 || !declared,
+        "{test}: listed in NOT_MODELLED but checked {checked} variants; delete its row"
+    );
+    let red = known_red();
+    let found: BTreeSet<String> = findings.iter().map(|f| f.key(test)).collect();
+    let unexpected: Vec<String> = findings
+        .iter()
+        .filter(|f| !red.contains(&f.key(test)))
+        .map(|f| f.row(test))
+        .collect();
     let prefix = format!("{test} | ");
     let stale: Vec<&String> = red
         .iter()
