@@ -19,6 +19,7 @@
 //! says tests are in view and the search above it is closed
 //! ([`TestsReach::open_above`]): every definition above it is accounted for.
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::path::Path;
 
@@ -27,13 +28,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use diffctx_facts::facts::EntryKind;
 
 use super::cells::{cell_caller, lifted_caller};
-use super::changes::{rel, runtime_tag, spelling_files};
+use super::changes::{rel, spelling_files};
 use super::dispatch::{base_symbol, enclosing_class, is_constructor};
 use super::output::TestLink;
 use super::removed::{noted, noted_or_default, read_or_note};
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
 use super::rust;
 use super::{Cells, Fragment, FragmentId, FragmentKind, Link, MAX_TEST_HOPS, ScoredState};
+use diffctx_base::languages::runtime_of;
 use diffctx_base::testfiles::{DeclaredTests, naming_links};
 use diffctx_base::words::names_word;
 use diffctx_occurrence::tokens::Names;
@@ -97,7 +99,7 @@ pub(super) struct TestsReach<'a> {
     test_fragments: Vec<&'a Fragment>,
     test_fragment_files: FxHashSet<&'a str>,
     is_test_by_path: FxHashMap<&'a str, bool>,
-    runtime_by_path: FxHashMap<&'a str, &'static str>,
+    runtime_by_path: FxHashMap<&'a str, String>,
     /// Fragments outside test files that sit in a test scope the framework
     /// itself makes: a Rust `#[test]` in an inline `mod tests` (#528), Vitest's
     /// in-source block, a `unittest.TestCase`, a `TEST_CASE` (the scope that holds
@@ -180,10 +182,10 @@ impl<'a> TestsReach<'a> {
             .copied()
             .map(|path| (path, diffctx_base::testfiles::is_test_path(Path::new(path))))
             .collect();
-        let runtime_by_path: FxHashMap<&str, &'static str> = listed
+        let runtime_by_path: FxHashMap<&str, String> = listed
             .iter()
             .copied()
-            .map(|path| (path, runtime_tag(path)))
+            .map(|path| (path, runtime_of(path)))
             .collect();
         let named: FxHashSet<String> = naming_links(&listed)
             .into_iter()
@@ -401,11 +403,11 @@ impl<'a> TestsReach<'a> {
             || self.inline_tests.contains(&f.id)
     }
 
-    fn runtime_of(&self, path: &str) -> &'static str {
-        self.runtime_by_path
-            .get(path)
-            .copied()
-            .unwrap_or_else(|| runtime_tag(path))
+    fn runtime_of(&self, path: &str) -> Cow<'_, str> {
+        self.runtime_by_path.get(path).map_or_else(
+            || Cow::Owned(runtime_of(path)),
+            |tag| Cow::Borrowed(tag.as_str()),
+        )
     }
 
     /// The cell that reads the file of `f`, with the path the answer prints.
