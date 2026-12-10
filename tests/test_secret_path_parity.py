@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import diffctx
 from diffctx._diffctx import is_secret_path
 from tests.conftest import run_diffctx_subprocess
@@ -23,22 +25,33 @@ SECRETS = {
     "server.pem": "LEAK_PEM",
     "id_rsa": "LEAK_RSA",
 }
+# The same policy matches ASCII case-insensitively: `ID_RSA` is a key on every filesystem. Own repo,
+# because on a case-insensitive filesystem these names would collide with SECRETS' lowercase ones.
+CASED_SECRETS = {
+    "Server.PEM": "LEAK_UPEM",
+    "Prod.KEY": "LEAK_UKEY",
+    "ID_RSA": "LEAK_URSA",
+    ".NETRC": "LEAK_UNETRC2",
+    "Credentials": "LEAK_UCREDS",
+    "Backup.Asc": "LEAK_UASC",
+}
 KEPT = {"id_rsa.pub": "PUBLIC_KEY_OK", ".env": "ENV_OK", "app.py": "APP_OK"}
 
 
-def _repo(tmp_path):
+def _repo(tmp_path, secrets):
     repo = Pygit2Repo(tmp_path / "repo")
-    for name, marker in {**SECRETS, **KEPT}.items():
+    for name, marker in {**secrets, **KEPT}.items():
         repo.add_file(name, f"{marker}_INITIAL\n")  # pragma: allowlist secret
     repo.commit("initial")
-    for name, marker in {**SECRETS, **KEPT}.items():
+    for name, marker in {**secrets, **KEPT}.items():
         repo.add_file(name, f"{marker}_CHANGED\n")  # pragma: allowlist secret
     repo.commit("change everything")
     return repo
 
 
-def test_tree_and_diff_mode_withhold_the_same_secret_files(tmp_path):
-    repo = _repo(tmp_path)
+@pytest.mark.parametrize("secrets", [SECRETS, CASED_SECRETS], ids=["exact", "any_case"])
+def test_tree_and_diff_mode_withhold_the_same_secret_files(tmp_path, secrets):
+    repo = _repo(tmp_path, secrets)
 
     diff_out = diffctx.to_yaml(diffctx.build_diff_context(root_dir=repo.path, diff_range="HEAD~1"))
     tree = run_diffctx_subprocess([str(repo.path), "-f", "json"], cwd=str(repo.path))
@@ -46,7 +59,7 @@ def test_tree_and_diff_mode_withhold_the_same_secret_files(tmp_path):
     tree_out = tree.stdout
     tree_names = {c["name"] for c in json.loads(tree_out)["children"]}
 
-    for name, marker in SECRETS.items():
+    for name, marker in secrets.items():
         assert marker not in diff_out, name
         assert marker not in tree_out, f"tree mode printed {name}"
         assert name not in tree_names, f"tree mode listed {name}"
@@ -58,7 +71,7 @@ def test_tree_and_diff_mode_withhold_the_same_secret_files(tmp_path):
 
 
 def test_no_default_ignores_does_not_reopen_secrets(tmp_path):
-    repo = _repo(tmp_path)
+    repo = _repo(tmp_path, SECRETS)
     tree = run_diffctx_subprocess([str(repo.path), "-f", "json", "--no-default-ignores"], cwd=str(repo.path))
     assert tree.returncode == 0, tree.stderr
     # The flag drops the noise filters (build/, node_modules/...); the secret
