@@ -5,8 +5,6 @@
 # empty file. Fill it from a report: run with DIFFCTX_DROP_IGNORE_RED=1 and
 # DIFFCTX_DROP_REPORT=<file>, which gets one `<case> | <finding>` line per red case.
 
-impact/typescript/dynamic_ts_instance_computed_key_is_a_gap | G1.6: `(new Svc() as any)[names[0]](1)` is no hedged use of Svc.run, so the answer calls the callers Complete where Partial is right
-impact/typescript/dynamic_ts_namespace_import_object_values_is_a_gap | G1.6: `Object.values(ns)` reaches every export of a namespace import, so the answer calls the callers Complete where Partial is right
 fault:diffctx-answer/src/decide/cell.rs:importers_of | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cells.rs:bare | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cells.rs:names_loss_of | unmeasured: forced by `loss-account`, not run yet; the first run settles red or green

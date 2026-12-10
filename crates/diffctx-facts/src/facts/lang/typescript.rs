@@ -423,17 +423,10 @@ fn strip_quotes(raw: &str) -> &str {
 
 /// The text of a string literal or of a template with no substitution in it.
 fn string_value(src: &str, node: Node<'_>) -> Option<String> {
-    match node.kind() {
-        "string" => Some(strip_quotes(text(src, node)).to_string()),
-        "template_string"
-            if !kids(node)
-                .iter()
-                .any(|c| c.kind() == "template_substitution") =>
-        {
-            Some(strip_quotes(text(src, node)).to_string())
-        }
-        _ => None,
-    }
+    let plain = node.kind() == "string"
+        || node.kind() == "template_string"
+            && !(kids(node).iter()).any(|c| c.kind() == "template_substitution");
+    plain.then(|| strip_quotes(text(src, node)).to_string())
 }
 
 /// How many directories a relative specifier climbs, counting its own: `./a`
