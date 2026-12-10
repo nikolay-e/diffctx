@@ -202,9 +202,9 @@ fn read_js_facts(path: &str, text: &str) -> Option<JsFacts> {
 /// A member a statement or a body declares: its name, its owner and the
 /// span of the declaration. `self.x = …`, `globalThis.x`, `window.x` set a
 /// property of the global object, which any script of the realm reaches
-/// by name; `exports.x`, `module.exports.x` export `x` from the module
-/// (#426). An interface or object type states its members, a class its
-/// fields (#488).
+/// by name; `exports.x = …`, `module.exports.x = …` define `x` in the module
+/// unless the value is a binding it re-exports (#426). An interface or
+/// object type states its members, a class its fields (#488).
 fn declared_member<'t>(
     node: tree_sitter::Node<'t>,
     bytes: &[u8],
@@ -217,12 +217,12 @@ fn declared_member<'t>(
             .parent()
             .filter(|p| p.kind() == "expression_statement")
             .unwrap_or(node);
+        let right = node.child_by_field_name("right")?;
         // `module.exports = function foo() {…}` defines `foo`, which the module is.
         if left.utf8_text(bytes).ok()? == "module.exports" {
-            let name = node
-                .child_by_field_name("right")
-                .filter(|r| matches!(r.kind(), "function_expression" | "function" | "class"))?
-                .child_by_field_name("name")?;
+            let name = matches!(right.kind(), "function_expression" | "function" | "class")
+                .then(|| right.child_by_field_name("name"))
+                .flatten()?;
             return Some((name, None, statement));
         }
         let name = left
@@ -230,7 +230,7 @@ fn declared_member<'t>(
             .filter(|p| p.kind() == "property_identifier")?;
         let class = match left.child_by_field_name("object")?.utf8_text(bytes).ok()? {
             o if GLOBAL_OBJECTS.contains(&o) => Some(GLOBAL_OWNER.to_string()),
-            "exports" | "module.exports" => None,
+            "exports" | "module.exports" if right.kind() != "identifier" => None,
             _ => return None,
         };
         return Some((name, class, statement));
