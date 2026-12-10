@@ -409,6 +409,74 @@ class TestPrecise:
         assert evidence["cells"] == [] and "counters" not in evidence
 
 
+def relation_row(relation: str, absences: int, false_absences: int, truth: int = 0, tp: int = 0) -> dict[str, Any]:
+    return {
+        "language": "python",
+        "relation": relation,
+        "absences": absences,
+        "false_absences": false_absences,
+        "truth": truth,
+        "tp": tp,
+    }
+
+
+SHADOW = {
+    "oracle-blind-python": {
+        "uncapped-python.json": {
+            "groups": [],
+            "relations": [
+                relation_row("calls", 160, 0, truth=10, tp=9),
+                relation_row("reads", 400, 0),
+                relation_row("writes", 100, 0),
+            ],
+        },
+        "default-python.json": {"groups": [], "relations": [relation_row("calls", 40, 0), relation_row("reads", 90, 1)]},
+    }
+}
+
+
+class TestPreciseShadow:
+    """The two blind sets of one commit, each round bringing the same counters: 160 + 160 absence answers of `calls`."""
+
+    def github(self, second_sha: str = SHA) -> FakeGithub:
+        github = FakeGithub(oracle_run(), plan_log("seeds/seed-7.toml"), SHADOW)
+        second = oracle_run(run_id=2) | {"headSha": second_sha}
+        second["jobs"][0]["databaseId"] = 20
+        github.runs_by_id[2] = second
+        github.logs_by_job[20] = plan_log("seeds/seed-8.toml")["Plan"]
+        return github
+
+    def evidence(self, tmp_path, github: FakeGithub) -> dict[str, Any]:
+        sha, files = gate.produce("precise", 1, github, (2,))
+        written_files = {p.relative_to(tmp_path).as_posix(): p.read_text("utf-8") for p in gate.written(tmp_path, sha, files)}
+        return as_json(written_files, "precise.json")
+
+    def test_a_cell_with_no_false_absence_at_300_answers_enters_with_its_bound_and_both_sets(self, tmp_path):
+        evidence = self.evidence(tmp_path, self.github())
+
+        assert evidence["data"] == ["seed-7", "seed-8"] and evidence["runs"] == [1, 2]
+        assert evidence["cells"] == [
+            {
+                "language": "python",
+                "relation": "calls",
+                "n": 320,
+                "false": 0,
+                "upper_bound": 3 / 320,
+                "data": ["seed-7", "seed-8"],
+                "recall": 0.9,
+            }
+        ]
+
+    def test_a_false_absence_at_any_budget_or_too_few_answers_keep_a_cell_out_but_in_the_shadow(self, tmp_path):
+        shadow = self.evidence(tmp_path, self.github())["shadow"]
+
+        assert {(c["relation"], c["n"], c["false"]) for c in shadow} == {("calls", 320, 0), ("reads", 800, 2), ("writes", 200, 0)}
+
+    def test_rounds_of_two_commits_are_not_joined(self, tmp_path):
+        with pytest.raises(SystemExit, match="more than one commit"):
+            self.evidence(tmp_path, self.github(second_sha="f" * 40))
+
+
 HOME = Path("/home/u")
 
 

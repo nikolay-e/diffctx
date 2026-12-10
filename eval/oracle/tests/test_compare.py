@@ -2,7 +2,16 @@ import json
 from pathlib import Path
 
 from answer import V2
-from compare import compare, make_resolver, missing_definition, parse_answer, silent_loss, unlisted_named
+from compare import (
+    KIND_PRIORITY,
+    absence_claims,
+    compare,
+    make_resolver,
+    missing_definition,
+    parse_answer,
+    silent_loss,
+    unlisted_named,
+)
 from model import MODULE, Definition, Relation
 
 TARGET = Definition("shop/pricing.py", "function", "total", (), 1, 3, 0, 4, "()", "h", "s")
@@ -796,3 +805,46 @@ def test_a_backtick_named_kotlin_definition_the_answer_names_without_backticks_i
 
     assert resolve(path, ref["symbol"], ref["lines"]) == named.key
     assert [missing_definition(named, parse_answer(data, resolve)) for data in (shed, whole)] == [None, None]
+
+
+def absences(truth, found):
+    cells, _ = compare(TARGET, truth, found)
+    return absence_claims(TARGET, cells, found)
+
+
+def test_an_empty_closed_answer_claims_every_relation_absent_whether_or_not_a_truth_site_makes_a_cell():
+    claim = absences([], answer([]))
+
+    assert claim["target"] == TARGET.key and claim["false"] == []
+    assert set(claim["absent"]) == set(KIND_PRIORITY)
+
+
+def test_the_absence_a_truth_pair_contradicts_is_the_one_false_among_the_claims():
+    claim = absences([relation("shop/checkout.py::charge", "reads")], answer([]))
+
+    assert claim["false"] == ["reads"] and "calls" in claim["absent"]
+
+
+def test_a_truth_pair_the_change_cannot_reach_contradicts_no_absence():
+    folded = Relation("shop/report.py::build", TARGET.key, "calls", 3, rule="no-code-change")
+
+    assert absences([folded], answer([]))["false"] == []
+
+
+def test_an_answer_that_lists_a_caller_or_abstains_or_has_no_entry_states_no_absence():
+    listed = answer([caller("shop/checkout.py", "charge", "1-3")])
+    abstaining = answer([], unresolved="`total` is ambiguous: 3 python definitions")
+    elsewhere = parse_answer(
+        {"changed": [{"path": "shop/checkout.py", "symbol": "charge", "lines": "1-3", "callers": []}]}, RESOLVE
+    )
+
+    assert [absences([], found) for found in (listed, abstaining, elsewhere)] == [None, None, None]
+
+
+def test_a_gap_in_one_search_leaves_only_its_group_out_of_the_absence_claim():
+    gapped = answer([])
+    gapped.targets[TARGET.key].gapped = {"calls"}
+
+    claim = absences([relation("shop/checkout.py::charge")], gapped)
+
+    assert set(claim["absent"]) == {"reads", "writes", "passes_as_value"} and claim["false"] == []

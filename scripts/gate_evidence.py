@@ -2,6 +2,7 @@
 """Write the evidence file of a release gate from the run that produced the reading.
 
     gate_evidence.py ci|identity-b|doors|oracle|holdout|mutations|channel-parity|precise --run ID [--out DIR]
+    (precise: --run ID is repeatable, one per blind set of the same commit)
     gate_evidence.py soak --log PATH [--log PATH] --version V [--sha SHA] [--out DIR]
 
 Every file carries `"sha"`, the run's `headSha`, and a field the run does not show is left out: the gate judging it
@@ -306,27 +307,83 @@ def holdout(run: dict[str, Any], github: Github, run_id: int) -> dict[str, Any]:
     return files
 
 
-def precise(run: dict[str, Any], github: Github, run_id: int) -> dict[str, Any]:
-    """`precise.json` from the `oracle-blind-*` counters only.
+PRECISE_N_MIN = 300  # `[precise.cells] n_min` of release.toml: a cell enters at this many absence answers and no false one
+PRECISE_NUMERATOR = 3  # `upper_bound_numerator`: the bound is this over `n`
+PRECISE_BUDGET = "uncapped"  # n and recall are read where the cap abstains nothing; a false answer at any budget counts
 
-    The counters carry, per (language, mode), cells, incomplete_complete, false_fold, answers, missing and silent: no
-    per-(language, relation) tally of unconditional absence answers and of how many were false, which a cell's `n`,
-    `false` and `upper_bound` are. Until they do, `cells` stays empty and the gate has no cell to pass.
+
+def precise_tally(files: list[Path]) -> dict[tuple[str, str], Counter]:
+    """Per (language, relation) the absence answers and truth found at the uncapped budget, the false absences at every one."""
+    cells: dict[tuple[str, str], Counter] = {}
+    for file in files:
+        budget = file.name.partition("-")[0]
+        for relation in json.loads(file.read_text("utf-8")).get("relations", []):
+            total = cells.setdefault((relation["language"], relation["relation"]), Counter())
+            total["false"] += relation.get("false_absences", 0)
+            if budget == PRECISE_BUDGET:
+                total.update({field: relation.get(field, 0) for field in ("absences", "truth", "tp")})
+    return cells
+
+
+def precise_cells(tally: dict[tuple[str, str], Counter], data: list[str]) -> list[dict[str, Any]]:
+    """The cells that enter: no false absence among at least `PRECISE_N_MIN`. `recall` is left out where no truth site was seen."""
+    entered = []
+    for (language, relation), total in sorted(tally.items()):
+        n = total["absences"]
+        if total["false"] or n < PRECISE_N_MIN:
+            continue
+        cell: dict[str, Any] = {
+            "language": language,
+            "relation": relation,
+            "n": n,
+            "false": 0,
+            "upper_bound": PRECISE_NUMERATOR / n,
+            "data": data,
+        }
+        if total["truth"]:
+            cell["recall"] = round(total["tp"] / total["truth"], 3)
+        entered.append(cell)
+    return entered
+
+
+def precise(run: dict[str, Any], github: Github, run_id: int, also: tuple[int, ...] = ()) -> dict[str, Any]:
+    """`precise.json` from the `oracle-blind-*` counters of one or more rounds of one commit (seed-7 and seed-8 together).
+
+    `cells` holds only the cells that enter PRECISE (`precise_cells`), which the gate then judges for recall, controls and
+    the blind sets named in `data`; `shadow` lists every cell with its `n` and `false`, entered or not. `controls` stays
+    unwritten: no counter knows the controls, so the gate reports them as not measured.
     """
-    inputs = oracle_inputs(github, run)
+    runs = [run, *(github.run(other) | {"databaseId": other} for other in also)]
+    if len({r["headSha"] for r in runs}) > 1:
+        raise SystemExit("the runs were built from more than one commit: their counters cannot be joined")
+    sets: list[str] = []
+    files: list[Path] = []
     payload: dict[str, Any] = {"cells": [], "run": run_id}
-    if inputs:
-        payload["data"] = [inputs["set"]]
+    if also:
+        payload["runs"] = [r["databaseId"] for r in runs]
     with tempfile.TemporaryDirectory(prefix="blind-") as scratch:
-        if artifact_dir(github, run_id, r"oracle-blind-.*", Path(scratch)) is None:
+        for index, each in enumerate(runs):
+            inputs = oracle_inputs(github, each)
+            sets += [inputs["set"]] if inputs else []
+            if artifact_dir(github, each["databaseId"], r"oracle-blind-.*", Path(scratch) / str(index)) is not None:
+                files += sorted((Path(scratch) / str(index)).rglob("*.json"))
+        if sets:
+            payload["data"] = sorted(set(sets))
+        if not files:
             return {"precise.json": payload}
         totals: dict[str, Counter] = {}
-        for file in sorted(Path(scratch).rglob("*.json")):
+        for file in files:
             for group in json.loads(file.read_text("utf-8")).get("groups", []):
                 totals.setdefault(group["language"], Counter()).update(
                     {k: v for k, v in group.items() if isinstance(v, int) and not isinstance(v, bool)}
                 )
+        tally = precise_tally(files)
     payload["counters"] = {language: dict(total) for language, total in sorted(totals.items())}
+    payload["cells"] = precise_cells(tally, payload.get("data", []))
+    payload["shadow"] = [
+        {"language": language, "relation": relation, "n": total["absences"], "false": total["false"]}
+        for (language, relation), total in sorted(tally.items())
+    ]
     return {"precise.json": payload}
 
 
@@ -433,21 +490,23 @@ def written(out: Path, sha: str, files: dict[str, Any]) -> list[Path]:
     return paths
 
 
-def produce(gate: str, run_id: int, github: Github) -> tuple[str, dict[str, Any]]:
-    """The run's head sha and the files the gate reads, by path under the evidence directory."""
+def produce(gate: str, run_id: int, github: Github, also: tuple[int, ...] = ()) -> tuple[str, dict[str, Any]]:
+    """The run's head sha and the files the gate reads, by path under the evidence directory. `also`: further runs of `precise`."""
     run = github.run(run_id)
     run["databaseId"] = run_id
     if gate in RUN_WRITERS:
         body = RUN_WRITERS[gate](run, github)
         run_fields = {"run": run_id, "run_conclusion": run["conclusion"]} if gate == "ci" else {"run": run_id}
         return run["headSha"], {RUN_FILES[gate]: {**run_fields, **body}}
+    if gate == "precise":
+        return run["headSha"], precise(run, github, run_id, also)
     return run["headSha"], ROUND_WRITERS[gate](run, github, run_id)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("gate", type=lambda name: name.replace("_", "-"), choices=[*RUN_WRITERS, *ROUND_WRITERS, "soak"])
-    parser.add_argument("--run", type=int, help="the Actions run id")
+    parser.add_argument("--run", type=int, action="append", help="the Actions run id (precise: one per blind set, same commit)")
     parser.add_argument("--out", type=Path, help="default: ~/diffctx-evidence/evidence/<sha>/")
     parser.add_argument("--repo", default=DEFAULT_REPO)
     parser.add_argument("--log", type=Path, action="append", default=[], help="soak: a hook log (repeatable, read in order)")
@@ -466,7 +525,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if not options.run:
             parser.error(f"{gate} needs --run")
-        sha, files = produce(gate, options.run, Github(options.repo))
+        if len(options.run) > 1 and gate != "precise":
+            parser.error(f"{gate} reads one run")
+        sha, files = produce(gate, options.run[0], Github(options.repo), tuple(options.run[1:]))
     out = options.out or EVIDENCE_ROOT / sha
     for path in written(out, sha, files):
         print(path)

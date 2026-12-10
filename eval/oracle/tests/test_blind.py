@@ -24,8 +24,10 @@ def rows(name, items):
 
 (out / "run.json").write_text(json.dumps({{"engine": "diffctx 9", "budget": budget, "fresh": True}}))
 cell = {{"repo": repo, "language": "python", "mode": "impact", "kind": "calls", "commit": "{SHA}",
-        "target": "secret_target", "incomplete_complete": {{INCOMPLETE}}, "false_fold": 0}}
+        "target": "secret_target", "incomplete_complete": {{INCOMPLETE}}, "false_fold": 0, "truth": 2, "tp": 1}}
 rows("cells.jsonl", [cell, {{**cell, "mode": "symbol", "incomplete_complete": 0}}])
+rows("absences.jsonl", [{{"repo": repo, "language": "python", "mode": "impact", "commit": "{SHA}", "target": "secret_target",
+        "absent": ["calls", "reads"], "false": ["reads"]}}])
 rows("silent_loss.jsonl", [{{"repo": repo, "language": "python", "mode": "impact", "commit": "{SHA}", "missing": 1,
         "unnamed_omitted": 0, "silent": 1, "definitions": [{{"target": "secret_target", "file": "src/secret_file.py"}}]}}])
 rows("commits.jsonl", [{{"repo": repo, "language": "python", "commit": "{SHA}", "status": "measured", "reason": "secret_caller"}}])
@@ -175,3 +177,17 @@ def test_an_index_only_lane_asks_the_index_round_for_the_repositorys_whole_quota
     assert call[call.index("--repo") + 1] == repo.name and call[call.index("--commits") + 1] == str(corpus.quota(repo))
     assert {"--no-setup", "--retry-failed", "--drop-trees"} <= set(call) and "--out" not in call
     assert not (tmp_path / "out").exists()
+
+
+def test_the_counters_tally_each_relation_as_absence_answers_false_absences_and_truth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    counters = blind_round(tmp_path, monkeypatch, incomplete=0, repos=("a", "b"))
+
+    _, document, markdown = gate(tmp_path, counters, capsys)
+
+    tally = {(r["language"], r["relation"]): r for r in document["budgets"]["default"]["relations"]}
+    assert (tally["python", "calls"]["absences"], tally["python", "calls"]["false_absences"]) == (2, 0)
+    assert (tally["python", "reads"]["absences"], tally["python", "reads"]["false_absences"]) == (2, 2)
+    assert (tally["python", "calls"]["truth"], tally["python", "calls"]["tp"]) == (8, 4)  # two modes, two repositories
+    assert not [secret for secret in SECRETS if secret in markdown + json.dumps(document)]

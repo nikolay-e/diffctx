@@ -245,6 +245,22 @@ def silent_loss(missing: list[dict], answer: Answer) -> dict:
     }
 
 
+def abstains(target: Definition, answer: Answer, reported: TargetAnswer | None, callers: Mapping[str, AnswerCaller]) -> bool:
+    """The answer is partial for `target`, whatever the relation."""
+    # A symbol the cap cut callers from, or shed whole (its stub carries an "omitted ..." reason in `unresolved`),
+    # is a partial answer: the listed callers count, the missing truth is abstention.
+    abstained = (
+        bool(answer.limits)
+        or answer.truncated_unattributed > 0
+        or target.path in answer.unanalysed
+        or bool(reported and (reported.unresolved or reported.missed_in or reported.callers_omitted))
+        or (reported is None and answer.unnamed_omitted > 0)
+    )
+    # `entry`, `truncated`, `callers_omitted` and `also_changed` disclose what the list leaves out: with nothing else
+    # listed for the target, the answer abstains.
+    return abstained or (not callers and (answer.truncated > 0 or bool(reported and reported.entry)))
+
+
 def compare(
     target: Definition, truth: list[Relation], answer: Answer, changed: Mapping[str, set[int]] | None = None
 ) -> tuple[list[dict], list[dict]]:
@@ -265,18 +281,7 @@ def compare(
     callers = _strongest(listed)
     # Answer rows that stand for a truth pair under another key: no false positive, except at sites the truth has no use at.
     claimed: set[str] = set()
-    # A symbol the cap cut callers from, or shed whole (its stub carries an "omitted ..." reason in `unresolved`),
-    # is a partial answer: the listed callers count, the missing truth is abstention.
-    abstained = (
-        bool(answer.limits)
-        or answer.truncated_unattributed > 0
-        or target.path in answer.unanalysed
-        or bool(reported and (reported.unresolved or reported.missed_in or reported.callers_omitted))
-        or (reported is None and answer.unnamed_omitted > 0)
-    )
-    # `entry`, `truncated`, `callers_omitted` and `also_changed` disclose what the list leaves out: with nothing else
-    # listed for the target, the answer abstains. `callers_omitted` and `also_changed` are read above.
-    abstained = abstained or (not callers and (answer.truncated > 0 or bool(reported and reported.entry)))
+    abstained = abstains(target, answer, reported, callers)
     # An answer with no entry for the target says nothing of it: a symbol it found no definition of ("named in N file(s), a
     # textual match"), a nested definition it reports under its container. Only an entry claims anything, so only one can be
     # complete, and only for the relations whose search it did not leave a gap in.
@@ -347,6 +352,21 @@ def compare(
         row["listed"] = bool(callers)
         row["fcn"] = false_complete_negative(row["incomplete_complete"], bool(callers))
     return list(cells.values()), details
+
+
+def absence_claims(target: Definition, cells: list[dict], answer: Answer) -> dict | None:
+    """What the answer says unconditionally of `target`: the relations it states closed and empty (nothing listed, no gap
+    in their search), and which of those a truth pair the change reaches contradicts. This is the PRECISE shadow: a claim
+    needs no truth site, so it is counted where `compare` makes no cell. `cells` are `compare`'s for the same pair."""
+    reported = entry_for(target, answer)
+    callers = _strongest(reported.callers if reported else [])
+    if reported is None or callers or abstains(target, answer, reported, callers):
+        return None
+    absent = [kind for kind in KIND_PRIORITY if not open_for(kind, reported)]
+    contradicted = {cell["kind"] for cell in cells if cell["incomplete_complete"]}
+    return (
+        {"target": target.key, "absent": absent, "false": [kind for kind in absent if kind in contradicted]} if absent else None
+    )
 
 
 def _kind_mismatch(kind: str, caller: AnswerCaller) -> bool:
