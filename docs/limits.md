@@ -44,3 +44,10 @@ the hedge.
 
 - **A constructor reference** (`Supplier<Class> s = Class::new; s.get()`) is not an instantiation:
   the constructor keeps an open `calls` gap.
+
+## Bash
+
+- **Bash: tree-sitter-bash 0.25 reads some valid scripts as a parse error (gh#1150).** A bare `-`
+  operand of a test (`[ "$raw" = - ]`) after a function whose loop holds a `case` is reported as a
+  syntax error although `bash -n` accepts it. The file is "analysed in part" and the lines the
+  parse broke on are not counted. It is the grammar's, not a table row of ours.

@@ -1,0 +1,38 @@
+name: shell_test_against_a_bare_dash_after_a_case_loop_is_analysed_in_part
+mode: impact
+source: gh#1150
+issue_state: open
+tags:
+- shell
+- parse
+- coverage
+repo:
+  initial_files:
+    b.sh: |
+      f() {
+        for _ in 1; do
+          case $p in
+          esac
+        done
+      }
+      if a; then
+        if [ -z "$raw" ] || [ "$raw" = - ]; then continue; fi
+      fi
+  changed_files:
+    b.sh: |
+      f() {
+        for _ in 1; do
+          case $p in
+          esac
+        done
+      }
+      if a; then
+        if [ -z "$raw" ] || [ "$raw" = - ]; then continue; fi
+      fi
+      # x
+  commit_message: Add a comment
+# tree-sitter-bash 0.25 reads this valid script (`bash -n` accepts it) as a parse error,
+# so b.sh is analysed in part and the answer discloses it (docs/limits.md).
+expect:
+  exact: false
+  discloses: true
