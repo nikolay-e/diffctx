@@ -29,13 +29,13 @@ use diffctx_facts::facts::EntryKind;
 use super::cells::{cell_caller, lifted_caller};
 use super::changes::{rel, runtime_tag, spelling_files};
 use super::dispatch::{base_symbol, enclosing_class, is_constructor};
-use super::keys::spells_word;
 use super::output::TestLink;
 use super::removed::{noted, noted_or_default, read_or_note};
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
 use super::rust;
 use super::{Cells, Fragment, FragmentId, FragmentKind, Link, MAX_TEST_HOPS, ScoredState};
 use diffctx_base::testfiles::{DeclaredTests, naming_links};
+use diffctx_base::words::names_word;
 use diffctx_occurrence::tokens::Names;
 use diffctx_resolve::vocabulary::family::Group;
 
@@ -348,7 +348,9 @@ impl<'a> TestsReach<'a> {
                             .run
                             .source()
                             .read_to_string(Path::new(spelled))
-                            .is_some_and(|text| words.iter().any(|word| spells_word(&text, word)))
+                            .is_some_and(|text| {
+                                words.iter().any(|word| names_word(&text, word, &[]))
+                            })
                 })
         })
     }

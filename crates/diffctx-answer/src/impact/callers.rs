@@ -13,6 +13,7 @@ use diffctx_base::types::{Fragment, FragmentKind};
 
 use diffctx_facts::parsers::code_text;
 
+use diffctx_base::words::whole_word_at;
 use diffctx_facts::parsers::embedded::names_word;
 
 use diffctx_occurrence::tokens::Names;
@@ -46,11 +47,7 @@ pub(super) fn first_naming_line(f: &Fragment, name: &str) -> Option<u32> {
 
 /// Whether `line` holds a call of `name`: the whole word, then `(`.
 pub(super) fn calls_word(line: &str, name: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    line.match_indices(name).any(|(at, _)| {
-        !line[..at].chars().next_back().is_some_and(word)
-            && line[at + name.len()..].starts_with('(')
-    })
+    whole_word_at(line, name, &['$']).any(|at| line[at + name.len()..].starts_with('('))
 }
 
 pub(super) fn is_code_file(path: &str) -> bool {

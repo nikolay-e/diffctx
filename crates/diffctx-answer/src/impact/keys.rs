@@ -9,6 +9,7 @@ use super::ScoredState;
 use super::carried::{Strings, names_in_carried_code};
 use super::removed::noted_or_default;
 use crate::decide::cells::Cells;
+use diffctx_base::words::{names_word, whole_word_at};
 use diffctx_facts::facts::HeldAs;
 
 /// The terms of one line of a config: its key-shaped words and its value phrases.
@@ -461,35 +462,19 @@ pub(super) fn qualified_spellings_of<'a>(
 fn spells_qualified(text: &str, spelling: &str, path: &str) -> bool {
     let reads_values = Reading::of(path).map_or(!super::callers::is_code_file(path), |r| r.values);
     let spans = quoted_spans(text);
-    text.match_indices(spelling).any(|(at, _)| {
+    whole_word_at(text, spelling, &[]).any(|at| {
         let end = at + spelling.len();
-        let bounded = !text[..at].chars().next_back().is_some_and(word_char)
-            && !text[end..].chars().next().is_some_and(word_char);
-        bounded
-            && (reads_values
-                || spans.iter().any(|&(from, to)| {
-                    from <= at
-                        && end <= to
-                        && !text[end..to].contains(char::is_whitespace)
-                        && !text[end..to].starts_with('(')
-                        && !text[from..at]
-                            .rsplit('=')
-                            .next()
-                            .is_some_and(|head| head.contains(char::is_whitespace))
-                }))
-    })
-}
-
-/// Whether `text` spells `word` whole: `nose` is not `diagnose`.
-pub(super) fn spells_word(text: &str, word: &str) -> bool {
-    let (first, last) = (word.chars().next(), word.chars().next_back());
-    text.match_indices(word).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
-        let after = text[at + word.len()..].chars().next();
-        let apart = |edge: Option<char>, next: Option<char>| {
-            !edge.is_some_and(word_char) || !next.is_some_and(word_char)
-        };
-        apart(first, before) && apart(last, after)
+        reads_values
+            || spans.iter().any(|&(from, to)| {
+                from <= at
+                    && end <= to
+                    && !text[end..to].contains(char::is_whitespace)
+                    && !text[end..to].starts_with('(')
+                    && !text[from..at]
+                        .rsplit('=')
+                        .next()
+                        .is_some_and(|head| head.contains(char::is_whitespace))
+            })
     })
 }
 
@@ -555,16 +540,15 @@ fn indexed_call(text: &str, from: usize, to: usize) -> bool {
 
 /// Whether `before` ends inside the open parenthesis of a call to `accessor`.
 fn inside_call(before: &str, accessor: &str) -> bool {
-    before.match_indices(accessor).any(|(at, _)| {
+    whole_word_at(before, accessor, &[]).any(|at| {
         let rest = before[at + accessor.len()..].trim_start();
-        !before[..at].chars().next_back().is_some_and(word_char)
-            && rest.strip_prefix('(').is_some_and(|args| {
-                let mut depth = 0i32;
-                args.chars().all(|c| {
-                    depth += i32::from(c == '(') - i32::from(c == ')');
-                    depth >= 0
-                })
+        rest.strip_prefix('(').is_some_and(|args| {
+            let mut depth = 0i32;
+            args.chars().all(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                depth >= 0
             })
+        })
     })
 }
 
@@ -962,13 +946,12 @@ fn spells_literally(text: &str, name: &str, reading: Reading, held: &[(HeldAs, S
             && value
             && after.is_none_or(|c| c.is_whitespace() || matches!(c, ',' | ';' | '\'' | '"' | '='))
     }) || dynamic_heads(name).any(|head| {
-        text.match_indices(head).any(|(at, _)| {
+        whole_word_at(text, head, &[]).any(|at| {
             let rest = &text[at + head.len()..];
-            !text[..at].chars().next_back().is_some_and(word_char)
-                && (["$", "%s", "#{", "{"].iter().any(|m| rest.starts_with(m))
-                    || rest
-                        .strip_prefix(['"', '\'', '`'])
-                        .is_some_and(|after| after.trim_start().starts_with('+')))
+            ["$", "%s", "#{", "{"].iter().any(|m| rest.starts_with(m))
+                || rest
+                    .strip_prefix(['"', '\'', '`'])
+                    .is_some_and(|after| after.trim_start().starts_with('+'))
         })
     })
 }
@@ -1044,7 +1027,7 @@ fn doctested(text: &str, name: &str) -> bool {
     DOCTEST_PROMPTS
         .iter()
         .find_map(|prompt| line.strip_prefix(prompt))
-        .is_some_and(|code| spells_word(code, name))
+        .is_some_and(|code| names_word(code, name, &[]))
 }
 
 /// The lines that call one of `names` — `name(` — where a program of any
@@ -1056,13 +1039,8 @@ fn call_pattern(names: &[&str]) -> String {
 
 /// Whether `text` calls `name`: the name as a whole word, then `(`.
 pub(super) fn called(text: &str, name: &str) -> bool {
-    text.match_indices(name).any(|(at, _)| {
-        !text[..at]
-            .chars()
-            .next_back()
-            .is_some_and(|c| word_char(c) || c == '$')
-            && text[at + name.len()..].trim_start().starts_with('(')
-    })
+    whole_word_at(text, name, &['$'])
+        .any(|at| text[at + name.len()..].trim_start().starts_with('('))
 }
 
 /// A file no reader parses: its name names no language, it is no data, and an

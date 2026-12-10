@@ -3,6 +3,7 @@
 //! calls the reads complete only when no other file spells the name and no file could compose it.
 
 use diffctx_base::types::Fragment;
+use diffctx_base::words::whole_word_at;
 
 use crate::decide::{self};
 
@@ -112,11 +113,8 @@ fn token_char(c: char) -> bool {
 
 /// Whether `line` holds `class` as a token of the value of a `class` or `className` attribute.
 fn in_class_value(line: &str, class: &str) -> bool {
-    line.match_indices(class).any(|(at, _)| {
+    whole_word_at(line, class, &['-']).any(|at| {
         let before = &line[..at];
-        if before.ends_with(token_char) || line[at + class.len()..].starts_with(token_char) {
-            return false;
-        }
         let Some(open) = before.rfind(['"', '\'']) else {
             return false;
         };
