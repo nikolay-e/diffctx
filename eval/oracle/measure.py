@@ -205,11 +205,12 @@ def enclosing_keys(key: str) -> list[str]:
 
 
 def mark_in_diff(
-    relations: list[Relation], changed_keys: set[str], hunk_lines: dict[str, set[int]], added: bool = False
+    relations: list[Relation], changed_keys: set[str], hunk_lines: dict[str, set[int]], added: bool = False, removed: bool = False
 ) -> list[Relation]:
     """A use inside a definition the range changes is `also_changed` and scored, unless the target is added:
     nothing outside the diff can depend on what the diff introduces, and its users are in the diff (R14'). A use on a
-    changed line of no definition (module code) lies inside the diff and is not scored."""
+    changed line of no definition (module code), or of a removed target on a line the range rewrites, lies inside the
+    diff and is not scored."""
     marked = []
     for r in relations:
         path = r.from_key.rsplit("::", 1)[0]
@@ -218,7 +219,8 @@ def mark_in_diff(
             # the use is part of the target's change, not a caller the engine could be asked for.
             marked.append(replace(r, in_diff=any(key in changed_keys for key in enclosing_keys(r.from_key))))
         elif any(key in changed_keys for key in enclosing_keys(r.from_key)):
-            marked.append(replace(r, in_diff=True) if added else replace(r, moved=(*r.moved, "R14")))
+            rewritten = removed and r.site in hunk_lines.get(path, ())
+            marked.append(replace(r, in_diff=True) if added or rewritten else replace(r, moved=(*r.moved, "R14")))
         else:
             marked.append(replace(r, in_diff=r.site in hunk_lines.get(path, ())))
     return marked
@@ -359,7 +361,9 @@ def _score_changed(
         run.sink.write("unmapped.jsonl", [{**context, "target": target.key, "status": item.status}])
         return None
     changed = _hunk_lines(prepared.changes, item.snapshot)
-    relations = mark_in_diff(relations_to(snapshot, target), changed_keys, changed, item.status == "added")
+    relations = mark_in_diff(
+        relations_to(snapshot, target), changed_keys, changed, item.status == "added", item.status == "removed"
+    )
     if item.status == "removed":
         removals = [c.base for c in prepared.changed if c.status == "removed" and c.base is not None]
         paired = pairing(prepared.head, prepared.base, target, list(answer.targets), removals)

@@ -292,3 +292,13 @@ def test_a_repository_whose_indexer_times_out_is_not_measured_any_further(
     assert [(row["status"], row["reason"]) for row in rows] == [("excluded", "base: timeout")]
     assert run.stopped == "timeout"
     assert "[t] not indexed: timeout; the other 2 commits are not tried" in capsys.readouterr().out
+
+
+def test_a_use_of_a_removed_definition_on_a_line_the_range_rewrites_is_not_scored_and_one_on_an_untouched_line_is():
+    users = [Relation("m.go::reader", "m.go::field", "reads", 5), Relation("m.go::reader", "m.go::field", "reads", 9)]
+
+    marked = measure.mark_in_diff(users, {"m.go::reader"}, {"m.go": {5}}, removed=True)
+    edited = measure.mark_in_diff(users, {"m.go::reader"}, {"m.go": {5}})
+
+    assert [(r.site, r.in_diff, r.moved) for r in marked] == [(5, True, ()), (9, False, ("R14",))]
+    assert [(r.site, r.in_diff) for r in edited] == [(5, False), (9, False)]

@@ -208,7 +208,9 @@ repos:
     hooks:
       - id: lint-imports
         name: import-linter (architecture contracts)
-        entry: lint-imports
+        # The checkout's own source, not whichever diffctx the PATH's lint-imports can import:
+        # a worktree or a tool install sees no package and fails before reading a contract.
+        entry: env PYTHONPATH=src lint-imports
         language: system
         pass_filenames: false
         types: [python]

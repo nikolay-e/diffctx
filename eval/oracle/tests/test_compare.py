@@ -848,3 +848,25 @@ def test_a_gap_in_one_search_leaves_only_its_group_out_of_the_absence_claim():
     claim = absences([relation("shop/checkout.py::charge")], gapped)
 
     assert set(claim["absent"]) == {"reads", "writes", "passes_as_value"} and claim["false"] == []
+
+
+def test_a_stated_entry_is_a_disclosure_whether_or_not_a_caller_is_listed_beside_it():
+    truth = [relation("shop/checkout.py::charge"), relation("shop/report.py::build")]
+    entered = answer([caller("shop/checkout.py", "charge", "1-3")], entry='run as a script (if __name__ == "__main__")')
+
+    cells, _ = compare(TARGET, truth, entered)
+
+    assert (cells[0]["tp"], cells[0]["fn"], cells[0]["abstained"], cells[0]["incomplete_complete"]) == (1, 1, True, 0)
+
+
+def test_a_class_the_answer_lists_as_also_changed_names_the_use_of_its_field_on_a_line_the_change_left_alone():
+    holder = caller_def("shop/checkout.py", "Checkout", 1, 9)
+    resolve = make_resolver(lambda path: [holder] if path == "shop/checkout.py" else [])
+    stated = {"path": "shop/pricing.py", "symbol": "total", "lines": "1-3", "also_changed": [{"path": "shop/checkout.py", "symbol": "Checkout", "lines": "1-9"}]}  # fmt: skip
+    listed = parse_answer({"schema": V2, "definitions": [stated]}, resolve)
+    changed = {"shop/checkout.py": {2}}
+    field = Relation("shop/checkout.py::Checkout.rate", TARGET.key, "reads", 6)
+
+    cells, _ = compare(TARGET, [field], listed, changed)
+
+    assert (cells[0]["tp"], cells[0]["fn"], cells[0]["incomplete_complete"]) == (1, 0, 0)

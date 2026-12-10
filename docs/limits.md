@@ -83,6 +83,8 @@ the hedge, unless its entry names no case.
   the same diff rewrote to import the new module; the claim is true of the base and stale at the head.
   A move at 50% or more, or with identical bodies, is paired
   (`py_module_moved_below_half_similarity_with_an_edit_is_a_removal_and_an_addition`, gh#1125).
+- **A field removed in the change is stated without readers when they were rewritten in the same change**:
+  the replacement fields list their uses.
 
 ## Java
 

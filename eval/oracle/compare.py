@@ -98,17 +98,21 @@ def _in_file(callers: list[AnswerCaller], path: str) -> list[AnswerCaller]:
     return [c for c in callers if c.from_key.partition("::")[0] == path]
 
 
-def _names(caller: AnswerCaller, path: str, site: int, changed: Mapping[str, set[int]]) -> bool:
+def _names(caller: AnswerCaller, path: str, site: int, changed: Mapping[str, set[int]], holder: str) -> bool:
     """The answer names `site`: a row by one of its `sites`, an `also_changed` definition by a changed line of it. The engine
-    lists that definition whole, so an unchanged line inside its span is a line the answer says nothing of."""
-    lines = changed.get(path, ()) if caller.relation == "also_changed" else None
+    lists that definition whole, so an unchanged line inside its span is a line the answer says nothing of, unless the
+    definition holds the user: the engine lifts a field's use to its class, which then stands for it."""
+    holds = without_span(holder).startswith(f"{without_span(caller.from_key)}.")
+    lines = changed.get(path, ()) if caller.relation == "also_changed" and not holds else None
     return any(first <= site <= last and (lines is None or site in lines) for first, last in caller.named)
 
 
-def _naming(callers: list[AnswerCaller], path: str, sites: list[int], changed: Mapping[str, set[int]]) -> AnswerCaller | None:
+def _naming(
+    callers: list[AnswerCaller], path: str, sites: list[int], changed: Mapping[str, set[int]], holder: str
+) -> AnswerCaller | None:
     """The surest row or `also_changed` ref of `path` that names one of `sites`, whatever key it files the caller under:
     the oracle keys a use to the definition that encloses it, the engine to the nearest binding, member or container."""
-    named = [c for c in _in_file(callers, path) if any(_names(c, path, site, changed) for site in sites)]
+    named = [c for c in _in_file(callers, path) if any(_names(c, path, site, changed, holder) for site in sites)]
     return max(named, key=_rank, default=None)
 
 
@@ -256,9 +260,9 @@ def abstains(target: Definition, answer: Answer, reported: TargetAnswer | None, 
         or bool(reported and (reported.unresolved or reported.missed_in or reported.callers_omitted))
         or (reported is None and answer.unnamed_omitted > 0)
     )
-    # `entry`, `truncated`, `callers_omitted` and `also_changed` disclose what the list leaves out: with nothing else
-    # listed for the target, the answer abstains.
-    return abstained or (not callers and (answer.truncated > 0 or bool(reported and reported.entry)))
+    # A stated `entry` (a role the callers cannot name) discloses what the list leaves out, whatever else is listed;
+    # `truncated` does so only where nothing else is listed.
+    return abstained or bool(reported and reported.entry) or (not callers and answer.truncated > 0)
 
 
 def compare(
@@ -300,7 +304,7 @@ def compare(
         row["truth"] += 1
         affected = any(r.rule is None for r in relations)
         row["truth_affected"] += affected
-        caller = callers.get(from_key) or _naming(listed, path, [r.site for r in relations], changed)
+        caller = callers.get(from_key) or _naming(listed, path, [r.site for r in relations], changed, from_key)
         if caller is None:
             row["fn"] += 1
             status, evidence = "fn", None
