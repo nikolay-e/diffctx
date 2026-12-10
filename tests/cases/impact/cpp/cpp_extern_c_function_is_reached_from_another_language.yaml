@@ -50,10 +50,14 @@ expect:
     - src/w.cpp::c_block
     - src/w.cpp::c_header
     - src/w.cpp::attributed
+  # bind.py opens libw.so with ctypes.CDLL and calls the three extern "C"
+  # functions by their bare name, so each is a real caller no model traces: named
+  # at its line, unresolved. `attributed` has C++ linkage, bind.py never spells it.
+  relations:
+    - {from: src/bind.py, to: "src/w.cpp::c_api_for_py", kind: calls, resolution: unresolved, site: 4}
+    - {from: src/bind.py, to: "src/w.cpp::c_block", kind: calls, resolution: unresolved, site: 5}
+    - {from: src/bind.py, to: "src/w.cpp::c_header", kind: calls, resolution: unresolved, site: 6}
   callers:
-    c_api_for_py: []
-    c_block: []
-    c_header: []
     attributed: []
   never_empty: true
   partial:
