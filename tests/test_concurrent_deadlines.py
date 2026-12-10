@@ -30,32 +30,33 @@ def test_expired_deadline_in_one_run_does_not_kill_a_concurrent_run(tmp_path):
     expired_repo = _repo(tmp_path, "expired", files=2)
     results: dict[str, dict] = {}
     errors: dict[str, Exception] = {}
-    started = threading.Event()
+    both_started = threading.Barrier(2)
 
-    def run(key, repo, timeout, delay):
-        started.wait()
-        time.sleep(delay)
+    def run(key, repo, timeout):
+        both_started.wait()
         try:
             results[key] = diffctx.build_diff_context(root_dir=repo.path, diff_range="HEAD~1", timeout=timeout)
         except Exception as e:  # a ceiling this run cannot meet is an ordinary error
             errors[key] = e
 
+    # timeout=0 is spent at the first git call, the earliest a ceiling can bite;
+    # what is under test is the SIBLING run, which used to inherit the expired
+    # ceiling from a process-global (#210).
     threads = [
-        # timeout=0 expires at the first git call, which is the earliest point
-        # a ceiling can bite; what is under test is the SIBLING run, which used
-        # to inherit the expired ceiling from a process-global (#210).
-        threading.Thread(target=run, args=("healthy", healthy_repo, 300, 0.0)),
-        threading.Thread(target=run, args=("expired", expired_repo, 0, 0.05)),
+        threading.Thread(target=run, args=("healthy", healthy_repo, 300)),
+        threading.Thread(target=run, args=("expired", expired_repo, 0)),
     ]
     for t in threads:
         t.start()
-    started.set()
     for t in threads:
-        t.join(timeout=120)
+        t.join()
 
     assert "healthy" in results, errors.get("healthy")
     assert results["healthy"].get("fragments")
     assert "expired" in errors, "a zero ceiling must fail its own run"
+    # A ceiling left behind by the failed run would fail the next one too.
+    after = diffctx.build_diff_context(root_dir=healthy_repo.path, diff_range="HEAD~1", timeout=300)
+    assert after.get("fragments")
 
 
 def test_a_zero_ceiling_says_it_timed_out_rather_than_denying_the_repo(tmp_path):
@@ -169,28 +170,23 @@ def test_a_cancelled_request_stops_its_native_run_and_git_children(tmp_path, mon
 
     worker = threading.Thread(target=work)
     worker.start()
-    # Cancel once the stalling git runs, not after a fixed sleep: on a loaded
-    # runner a second was not always enough to reach it (#489).
-    _wait_for(lambda: pids_file.exists() and pids_file.read_text(encoding="utf-8").split(), 600)
+    # Cancel once the stalling git runs. The wait is on that state, never a
+    # duration (#489, #510): it ends when the git started or the run ended.
+    while worker.is_alive() and not (pids_file.exists() and pids_file.read_text(encoding="utf-8").split()):
+        time.sleep(0.01)
+    stalled = [int(p) for p in pids_file.read_text(encoding="utf-8").split()] if pids_file.exists() else []
+    assert stalled, "the stalling git never ran: the test measured nothing"
     token.cancel()
-    # The run's own deadline is 60 s away; a run the token did not stop is
-    # still going when the checks run out (#510: no elapsed time is asserted).
-    _wait_for(lambda: not worker.is_alive(), 200)
-    assert not worker.is_alive(), "the cancelled run kept going"
+    # A run the token did not stop ends only at its own 60 s deadline, as a
+    # partial artifact with no cancellation in it, which the check below refuses.
+    worker.join()
     if "result" in outcome:
         coverage = json.dumps(outcome["result"].get("coverage"))
         assert "cancelled" in coverage, coverage
-    stalled = [int(p) for p in pids_file.read_text(encoding="utf-8").split()]
-    assert stalled, "the stalling git never ran: the test measured nothing"
-    _wait_for(lambda: not [pid for pid in stalled if _alive(pid)], 100)
+    else:
+        assert "timeout" not in str(outcome["error"]).lower(), outcome["error"]
+    # The run kills and reaps its git children before it returns.
     assert not [pid for pid in stalled if _alive(pid)], "a killed git child outlived the cancellation"
-
-
-def _wait_for(ready, checks: int) -> None:
-    for _ in range(checks):
-        if ready():
-            return
-        time.sleep(0.05)
 
 
 def _alive(pid: int) -> bool:
