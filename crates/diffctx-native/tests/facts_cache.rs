@@ -266,10 +266,13 @@ fn concurrent_writers_of_one_key_leave_a_whole_entry_and_no_temporaries() {
     assert_eq!(cache.stats().discarded, 0);
 }
 
+/// Entries are aged by hand: a file system's clock may be too coarse to order 24
+/// writes made in one test. The oldest entry is read once, which makes it the
+/// newest, and a new write past the cap then drops the oldest entries first.
 #[test]
-fn past_its_cap_the_least_recently_used_entries_go() {
+fn past_its_cap_the_least_recently_used_entries_go_and_a_read_one_stays() {
     let dir = tempfile::tempdir().expect("dir");
-    let files: Vec<(String, String)> = (0..24)
+    let files: Vec<(String, String)> = (0..25)
         .map(|n| {
             (
                 format!("m{n}.py"),
@@ -284,20 +287,63 @@ fn past_its_cap_the_least_recently_used_entries_go() {
     let (repo, head) = one_commit(&borrowed);
     let ctx = review(&repo, &head, &head);
     let toy = Toy::new();
-    let cap = 6_000;
-    let cache = FactsCache::new(dir.path().to_path_buf())
-        .with_cap(cap)
-        .with_registry(toy.registry());
-    for (name, _) in &files {
-        facts_of(&ctx, SideTag::Head, &cache, &path(name)).expect("facts");
+    let cache_of = |cap: u64| {
+        FactsCache::new(dir.path().to_path_buf())
+            .with_cap(cap)
+            .with_registry(toy.registry())
+    };
+    let roomy = cache_of(1 << 30);
+    for (name, _) in &files[..24] {
+        facts_of(&ctx, SideTag::Head, &roomy, &path(name)).expect("facts");
     }
-    let held: u64 = entries(dir.path())
-        .iter()
-        .map(|entry| std::fs::metadata(entry).expect("metadata").len())
-        .sum();
+    assert_eq!(roomy.stats().evicted, 0);
+
+    let hot = entries(dir.path())
+        .into_iter()
+        .find(|entry| {
+            let name = entry.file_name().expect("a name").to_string_lossy();
+            name.starts_with(&format!("{}-", repo.rev("HEAD:m0.py")))
+        })
+        .expect("the entry of m0.py");
+    let aged: Vec<PathBuf> = entries(dir.path())
+        .into_iter()
+        .filter(|entry| *entry != hot)
+        .collect();
+    assert_eq!(aged.len(), 23);
+    let age = |entry: &Path, seconds: u64| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(entry)
+            .expect("open")
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .expect("age");
+    };
+    age(&hot, 1_000);
+    for (rank, entry) in aged.iter().enumerate() {
+        age(entry, 1_001 + rank as u64);
+    }
+    let held = |paths: Vec<PathBuf>| -> u64 {
+        paths
+            .iter()
+            .map(|entry| std::fs::metadata(entry).map_or(0, |meta| meta.len()))
+            .sum()
+    };
+    let cap = held(entries(dir.path())) / 2;
+
+    let cache = cache_of(cap);
+    facts_of(&ctx, SideTag::Head, &cache, &path("m0.py")).expect("facts");
+    assert_eq!(
+        cache.stats().disk_hits,
+        1,
+        "the hot entry is read, not made"
+    );
+    facts_of(&ctx, SideTag::Head, &cache, &path("m24.py")).expect("facts");
+
     assert!(cache.stats().evicted > 0);
-    assert!(held <= cap, "{held} bytes over a cap of {cap}");
-    assert_eq!(cache.stats().writes, 24);
+    assert!(held(entries(dir.path())) <= cap);
+    assert!(hot.exists(), "a read entry outlives older ones");
+    assert!(!aged[0].exists(), "the oldest entry goes first");
+    assert!(aged[22].exists(), "the newest of the aged entries stays");
 }
 
 #[test]
