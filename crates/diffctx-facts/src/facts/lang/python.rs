@@ -1301,37 +1301,37 @@ impl<'t> Walker<'t> {
         }
         match node.kind() {
             "expression_statement" => {
-                let Some(assignment) = node.named_child(0).filter(|a| a.kind() == "assignment")
-                else {
-                    return;
-                };
-                let Some(left) = assignment
-                    .child_by_field_name("left")
-                    .filter(|l| l.kind() == "attribute")
-                else {
-                    return;
-                };
-                let object = left.child_by_field_name("object");
-                let attribute = left.child_by_field_name("attribute");
-                if let (Some(object), Some(attribute)) = (object, attribute) {
-                    if object.kind() == "identifier" && self.text(object) == receiver {
-                        let name = self.text(attribute).to_string();
-                        out.push(Cand {
-                            id: attribute.id(),
-                            container: class.to_vec(),
-                            kind: DefKind::Field,
-                            shape: Shape::Plain,
-                            type_checking: false,
-                            conditional: false,
-                            fallback: false,
-                            statement: None,
-                            variable: true,
-                            vis: visibility(&name, true, false),
-                            decorators: Vec::new(),
-                            receiver: None,
-                            name,
-                        });
+                let mut targets = Vec::new();
+                let mut assignment = node.named_child(0).filter(|a| a.kind() == "assignment");
+                while let Some(link) = assignment {
+                    if let Some(left) = link.child_by_field_name("left") {
+                        self.leaf_targets(left, &mut targets);
                     }
+                    assignment =
+                        (link.child_by_field_name("right")).filter(|r| r.kind() == "assignment");
+                }
+                let own = |t: Node<'t>| {
+                    let object = t.child_by_field_name("object")?;
+                    let mine = object.kind() == "identifier" && self.text(object) == receiver;
+                    mine.then_some(t)?.child_by_field_name("attribute")
+                };
+                for attribute in targets.into_iter().filter_map(own) {
+                    let name = self.text(attribute).to_string();
+                    out.push(Cand {
+                        id: attribute.id(),
+                        container: class.to_vec(),
+                        kind: DefKind::Field,
+                        shape: Shape::Plain,
+                        type_checking: false,
+                        conditional: false,
+                        fallback: false,
+                        statement: None,
+                        variable: true,
+                        vis: visibility(&name, true, false),
+                        decorators: Vec::new(),
+                        receiver: None,
+                        name,
+                    });
                 }
             }
             kind if is_container(kind) => {

@@ -206,6 +206,44 @@ fn an_instance_attribute_is_a_field_of_its_class_once() {
 }
 
 #[test]
+fn every_self_target_of_an_assignment_is_a_field_of_its_class() {
+    let source = "class P:
+    def __init__(self, other):
+        self.a, self.b = 1, 2
+        (self.c, self.d) = 1, 2
+        [self.e, self.f] = 1, 2
+        self.g = self.h = 0
+        self.i, (self.j, *self.k) = 1, (2, 3)
+        other.z, self.w = 1, 2
+        self.v = self.u
+        self.items[0] = 1
+";
+    let mut fields: Vec<String> = defs(&extract(source))
+        .iter()
+        .map(|d| key(&d.local))
+        .collect();
+    fields.sort();
+    let expected = [
+        "P",
+        "P.__init__",
+        "P.a",
+        "P.b",
+        "P.c",
+        "P.d",
+        "P.e",
+        "P.f",
+        "P.g",
+        "P.h",
+        "P.i",
+        "P.j",
+        "P.k",
+        "P.v",
+        "P.w",
+    ];
+    assert_eq!(fields, expected);
+}
+
+#[test]
 fn decorators_are_names_on_the_def_and_references_from_it() {
     let source = "@app.route(\"/x\")\n@functools.lru_cache\ndef f(): pass\n";
     let blob = extract(source);
