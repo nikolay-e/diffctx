@@ -158,6 +158,8 @@ struct Files {
 struct Query {
     #[serde(default)]
     symbol: Option<String>,
+    #[serde(default)]
+    args: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -708,18 +710,14 @@ fn run_case(case: &Case) -> Verdict {
     }
     let fixture = build(case);
     let changed = changed_in(&fixture);
+    // A `--budget` cap shapes the rendered answer (rows listed, the rest shed), not the
+    // resolver, which has no budget: exactness there is not the resolver's claim.
+    let exact = case.expect.exact && !case.query.args.iter().any(|a| a.starts_with("--budget"));
     let judged = |target: &Node| case.mode != "impact" || !untouched(&fixture, target, &changed);
     let mut failures = Vec::new();
     for (target, list) in &wants {
         if judged(target) {
-            judge_target(
-                &fixture,
-                target,
-                list,
-                &changed,
-                case.expect.exact,
-                &mut failures,
-            );
+            judge_target(&fixture, target, list, &changed, exact, &mut failures);
         }
     }
     // A decoy key that is not also a listed target asserts only that its decoys are
