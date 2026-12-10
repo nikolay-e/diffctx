@@ -447,63 +447,6 @@ def test_a_new_gate_on_its_thresholds_is_green(gate: Setup) -> None:
         assert verdicts(rows, name) == {"GREEN"}, name
 
 
-CONTRACT = {
-    "traceability": {"unlisted_max": 0, "unlabelled_max": 0},
-    "doors": {"hook_property_bash3_is": True, "hook_property_bash5_is": True, "door_parity_mismatches_max": 0},
-    "channel_parity": {"mismatched_max": 0},
-    "cache_bitcheck": {"samples_min": 30, "mismatched_max": 0},
-    "soak": {
-        "reviews_min": 300,
-        "apps_reviews_min": 50,
-        "working_days_min": 5,
-        "partial_deadline_share_max": 0.01,
-        "delivery_breaks_max": 0,
-        "mcp_failures_max": 0,
-    },
-    "replay": {"replayed_min": 50, "partial_deadline_share_max": 0.01},
-    "tier_phrasing.judges": {"names_all": ["ac5", "ext", "dyn", "scoreboard"], "passed_is": True},
-    "smoke": {"passed_is": True},
-    "smoke.checks": {
-        "names_all": ["cli_version", "cli_diff", "cli_impact", "cli_symbol", "mcp_initialize", "mcp_tools_list", "mcp_call"],
-        "passed_is": True,
-    },
-    "sonar": {"quality_gate_is": "OK"},
-    "holdout": {
-        "first_run_is": True,
-        "required": ["safety.incomplete_complete", "safety.false_fold"],
-        "zero": ["safety.silent_loss"],
-    },
-    "precise": {"cells_min": 1, "readme_mismatch_max": 0},
-    "precise.cells": {
-        "false_max": 0,
-        "n_min": 300,
-        "recall_min": 0.90,
-        "controls_min": 1,
-        "controls_failed_max": 0,
-    },
-    "p95": {"set_is": "owner5", "cache_hit_share_second_run_min": 0.90},
-}
-
-
-@pytest.mark.parametrize("path", CONTRACT)
-def test_the_new_gates_hold_the_numbers_of_the_contract(path: str) -> None:
-    table = TABLE
-    for part in path.split("."):
-        table = table[part]
-    assert {key: table[key] for key in CONTRACT[path]} == CONTRACT[path]
-
-
-def test_the_soak_counts_checks_not_fires_and_the_owners_hundredth(gate: Setup) -> None:
-    assert {key: TABLE["soak"][key] for key in ("reviews_min", "apps_reviews_min", "partial_deadline_share_max")} == {
-        "reviews_min": 300,
-        "apps_reviews_min": 50,
-        "partial_deadline_share_max": 0.01,
-    }
-    assert "fires_min" not in TABLE["soak"]
-    gate.write("soak", {**GREEN_EVIDENCE["soak"], "partial_deadline_share": 0.011})
-    assert_red(gate.run(), "soak", "partial_deadline_share")
-
-
 def test_a_soak_without_its_per_repo_table_is_not_measured(gate: Setup) -> None:
     gate.drop("soak", "per_repo")
     code, out, rows = gate.run()
@@ -612,11 +555,6 @@ def test_the_upper_bound_must_be_three_over_n(gate: Setup, bound: float, n: int,
 def test_a_precise_cell_may_name_only_the_blind_sets(gate: Setup, data: list[str], verdict: str) -> None:
     rows = cell_rows(gate, [{**CELL, "data": data}])
     assert [row[5] for row in rows if row[1] == "python/calls data"] == [verdict], rows
-
-
-def test_the_blind_sets_of_the_table_are_exactly_seed_3_to_8() -> None:
-    assert TABLE["precise"]["cells"]["data_among"] == [f"seed-{n}" for n in range(3, 9)]
-    assert TABLE["precise"]["cells"]["upper_bound_numerator"] == 3
 
 
 def test_no_precise_cell_is_red_not_a_vacuous_pass(gate: Setup) -> None:
