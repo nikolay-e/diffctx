@@ -711,8 +711,9 @@ impl<'a> Reading<'a> {
                 .then(|| Witness::Builtin(self.file.path.clone())),
             ),
             UnresolvedReason::External => {
+                let head = self.path_head(spelled, binding.site.bytes.start);
                 let named: Vec<&Import> = (self.imports.iter())
-                    .filter(|import| self.binds(import, spelled))
+                    .filter(|import| self.binds(import, head))
                     .copied()
                     .collect();
                 let imported = named.iter().find(|import| {
@@ -769,6 +770,24 @@ impl<'a> Reading<'a> {
             | UnresolvedReason::Opaque
             | UnresolvedReason::NoMatch => Claim::candidate(relation, Reason::Unresolved(reason)),
         }
+    }
+
+    /// The first segment of the path a name is written in (`HashMap` of `HashMap::new`): the word an
+    /// import binds.
+    fn path_head(&self, name: &'a [u8], start: u32) -> &'a [u8] {
+        let Some((_, separator)) =
+            (PATH_SEPARATORS.iter()).find(|row| row.0.has(self.file.language()))
+        else {
+            return name;
+        };
+        let (mut head, mut before) = (name, &self.text[..start as usize]);
+        while let Some((word, rest)) = (before.strip_suffix(separator.as_bytes())).map(last_word) {
+            if word.is_empty() {
+                break;
+            }
+            (head, before) = (word, rest);
+        }
+        head
     }
 
     /// Whether the import may bind the name; a glob may bind any.
