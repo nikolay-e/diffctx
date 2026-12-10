@@ -3344,7 +3344,7 @@ fn a_kotlin_read_through_an_untyped_receiver_leaves_the_reads_undetermined_and_t
             ),
             (
                 "src/main/kotlin/Checkout.kt",
-                "fun checkout(carts: List<Cart>): List<Int> = carts.map { it.total }\n",
+                "fun checkout(): Int {\n    val cart = fetch()\n    return cart.total\n}\n",
             ),
         ],
         &[(
@@ -3356,6 +3356,6 @@ fn a_kotlin_read_through_an_untyped_receiver_leaves_the_reads_undetermined_and_t
         &impact_markdown(tmp.path()),
         &impact_json(tmp.path()),
         "total",
-        ("src/main/kotlin/Checkout.kt", 1),
+        ("src/main/kotlin/Checkout.kt", 3),
     );
 }
