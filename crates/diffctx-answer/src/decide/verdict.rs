@@ -123,6 +123,16 @@ impl Verdict {
         &self.hedges
     }
 
+    /// The files a search could not read and names: a loss of theirs is its gap's to say.
+    pub(crate) fn unread_files(verdict: Option<&Self>) -> Vec<String> {
+        (verdict.into_iter().flat_map(|v| &v.hedges))
+            .filter_map(|(_, h)| match h {
+                Hedge::Unread { file, .. } => Some(file.as_str().to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The calls of the definition: calls, constructions and overrides.
     pub(super) fn calls(&self) -> Coverage {
         calls_of(&self.by_relation)

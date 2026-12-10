@@ -296,6 +296,8 @@ pub struct ChangedSymbol {
     /// The parameters a compatible signature change added: the folded calls
     /// are named by them.
     pub(crate) new_parameters: Vec<String>,
+    /// The files its search could not read and names, once settled; no other loss is its gap's.
+    pub(crate) unread: Option<Vec<String>>,
 }
 
 impl ChangedSymbol {
@@ -327,6 +329,7 @@ impl ChangedSymbol {
             omitted: Vec::new(),
             folded: Vec::new(),
             new_parameters: Vec::new(),
+            unread: None,
             coverage,
         }
     }

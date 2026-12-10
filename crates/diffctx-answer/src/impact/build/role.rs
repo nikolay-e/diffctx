@@ -6,7 +6,6 @@ use crate::decide::{self};
 use diffctx_base::types::Fragment;
 
 use diffctx_facts::facts::framework;
-use diffctx_occurrence::tokens::occurrence::Hedge;
 
 use super::super::callers::is_code_file;
 use super::super::cells::{cell_unknown, in_typescript};
@@ -50,12 +49,6 @@ pub(super) fn of(
     // definition nothing calls may take is not claimed over it. A possible one
     // proves nothing, and the route stands.
     let resolved_in_diff = !also_changed.is_empty();
-    // A changed symbol nothing depends on is the diff itself; the reader
-    // holds that already, and listing it spends the cap on nothing.
-    // A queried symbol's definition is half the answer: where it is.
-    // Unless nothing could be resolved: an empty list is then no finding,
-    // and silence would read as one. A trait method is reached through
-    // its trait, whatever else shares its name (`fmt` in `impl Display`).
     // A data field or a class is no call target a framework dispatches to; a TypeScript
     // field is redeclared (`override code = …`) in a subclass the way a method is.
     let dispatchable = py.is_none_or(|def| {
@@ -189,12 +182,10 @@ pub(super) fn of(
     // Read after the search: a stop noted while it ran, or before it
     // began, leaves its callers a lower bound. A file the run could not read that
     // the search's own verdict names is its gap's to say, not a stop of it.
-    let stops = state.run.stops(|lost| {
-        verdict.as_ref().is_some_and(|v| {
-            (v.hedges().iter())
-                .any(|(_, h)| matches!(h, Hedge::Unread { file, .. } if file.as_str() == lost))
-        })
-    });
+    let unread = decide::verdict::Verdict::unread_files(verdict.as_ref());
+    let stops = state
+        .run
+        .stops(|lost| unread.iter().any(|file| file == lost));
     let unresolved = if stops.is_empty() {
         unresolved
     } else {

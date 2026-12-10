@@ -340,6 +340,7 @@ pub(super) fn settle(
         omitted: Vec::new(),
         folded: Vec::new(),
         new_parameters: py.map_or_else(Vec::new, decide::changed::Changed::new_parameters),
+        unread: Some(decide::verdict::Verdict::unread_files(verdict.as_ref())),
         coverage,
     });
 }
