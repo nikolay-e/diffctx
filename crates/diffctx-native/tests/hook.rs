@@ -1951,10 +1951,7 @@ fn a_partial_answer_is_retried_a_bounded_number_of_times() {
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
     let printed: Vec<String> = (0..4).map(|_| run()).collect();
-    let partial: Vec<bool> = printed
-        .iter()
-        .map(|p| p.contains("(partial:") || p.contains("partial"))
-        .collect();
+    let partial: Vec<bool> = printed.iter().map(|p| p.contains("partial")).collect();
     assert_eq!(
         partial,
         vec![true, true, true, false],
@@ -2156,8 +2153,7 @@ fn assert_withheld_counted_never_named(context: &str) {
     assert!(!context.contains("notes.md"), "{context}");
     assert!(!context.contains("private/"), "{context}");
     assert!(
-        context.contains("2 more changed file(s) are withheld by the ignore rules and not named")
-            || context.contains("withheld by the ignore rules and not named"),
+        context.contains("2 more changed file(s) are withheld by the ignore rules and not named."),
         "{context}"
     );
 }
@@ -2290,11 +2286,9 @@ fn a_commit_review_lists_no_untracked_file_of_a_large_checkout() {
         &env,
         &payload(repo, "git commit -m vat"),
     );
-    assert!(
-        context_of(&h).contains("shop/checkout.py::charge"),
-        "{}",
-        h.stdout
-    );
+    let context = context_of(&h);
+    assert!(context.contains("shop/checkout.py::charge"), "{context}");
+    assert!(!context.contains("bulk/"), "{context}");
     let calls = std::fs::read_to_string(&trace).expect("git wrote its trace");
     assert!(
         calls.contains("ls-tree"),
