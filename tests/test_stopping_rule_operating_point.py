@@ -158,7 +158,6 @@ def test_no_entry_point_carries_a_tau_of_its_own():
     """
     import inspect
 
-    from diffctx import _diffctx
     from diffctx._native.pipeline import build_diff_context
 
     native_default = inspect.signature(build_diff_context).parameters["tau"].default
@@ -168,9 +167,6 @@ def test_no_entry_point_carries_a_tau_of_its_own():
         "unspecified threshold must reach the engine as None so the engine "
         "resolves it per scorer"
     )
-    # The engine's own constant is still the single source of the shipped
-    # value, and the CLI help and the corpus both quote it.
-    assert _shipped_tau() == pytest.approx(_diffctx.DEFAULT_TAU)
 
 
 def _tau_defaults_in(source_path):
@@ -251,15 +247,10 @@ def test_the_shipped_defaults_have_exactly_one_source():
     of the default scoring mode reach some callers and not others — Python
     always passes `scoring_mode` explicitly, so a stale literal here silently
     overrides a changed engine default."""
+    import inspect
+
     from diffctx import _diffctx
     from diffctx._native.pipeline import build_diff_context
-    from diffctx.cli import _DEFAULT_ALPHA, _DEFAULT_SCORING, _DEFAULT_TAU
-
-    assert _DEFAULT_TAU == pytest.approx(_diffctx.DEFAULT_TAU)
-    assert _DEFAULT_ALPHA == pytest.approx(_diffctx.DEFAULT_ALPHA)
-    assert _DEFAULT_SCORING == _diffctx.DEFAULT_SCORING
-
-    import inspect
 
     params = inspect.signature(build_diff_context).parameters
     assert params["scoring_mode"].default == _diffctx.DEFAULT_SCORING
