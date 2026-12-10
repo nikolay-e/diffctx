@@ -119,12 +119,11 @@ def test_a_binary_untracked_file_is_rejected_not_partially_counted(repo_with_unt
     assert not [f for f in result["fragments"] if f["path"].endswith("blob.dat")], "a binary untracked file contributed fragments"
 
 
-def test_a_file_over_the_size_cap_costs_no_more_memory_than_a_small_one(repo_with_untracked):
-    """The regression this exists for. `max_changed_file_size` is 5 MB and is
-    applied downstream, so this file yields no fragments — but it is still
-    scanned here, and it must be scanned without being held in memory. Sized
-    just past the cap: large enough that a full materialisation is real, small
-    enough to keep the suite fast."""
+def test_an_untracked_file_past_the_size_cap_is_listed_and_contributes_no_fragments(repo_with_untracked):
+    """`max_changed_file_size` is 5 MB and applies downstream, so the file is
+    still counted by the untracked scan and listed as changed, yet renders no
+    fragment. Sized just past the cap. Peak memory of the scan is not asserted
+    here: a test process cannot observe it."""
     big = "filler line of text\n" * 400_000
     repo = repo_with_untracked({"huge.log": big})
 

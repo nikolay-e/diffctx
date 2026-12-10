@@ -11,8 +11,14 @@ from .utils import find_node_by_path, get_all_files_in_tree
 class TestPythonAPIEdgeCases:
     def test_nonexistent_directory(self, tmp_path):
         nonexistent = tmp_path / "does_not_exist"
-        with pytest.raises((FileNotFoundError, ValueError, SystemExit)):
+        with pytest.raises(ValueError, match=r"does_not_exist' is not a directory"):
             map_directory(nonexistent)
+
+    def test_a_file_is_not_a_directory(self, tmp_path):
+        a_file = tmp_path / "plain.txt"
+        a_file.write_text("x", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"plain\.txt' is not a directory"):
+            map_directory(a_file)
 
 
 class TestIgnorePatternEdgeCases:
@@ -129,25 +135,24 @@ class TestContentPlaceholders:
         content = node.get("content", "")
         assert "<binary file:" in content
 
-    def test_non_utf8_placeholder(self, tmp_path):
+    @staticmethod
+    def _non_utf8_content(tmp_path):
         project = tmp_path / "project"
         project.mkdir()
-
-        non_utf8 = project / "non_utf8.txt"
-        non_utf8.write_bytes(b"\x80\x81\x82\x83")
-
-        tree = map_directory(project)
-
-        node = find_node_by_path(tree, ["non_utf8.txt"])
+        (project / "non_utf8.txt").write_bytes(b"\x80\x81\x82\x83")
+        node = find_node_by_path(map_directory(project), ["non_utf8.txt"])
         assert node is not None
-        content = node.get("content", "")
-        try:
-            from charset_normalizer import from_bytes  # noqa: F401
+        return node.get("content", "")
 
-            assert content
-            assert "<unreadable content" not in content
-        except ImportError:
-            assert "<unreadable content" in content
+    def test_non_utf8_without_a_charset_detector_is_a_placeholder(self, tmp_path, monkeypatch):
+        monkeypatch.setitem(sys.modules, "charset_normalizer", None)
+        assert self._non_utf8_content(tmp_path) == "<unreadable content: not utf-8>\n"
+
+    def test_non_utf8_with_a_charset_detector_is_decoded(self, tmp_path):
+        pytest.importorskip("charset_normalizer", reason="optional decoder; the test above pins its absence")
+        content = self._non_utf8_content(tmp_path)
+        assert content
+        assert "<unreadable content" not in content
 
     @pytest.mark.skipif(
         sys.platform == "win32",

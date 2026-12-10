@@ -113,7 +113,9 @@ def test_empty_and_invalid_ignores(temp_project, run_mapper_yaml):
         ]
     )
     assert not run_mapper_yaml([".", "-i", "nonexistent.ignore", "-o", "out_nonexistent.yaml"])
-    assert load_yaml(temp_project / "out_empty.yaml") is not None
+    for name in ("out_empty.yaml", "out_custom_empty.yaml", "out_invalid.yaml"):
+        names = get_all_files_in_tree(load_yaml(temp_project / name))
+        assert {"main.py", "test.py", "readme.md"} <= names, name
 
 
 def test_ignore_negation(temp_project, run_mapper_yaml):
@@ -253,8 +255,6 @@ def test_bad_encoding_ignore_file(temp_project, run_mapper_yaml, caplog):
         for rec in caplog.records
         if rec.levelno >= logging.WARNING
     ), "Expected WARNING log about undecodable ignore file not found"
-
-    result = load_yaml(temp_project / "directory_tree.yaml")
 
     (temp_project / "папка_игнор").mkdir()
 
