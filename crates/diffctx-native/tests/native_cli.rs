@@ -1186,10 +1186,16 @@ fn a_symbol_under_an_absolute_path_owes_the_sibling_locals_inside_it() {
     let doc = json_doc(&run(
         elsewhere.path(),
         &[scope, "--symbol", "helper", "-f", "json", "-q"],
-    ))
-    .to_string();
-    assert!(doc.contains("pkg/outer.py"), "{doc}");
-    assert!(!doc.contains("other/stray.py"), "{doc}");
+    ));
+    let mut defined: Vec<&str> = doc["definitions"]
+        .as_array()
+        .expect("definitions")
+        .iter()
+        .map(|d| d["path"].as_str().expect("path"))
+        .collect();
+    defined.sort_unstable();
+    assert_eq!(defined, ["pkg/lib.py", "pkg/outer.py"], "{doc:#}");
+    assert!(!doc.to_string().contains("other/stray.py"), "{doc:#}");
 }
 
 /// A Latin-1 caller file is read lossily, as the fragmenter reads it: the impact
@@ -1301,7 +1307,12 @@ fn a_hunkless_change_is_listed_and_the_hint_stays_truthful() {
     );
     assert_eq!(doc["changes"][0]["represented"], false);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!stderr.contains("matches HEAD"), "{stderr}");
+    assert_eq!(out.status.code(), Some(4), "{stderr}");
+    assert!(
+        stderr.contains("1 changed file(s) carry no text hunk"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("working tree matches HEAD"), "{stderr}");
 }
 
 /// Budget trimming that leaves a changed file without a fragment is
@@ -1643,81 +1654,9 @@ fn only_code_whose_definitions_were_not_read_is_a_blind_spot() {
     );
 }
 
-/// #340: co-change history is read before the range's head, not before the
-/// checkout — later commits must not leak into a historical range.
-#[test]
-fn a_historical_range_ignores_history_after_its_head() {
-    let tmp = TempDir::new().expect("tempdir");
-    let repo = tmp.path();
-    init_repo(repo);
-    std::fs::write(repo.join("ledger.py"), "def post(x):\n    return x\n").expect("write");
-    std::fs::write(
-        repo.join("audit.py"),
-        "from ledger import post\n\n\ndef trail(y):\n    return post(y)\n",
-    )
-    .expect("write");
-    commit_all(repo, "base");
-    std::fs::write(repo.join("ledger.py"), "def post(x):\n    return x + 1\n").expect("write");
-    commit_all(repo, "the change");
-    let range = {
-        let out = git_command(repo)
-            .args(["rev-parse", "HEAD~1", "HEAD"])
-            .output()
-            .expect("rev-parse");
-        let revs: Vec<String> = String::from_utf8(out.stdout)
-            .unwrap()
-            .lines()
-            .map(str::to_string)
-            .collect();
-        format!("{}..{}", revs[0], revs[1])
-    };
-    let history_edges = |repo: &Path| -> usize {
-        let out = diffctx()
-            .current_dir(repo)
-            .env("DIFFCTX_TRACE_BUILDERS", "1")
-            .args([".", "--diff", &range, "--format", "json", "--quiet"])
-            .output()
-            .expect("run diffctx");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stderr)
-            .lines()
-            .filter(|l| l.starts_with("builder history"))
-            .filter_map(|l| {
-                l.rsplit(", ")
-                    .next()?
-                    .strip_suffix(" edges")?
-                    .parse::<usize>()
-                    .ok()
-            })
-            .sum()
-    };
-    assert_eq!(history_edges(repo), 0);
-    for i in 0..6 {
-        std::fs::write(
-            repo.join("ledger.py"),
-            format!("def post(x):\n    return x + {i}\n"),
-        )
-        .expect("write");
-        std::fs::write(
-            repo.join("audit.py"),
-            format!("from ledger import post\n\n\ndef trail(y):\n    return post(y) + {i}\n"),
-        )
-        .expect("write");
-        commit_all(repo, "later, together");
-    }
-    assert_eq!(
-        history_edges(repo),
-        0,
-        "commits after the range's head reached its co-change graph"
-    );
-}
-
-/// #340: a range's own commits do not vouch for its files, and history that
-/// does links the two files once, representative to representative.
+/// #340: a range's own commits do not vouch for its files, history that does
+/// links the two files once, representative to representative, and history
+/// after the range's head is no part of it.
 #[test]
 fn co_change_reads_history_before_the_range_and_links_files_once() {
     let tmp = TempDir::new().expect("tempdir");
@@ -1782,6 +1721,24 @@ fn co_change_reads_history_before_the_range_and_links_files_once() {
     assert!(
         (1..=2).contains(&linked),
         "one file pair is one edge (each way at most), not every fragment pair: {linked}"
+    );
+    // History after the range's head is no part of its co-change graph: the
+    // same range answers the same once more commits touch the pair.
+    let head = git_command(repo)
+        .args(["rev-parse", "HEAD~1", "HEAD"])
+        .output()
+        .expect("rev-parse");
+    let revs = String::from_utf8(head.stdout).expect("utf-8");
+    let range = revs.lines().collect::<Vec<_>>().join("..");
+    for i in 7..=12 {
+        std::fs::write(repo.join("ledger.py"), ledger(i)).expect("write");
+        std::fs::write(repo.join("audit.py"), audit(i)).expect("write");
+        commit_all(repo, "later, together");
+    }
+    assert_eq!(
+        history_edges(&range),
+        linked,
+        "commits after the range's head reached its co-change graph"
     );
 }
 
