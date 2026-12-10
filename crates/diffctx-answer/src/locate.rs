@@ -238,6 +238,8 @@ impl diffctx_base::fit::Shed for LocateOutput {
         let shed = self.items.remove(at);
         self.overflow.total += 1;
         if self.lists_overflow {
+            let listed = &mut self.overflow.items;
+            let at = listed.partition_point(|o| o.score >= shed.score);
             let pointer = OverflowItem {
                 path: shed.path,
                 lines: shed.lines,
@@ -245,8 +247,8 @@ impl diffctx_base::fit::Shed for LocateOutput {
                 tokens: shed.tokens,
                 why: "shed to fit the budget".to_string(),
             };
-            self.overflow.items.insert(0, pointer);
-            self.overflow.items.truncate(MAX_OVERFLOW_ITEMS);
+            listed.insert(at, pointer);
+            listed.truncate(MAX_OVERFLOW_ITEMS);
         }
         self.summary = Summary::of(&self.items);
         let reason = diffctx_snapshot::resource::LimitReason::SelectionBudgetExceeded;
