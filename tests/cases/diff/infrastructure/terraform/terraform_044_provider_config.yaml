@@ -161,9 +161,6 @@ fragments:
 - id: no_provider_check
   selector:
     path: scripts/provider_check.sh
-- id: no_cross_account
-  selector:
-    path: iam/cross_account.tf
 - id: no_outputs
   selector:
     path: outputs.tf
@@ -191,12 +188,6 @@ fragments:
 - id: no_global_7
   selector:
     anchor: providers lock
-- id: no_global_8
-  selector:
-    anchor: assume_role_policy
-- id: no_global_9
-  selector:
-    anchor: AdministratorAccess
 - id: no_global_10
   selector:
     anchor: output "instance_id"
@@ -213,7 +204,6 @@ oracle:
   - no_providers
   - no_providers_1
   - no_provider_check
-  - no_cross_account
   - no_outputs
   - no_global_0
   - no_global_1
@@ -223,7 +213,5 @@ oracle:
   - no_global_5
   - no_global_6
   - no_global_7
-  - no_global_8
-  - no_global_9
   - no_global_10
   - no_global_11

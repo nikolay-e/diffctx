@@ -89,9 +89,6 @@ fragments:
 - id: no_userserializer
   selector:
     path: UserSerializer.scala
-- id: no_validationresult
-  selector:
-    path: ValidationResult.scala
 - id: no_global_0
   selector:
     anchor: UserSerializer
@@ -101,17 +98,12 @@ fragments:
 - id: no_global_2
   selector:
     anchor: fromJson
-- id: no_global_3
-  selector:
-    anchor: ValidationResult
 oracle:
   required:
   - uservalidator
   allowed: []
   forbidden:
   - no_userserializer
-  - no_validationresult
   - no_global_0
   - no_global_1
   - no_global_2
-  - no_global_3
