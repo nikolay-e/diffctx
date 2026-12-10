@@ -173,6 +173,26 @@ fn files_that_did_not_parse_are_one_gap_counting_them() {
     );
 }
 
+/// A break between two healthy items sits on its own line: the unread line is named, not the first.
+#[test]
+fn a_file_that_broke_names_the_line_it_broke_on() {
+    let tmp = repo(
+        &[("a.rs", "fn ok() {}\n\nfn tail() { ok(); }\n")],
+        &[(
+            "a.rs",
+            "fn ok() {}\n\nfn tail() { ok(); }\n\nfn bad( {\n\nfn z() {}\n",
+        )],
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+    assert_eq!(
+        doc["coverage"]["unanalysed"]["items"],
+        serde_json::json!([{
+            "path": "a.rs", "language": "rust", "reason": "parse_partial", "lines": [5]
+        }])
+    );
+}
+
 const LIB: &str = "def f(a):\n    return a\n";
 const LIB_CHANGED: &str = "def f(a):\n    return a + 1\n";
 const CALLER: &str = "from lib import f\n\n\ndef main():\n    return f(1)\n";

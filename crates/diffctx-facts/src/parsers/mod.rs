@@ -65,8 +65,8 @@ pub fn unanalysed_reason(
     match tree_sitter_strategy::parse_outcome(path, &String::from_utf8_lossy(&content))? {
         ParseOutcome::Clean => None,
         ParseOutcome::TimedOut => Some(("parse_timeout", Vec::new())),
-        ParseOutcome::Partial { lines, .. } if has_definition => Some(("parse_partial", lines)),
-        ParseOutcome::Partial { lines, .. } => Some(("parse_failed", lines)),
+        ParseOutcome::Partial(lines) if has_definition => Some(("parse_partial", lines)),
+        ParseOutcome::Partial(lines) => Some(("parse_failed", lines)),
     }
 }
 

@@ -428,12 +428,9 @@ fn keep_interpolations(node: Node, original: &[u8], out: &mut [u8]) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseOutcome {
     Clean,
-    /// Error or missing nodes: the first few lines they start on, to name,
-    /// and every line span they cover. What sits elsewhere was read.
-    Partial {
-        lines: Vec<u32>,
-        spans: Vec<(u32, u32)>,
-    },
+    /// Error or missing nodes: the first few lines they start on, to name.
+    /// What sits elsewhere was read.
+    Partial(Vec<u32>),
     TimedOut,
 }
 
@@ -464,24 +461,27 @@ fn outcome_of(tree: &Tree) -> ParseOutcome {
     if !root.has_error() {
         return ParseOutcome::Clean;
     }
-    let mut spans = Vec::new();
+    let mut lines = Vec::new();
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if n.is_error() || n.is_missing() {
-            let row = |p: tree_sitter::Point| p.row as u32 + 1;
-            spans.push((row(n.start_position()), row(n.end_position())));
-            continue;
+        let before = lines.len() + stack.len();
+        let mut cursor = n.walk();
+        for child in n.children(&mut cursor) {
+            if child.has_error() {
+                stack.push(child);
+            } else if n.is_error() && (!child.is_named() || child.child_count() == 0) {
+                // An error node can swallow a whole file: only its stray tokens are unread.
+                lines.push(child.start_position().row as u32 + 1);
+            }
         }
-        if n.has_error() {
-            let mut cursor = n.walk();
-            stack.extend(n.children(&mut cursor));
+        if lines.len() + stack.len() == before {
+            lines.push(n.start_position().row as u32 + 1);
         }
     }
-    spans.sort_unstable();
-    let mut lines: Vec<u32> = spans.iter().map(|&(start, _)| start).collect();
+    lines.sort_unstable();
     lines.dedup();
     lines.truncate(ERROR_LINES_KEPT);
-    ParseOutcome::Partial { lines, spans }
+    ParseOutcome::Partial(lines)
 }
 
 /// What the file's grammar made of `content`: the fragmenter's own record
