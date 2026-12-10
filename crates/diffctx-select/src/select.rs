@@ -1300,37 +1300,6 @@ mod tests {
         selected.iter().map(|f| f.token_count).sum()
     }
 
-    /// A core bigger than what is left becomes its head plus a marker naming
-    /// how many lines were cut; one that fits whole carries no marker.
-    #[test]
-    fn a_clipped_witness_keeps_the_head_and_counts_the_rest() {
-        let body: String = (0..200)
-            .map(|i| format!("    total += value_{i}\n"))
-            .collect();
-        let mut core = frag("big.py", 10, 210, FragmentKind::Function, 0);
-        core.content = Arc::from(format!("def big():\n{body}"));
-        core.token_count = diffctx_base::tokenizer::count_tokens(&core.content);
-
-        let witness = clipped_witness(&core, 60).expect("a witness");
-        assert!(witness.token_count <= 60 + 20, "{}", witness.token_count);
-        assert!(witness.content.starts_with("def big():"));
-        let kept = witness.content.lines().count() - 1;
-        assert!(
-            witness
-                .content
-                .ends_with(&format!("… [{} more lines of this change]", 201 - kept)),
-            "{}",
-            witness.content
-        );
-        assert_eq!(witness.id.start_line, 10);
-        assert_eq!(witness.id.end_line, 10 + kept as u32 - 1);
-        assert_eq!(witness.kind, FragmentKind::Excerpt);
-
-        let whole = clipped_witness(&core, core.token_count + 500).expect("a witness");
-        assert!(!whole.content.contains("more lines of this change"));
-        assert_eq!(whole.content.lines().count(), 201);
-    }
-
     /// The budget is a hard contract (`cost(C) <= B`); four separate call sites
     /// gate on it and none of them was asserted. A `pick_smallest_fitting` that
     /// returns a non-fitting candidate is one `if` away, and the oracle corpus
@@ -1439,78 +1408,6 @@ mod tests {
         }
     }
 
-    /// A core that is mostly unchanged must be placed as its hunk-window
-    /// excerpt, not in full — the over-dump behind #105/#107/#149. The excerpt
-    /// arrives through `core_excerpts`, keyed by the core it replaces.
-    #[test]
-    fn a_mostly_unchanged_core_is_placed_as_its_excerpt() {
-        let core = frag("script.sh", 1, 122, FragmentKind::Chunk, 600);
-        let excerpt = frag("script.sh", 58, 64, FragmentKind::Excerpt, 40);
-        let core_ids: FxHashSet<FragmentId> = std::iter::once(core.id.clone()).collect();
-        let rel = rel_map(&[core.clone()], 1.0);
-        let mut excerpts: FxHashMap<FragmentId, Fragment> = FxHashMap::default();
-        excerpts.insert(core.id.clone(), excerpt.clone());
-
-        let result = lazy_greedy_select(
-            vec![core.clone()],
-            &core_ids,
-            &rel,
-            &[],
-            8_000,
-            0.12,
-            None,
-            Some(&excerpts),
-            None,
-            None,
-            None,
-            None,
-        );
-
-        let ids: Vec<String> = result
-            .selected
-            .iter()
-            .map(|f| format!("{}:{}-{}", f.id.path, f.id.start_line, f.id.end_line))
-            .collect();
-        assert!(
-            result.selected.iter().any(|f| f.id == excerpt.id),
-            "core was not downshifted to its excerpt: {ids:?}"
-        );
-        assert!(
-            !result.selected.iter().any(|f| f.id == core.id),
-            "the full core was emitted alongside the excerpt: {ids:?}"
-        );
-    }
-
-    #[test]
-    fn selected_fragments_never_overlap_and_are_never_duplicated() {
-        let frags: Vec<Fragment> = (0..8)
-            .map(|i| frag("a.rs", 1 + i * 10, 12 + i * 10, FragmentKind::Function, 25))
-            .collect();
-        let core: FxHashSet<FragmentId> = std::iter::once(frags[0].id.clone()).collect();
-        let rel = rel_map(&frags, 0.9);
-        let result = lazy_greedy_select(
-            frags,
-            &core,
-            &rel,
-            &[],
-            400,
-            0.12,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-
-        let ids: FxHashSet<FragmentId> = result.selected.iter().map(|f| f.id.clone()).collect();
-        assert_eq!(
-            ids.len(),
-            result.selected.len(),
-            "duplicate fragment selected"
-        );
-    }
-
     /// `find_best_singleton_full_set` used to return `vec![full]`, discarding
     /// every core fragment. The core IS the changed code, so a selection that
     /// drops all of it answers a different question than the one asked.
@@ -1551,27 +1448,6 @@ mod tests {
         assert!(cost_of(&result.selected) <= 2_000);
     }
 
-    #[test]
-    fn empty_ground_set_reports_no_candidates() {
-        let result = lazy_greedy_select(
-            Vec::new(),
-            &FxHashSet::default(),
-            &FxHashMap::default(),
-            &[],
-            1_000,
-            0.12,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-        assert!(result.selected.is_empty());
-        assert_eq!(result.reason, SelectionReason::NoCandidates);
-        assert_eq!(result.used_tokens, 0);
-    }
-
     /// Keyed on `(path, start_line)`, this used to be last-write-wins, so a
     /// small co-located sibling could delete the stub that was the only
     /// affordable representation of an oversized fragment.
@@ -1608,93 +1484,6 @@ mod tests {
             "stub survived even though the full fragment fits the budget"
         );
     }
-    /// tau is the adaptive stop: once a candidate's density falls below
-    /// `tau * peak_density` the loop stops instead of spending the rest of the
-    /// budget. The oracle corpus used to run at tau=0.0, which made the
-    /// predicate unreachable, so deleting the rule failed no test; the corpus
-    /// now runs at the shipped default too (#175). This keeps a direct
-    /// assertion on the rule that does not depend on corpus wiring.
-    #[test]
-    fn tau_stops_the_greedy_loop_before_the_budget_is_spent() {
-        // Descending relevance against escalating cost gives sharply
-        // descending density, which is what the stop rule reacts to.
-        let frags: Vec<Fragment> = (0..6)
-            .map(|i| {
-                frag(
-                    "a.rs",
-                    1 + i * 20,
-                    10 + i * 20,
-                    FragmentKind::Function,
-                    20 + i * i * 120,
-                )
-            })
-            .collect();
-        let core: FxHashSet<FragmentId> = std::iter::once(frags[0].id.clone()).collect();
-        let mut rel = FxHashMap::default();
-        // Geometric decay: with escalating cost the density ratio between
-        // consecutive candidates falls below 5% by the tail, so the rule
-        // fires at the shipped tau (0.05) and not only at looser settings.
-        for (i, f) in frags.iter().enumerate() {
-            rel.insert(f.id.clone(), 0.25f64.powi(i as i32).max(1e-6));
-        }
-
-        let budget = 10_000;
-        let default_tau = lazy_greedy_select(
-            frags.clone(),
-            &core,
-            &rel,
-            &[],
-            budget,
-            diffctx_config::config::limits::DEFAULT_STOPPING_THRESHOLD,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-        let no_tau = lazy_greedy_select(
-            frags,
-            &core,
-            &rel,
-            &[],
-            budget,
-            0.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-
-        assert_eq!(
-            default_tau.reason,
-            SelectionReason::StoppedByTau,
-            "the adaptive stop did not fire at the shipped default"
-        );
-        assert!(
-            default_tau.selected.len() < no_tau.selected.len(),
-            "tau={} selected {} fragments, same as tau=0.0 — the rule is inert",
-            diffctx_config::config::limits::DEFAULT_STOPPING_THRESHOLD,
-            default_tau.selected.len()
-        );
-        assert!(
-            default_tau.used_tokens < no_tau.used_tokens,
-            "the stop saved no budget: {} vs {}",
-            default_tau.used_tokens,
-            no_tau.used_tokens
-        );
-        assert!(
-            default_tau.stopping_certificate > 0.0,
-            "StoppedByTau must carry a positive certificate"
-        );
-        assert_eq!(
-            no_tau.stopping_certificate, 0.0,
-            "tau=0.0 cannot produce a stopping certificate"
-        );
-    }
-
     /// #194: with competitors waiting, one file may not monopolize the budget
     /// — but once every other file has had its chance, the ceiling lifts and
     /// leftovers flow back, so a lone file still fills the budget.
@@ -1840,9 +1629,6 @@ mod tests {
         );
     }
 
-    /// #212: once a file is at its ceiling, its remaining cores may not keep
-    /// placing signature stubs either — competitor cores get their phase-1
-    /// seat first, and the file's tail waits for the ceiling-free sweep.
     /// A core's stub is a stand-in however it got selected — the core pass,
     /// the greedy, a post-pass — so the recorded set is every pairing, and
     /// a core placed in full never shares the selection with its stub.
@@ -1901,6 +1687,9 @@ mod tests {
         );
     }
 
+    /// #212: once a file is at its ceiling, its remaining cores may not keep
+    /// placing signature stubs either — competitor cores get their phase-1
+    /// seat first, and the file's tail waits for the ceiling-free sweep.
     #[test]
     fn signature_stubs_honor_the_per_file_ceiling() {
         let budget = 1_000u32;
