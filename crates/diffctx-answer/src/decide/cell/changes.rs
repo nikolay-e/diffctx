@@ -26,6 +26,8 @@ use super::super::verdict::{Reach, Subject};
 
 use super::super::changed::{Changed, How, Whole, is_label_definition, own_span, own_tokens_held};
 
+use diffctx_occurrence::tokens::Names;
+
 use super::super::cells::merge;
 
 use super::Cell;
@@ -39,6 +41,19 @@ fn subject(def: &diffctx_resolve::resolve::Definition, reach: Reach) -> Subject 
         passing: None,
     }
 }
+
+/// The languages whose docstring a program may read as a value (`__doc__`, a
+/// grammar or a CLI help text, a doctest, a tool description).
+const READS_DOCSTRINGS_AT_RUN_TIME: &[Language] = &[Language::Python];
+
+/// Names a head file spells when it reads a docstring: `__doc__` itself, the
+/// `inspect` readers, a doctest runner, a CLI parser or a grammar library that
+/// takes its rule from one, a tool registered by its function.
+const DOCSTRING_READERS: [&str; 8] = [
+    "__doc__", "getdoc", "cleandoc", "doctest", "docopt", "ply", "yacc", "add_tool",
+];
+
+const DOCTEST_PROMPT: &str = ">>>";
 
 impl Cell {
     /// What the range did to the family's definitions: the cell's changed list.
@@ -100,12 +115,13 @@ impl Cell {
             .filter(|d| !moved.contains(&d.key))
             .collect();
         // A decorated function, method or class is never set aside as a doc or
-        // layout edit: a decorator may read the docstring (CLI help, routes). A
-        // docstring edit lists its rows; a comment-only one is traced and its rows
-        // fold as no code change (`basis_of`).
+        // layout edit: a decorator may read the docstring (CLI help, routes), and
+        // neither is one whose docstring the program reads (gh#637). A docstring
+        // edit lists its rows; a comment-only one is traced and its rows fold as
+        // no code change (`basis_of`).
         let mut decorated: FxHashSet<DefKey> = FxHashSet::default();
         for d in &python {
-            if own_tokens_held(d) && self.decorated_at_head(d) {
+            if own_tokens_held(d) && (self.decorated_at_head(d) || self.docstring_is_read(d)) {
                 decorated.insert(d.key.clone());
             }
         }
@@ -743,6 +759,36 @@ impl Cell {
                     _ => false,
                 }
         })
+    }
+
+    /// Whether the edit of a definition's docstring is an edit of the program:
+    /// something at the head reads docstrings at run time, or the file's strings
+    /// hold a doctest. What cannot be told is read (`true`): it stays listed.
+    fn docstring_is_read(&self, d: &SemanticDef) -> bool {
+        let DefChange::Changed { delta, .. } = &d.change else {
+            return false;
+        };
+        if !delta.doc || !READS_DOCSTRINGS_AT_RUN_TIME.contains(&d.key.language) {
+            return false;
+        }
+        let group = self.tokens.group(self.family.group());
+        if !group.unread().is_empty()
+            || !group
+                .spelling(&Names::new(DOCSTRING_READERS.iter().copied()))
+                .is_empty()
+        {
+            return true;
+        }
+        let Some(file) = d.head.as_ref() else {
+            return true;
+        };
+        match self.string_pieces(file.as_str()) {
+            Ok(Some((text, pieces))) => pieces.iter().any(|piece| {
+                text.get(piece.start as usize..piece.end as usize)
+                    .map_or(true, |string| string.contains(DOCTEST_PROMPT))
+            }),
+            _ => true,
+        }
     }
 
     /// What an edit in place did to a definition, as the folding table reads it.
