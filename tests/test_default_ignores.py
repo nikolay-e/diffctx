@@ -1,7 +1,10 @@
 # tests/test_default_ignores.py
 import sys
 
+import pytest
 import yaml
+
+from diffctx import map_directory
 
 from .conftest import run_diffctx_subprocess
 from .utils import get_all_files_in_tree, load_yaml
@@ -145,27 +148,62 @@ def test_default_lockfile_ignores(temp_project, run_mapper_yaml):
         assert f in all_files, f
 
 
-def test_default_directory_ignores(temp_project, run_mapper_yaml):
-    for dir_name in ["node_modules", "venv", ".venv"]:
-        d = temp_project / dir_name
-        d.mkdir(exist_ok=True)
-        (d / "file.txt").touch()
+IGNORED_BY_DEFAULT = [
+    ".svn/entries",
+    ".hg/dirstate",
+    "node_modules/lodash/index.js",
+    "packages/app/node_modules/dep.js",
+    ".npm/_cacache/index",
+    "target/classes/App.class",
+    ".gradle/caches/state",
+    "bin/Debug/app.dll",
+    "obj/project.assets.json",
+    "vendor/github.com/mod.go",
+    "dist/output.js",
+    "build/output.js",
+    "out/output.js",
+    ".idea/workspace.xml",
+    ".vscode/settings.json",
+    ".DS_Store",
+    "Thumbs.db",
+    "venv/bin/python",
+    ".venv/bin/python",
+    ".tox/py39/log",
+    ".nox/tests/log",
+    "module.so",
+    ".coverage",
+    ".eggs/package.egg",
+    ".pytest_cache/data",
+    ".mypy_cache/data",
+    ".ruff_cache/data",
+]
 
-    for cache_name in [".mypy_cache", ".ruff_cache"]:
-        d = temp_project / cache_name
-        d.mkdir(exist_ok=True)
-        (d / "data.json").touch()
+# Names that only resemble a default: each stays, so a pattern widened to a prefix or a suffix goes red.
+KEPT_LOOKALIKES = [
+    "dist.txt",
+    "builder/app.py",
+    "targets/t.txt",
+    "libfoo.socket",
+    "coverage.txt",
+    "my_cache/data.txt",
+    "module.pyx",
+    "build.gradle",
+    "src/index.ts",
+]
 
-    (temp_project / "real_code.py").touch()
 
-    assert run_mapper_yaml([".", "-o", "directory_tree.yaml"])
-    result = load_yaml(temp_project / "directory_tree.yaml")
-    all_files = get_all_files_in_tree(result)
+@pytest.mark.parametrize("ignored", IGNORED_BY_DEFAULT)
+def test_default_ignores_hide_the_tool_and_build_litter_and_nothing_near_it(tmp_path, ignored):
+    project = tmp_path / "project"
+    for rel in [ignored, *KEPT_LOOKALIKES]:
+        path = project / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n", encoding="utf-8")
 
-    for ignored in ["node_modules", "venv", ".venv", ".mypy_cache", ".ruff_cache"]:
-        assert ignored not in all_files
+    names = get_all_files_in_tree(map_directory(project))
 
-    assert "real_code.py" in all_files
+    kept_names = {"project"} | {part for rel in KEPT_LOOKALIKES for part in rel.split("/")}
+    assert names == kept_names
 
 
 def _project_with_every_ignore_layer(temp_project):
