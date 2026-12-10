@@ -214,8 +214,6 @@ struct Expect {
 #[derive(Deserialize)]
 struct Case {
     mode: String,
-    #[serde(default)]
-    dispute: Option<String>,
     repo: Files,
     #[serde(default)]
     query: Query,
@@ -696,7 +694,9 @@ fn build(case: &Case) -> Fixture {
 enum Verdict {
     /// The case asserts nothing the resolver answers.
     NotApplicable,
-    Green,
+    /// Green, with the number of targets it judged: an impact target no change
+    /// touched is skipped, so a change set read as empty would skip them all.
+    Green(usize),
     Red(Vec<String>),
 }
 
@@ -716,8 +716,10 @@ fn run_case(case: &Case) -> Verdict {
     let changed = changed_in(&fixture);
     let judged = |target: &Node| case.mode != "impact" || !untouched(&fixture, target, &changed);
     let mut failures = Vec::new();
+    let mut judged_targets = 0;
     for (target, list) in &wants {
         if judged(target) {
+            judged_targets += 1;
             judge_target(
                 &fixture,
                 target,
@@ -744,7 +746,7 @@ fn run_case(case: &Case) -> Verdict {
     judge_definitions(&fixture, case, &mut failures);
     judge_unknowns(&fixture, case, &changed, &mut failures);
     if failures.is_empty() {
-        Verdict::Green
+        Verdict::Green(judged_targets)
     } else {
         Verdict::Red(failures)
     }
@@ -775,6 +777,10 @@ const RED: &[(&str, &str)] = &[
     ),
 ];
 
+/// Far below what the corpus judges today; it only fails when the skip that spares an
+/// untouched impact target takes over.
+const MIN_JUDGED: usize = 10;
+
 #[test]
 fn the_php_corpus_is_answered_as_the_list_says() {
     let root = cases_root();
@@ -794,22 +800,21 @@ fn the_php_corpus_is_answered_as_the_list_says() {
         }
     }
     assert!(cases.len() >= 9, "the walk found {} cases", cases.len());
-    let (mut green, mut idle, mut disputed) = (0, 0, 0);
+    let (mut green, mut idle, mut judged) = (0, 0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
     for (name, path) in &cases {
         let raw = fs::read_to_string(path).expect("a case file");
         let case: Case = diffctx_base::yaml::from_str(&raw)
             .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        if case.dispute.is_some() {
-            disputed += 1;
-            continue;
-        }
         let listed = RED.iter().find(|(n, _)| n == name);
         match (run_case(&case), listed) {
             (Verdict::NotApplicable, _) => idle += 1,
-            (Verdict::Green, None) => green += 1,
-            (Verdict::Green, Some((_, reason))) => {
+            (Verdict::Green(targets), None) => {
+                green += 1;
+                judged += targets;
+            }
+            (Verdict::Green(_), Some((_, reason))) => {
                 stale.push(format!("{name} is green now; drop it from RED ({reason})"));
             }
             (Verdict::Red(_), Some(_)) => {}
@@ -820,9 +825,13 @@ fn the_php_corpus_is_answered_as_the_list_says() {
     }
     eprintln!(
         "php corpus: {} cases, {green} green, {} red as listed, {idle} assert nothing the \
-         resolver answers, {disputed} disputed",
+         resolver answers, {judged} targets judged",
         cases.len(),
         RED.len()
+    );
+    assert!(
+        judged >= MIN_JUDGED,
+        "only {judged} targets were judged: the cases are passing by being skipped"
     );
     assert!(
         unexpected.is_empty() && stale.is_empty(),
@@ -836,13 +845,18 @@ fn the_php_corpus_is_answered_as_the_list_says() {
 
 /// A `use` binds a class, an aliased one under its alias; a name is the
 /// namespace's unless an import gives it; a class written, constructed or
-/// called through is that class.
+/// called through is that class, never a class of the same name in another
+/// namespace (`App\Other\Str`).
 #[test]
 fn imports_and_namespaces_bind_classes_and_static_calls() {
     let fx = snapshot(&[
         (
             "src/Util/Str.php",
             "<?php\nnamespace App\\Util;\n\nclass Str\n{\n    public static function slug(string $s): string\n    {\n        return $s;\n    }\n}\n",
+        ),
+        (
+            "src/Other/Str.php",
+            "<?php\nnamespace App\\Other;\n\nclass Str\n{\n    public static function slug(string $s): string\n    {\n        return $s;\n    }\n}\n",
         ),
         (
             "src/App.php",
@@ -891,7 +905,8 @@ fn a_class_name_is_the_namespaces_and_a_missing_one_is_told_apart() {
 }
 
 /// Methods are found on a typed receiver, through a promoted property and a
-/// return type, on `$this`, `self`, `static` and `parent`, and through a trait.
+/// return type, on `$this`, `self`, `static` and `parent`, and through a trait;
+/// `Other` declares every name and is nobody's base, so none of them lands there.
 #[test]
 fn receivers_are_typed_by_declarations_and_the_class_around() {
     let fx = snapshot(&[
@@ -912,6 +927,10 @@ fn receivers_are_typed_by_declarations_and_the_class_around() {
             "<?php\nclass Item\n{\n    public function name(): string\n    {\n        return 'n';\n    }\n}\n",
         ),
         (
+            "src/Other.php",
+            "<?php\nclass Other\n{\n    public function boot(): int\n    {\n        return 3;\n    }\n\n    public function apply(): int\n    {\n        return 4;\n    }\n\n    public function find(): int\n    {\n        return 5;\n    }\n\n    public function name(): string\n    {\n        return 'o';\n    }\n\n    public static function helper(): void\n    {\n    }\n}\n",
+        ),
+        (
             "src/Svc.php",
             "<?php\nclass Svc extends Base\n{\n    use Tool;\n\n    public function __construct(private Repo $repo)\n    {\n    }\n\n    public function run(): string\n    {\n        $this->boot();\n        parent::boot();\n        $this->apply();\n        self::helper();\n        $r = new Repo();\n        $r->find();\n        return $this->repo->find()->name();\n    }\n\n    public static function helper(): void\n    {\n    }\n}\n",
         ),
@@ -927,8 +946,9 @@ fn receivers_are_typed_by_declarations_and_the_class_around() {
     assert_eq!(evidence(fx.at(f, "boot", 12)).0, EvidenceKind::Inherited);
 }
 
-/// A call through an interface is a candidate on its implementations; a call
-/// through a receiver nothing types is a candidate on the methods of that name.
+/// A call through an interface is a candidate on its implementations, not on
+/// `B`, which has the method and does not implement it; a call through a
+/// receiver nothing types is a candidate on every method of that name.
 #[test]
 fn dispatch_and_untyped_receivers_are_candidates() {
     let fx = snapshot(&[
@@ -941,6 +961,10 @@ fn dispatch_and_untyped_receivers_are_candidates() {
             "<?php\nclass A implements Handler\n{\n    public function handle(): int\n    {\n        return 1;\n    }\n}\n",
         ),
         (
+            "src/B.php",
+            "<?php\nclass B\n{\n    public function handle(): int\n    {\n        return 2;\n    }\n}\n",
+        ),
+        (
             "src/D.php",
             "<?php\nclass D\n{\n    public function go(Handler $h, $x): int\n    {\n        $x->handle();\n        return $h->handle();\n    }\n}\n",
         ),
@@ -951,7 +975,7 @@ fn dispatch_and_untyped_receivers_are_candidates() {
     );
     assert_eq!(
         fx.lands_at("src/D.php", "handle", 6),
-        "candidate(UntypedReceiver) src/A.php::A.handle, src/Handler.php::Handler.handle"
+        "candidate(UntypedReceiver) src/A.php::A.handle, src/B.php::B.handle, src/Handler.php::Handler.handle"
     );
     let overrides: Vec<String> = fx
         .head
@@ -971,6 +995,10 @@ fn dynamic_names_and_magic_calls_are_unknowns_never_absences() {
         (
             "src/Ghost.php",
             "<?php\nclass Ghost\n{\n    public function __call(string $n, array $a)\n    {\n        return null;\n    }\n}\n",
+        ),
+        (
+            "src/Other.php",
+            "<?php\nclass Other\n{\n    public function boo(): int\n    {\n        return 1;\n    }\n}\n",
         ),
         (
             "src/R.php",
@@ -1048,6 +1076,10 @@ fn a_require_binds_a_file_and_an_adapted_trait_hides_members() {
             "<?php\ntrait T\n{\n    public function one(): int\n    {\n        return 1;\n    }\n}\n",
         ),
         (
+            "src/Z.php",
+            "<?php\nclass Z\n{\n    public function two(): int\n    {\n        return 2;\n    }\n}\n",
+        ),
+        (
             "src/C.php",
             "<?php\nclass C\n{\n    use T { one as two; }\n\n    public function f()\n    {\n        $this->two();\n    }\n}\n",
         ),
@@ -1062,7 +1094,7 @@ fn a_require_binds_a_file_and_an_adapted_trait_hides_members() {
 }
 
 /// The map in `composer.json` finds a class whose `namespace` line is not the
-/// one the path states, and picks the autoloaded class of two of one name.
+/// one the path states, and not the same-named class of a path it does not map.
 #[test]
 fn composer_maps_find_the_class_the_path_states() {
     let fx = snapshot(&[
@@ -1075,6 +1107,10 @@ fn composer_maps_find_the_class_the_path_states() {
             "<?php\nclass Invoice\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n",
         ),
         (
+            "src/Legacy/Invoice.php",
+            "<?php\nclass Invoice\n{\n    public function total(): int\n    {\n        return 0;\n    }\n}\n",
+        ),
+        (
             "src/Cart.php",
             "<?php\nnamespace App;\n\nuse App\\Billing\\Invoice;\n\nclass Cart\n{\n    public function pay(Invoice $i): int\n    {\n        return $i->total();\n    }\n}\n",
         ),
@@ -1085,14 +1121,19 @@ fn composer_maps_find_the_class_the_path_states() {
     );
 }
 
-/// An enum's cases and constants are read through the enum; its built-in
-/// statics are the language's.
+/// An enum's cases and constants are read through the enum, not through another
+/// enum that has the same names; its built-in statics are the language's, not a
+/// `from` another enum declares.
 #[test]
 fn enum_cases_and_constants_are_reads() {
     let fx = snapshot(&[
         (
             "src/Status.php",
             "<?php\nenum Status: string\n{\n    case Active = 'a';\n    const FALLBACK = self::Active;\n}\n",
+        ),
+        (
+            "src/Mode.php",
+            "<?php\nenum Mode: string\n{\n    case Active = 'm';\n    const FALLBACK = self::Active;\n\n    public static function from(string $v): self\n    {\n        return self::Active;\n    }\n}\n",
         ),
         (
             "src/U.php",
