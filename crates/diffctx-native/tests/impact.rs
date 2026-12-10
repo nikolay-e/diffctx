@@ -8175,100 +8175,46 @@ fn a_terraform_file_the_cell_reads_whole_is_not_listed_as_untraced() {
     );
 }
 
-/// A default export that changed its form is renamed, with the body a change of it: the importers
-/// are not told "no code changed".
+/// A default export that gains a name, or moves to a named declaration, keeps the importers it had:
+/// they are not told "no code changed". The arrow function made a named function is one export
+/// renamed, whose body is the arrow's and the function's: the body changed and the signature did not.
 #[test]
 fn a_default_export_that_changed_its_form_keeps_the_importers_it_had() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default (x: number, y: number): number => x * y;\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
-}
-
-/// The export changed its form and nothing it says: the pair is a rename of one export whose
-/// body is the arrow function's and the function's, so the answer says the body changed and the
-/// signature did not.
-#[test]
-fn a_default_export_that_changed_its_form_is_a_body_change_of_the_renamed_export() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default (x: number, y: number): number => x * y;\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let change = &row(&doc, "mono")["change"];
-    assert_eq!(change["origin"], "renamed", "{doc:#}");
-    assert_eq!(change["delta"]["body"], true, "{doc:#}");
-    assert_eq!(change["delta"]["signature"], false, "{doc:#}");
-}
-
-#[test]
-fn a_default_export_only_named_keeps_the_importers_it_had() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default function (x: number, y: number): number {\n  return x * y;\n}\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
-}
-
-#[test]
-fn a_default_export_moved_to_a_named_declaration_keeps_the_importers_it_had() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default function (x: number, y: number): number {\n  return x * y;\n}\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "function mono(x: number, y: number): number {\n  return x * y;\n}\n\nexport default mono;\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
+    let arrow = "export default (x: number, y: number): number => x * y;\n";
+    let anonymous =
+        "export default function (x: number, y: number): number {\n  return x * y;\n}\n";
+    let named =
+        "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n";
+    let moved = "function mono(x: number, y: number): number {\n  return x * y;\n}\n\nexport default mono;\n";
+    for (why, before, after, renamed) in [
+        ("arrow made a named function", arrow, named, true),
+        ("anonymous function gains a name", anonymous, named, false),
+        (
+            "anonymous function moves to a named declaration",
+            anonymous,
+            moved,
+            false,
+        ),
+    ] {
+        let tmp = repo(
+            &[
+                ("src/rate.ts", before),
+                (
+                    "src/use.ts",
+                    "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
+                ),
+            ],
+            &[("src/rate.ts", after)],
+        );
+        let doc = impact(tmp.path(), "HEAD~1..HEAD");
+        assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{why}: {doc:#}");
+        if renamed {
+            let change = &row(&doc, "mono")["change"];
+            assert_eq!(change["origin"], "renamed", "{why}: {doc:#}");
+            assert_eq!(change["delta"]["body"], true, "{why}: {doc:#}");
+            assert_eq!(change["delta"]["signature"], false, "{why}: {doc:#}");
+        }
+    }
 }
 
 /// A body and a docstring changing together is an edit of code: the override of it is folded, the
