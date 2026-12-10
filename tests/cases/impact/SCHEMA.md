@@ -15,7 +15,7 @@ A case's trial name is `<mode>/<language>/<file stem>`; its stratum is
 name: py_body_only_change_reaches_callers  # must equal the file stem
 mode: impact        # impact | symbol; must equal the directory
 source: gh#888      # gh#N | fj#N | synthetic (one; more issues in tags)
-issue_state: closed # open | closed at seeding; an open one is expected red
+issue_state: closed # open | closed at seeding; metadata the oracle report prints, never an expectation (red is only a known_below_threshold.txt row)
 tags: [python, body-only, smoke]  # `smoke`: the post-release subset
 repo:
   initial_files: {path: content}
