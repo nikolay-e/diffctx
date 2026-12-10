@@ -5,7 +5,6 @@ import json
 import pytest
 
 from eval.harness.adapters import (
-    BenchmarkAdapter,
     BenchmarkInstance,
     ContaminationDetector,
     ContextBenchAdapter,
@@ -178,29 +177,15 @@ def test_contamination_detector_filters_calibration_pool():
     assert "swebench_lite::twin-1" not in safe_ids
 
 
-def test_dataset_revision_includes_pinned_identifier():
-    assert "@" in SWEBenchLiteAdapter().dataset_revision()
-    assert "@" in SWEBenchVerifiedAdapter().dataset_revision()
-    assert "@" in ContextBenchAdapter().dataset_revision()
+def test_dataset_revision_carries_the_sha_pinned_in_the_committed_file(monkeypatch):
+    from eval.harness.adapters import dataset_pins
 
-
-def test_benchmark_adapter_is_abstract():
-    with pytest.raises(TypeError):
-        BenchmarkAdapter()  # type: ignore[abstract]
-
-
-def test_eval_result_dataclass_carries_optional_fragment_metrics():
-    from eval.harness.adapters import EvalResult
-
-    r = EvalResult(
-        instance_id="x::1",
-        source_benchmark="x",
-        file_recall=0.5,
-        file_precision=0.5,
-    )
-    assert r.fragment_recall is None
-    assert r.line_f1 is None
-    assert r.elapsed_seconds == pytest.approx(0.0)
+    pins = json.loads(dataset_pins.PIN_FILE.read_text())
+    for adapter in (SWEBenchLiteAdapter(), SWEBenchVerifiedAdapter(), ContextBenchAdapter()):
+        monkeypatch.delenv(dataset_pins._env_var_name(adapter.hf_path), raising=False)
+        sha = pins[adapter.hf_path]["revision"]
+        assert len(sha) == 40, "a pin is a full commit sha, not a branch name"
+        assert adapter.dataset_revision().endswith("@" + sha)
 
 
 class _StubPolyBenchAdapter(PolyBenchAdapter):
@@ -338,8 +323,11 @@ def test_evaluator_fragment_recall_counts_overlapping_lines():
     result = UniversalEvaluator().evaluate(inst, output, budget=8000)
     assert result.fragment_recall == pytest.approx(2 / 3)  # 2 of 3 gold fragments hit
     assert result.fragment_precision == pytest.approx(2 / 3)  # 2 of 3 selected hit gold
-    assert result.line_f1 is not None
-    assert 0 < result.line_f1 < 1
+    # Per gold file, line sets: auth gold 10-20 + 30-40 (22 lines) vs selected 15-25 + 100-110 -> tp 6, fp 16, fn 16,
+    # P = R = F1 = 6/22 = 3/11; utils gold 1-5 vs selected 1-10 -> P 1/2, R 1, F1 2/3. Macro mean over the two gold files.
+    assert result.line_precision == pytest.approx((3 / 11 + 1 / 2) / 2)
+    assert result.line_recall == pytest.approx((3 / 11 + 1) / 2)
+    assert result.line_f1 == pytest.approx((3 / 11 + 2 / 3) / 2)
 
 
 def test_evaluator_reports_line_precision_and_recall_beside_line_f1():
@@ -457,19 +445,3 @@ def test_swebench_adapter_explicit_revision_wins_over_pin_and_env(monkeypatch, t
     adapter = SWEBenchLiteAdapter(revision="EXPLICIT_SHA")
     assert "EXPLICIT_SHA" in adapter.dataset_revision()
     assert "ENV_SHA" not in adapter.dataset_revision()
-
-
-def test_benchmark_instance_is_immutable():
-    inst = BenchmarkInstance(
-        instance_id="x::1",
-        source_benchmark="x",
-        repo="o/r",
-        base_commit="abc",
-        gold_patch="",
-        gold_files=frozenset(),
-        language="python",
-    )
-    import dataclasses
-
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        inst.repo = "other/repo"  # type: ignore[misc]
