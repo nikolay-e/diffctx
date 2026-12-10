@@ -11,7 +11,7 @@ root_modules = 63
 largest_scc = 3
 against_order_edges = 0
 # Public API caps (crates/diffctx-native/tests/public_api.rs): the pub items of each internal crate.
-public_items.diffctx-base = 223
+public_items.diffctx-base = 220
 public_items.diffctx-answer = 936
 public_items.diffctx-select = 32
 public_items.diffctx-graph = 135

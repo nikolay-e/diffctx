@@ -11,7 +11,7 @@ use super::ScoredState;
 use super::keys::{called, word_char};
 use super::removed::noted;
 use crate::decide::cells::{Cells, StringPieces};
-use diffctx_base::words::names_word;
+use diffctx_base::types::names_word;
 
 /// The lines that hand code to an interpreter: the flag as an argument of its own
 /// (`"-c"`), or `python -c` spelled inside a shell string.

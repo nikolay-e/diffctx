@@ -389,7 +389,7 @@ fn is_word(c: char) -> bool {
 
 /// The first place `name` stands as a whole word in `text`.
 fn find_word(text: &str, name: &str) -> Option<usize> {
-    diffctx_base::words::whole_word_at(text, name, &['$']).next()
+    diffctx_base::types::whole_word_at(text, name, &['$']).next()
 }
 
 fn has_word(text: &str, word: &str) -> bool {

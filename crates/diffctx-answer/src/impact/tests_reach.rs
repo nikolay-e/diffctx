@@ -37,7 +37,7 @@ use super::rust;
 use super::{Cells, Fragment, FragmentId, FragmentKind, Link, MAX_TEST_HOPS, ScoredState};
 use diffctx_base::languages::runtime_of;
 use diffctx_base::testfiles::{DeclaredTests, naming_links};
-use diffctx_base::words::names_word;
+use diffctx_base::types::names_word;
 use diffctx_occurrence::tokens::Names;
 use diffctx_resolve::vocabulary::family::Group;
 

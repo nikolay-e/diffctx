@@ -9,11 +9,10 @@ use crate::decide::cells::Cells;
 
 use crate::run_provenance::state::ScoredState;
 
-use diffctx_base::types::{Fragment, FragmentKind};
+use diffctx_base::types::{Fragment, FragmentKind, whole_word_at};
 
 use diffctx_facts::parsers::code_text;
 
-use diffctx_base::words::whole_word_at;
 use diffctx_facts::parsers::embedded::names_word;
 
 use diffctx_occurrence::tokens::Names;

@@ -2,8 +2,7 @@
 //! a script or a template may build the name at run time. The answer lists the literal readers and
 //! calls the reads complete only when no other file spells the name and no file could compose it.
 
-use diffctx_base::types::Fragment;
-use diffctx_base::words::whole_word_at;
+use diffctx_base::types::{Fragment, whole_word_at};
 
 use crate::decide::{self};
 

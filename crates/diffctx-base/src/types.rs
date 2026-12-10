@@ -220,7 +220,7 @@ impl FragmentKind {
     /// A cheap stand-in for a core fragment that does not fit the budget: a
     /// signature for the kinds that have one, an excerpt for the kinds that
     /// don't (chunks, sections — the fallbacks for flat and unparsed files).
-    pub fn is_stub(&self) -> bool {
+    pub(crate) fn is_stub(&self) -> bool {
         self.is_signature() || matches!(self, Self::Excerpt)
     }
 }
@@ -366,7 +366,7 @@ impl DiffHunk {
         }
     }
 
-    pub fn is_deletion(&self) -> bool {
+    pub(crate) fn is_deletion(&self) -> bool {
         self.new_len == 0 && self.old_len > 0
     }
 
@@ -484,6 +484,27 @@ pub fn extract_identifier_counts(text: &str, min_length: usize) -> (FxHashMap<St
         total += 1;
     }
     (counts, total)
+}
+
+/// Where `name` stands in `text` as a whole word: no letter, digit, `_` or one
+/// of `joins` (`$` in a JavaScript identifier) right before it or after it.
+pub fn whole_word_at<'a>(
+    text: &'a str,
+    name: &'a str,
+    joins: &'a [char],
+) -> impl Iterator<Item = usize> + 'a {
+    let word = move |c: char| c.is_alphanumeric() || c == '_' || joins.contains(&c);
+    text.match_indices(name)
+        .map(|(at, _)| at)
+        .filter(move |&at| {
+            !text[..at].chars().next_back().is_some_and(word)
+                && !text[at + name.len()..].chars().next().is_some_and(word)
+        })
+}
+
+/// Whether `text` holds `name` as a whole word, `joins` as in [`whole_word_at`].
+pub fn names_word(text: &str, name: &str, joins: &[char]) -> bool {
+    whole_word_at(text, name, joins).next().is_some()
 }
 
 #[cfg(test)]

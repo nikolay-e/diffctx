@@ -9,7 +9,7 @@ use super::ScoredState;
 use super::carried::{Strings, names_in_carried_code};
 use super::removed::noted_or_default;
 use crate::decide::cells::Cells;
-use diffctx_base::words::{names_word, whole_word_at};
+use diffctx_base::types::{names_word, whole_word_at};
 use diffctx_facts::facts::HeldAs;
 
 /// The terms of one line of a config: its key-shaped words and its value phrases.
