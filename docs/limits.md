@@ -242,9 +242,11 @@ the hedge, unless its entry names no case.
 
 ## Answer shape and budget
 
-- **Under `--budget`, callers are cut in listing order, not by importance** (gh#629): an untested caller
-  can be omitted while a tested one prints. The answer states the omitted count ("19 weaker caller(s)
-  omitted to stay under 600 tokens") and that a larger `--budget` lists them. The target case
+- **Under `--budget`, callers are cut in listing order, not by importance** (gh#629): untested callers
+  can be omitted with the rest (on the pinned fixture one untested reader prints and 19 callers, 7 of
+  them untested, are omitted). The answer states the omitted count ("19 weaker caller(s)
+  omitted to stay under 600 tokens") and that a larger `--budget` lists them
+  (`kotlin_callers_past_a_small_budget_are_counted_not_listed` pins the count). The target case
   `kotlin_untested_callers_outside_the_diff_are_not_shed_under_a_small_budget` stays red.
 - **The default pack answer has no size line in its header** (gh#307): the size is printed on stderr by
   every door (`N tokens (o200k_base), S`), and the auto budget (three times the core, clamped to
