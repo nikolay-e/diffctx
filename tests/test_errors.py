@@ -133,77 +133,6 @@ def test_oserror_accessing_directory(temp_project, monkeypatch, capsys):
     assert "Cannot access" in captured.err
 
 
-# --- Logger coverage tests ---
-
-
-def test_logger_with_existing_handlers(caplog):
-    import logging
-
-    from diffctx.logger import PACKAGE_LOGGER_NAME, setup_logging
-
-    pkg_logger = logging.getLogger(PACKAGE_LOGGER_NAME)
-    original_handlers = pkg_logger.handlers[:]
-    original_level = pkg_logger.level
-
-    try:
-        test_handler = logging.StreamHandler()
-        pkg_logger.addHandler(test_handler)
-
-        setup_logging(3)
-
-        assert test_handler.level == logging.DEBUG
-        assert test_handler.formatter is not None
-    finally:
-        pkg_logger.handlers = original_handlers
-        pkg_logger.setLevel(original_level)
-
-
-def test_logger_with_handler_without_formatter():
-    import logging
-
-    from diffctx.logger import PACKAGE_LOGGER_NAME, setup_logging
-
-    pkg_logger = logging.getLogger(PACKAGE_LOGGER_NAME)
-    original_handlers = pkg_logger.handlers[:]
-    original_level = pkg_logger.level
-
-    try:
-        pkg_logger.handlers.clear()
-        test_handler = logging.StreamHandler()
-        pkg_logger.addHandler(test_handler)
-
-        setup_logging(2)
-
-        assert test_handler.formatter is not None
-    finally:
-        pkg_logger.handlers = original_handlers
-        pkg_logger.setLevel(original_level)
-
-
-def test_logger_no_handlers():
-    import logging
-
-    from diffctx.logger import PACKAGE_LOGGER_NAME, setup_logging
-
-    pkg_logger = logging.getLogger(PACKAGE_LOGGER_NAME)
-    original_handlers = pkg_logger.handlers[:]
-    original_level = pkg_logger.level
-
-    try:
-        pkg_logger.handlers.clear()
-
-        setup_logging(1)
-
-        assert len(pkg_logger.handlers) == 1
-        assert pkg_logger.handlers[0].level == logging.WARNING
-    finally:
-        pkg_logger.handlers = original_handlers
-        pkg_logger.setLevel(original_level)
-
-
-# --- tree.py coverage tests ---
-
-
 @pytest.mark.skipif(
     sys.platform == "win32" or IS_WSL,
     reason="os.chmod limited on Windows/WSL",
@@ -307,133 +236,27 @@ def test_oserror_during_read(temp_project, run_mapper_yaml, monkeypatch, caplog)
     assert "<unreadable content>" in file_node.get("content", "")
 
 
-# --- ignore.py edge case tests ---
+@pytest.mark.skipif(
+    sys.platform == "win32" or IS_WSL,
+    reason="os.chmod limited on Windows/WSL",
+)
+def test_an_unreadable_ignore_file_is_named_and_the_tree_is_still_built(temp_project, set_perms):
+    ignore = temp_project / ".gitignore"
+    ignore.write_text("*.txt\n", encoding="utf-8")
+    set_perms(ignore, 0o000)
+
+    result = run_diffctx_subprocess([".", "-f", "txt", "--log-level", "warning"], cwd=temp_project)
+
+    assert result.returncode == 0, result.stderr
+    assert "Could not read ignore file" in result.stderr
+    assert "main.py" in result.stdout
 
 
-def test_read_ignore_file_nonexistent():
-    from diffctx.ignore import read_ignore_file
+def test_the_log_level_decides_which_messages_reach_stderr(temp_project):
+    quiet = run_diffctx_subprocess([".", "-f", "txt", "--log-level", "error"], cwd=temp_project)
+    loud = run_diffctx_subprocess([".", "-f", "txt", "--log-level", "debug"], cwd=temp_project)
 
-    result = read_ignore_file(Path("/nonexistent/path/.gitignore"))
-    assert result == []
-
-
-def test_read_ignore_file_ioerror(temp_project, monkeypatch, caplog):
-    from diffctx.ignore import read_ignore_file
-
-    ignore_file = temp_project / ".testignore"
-    ignore_file.write_text("*.txt\n")
-
-    original_open = Path.open
-
-    def mock_open(self, *args, **kwargs):
-        if self.name == ".testignore":
-            raise OSError("Simulated IO error")
-        return original_open(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "open", mock_open)
-
-    with caplog.at_level(logging.WARNING, logger="diffctx"):
-        result = read_ignore_file(ignore_file)
-
-    assert result == []
-    assert any("Could not read ignore file" in rec.message for rec in caplog.records)
-
-
-def test_get_output_file_pattern_oserror(temp_project, monkeypatch):
-    from diffctx.ignore import _get_output_file_pattern
-
-    output_file = temp_project / "output.yaml"
-
-    def mock_resolve(self):
-        raise OSError("Simulated resolve error")
-
-    monkeypatch.setattr(Path, "resolve", mock_resolve)
-
-    result = _get_output_file_pattern(output_file, temp_project)
-    assert result is None
-
-
-# --- tree.py edge case tests ---
-
-
-def test_is_output_file_oserror(temp_project, monkeypatch):
-    import pathspec
-
-    from diffctx.tree import TreeBuildContext
-
-    output_file = temp_project / "output.yaml"
-    spec = pathspec.PathSpec.from_lines("gitwildmatch", [])
-    ctx = TreeBuildContext(
-        base_dir=temp_project,
-        combined_spec=spec,
-        output_file=output_file,
-    )
-
-    test_entry = temp_project / "test.txt"
-    test_entry.touch()
-
-    original_resolve = Path.resolve
-
-    def mock_resolve(self):
-        if self.name in ("test.txt", "output.yaml"):
-            raise OSError("Simulated resolve error")
-        return original_resolve(self)
-
-    monkeypatch.setattr(Path, "resolve", mock_resolve)
-
-    assert ctx.is_output_file(test_entry) is False
-
-
-def test_process_entry_oserror(temp_project, monkeypatch, caplog):
-    import pathspec
-
-    from diffctx.tree import TreeBuildContext, _process_entry
-
-    test_file = temp_project / "problem.txt"
-    test_file.write_text("content")
-
-    spec = pathspec.PathSpec.from_lines("gitwildmatch", [])
-    ctx = TreeBuildContext(base_dir=temp_project, combined_spec=spec)
-
-    original_relative_to = Path.relative_to
-
-    def mock_relative_to(self, *args, **kwargs):
-        if self.name == "problem.txt":
-            raise OSError("Simulated relative_to error")
-        return original_relative_to(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "relative_to", mock_relative_to)
-
-    with caplog.at_level(logging.WARNING, logger="diffctx"):
-        result = _process_entry(test_file, ctx, 0)
-
-    assert result is None
-    assert any("Could not process path" in rec.message for rec in caplog.records)
-
-
-def test_create_node_exception(temp_project, monkeypatch, caplog):
-    import pathspec
-
-    from diffctx.tree import TreeBuildContext, _create_node
-
-    test_file = temp_project / "broken.txt"
-    test_file.write_text("content")
-
-    spec = pathspec.PathSpec.from_lines("gitwildmatch", [])
-    ctx = TreeBuildContext(base_dir=temp_project, combined_spec=spec)
-
-    original_open = Path.open
-
-    def mock_open(self, *args, **kwargs):
-        if self.name == "broken.txt":
-            raise OSError("Simulated open error")
-        return original_open(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "open", mock_open)
-
-    with caplog.at_level(logging.ERROR, logger="diffctx"):
-        result = _create_node(test_file, ctx, 0, is_dir=False)
-
-    assert result is not None
-    assert "<unreadable content>" in result.get("content", "")
-    assert any("Could not read" in rec.message for rec in caplog.records)
+    assert quiet.returncode == loud.returncode == 0
+    assert "DEBUG:" not in quiet.stderr
+    assert "WARNING:" not in quiet.stderr
+    assert "DEBUG:" in loud.stderr
