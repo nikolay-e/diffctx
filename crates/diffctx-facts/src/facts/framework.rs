@@ -15,7 +15,9 @@ pub mod jvm;
 
 use crate::facts::ids::Name;
 use crate::facts::language::Language;
-use crate::facts::model::{BlobFacts, Def, DefKind, EntryKind, EntryPoint, Fact, Framework, Scope};
+use crate::facts::model::{
+    BlobFacts, Def, DefKind, EntryKind, EntryPoint, Fact, Framework, Scope, UseKind,
+};
 
 const PYTHON: &[Language] = &[Language::Python];
 const JVM: &[Language] = &[Language::Java, Language::Kotlin];
@@ -282,6 +284,7 @@ pub fn derive_in(blob: &mut BlobFacts, source: &[u8]) {
                 rule.languages.contains(&blob.language)
                     && rule.decorators.contains(&call.name)
                     && rule.modules.iter().any(|m| imports(&modules, m))
+                    && !foreign(blob, rule, &modules, call.root())
             });
             let Some(rule) = rule else {
                 continue;
@@ -344,6 +347,31 @@ fn imports(modules: &[String], wanted: &str) -> bool {
         m.strip_prefix(wanted)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '/', '\\']))
     })
+}
+
+/// Whether the object a decorator is written on is a value of this file built
+/// from a module that is none of `rule`'s (`cache = functools.lru_cache`): its
+/// `get` registers nothing. A receiver bound elsewhere (`from app import app`,
+/// `app = create_app()`) stays a route.
+fn foreign(blob: &BlobFacts, rule: &Rule, modules: &[String], root: &str) -> bool {
+    let other = |name: &str| {
+        modules.iter().any(|m| {
+            m.split('.').next() == Some(name)
+                && !rule
+                    .modules
+                    .iter()
+                    .any(|w| imports(std::slice::from_ref(m), w))
+        })
+    };
+    blob.defs()
+        .filter(|d| d.local.container.is_empty() && d.local.name.as_str() == root)
+        .any(|d| {
+            blob.facts.iter().any(|fact| {
+                matches!(fact, Fact::Reference(r) if r.use_kind != UseKind::Call
+                    && d.span.bytes.contains(&r.site.bytes.start)
+                    && r.qualifier.first().is_some_and(|q| other(q.as_str())))
+            })
+        })
 }
 
 fn entries_of(
