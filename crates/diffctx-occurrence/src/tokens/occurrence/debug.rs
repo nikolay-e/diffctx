@@ -19,7 +19,7 @@ use super::{
     close_aliases, entered, implicit_kinds, outcomes, value_use,
 };
 use crate::tokens::{Names, TokenIndex};
-use diffctx_facts::facts::{DefKind, FactsCache, FileFacts, Name, facts_of};
+use diffctx_facts::facts::{DefKind, FactsCache, FileFacts, Name, facts_of, text_of_facts};
 use diffctx_resolve::resolve::{Definition, Relation, USES, UnresolvedReason};
 use diffctx_resolve::vocabulary::family::{Family, Group};
 use diffctx_snapshot::snapshot::{AnalysisContext, Loss, RepoPath, SideTag};
@@ -553,7 +553,7 @@ impl Shadow<'_> {
         let Ok(Some(text)) = self.ctx.head.read(file) else {
             return None;
         };
-        Some((facts, text))
+        Some((facts, text_of_facts(&text)))
     }
 
     /// The grammar's parent node kind and field of the identifier: a re-parse of

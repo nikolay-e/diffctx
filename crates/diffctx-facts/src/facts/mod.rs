@@ -42,7 +42,7 @@ pub use cache::{
 pub use changes::{DefChange, Delta, Origin, SemanticChangeSet, SemanticDef, semantic_changes};
 pub use changes::{holds_data, members_of};
 pub use extractor::{Extractor, Registry, expired};
-pub use file::facts_of;
+pub use file::{facts_of, text_of_facts};
 pub use hash::{Hasher, hash_text, hash_tokens};
 pub use ids::{ModulePath, Name, ProjectId, Span, TypeName};
 pub use language::Language;

@@ -54,6 +54,7 @@ pub(crate) struct Knobs {
     pub decoy_package: bool,
     pub decoy_root: bool,
     pub decoy_text: bool,
+    pub latin1_comment: bool,
     pub rename_prior: bool,
     pub rename_in_range: bool,
     pub move_helper: bool,
@@ -78,6 +79,7 @@ impl Default for Knobs {
             decoy_package: false,
             decoy_root: false,
             decoy_text: false,
+            latin1_comment: false,
             rename_prior: false,
             rename_in_range: false,
             move_helper: false,
@@ -145,7 +147,11 @@ impl Seed {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).expect("mkdir");
                 }
-                std::fs::write(path, content).expect("write");
+                // `é` is the one non-ASCII char a seed holds, written as the Latin-1 byte.
+                let bytes: Vec<u8> = (content.chars())
+                    .map(|c| u8::try_from(c).expect("a seed holds Latin-1 only"))
+                    .collect();
+                std::fs::write(path, bytes).expect("write");
             }
             run_git(dir, &["add", "-A"]);
             run_git(dir, &["commit", "-q", "-m", &format!("step {index}")]);
@@ -714,7 +720,7 @@ impl Build {
 
     fn decoy_package(&self) -> Files {
         let i = self.ind();
-        let entries: Vec<(&str, String)> = match self.lang {
+        let mut entries: Vec<(&str, String)> = match self.lang {
             Lang::Python => vec![
                 (
                     "legacy/tally.py",
@@ -777,6 +783,9 @@ impl Build {
                 ),
             ],
         };
+        if let (true, Some((_, caller))) = (self.k.latin1_comment, entries.last_mut()) {
+            *caller = format!("{} caf\u{e9}\n{caller}", self.comment());
+        }
         entries
             .into_iter()
             .map(|(rel, content)| (rel.to_string(), content))

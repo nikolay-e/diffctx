@@ -10,6 +10,7 @@
 //   reformat_layout, reformat_parens, reformat_interpolation  same relations
 //   unrelated_in_function, unrelated_module_level             old relations kept
 //   homonym_decoys                      a same-named neighbour never appears
+//   non_utf8_sibling                    a Latin-1 byte in a neighbour's comment changes nothing
 //   rename_in_range, rename_prior, move_helper    a move is not a deletion
 //   order_and_repeat                    traversal order, repeats, threads
 //   budget_growth                       a larger budget never loses a claim
@@ -51,7 +52,7 @@ use std::collections::BTreeSet;
 use std::process::Output;
 
 use proptest::sample::select;
-use proptest::strategy::Strategy;
+use proptest::strategy::{Just, Strategy};
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -414,6 +415,17 @@ fn homonym_decoys(lang: Lang, id: &str) {
     transformed(lang, id, "gh#649 gh#666", knobs, true, decoys_absent);
 }
 
+// A Latin-1 byte in a comment above a sibling's own `total` and its call changes no
+// relation: the file is read lossily, and every span of it still lines up.
+fn non_utf8_sibling(lang: Lang, id: &str) {
+    let knobs = Just(Knobs {
+        decoy_package: true,
+        latin1_comment: true,
+        ..Knobs::default()
+    });
+    transformed(lang, id, "lossy sibling", knobs, true, decoys_absent);
+}
+
 fn moves_quietly(built: &Built, impact: &Value) -> Result<(), String> {
     if let Some(gone) = removed_rows(impact).first() {
         return Err(format!("{gone} reads as removed"));
@@ -641,6 +653,7 @@ every_language!(reformat_parens, reformat_parens);
 every_language!(unrelated_in_function, unrelated_in_function);
 every_language!(unrelated_module_level, unrelated_module_level);
 every_language!(homonym_decoys, homonym_decoys);
+every_language!(non_utf8_sibling, non_utf8_sibling);
 every_language!(rename_in_range, rename_in_range);
 every_language!(rename_prior, rename_prior);
 every_language!(move_helper, move_helper);
@@ -697,6 +710,7 @@ fn known_red_names_a_property_and_an_issue() {
         "unrelated_in_function",
         "unrelated_module_level",
         "homonym_decoys",
+        "non_utf8_sibling",
         "rename_in_range",
         "rename_prior",
         "move_helper",

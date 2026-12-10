@@ -165,7 +165,7 @@ impl Cell {
         ) else {
             return None;
         };
-        let mut text = bytes.to_vec();
+        let mut text = diffctx_facts::facts::text_of_facts(&bytes).to_vec();
         for (range, kind) in &facts.blob.lexical {
             let fill = match kind {
                 Lexical::Comment => b' ',
