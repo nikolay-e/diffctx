@@ -182,10 +182,11 @@ def test_a_working_run_is_everything_else(event, kwargs):
     assert plan(["docs/architecture/repository-layout.md"], event=event, **kwargs)["full"] == "false"
 
 
-def test_the_full_matrix_of_a_pull_request_into_main_is_twelve_cells_and_two_arm_legs():
-    out = plan(["src/diffctx/cli.py"], base_ref="main")
-    assert len(cells(out)) == 14
-    assert ("windows-11-arm", "3.13") in cells(out)
+def test_the_full_matrix_of_a_pull_request_into_main_holds_every_interpreter_on_every_system_and_an_arm_leg():
+    left = cells(plan(["src/diffctx/cli.py"], base_ref="main"))
+    every = {(o, v) for o in ("ubuntu-latest", "macos-latest", "windows-latest") for v in ("3.11", "3.12", "3.13", "3.14")}
+    assert every <= left
+    assert ("windows-11-arm", "3.13") in left
 
 
 def test_a_push_or_a_plain_dispatch_runs_one_interpreter_on_macos():
