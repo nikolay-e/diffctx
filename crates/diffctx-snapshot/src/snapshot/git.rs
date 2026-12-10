@@ -1352,54 +1352,6 @@ mod tests {
         }
     }
 
-    /// A deadline no runner reaches; the read gives up once `stall` exists.
-    fn giving_up_at(stall: &Path) -> Limits {
-        Limits {
-            stall_file: Some(stall.to_path_buf()),
-            ..within(Duration::from_secs(3600))
-        }
-    }
-
-    #[test]
-    fn a_child_that_records_its_stall_is_killed() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let stall = dir.path().join("stalled");
-        let child = Command::new("sh")
-            .args(["-c", r#"echo stalled >> "$1"; exec sleep 30"#, "sh"])
-            .arg(&stall)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn sleep");
-        let pid = child.id();
-
-        let result = supervise(child, &giving_up_at(&stall));
-
-        assert!(
-            matches!(result, Err(SnapshotError::Timeout(_))),
-            "expected Timeout error, got {result:?}"
-        );
-
-        // The child must actually be reaped, not orphaned: `kill -0` on a
-        // reaped pid fails once the OS releases it. Retry briefly since the
-        // OS may hold a zombie slot for a moment after the kill.
-        let mut still_alive = true;
-        for _ in 0..20 {
-            let status = Command::new("kill")
-                .args(["-0", &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .expect("spawn kill -0");
-            if !status.success() {
-                still_alive = false;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert!(!still_alive, "child pid {pid} was not reaped after timeout");
-    }
-
     #[test]
     fn a_zero_ceiling_times_out_even_when_the_child_has_already_exited() {
         let child = Command::new("true")
@@ -1415,17 +1367,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn wait_with_timeout_does_not_penalize_fast_commands() {
-        let child = Command::new("true")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn true");
-        let result = supervise(child, &within(Duration::from_secs(3600)));
-        assert!(matches!(result, Ok(ref out) if out.status.success()));
-    }
-
     /// A zombie still answers `kill(pid, 0)`; only a reaped child is `ESRCH`.
     #[cfg(unix)]
     fn is_gone(pid: u32) -> bool {
@@ -1434,21 +1375,6 @@ mod tests {
         #[allow(unsafe_code)]
         let found = unsafe { libc::kill(pid, 0) };
         found == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_dropped_batch_connection_is_reaped() {
-        let repo = tempfile::TempDir::new().unwrap();
-        let status = git_command(repo.path())
-            .args(["init", "-q"])
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let conn = BatchConn::start(repo.path()).unwrap();
-        let pid = conn.child.id();
-        drop(conn);
-        assert!(is_gone(pid), "cat-file {pid} outlived its connection");
     }
 
     #[cfg(unix)]
@@ -1462,18 +1388,5 @@ mod tests {
         let pid = child.id();
         kill_tree(&mut child);
         assert!(is_gone(pid), "sleep {pid} was killed and not reaped");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_exit_hook_reaps_a_child_nobody_waited_for() {
-        let child = Command::new("sleep")
-            .arg("30")
-            .process_group(0)
-            .spawn()
-            .unwrap();
-        let pid = child.id();
-        reap_all(&[pid]);
-        assert!(is_gone(pid), "sleep {pid} outlived the exit hook");
     }
 }

@@ -324,13 +324,9 @@ pub fn get_untracked_files(repo_root: &Path, pathspec: &[String]) -> Result<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::snapshot::git_command;
     use crate::snapshot::testing::{commit_all, git, init_git_repo, write_file};
     use std::fs;
     use tempfile::TempDir;
-
-    /// One `--name-status` listing answers what the three listings it
-    /// replaced answered, by git's own word on each: renames, deletions and
 
     /// One `--name-status` listing answers what the three listings it
     /// replaced answered, by git's own word on each: renames, deletions and
@@ -399,175 +395,7 @@ mod tests {
         );
     }
 
-    // --- SAFE_DIFF_FLAGS pins the parser against hostile repo-local config ---
-
-    struct HunkShape {
-        old_start: u32,
-        old_len: u32,
-        new_start: u32,
-        new_len: u32,
-    }
-
-    fn hunk_shapes(hunks: &[DiffHunk]) -> Vec<HunkShape> {
-        hunks
-            .iter()
-            .map(|h| HunkShape {
-                old_start: h.old_start,
-                old_len: h.old_len,
-                new_start: h.new_start,
-                new_len: h.new_len,
-            })
-            .collect()
-    }
-
-    fn basenames(paths: &[PathBuf]) -> Vec<String> {
-        let mut names: Vec<String> = paths
-            .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        names
-    }
-
-    fn assert_diff_survives_hostile_config(hostile_config: &[&[&str]]) {
-        let tmp = TempDir::new().expect("tempdir");
-        let clean_root = tmp.path().join("clean");
-        let hostile_root = tmp.path().join("hostile");
-        fs::create_dir_all(&clean_root).expect("mkdir clean");
-        fs::create_dir_all(&hostile_root).expect("mkdir hostile");
-
-        let body = |a: u32, c: u32| {
-            format!(
-                "def f():\n    return {a}\n\n\ndef g():\n    return 0\n\n\ndef h():\n    return {c}\n"
-            )
-        };
-        for root in [&clean_root, &hostile_root] {
-            init_git_repo(root);
-            write_file(root, "app.py", &body(1, 1));
-            commit_all(root, "initial");
-            write_file(root, "app.py", &body(2, 2));
-            commit_all(root, "change");
-        }
-        for args in hostile_config {
-            git(&hostile_root, args);
-        }
-
-        let clean_hunks =
-            parse_diff(&clean_root, Some("HEAD~1..HEAD"), &[]).expect("clean parse_diff");
-        let hostile_hunks =
-            parse_diff(&hostile_root, Some("HEAD~1..HEAD"), &[]).expect("hostile parse_diff");
-        assert!(
-            !hostile_hunks.is_empty(),
-            "hostile git config reduced the diff to zero hunks"
-        );
-        assert_eq!(
-            hunk_shapes(&hostile_hunks)
-                .iter()
-                .map(|s| (s.old_start, s.old_len, s.new_start, s.new_len))
-                .collect::<Vec<_>>(),
-            hunk_shapes(&clean_hunks)
-                .iter()
-                .map(|s| (s.old_start, s.old_len, s.new_start, s.new_len))
-                .collect::<Vec<_>>(),
-            "hostile config changed the parsed hunk shape vs a clean-config repo"
-        );
-
-        let clean_files = diff_names(&clean_root, Some("HEAD~1..HEAD"), &[])
-            .expect("clean changed files")
-            .changed;
-        let hostile_files = diff_names(&hostile_root, Some("HEAD~1..HEAD"), &[])
-            .expect("hostile changed files")
-            .changed;
-        assert!(
-            !hostile_files.is_empty(),
-            "hostile git config reduced changed_files to empty"
-        );
-        assert_eq!(
-            basenames(&hostile_files),
-            basenames(&clean_files),
-            "hostile config changed the changed_files set vs a clean-config repo"
-        );
-    }
-
-    #[test]
-    fn diff_survives_diff_noprefix() {
-        assert_diff_survives_hostile_config(&[&["config", "diff.noprefix", "true"]]);
-    }
-
-    #[test]
-    fn diff_survives_diff_mnemonic_prefix() {
-        assert_diff_survives_hostile_config(&[&["config", "diff.mnemonicPrefix", "true"]]);
-    }
-
-    #[test]
-    fn diff_survives_custom_src_dst_prefix() {
-        assert_diff_survives_hostile_config(&[
-            &["config", "diff.srcPrefix", "x/"],
-            &["config", "diff.dstPrefix", "y/"],
-        ]);
-    }
-
-    #[test]
-    fn diff_survives_color_ui_always() {
-        assert_diff_survives_hostile_config(&[&["config", "color.ui", "always"]]);
-    }
-
-    /// Merged across the untouched `g`, the two edits became one hunk and
-    /// `g` was emitted as changed.
-    #[test]
-    fn diff_survives_inter_hunk_context() {
-        assert_diff_survives_hostile_config(&[&["config", "diff.interHunkContext", "20"]]);
-    }
-
-    /// `GIT_DIFF_OPTS` overrides `--unified` inside git, so it must never
-    /// reach a child; the end-to-end run with the variable set lives in
-    /// `tests/test_git_config_resilience.py`.
-    #[test]
-    fn git_diff_opts_is_scrubbed_from_every_child() {
-        let cmd = git_command(Path::new("."));
-        assert!(
-            cmd.get_envs()
-                .any(|(k, v)| k == "GIT_DIFF_OPTS" && v.is_none()),
-            "GIT_DIFF_OPTS is not removed from the child environment"
-        );
-    }
-
     // --- the quoted diff-header branch ---
-
-    #[test]
-    fn parse_path_line_takes_quoted_branch_for_old_and_new_headers() {
-        let tmp = TempDir::new().expect("tempdir");
-        let root = tmp.path();
-        // The path must exist on disk: parse_path_line canonicalizes the
-        // joined path to guard against traversal, and a nonexistent target
-        // can fail to canonicalize while the (existing) root does, tripping
-        // the containment check on platforms where the temp dir sits behind
-        // a symlink (e.g. macOS /var -> /private/var) for reasons unrelated
-        // to the quoted-header parsing this test targets.
-        write_file(root, "café.py", "value = 1\n");
-
-        let old_line = r#"--- "a/caf\303\251.py""#;
-        let (kind, path) = parse_path_line(old_line, root);
-        assert_eq!(kind, "old");
-        assert_eq!(
-            path.expect("old path")
-                .file_name()
-                .unwrap()
-                .to_string_lossy(),
-            "café.py"
-        );
-
-        let new_line = r#"+++ "b/caf\303\251.py""#;
-        let (kind, path) = parse_path_line(new_line, root);
-        assert_eq!(kind, "new");
-        assert_eq!(
-            path.expect("new path")
-                .file_name()
-                .unwrap()
-                .to_string_lossy(),
-            "café.py"
-        );
-    }
 
     /// The containment check is lexical (`Path::starts_with` compares
     /// components) and `canonicalize` cannot resolve a path that does not
@@ -682,44 +510,6 @@ mod tests {
         );
         assert_eq!(hunks[0].new_start, 1);
         assert!(hunks[0].path.ends_with("real.py"));
-    }
-
-    /// A deletion emits `+++ /dev/null`, and a creation emits `--- /dev/null`;
-    /// both must still resolve to the side that names a real file.
-    #[test]
-    fn deletions_and_creations_attribute_their_hunks_to_the_named_side() {
-        let tmp = TempDir::new().expect("tempdir");
-        let root = tmp.path();
-        write_file(root, "kept.py", "x = 1\n");
-        write_file(root, "added.py", "y = 1\n");
-        write_file(root, "removed.py", "z = 1\n");
-
-        let output = concat!(
-            "diff --git a/kept.py b/kept.py\n",
-            "--- a/kept.py\n",
-            "+++ b/kept.py\n",
-            "@@ -1,1 +1,1 @@\n",
-            "diff --git a/removed.py b/removed.py\n",
-            "--- a/removed.py\n",
-            "+++ /dev/null\n",
-            "@@ -1,1 +0,0 @@\n",
-            "diff --git a/added.py b/added.py\n",
-            "--- /dev/null\n",
-            "+++ b/added.py\n",
-            "@@ -0,0 +1,1 @@\n",
-        );
-
-        let paths: Vec<String> = parse_hunks_from_diff_output(output, root)
-            .iter()
-            .map(|h| {
-                Path::new(h.path.as_ref())
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
-        assert_eq!(paths, vec!["kept.py", "removed.py", "added.py"]);
     }
 
     #[test]

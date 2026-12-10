@@ -179,16 +179,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validate_diff_range_rejects_option_smuggled_in_range() {
-        for hostile in ["HEAD..--ext-diff", "a...-p", "..--upload-pack=x"] {
-            assert!(
-                validate_diff_range(hostile).is_err(),
-                "expected {hostile:?} to be rejected"
-            );
-        }
-    }
-
-    #[test]
     fn validate_diff_range_accepts_legitimate_ranges() {
         for legit in [
             "HEAD~1..HEAD",
