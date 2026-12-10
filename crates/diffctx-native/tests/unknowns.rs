@@ -2046,6 +2046,10 @@ fn a_removed_name_too_common_to_search_hedges_beside_a_sibling_that_hides_a_regi
         !doc["definitions"].to_string().contains("name_unsearched"),
         "{doc:#}"
     );
+    assert_eq!(
+        doc["definitions"][0]["coverage"]["calls"]["complete"], true,
+        "{doc:#}"
+    );
 
     let with_macro = repo(
         &[
@@ -2087,6 +2091,10 @@ fn a_removed_php_method_hides_in_no_php_sibling() {
         impact_json(beside("src/Other.php", "<?php\nfunction other() { return 3; }\n").path());
     assert!(
         !doc["definitions"].to_string().contains("name_unsearched"),
+        "{doc:#}"
+    );
+    assert_eq!(
+        doc["definitions"][0]["coverage"]["calls"]["complete"], true,
         "{doc:#}"
     );
 
