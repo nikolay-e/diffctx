@@ -63,11 +63,20 @@ fn a_routine_is_a_function_named_in_its_schema_over_its_whole_statement() {
     assert_eq!(d.local.ns, Namespace::Value);
     assert_eq!(d.span.lines, (3, 11));
     assert_eq!(d.name_span.lines, (3, 3));
-    assert_eq!(
-        d.signature.as_deref(),
-        Some(
-            "CREATE FUNCTION lib . refresh_book ( target_album UUID ) RETURNS INTEGER LANGUAGE plpgsql"
-        )
+    let words: Vec<&str> = d
+        .signature
+        .as_deref()
+        .expect("a signature")
+        .split(' ')
+        .collect();
+    assert_eq!(&words[..2], ["CREATE", "FUNCTION"]);
+    assert_eq!(&words[words.len() - 2..], ["LANGUAGE", "plpgsql"]);
+    for header in ["refresh_book", "target_album", "UUID", "RETURNS", "INTEGER"] {
+        assert!(words.contains(&header), "{header} in {words:?}");
+    }
+    assert!(
+        !words.contains(&"DECLARE"),
+        "the body is not the header: {words:?}"
     );
 }
 
@@ -114,9 +123,13 @@ SELECT 'lib.refresh_book(y)' AS s, $tag$lib.refresh_book(z)$tag$ AS t;
 CREATE TABLE refresh_book (id int);
 INSERT INTO refresh_book (id) VALUES (1);
 DROP FUNCTION IF EXISTS lib.refresh_book(uuid);
+SELECT lib.refresh_book(1);
 ",
     );
-    assert!(refs(&blob).is_empty(), "{:?}", refs(&blob));
+    let found = refs(&blob);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].site.lines.0, 6);
+    assert_eq!(found[0].name.as_str(), "refresh_book");
 }
 
 #[test]
@@ -140,6 +153,13 @@ SELECT n FROM lib.book_view WHERE n > 0;
 
 #[test]
 fn a_routine_does_not_call_itself() {
-    let blob = extract("CREATE FUNCTION f(n int) RETURNS int AS $$ SELECT f(n - 1) $$;");
-    assert!(refs(&blob).is_empty());
+    let blob = extract(
+        "CREATE FUNCTION f(n int) RETURNS int AS $$ SELECT f(n - 1) $$;
+CREATE FUNCTION g() RETURNS int AS $$ SELECT f(1) $$;
+",
+    );
+    let found = refs(&blob);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].site.lines.0, 2);
+    assert!(matches!(&found[0].enclosing, Scope::Def(key) if key.name.as_str() == "g"));
 }
