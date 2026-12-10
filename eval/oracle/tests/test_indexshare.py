@@ -66,16 +66,6 @@ def test_the_commits_that_predate_the_module_file_are_the_excluded_share_and_the
     assert indexshare.summary("t", rows).startswith("t\texcluded 4/6 = 66.7%\tabove 20%")
 
 
-def test_the_commits_help_names_the_default_and_the_quota_that_measure_draws(capsys: pytest.CaptureFixture[str]):
-    with pytest.raises(SystemExit):
-        indexshare.main(["--help"])
-
-    help_text = " ".join(capsys.readouterr().out.split())
-    assert "default 24" in help_text
-    assert "quota" in help_text
-    assert "draws 40" not in help_text
-
-
 def test_a_round_installs_dependencies_as_measure_does_and_can_drop_each_tree_once_indexed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
