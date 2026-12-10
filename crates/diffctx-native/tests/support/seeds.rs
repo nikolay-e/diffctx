@@ -18,8 +18,6 @@ pub(crate) enum Lang {
     Kotlin,
 }
 
-pub(crate) const TIER1: [Lang; 4] = [Lang::Python, Lang::TypeScript, Lang::Rust, Lang::Kotlin];
-
 impl Lang {
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -116,7 +114,6 @@ pub(crate) struct Seed {
     pub renames: Vec<(String, String)>,
     // Paths the range renames or moves without changing a definition.
     pub moved: Vec<String>,
-    pub stale: Option<String>,
 }
 
 pub(crate) const RANGE: &str = "HEAD~1..HEAD";
@@ -156,14 +153,6 @@ impl Seed {
             run_git(dir, &["add", "-A"]);
             run_git(dir, &["commit", "-q", "-m", &format!("step {index}")]);
         }
-    }
-
-    // The path a name has at the head after the renames before the range.
-    pub(crate) fn renamed(&self, path: &str) -> String {
-        self.renames
-            .iter()
-            .find(|(old, _)| old == path)
-            .map_or_else(|| path.to_string(), |(_, new)| new.clone())
     }
 }
 
@@ -261,7 +250,6 @@ impl Build {
             decoys: self.decoy_paths(),
             renames,
             moved,
-            stale: self.k.stale.then(|| "ops.md".to_string()),
         }
     }
 
