@@ -85,7 +85,7 @@ fragments:
 - id: database_2
   selector:
     path: database.tf
-    anchor: engine         = "postgres"
+    anchor: engine               = "postgres"
 - id: main
   selector:
     path: main.tf

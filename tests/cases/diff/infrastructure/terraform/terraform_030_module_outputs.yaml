@@ -150,7 +150,7 @@ fragments:
 - id: main_1
   selector:
     path: modules/rds/main.tf
-    anchor: engine     = "postgres"
+    anchor: engine         = "postgres"
 - id: no_outputs
   selector:
     path: modules/cache/outputs.tf

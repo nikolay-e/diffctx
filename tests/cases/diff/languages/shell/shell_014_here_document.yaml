@@ -219,7 +219,7 @@ fragments:
 - id: generate_1
   selector:
     path: generate.sh
-    anchor: 'port: $DB_PORT'
+    anchor: '"port": $DB_PORT'
 - id: generate_2
   selector:
     path: generate.sh

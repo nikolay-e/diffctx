@@ -158,7 +158,7 @@ fragments:
 - id: string_to_string_impl
   selector:
     path: lib/ordered.ml
-    anchor: 'let to_string s = "\\"" ^ s'
+    anchor: 'let to_string s = "\"" ^ s'
 - id: set_to_string_list
   selector:
     path: lib/sorted_set.ml
