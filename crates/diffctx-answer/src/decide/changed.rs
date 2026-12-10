@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 
 use crate::fold::Basis;
 
-use diffctx_facts::facts::{DefChange, DefKey, DefKind, Delta, Language, Origin, SemanticDef};
+use diffctx_facts::facts::{DefChange, DefKey, DefKind, Delta, Origin, SemanticDef};
 
 use super::verdict::Subject;
 
@@ -28,18 +28,11 @@ pub(super) fn own_span(kind: DefKind, lines: (u32, u32)) -> Option<(u32, u32)> {
     .then_some(lines)
 }
 
-/// The languages whose docstring is a value the program reads (`__doc__`, a
-/// grammar or a CLI help text, a doctest, a tool description): editing it
-/// edits the program, never only its doc (gh#637).
-const READS_DOCSTRINGS_AT_RUN_TIME: &[Language] = &[Language::Python];
-
 /// Whether a definition's own signature, body, visibility and decorators held:
-/// what is left to differ is layout, its doc, and its members. A doc a program
-/// reads at run time is an own-token change.
+/// what is left to differ is layout, its doc, and its members.
 pub(super) fn own_tokens_held(d: &SemanticDef) -> bool {
     matches!(&d.change, DefChange::Changed { origin: Origin::Same, delta }
-        if !(delta.signature || delta.body || delta.visibility || delta.decorators
-            || delta.doc && READS_DOCSTRINGS_AT_RUN_TIME.contains(&d.key.language)))
+        if !(delta.signature || delta.body || delta.visibility || delta.decorators))
 }
 
 /// What a definition whose own tokens held did once its members are counted: its
