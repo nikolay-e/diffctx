@@ -51,6 +51,21 @@ const OPEN_TYPES: &[&str] = &[
     "types.ModuleType",
 ];
 
+/// The definitions every `Maybe` of `entities` may be, once each.
+fn maybe_ids(entities: &[Entity]) -> Vec<usize> {
+    let mut ids: Vec<usize> = entities
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Maybe(ids) => Some(ids.iter().copied()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// A call through an untyped receiver is a candidate for at most this many
 /// methods; past it the list says nothing a reader could use.
 const MAX_CANDIDATES: usize = 24;
@@ -918,16 +933,7 @@ impl<'a> Engine<'a> {
             });
         }
         let doubted: Vec<Entity> = entities.iter().cloned().map(Self::doubt).collect();
-        let mut ids: Vec<usize> = doubted
-            .iter()
-            .filter_map(|e| match e {
-                Entity::Maybe(ids) => Some(ids.iter().copied()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
+        let ids = maybe_ids(&doubted);
         let entity = if !ids.is_empty() {
             Entity::Maybe(ids)
         } else if let Some(module) = doubted
@@ -1010,16 +1016,7 @@ impl<'a> Engine<'a> {
             .filter_map(|g| self.member_of_module(*g, name, depth, through, seen))
             .map(Self::doubt)
             .collect();
-        let mut ids: Vec<usize> = found
-            .iter()
-            .filter_map(|entity| match entity {
-                Entity::Maybe(ids) => Some(ids.iter().copied()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
+        let ids = maybe_ids(&found);
         if ids.is_empty() {
             found.into_iter().next()
         } else {
