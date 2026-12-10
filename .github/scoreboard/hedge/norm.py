@@ -115,6 +115,7 @@ V2_DEF_CONSUMED = {
     "missed_in",
     "folded",
     "entry",
+    "local_of",  # joined with its same-named twin by `merge_def`
 }
 V2_ROW_CONSUMED = {
     "path",
@@ -188,11 +189,19 @@ def _tests_v2(row):
     return tests
 
 
+def merge_def(into, other):
+    """One definition from two entries: the answer names a same-named nested def once per scope
+    (`local_of`), an owner-qualified member under another name. The corpus gate judges a target
+    over every definition it covers, so the comparison joins them."""
+    for field in ("rows", "gaps", "missed_in"):
+        into[field] = into[field] + [x for x in other[field] if x not in into[field]]
+    into["change"] = into["change"] or other["change"]
+    return into
+
+
 def _add_def(defs, entry):
     key = f"{entry['path']}::{entry['symbol']}"
-    if key in defs:
-        key = f"{key}@{entry.get('lines')}"
-    defs[key] = entry
+    defs[key] = merge_def(defs[key], entry) if key in defs else entry
     return key
 
 
