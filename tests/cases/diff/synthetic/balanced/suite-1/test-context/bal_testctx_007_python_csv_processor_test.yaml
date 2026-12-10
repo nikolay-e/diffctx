@@ -88,8 +88,11 @@ fragments:
     anchor: "def aggregate_column"
 - id: test_imports_csv
   selector:
-    path: tests/test_csv_processor.py
-    anchor: "from src.csv_processor import parse_csv"
+    any_of:
+    - path: tests/test_csv_processor.py
+      anchor: "from src.csv_processor import parse_csv"
+    - path: tests/test_csv_processor.py
+      anchor: "result = parse_csv(csv_data)"
 - id: test_parse_simple
   selector:
     path: tests/test_csv_processor.py

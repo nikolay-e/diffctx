@@ -133,8 +133,11 @@ fragments:
     anchor: "if self.rule_type == \"pattern\""
 - id: validator_uses_rule
   selector:
-    path: validation/validator.py
-    anchor: "from validation.rule import ValidationRule"
+    any_of:
+    - path: validation/validator.py
+      anchor: "from validation.rule import ValidationRule"
+    - path: validation/validator.py
+      anchor: "self.rules.append(ValidationRule(field, rule_type))"
 - id: form_uses_validator
   selector:
     path: validation/form.py

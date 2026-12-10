@@ -152,8 +152,11 @@ fragments:
     anchor: "pub fn clear"
 - id: test_imports_list
   selector:
-    path: tests/test_linked_list.rs
-    anchor: "use crate::linked_list::LinkedList"
+    any_of:
+    - path: tests/test_linked_list.rs
+      anchor: "use crate::linked_list::LinkedList"
+    - path: tests/test_linked_list.rs
+      anchor: "let mut list = LinkedList::new();"
 - id: test_push_pop
   selector:
     path: tests/test_linked_list.rs

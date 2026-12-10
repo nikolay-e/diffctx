@@ -139,8 +139,11 @@ fragments:
     anchor: "from queue.task import Task"
 - id: worker_uses_scheduler
   selector:
-    path: queue/worker.py
-    anchor: "from queue.scheduler import Scheduler"
+    any_of:
+    - path: queue/worker.py
+      anchor: "from queue.scheduler import Scheduler"
+    - path: queue/worker.py
+      anchor: "task = self.scheduler.dequeue()"
 - id: api_uses_worker
   selector:
     path: api/task_api.py

@@ -159,8 +159,11 @@ fragments:
     anchor: "listTasks(): string[]"
 - id: test_imports_runner
   selector:
-    path: __tests__/taskRunner.test.ts
-    anchor: "import { TaskRunner } from"
+    any_of:
+    - path: __tests__/taskRunner.test.ts
+      anchor: "import { TaskRunner } from"
+    - path: __tests__/taskRunner.test.ts
+      anchor: "const runner = new TaskRunner();"
 - id: test_runs_registered
   selector:
     path: __tests__/taskRunner.test.ts

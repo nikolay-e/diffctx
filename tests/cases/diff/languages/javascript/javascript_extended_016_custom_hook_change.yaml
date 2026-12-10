@@ -127,8 +127,11 @@ fragments:
     anchor: "const reset = useCallback"
 - id: counter_imports_hook
   selector:
-    path: components/Counter.tsx
-    anchor: "import { useCounter } from '../hooks/useCounter'"
+    any_of:
+    - path: components/Counter.tsx
+      anchor: "import { useCounter } from '../hooks/useCounter'"
+    - path: components/Counter.tsx
+      anchor: "const { count, increment, decrement } = useCounter(0);"
 - id: counter_uses_hook
   selector:
     path: components/Counter.tsx

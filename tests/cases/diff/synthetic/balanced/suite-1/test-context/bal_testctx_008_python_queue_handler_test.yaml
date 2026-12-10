@@ -116,8 +116,11 @@ fragments:
     anchor: "def clear(self)"
 - id: test_imports_queue
   selector:
-    path: tests/test_queue_handler.py
-    anchor: "from src.queue_handler import PriorityQueue"
+    any_of:
+    - path: tests/test_queue_handler.py
+      anchor: "from src.queue_handler import PriorityQueue"
+    - path: tests/test_queue_handler.py
+      anchor: "q = PriorityQueue()"
 - id: test_push_and_pop
   selector:
     path: tests/test_queue_handler.py

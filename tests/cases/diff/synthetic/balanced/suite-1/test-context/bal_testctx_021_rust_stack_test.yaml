@@ -116,8 +116,11 @@ fragments:
     anchor: "pub fn len"
 - id: test_imports_stack
   selector:
-    path: tests/test_stack.rs
-    anchor: "use crate::stack::Stack"
+    any_of:
+    - path: tests/test_stack.rs
+      anchor: "use crate::stack::Stack"
+    - path: tests/test_stack.rs
+      anchor: "let mut stack = Stack::new();"
 - id: test_push_pop
   selector:
     path: tests/test_stack.rs

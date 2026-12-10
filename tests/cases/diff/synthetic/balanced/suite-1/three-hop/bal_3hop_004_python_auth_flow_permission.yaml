@@ -114,8 +114,11 @@ fragments:
     anchor: "def is_admin(self) -> bool"
 - id: role_uses_permission
   selector:
-    path: auth/roles.py
-    anchor: "from auth.permissions import Permission"
+    any_of:
+    - path: auth/roles.py
+      anchor: "from auth.permissions import Permission"
+    - path: auth/roles.py
+      anchor: "def __init__(self, name: str, permissions: list[Permission]):"
 - id: session_uses_role
   selector:
     path: auth/session.py

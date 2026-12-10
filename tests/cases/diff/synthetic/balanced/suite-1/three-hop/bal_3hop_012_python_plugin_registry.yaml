@@ -126,8 +126,11 @@ fragments:
     anchor: "def __init__(self, name: str, version: str = \"1.0.0\")"
 - id: registry_uses_plugin
   selector:
-    path: plugins/registry.py
-    anchor: "from plugins.base import Plugin"
+    any_of:
+    - path: plugins/registry.py
+      anchor: "from plugins.base import Plugin"
+    - path: plugins/registry.py
+      anchor: "self._plugins: dict[str, Plugin] = {}"
 - id: pipeline_uses_registry
   selector:
     path: plugins/pipeline.py

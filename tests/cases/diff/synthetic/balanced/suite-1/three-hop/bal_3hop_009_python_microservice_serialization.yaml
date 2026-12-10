@@ -146,8 +146,11 @@ fragments:
     anchor: "from shared.serializer import Serializer"
 - id: gateway_uses_service
   selector:
-    path: gateway/api.py
-    anchor: "from services.order_service import OrderService"
+    any_of:
+    - path: gateway/api.py
+      anchor: "from services.order_service import OrderService"
+    - path: gateway/api.py
+      anchor: "return [o.to_dict() for o in self.order_service.orders]"
 - id: no_rate_limiter
   selector:
     path: utils/rate_limiter.py

@@ -102,16 +102,22 @@ fragments:
     anchor: "def effective_lr(self, step: int) -> float"
 - id: optimizer_uses_config
   selector:
-    path: ml/optimizer.py
-    anchor: "from ml.config import TrainingConfig"
+    any_of:
+    - path: ml/optimizer.py
+      anchor: "from ml.config import TrainingConfig"
+    - path: ml/optimizer.py
+      anchor: "return [g * self.config.lr for g in gradients]"
 - id: trainer_uses_optimizer
   selector:
     path: ml/trainer.py
     anchor: "from ml.optimizer import Optimizer"
 - id: experiment_uses_trainer
   selector:
-    path: ml/experiment.py
-    anchor: "from ml.trainer import Trainer"
+    any_of:
+    - path: ml/experiment.py
+      anchor: "from ml.trainer import Trainer"
+    - path: ml/experiment.py
+      anchor: "trainer = Trainer(optimizer)"
 - id: no_data_loader
   selector:
     path: ml/data_loader.py

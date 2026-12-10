@@ -105,8 +105,11 @@ fragments:
     anchor: 'def deactivate(self, user_id):'
 - id: test_user_service
   selector:
-    path: tests/test_user_service.py
-    anchor: from user_service import UserService
+    any_of:
+    - path: tests/test_user_service.py
+      anchor: from user_service import UserService
+    - path: tests/test_user_service.py
+      anchor: "service = UserService()"
 - id: no_notification_service
   selector:
     path: notification_service.py

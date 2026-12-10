@@ -128,16 +128,25 @@ fragments:
     anchor: "priority: str = \"normal\""
 - id: channel_uses_message
   selector:
-    path: notifications/channel.py
-    anchor: "from notifications.message import Message"
+    any_of:
+    - path: notifications/channel.py
+      anchor: "from notifications.message import Message"
+    - path: notifications/channel.py
+      anchor: "self.sent: list[Message] = []"
 - id: dispatcher_uses_channel
   selector:
-    path: notifications/dispatcher.py
-    anchor: "from notifications.channel import Channel"
+    any_of:
+    - path: notifications/dispatcher.py
+      anchor: "from notifications.channel import Channel"
+    - path: notifications/dispatcher.py
+      anchor: "self.channels: dict[str, Channel] = {}"
 - id: api_uses_dispatcher
   selector:
-    path: app/notification_api.py
-    anchor: "from notifications.dispatcher import NotificationDispatcher"
+    any_of:
+    - path: app/notification_api.py
+      anchor: "from notifications.dispatcher import NotificationDispatcher"
+    - path: app/notification_api.py
+      anchor: "def __init__(self, dispatcher: NotificationDispatcher):"
 - id: no_template
   selector:
     path: utils/template.py

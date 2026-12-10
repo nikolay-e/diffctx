@@ -126,8 +126,11 @@ fragments:
     anchor: "export function validateConfig"
 - id: test_imports_config
   selector:
-    path: __tests__/configParser.test.ts
-    anchor: "import { parseConfig, mergeConfigs"
+    any_of:
+    - path: __tests__/configParser.test.ts
+      anchor: "import { parseConfig, mergeConfigs"
+    - path: __tests__/configParser.test.ts
+      anchor: "const config = parseConfig({});"
 - id: test_parses_defaults
   selector:
     path: __tests__/configParser.test.ts

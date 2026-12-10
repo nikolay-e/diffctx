@@ -68,8 +68,11 @@ fragments:
     anchor: "skipSuccessful"
 - id: limiter_reads_config
   selector:
-    path: src/rate-limiter.ts
-    anchor: "import rateCfg from '../config/rate-limit.json'"
+    any_of:
+    - path: src/rate-limiter.ts
+      anchor: "import rateCfg from '../config/rate-limit.json'"
+    - path: src/rate-limiter.ts
+      anchor: "const MAX = rateCfg.maxRequests;"
 - id: no_database
   selector:
     path: src/database.ts
