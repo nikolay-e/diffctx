@@ -272,8 +272,12 @@ pub(super) fn naming(
                 prefix == root
                     || if target.contains('/') {
                         // A relative prefix is a directory of the tree: `svc/` +
-                        // the target is the file of `svc`, never the root's.
+                        // the target is the file of `svc`, never the root's. The
+                        // root's own name is the exception: a Windows path
+                        // (`\\?\C:\repo/bin/x.sh`) reaches here cut at its last
+                        // backslash, leaving `repo/bin/x.sh`.
                         prefix.starts_with(['/', '~', '$'])
+                            || (!prefix.is_empty() && root.rsplit('/').next() == Some(prefix))
                     } else {
                         !prefix.trim_start_matches('/').contains('/')
                             && !matches!(prefix, "~" | "$HOME" | "${HOME}")
