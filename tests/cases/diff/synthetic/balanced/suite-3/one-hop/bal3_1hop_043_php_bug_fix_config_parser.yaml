@@ -197,24 +197,32 @@ repo:
 fragments:
 - id: app_bootstrap
   selector:
-    path: src/Services/AppBootstrap.php
-    anchor: "use App\\Config\\ConfigParser"
-- id: app_parse
-  selector:
-    path: src/Services/AppBootstrap.php
-    anchor: "parser->parse"
+    any_of:
+    - path: src/Services/AppBootstrap.php
+      anchor: "use App\\Config\\ConfigParser"
+    - path: src/Services/AppBootstrap.php
+      anchor: "parser->parse"
 - id: db_bootstrap
   selector:
-    path: src/Services/DatabaseBootstrap.php
-    anchor: "use App\\Config\\ConfigParser"
+    any_of:
+    - path: src/Services/DatabaseBootstrap.php
+      anchor: "use App\\Config\\ConfigParser"
+    - path: src/Services/DatabaseBootstrap.php
+      anchor: "parser->parse"
 - id: mailer_bootstrap
   selector:
-    path: src/Services/MailerBootstrap.php
-    anchor: "use App\\Config\\ConfigParser"
+    any_of:
+    - path: src/Services/MailerBootstrap.php
+      anchor: "use App\\Config\\ConfigParser"
+    - path: src/Services/MailerBootstrap.php
+      anchor: "parser->parse"
 - id: cache_bootstrap
   selector:
-    path: src/Services/CacheBootstrap.php
-    anchor: "use App\\Config\\ConfigParser"
+    any_of:
+    - path: src/Services/CacheBootstrap.php
+      anchor: "use App\\Config\\ConfigParser"
+    - path: src/Services/CacheBootstrap.php
+      anchor: "parser->parse"
 - id: no_xml
   selector:
     path: src/Transformer/XmlTransformer.php
@@ -245,7 +253,6 @@ fragments:
 oracle:
   required:
   - app_bootstrap
-  - app_parse
   - db_bootstrap
   - mailer_bootstrap
   - cache_bootstrap

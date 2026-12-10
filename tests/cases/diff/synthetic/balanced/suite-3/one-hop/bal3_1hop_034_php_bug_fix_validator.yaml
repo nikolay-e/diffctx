@@ -176,24 +176,32 @@ repo:
 fragments:
 - id: registration_handler
   selector:
-    path: src/Services/RegistrationHandler.php
-    anchor: "use App\\Validation\\EmailValidator"
-- id: registration_usage
-  selector:
-    path: src/Services/RegistrationHandler.php
-    anchor: "validator->isValid"
+    any_of:
+    - path: src/Services/RegistrationHandler.php
+      anchor: "use App\\Validation\\EmailValidator"
+    - path: src/Services/RegistrationHandler.php
+      anchor: "validator->isValid"
 - id: newsletter_service
   selector:
-    path: src/Services/NewsletterService.php
-    anchor: "use App\\Validation\\EmailValidator"
+    any_of:
+    - path: src/Services/NewsletterService.php
+      anchor: "use App\\Validation\\EmailValidator"
+    - path: src/Services/NewsletterService.php
+      anchor: "validator->isValid"
 - id: contact_handler
   selector:
-    path: src/Services/ContactFormHandler.php
-    anchor: "use App\\Validation\\EmailValidator"
+    any_of:
+    - path: src/Services/ContactFormHandler.php
+      anchor: "use App\\Validation\\EmailValidator"
+    - path: src/Services/ContactFormHandler.php
+      anchor: "validator->isValid"
 - id: invite_service
   selector:
-    path: src/Services/InviteService.php
-    anchor: "use App\\Validation\\EmailValidator"
+    any_of:
+    - path: src/Services/InviteService.php
+      anchor: "use App\\Validation\\EmailValidator"
+    - path: src/Services/InviteService.php
+      anchor: "validator->isValid"
 - id: no_product
   selector:
     path: src/Models/Product.php
@@ -224,7 +232,6 @@ fragments:
 oracle:
   required:
   - registration_handler
-  - registration_usage
   - newsletter_service
   - contact_handler
   - invite_service

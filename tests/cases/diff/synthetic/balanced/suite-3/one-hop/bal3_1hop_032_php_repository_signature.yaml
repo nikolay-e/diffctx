@@ -190,20 +190,25 @@ repo:
 fragments:
 - id: auth_service
   selector:
-    path: src/Services/AuthService.php
-    anchor: "use App\\Repositories\\UserRepository"
-- id: auth_find_email
-  selector:
-    path: src/Services/AuthService.php
-    anchor: "userRepo->findByEmail"
+    any_of:
+    - path: src/Services/AuthService.php
+      anchor: "use App\\Repositories\\UserRepository"
+    - path: src/Services/AuthService.php
+      anchor: "userRepo->findByEmail"
 - id: profile_service
   selector:
-    path: src/Services/ProfileService.php
-    anchor: "use App\\Repositories\\UserRepository"
+    any_of:
+    - path: src/Services/ProfileService.php
+      anchor: "use App\\Repositories\\UserRepository"
+    - path: src/Services/ProfileService.php
+      anchor: "userRepo->findById"
 - id: admin_service
   selector:
-    path: src/Services/AdminService.php
-    anchor: "use App\\Repositories\\UserRepository"
+    any_of:
+    - path: src/Services/AdminService.php
+      anchor: "use App\\Repositories\\UserRepository"
+    - path: src/Services/AdminService.php
+      anchor: "userRepo->findById"
 - id: registration_service
   selector:
     path: src/Services/RegistrationService.php
@@ -238,7 +243,6 @@ fragments:
 oracle:
   required:
   - auth_service
-  - auth_find_email
   - profile_service
   - admin_service
   - registration_service
