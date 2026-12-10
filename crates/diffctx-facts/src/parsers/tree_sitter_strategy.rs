@@ -677,6 +677,9 @@ fn unwrap_declarator<'a>(mut name_node: Node<'a>) -> Node<'a> {
 }
 
 fn extract_symbol_name(node: &Node, parent: Option<Node>, source: &[u8]) -> Option<String> {
+    if let Some(name) = assigned_name(node, parent, source) {
+        return Some(name);
+    }
     let unwrapped = unwrap_decorated(*node);
     for field_name in &["name", "declarator", "type"] {
         if let Some(name_node) = unwrapped.child_by_field_name(field_name) {
@@ -703,6 +706,20 @@ fn extract_symbol_name(node: &Node, parent: Option<Node>, source: &[u8]) -> Opti
         return Some(text.trim_matches(['"', '\'']).to_string());
     }
     None
+}
+
+/// `f <- function(x) …` in R: the grammar's own `name` of a function is its
+/// `function` keyword, so the function takes the name it is assigned to.
+fn assigned_name(node: &Node, parent: Option<Node>, source: &[u8]) -> Option<String> {
+    let assign = parent.filter(|p| p.kind() == "binary_operator")?;
+    let lhs = assign
+        .child_by_field_name("lhs")
+        .filter(|l| l.kind() == "identifier")?;
+    let operator = assign.child_by_field_name("operator")?.kind();
+    let bound = assign.child_by_field_name("rhs")?.id() == node.id()
+        && ["<-", "<<-", "=", ":="].contains(&operator);
+    let text = bound.then(|| &source[lhs.byte_range()])?;
+    std::str::from_utf8(text).ok().map(str::to_string)
 }
 
 fn find_body_node<'a>(node: &Node<'a>) -> Option<Node<'a>> {
@@ -1426,17 +1443,12 @@ mod grammar_tests {
             expected_kind: FragmentKind::Function,
             expected_symbol: Some("foo"),
         },
-        // extract_symbol_name resolves to the literal "function" keyword
-        // node here, not the assigned-to identifier `foo` -- an existing
-        // R-grammar quirk (the definition_type is the anonymous
-        // `function() {}` expression, not the `foo <-` assignment around
-        // it). Locked in as-is; not something this task's scope fixes.
         Case {
             ext: "r",
             source: "foo <- function() {\n  1\n}\n",
             broken_tail: "bar <- function(\n",
             expected_kind: FragmentKind::Function,
-            expected_symbol: Some("function"),
+            expected_symbol: Some("foo"),
         },
         Case {
             ext: "erl",
