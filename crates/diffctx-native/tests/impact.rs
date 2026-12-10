@@ -8481,7 +8481,7 @@ fn a_lost_file_limits_the_search_more_than_a_candidate_or_a_file_of_another_lang
     let md = impact_markdown_under(tmp.path(), &[("DIFFCTX_TEST_LOSS", "read_failed:0")]);
     assert!(
         md.contains(
-            "callers not resolved: callers not determined: 1 file(s) of its interaction group not read: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
+            "callers not resolved: 1 file(s) of its interaction group not read: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
         ),
         "{md}"
     );
