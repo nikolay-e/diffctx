@@ -1,9 +1,10 @@
 //! The implicit kinds of a definition, read off the facts the extractors state for
 //! small sources: every kind has a seed, and a definition with no row stays empty.
 //!
-//! What today's facts cannot say, left to step 3: a Python or TypeScript test (no
-//! extractor emits `EntryKind::Test` for them), a TypeScript operator, and an
-//! `Outside` kind of Python, TypeScript and Kotlin (no such export exists there).
+//! What today's facts cannot say, so no seed: a TypeScript test (no extractor emits
+//! `EntryKind::Test` for it; a Python test is seeded by its `test_` name row), a
+//! TypeScript operator, and an `Outside` kind of Python, TypeScript and Kotlin (no
+//! such export exists there).
 
 use std::sync::Arc;
 
