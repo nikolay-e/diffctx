@@ -1,7 +1,15 @@
 //! A keyword argument's name is the field or parameter of the call that holds it, never of a call
 //! written inside the arguments before it.
 
-use crate::{Relation, shape, snapshot};
+use crate::{Outcome, Relation, on, shape, snapshot};
+
+/// The occurrence of `url` on line 5 of `app.py` is an entry for `Reply.url` of `lib.py`, and not
+/// one the subject owns.
+fn url_on_line_5_is_not_ours(files: &[(&str, &str)]) {
+    let world = snapshot(files);
+    let found = world.outcomes(world.def("lib.py", "Reply.url"), "app.py", &["url"]);
+    assert_ne!(on(&found, 5).outcome, Outcome::Ours, "{found:#?}");
+}
 
 #[test]
 fn a_keyword_after_a_nested_call_writes_the_field_of_the_class_the_outer_call_builds() {
@@ -31,7 +39,7 @@ fn a_keyword_after_a_nested_call_writes_the_field_of_the_class_the_outer_call_bu
 
 #[test]
 fn a_keyword_of_another_class_with_a_field_of_the_same_name_is_no_write_of_this_one() {
-    let world = snapshot(&[
+    url_on_line_5_is_not_ours(&[
         (
             "lib.py",
             "class Reply:\n    url: str = \"\"\n\n\nclass Other:\n    url: str = \"\"\n",
@@ -41,19 +49,11 @@ fn a_keyword_of_another_class_with_a_field_of_the_same_name_is_no_write_of_this_
             "from lib import Other\n\n\ndef make():\n    return Other(url=\"y\")\n",
         ),
     ]);
-    let found = world.outcomes(world.def("lib.py", "Reply.url"), "app.py", &["url"]);
-    for entry in found.entries.iter().filter(|e| e.occurrence.line == 5) {
-        assert_ne!(
-            shape(entry),
-            ("ours", "resolved", Some(Relation::Writes)),
-            "{found:#?}"
-        );
-    }
 }
 
 #[test]
 fn a_keyword_of_a_class_of_the_same_name_in_another_module_is_no_write_of_this_one() {
-    let world = snapshot(&[
+    url_on_line_5_is_not_ours(&[
         ("lib.py", "class Reply:\n    url: str = \"\"\n"),
         ("elsewhere.py", "class Reply:\n    url: str = \"\"\n"),
         (
@@ -61,12 +61,4 @@ fn a_keyword_of_a_class_of_the_same_name_in_another_module_is_no_write_of_this_o
             "from elsewhere import Reply\n\n\ndef make():\n    return Reply(url=\"y\")\n",
         ),
     ]);
-    let found = world.outcomes(world.def("lib.py", "Reply.url"), "app.py", &["url"]);
-    for entry in found.entries.iter().filter(|e| e.occurrence.line == 5) {
-        assert_ne!(
-            shape(entry),
-            ("ours", "resolved", Some(Relation::Writes)),
-            "{found:#?}"
-        );
-    }
 }
