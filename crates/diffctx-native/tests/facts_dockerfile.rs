@@ -145,9 +145,10 @@ fn places_are_sources_scripts_and_bind_mounts() {
             ("conf".to_string(), 10)
         ]
     );
-    let none =
-        docker("FROM a\nCOPY --from=a /x /y\nADD https://h/x.tgz /t\nCOPY <<EOF /f\nhi\nEOF\n");
-    assert!(mentions(&none).is_empty());
+    let none = docker(
+        "FROM a\nCOPY kept.txt /k\nCOPY --from=a /x /y\nADD https://h/x.tgz /t\nCOPY <<EOF /f\nhi\nEOF\n",
+    );
+    assert_eq!(mentions(&none), [("kept.txt".to_string(), 2)]);
 }
 
 #[test]
@@ -166,8 +167,10 @@ fn an_edit_inside_a_stage_moves_its_hash_and_no_other_stage_s() {
 
 #[test]
 fn onbuild_and_heredoc_bodies_are_not_read() {
-    let facts = docker("FROM a AS x\nONBUILD COPY ./gone /g\nRUN <<EOF\ncp ./x /y\nEOF\n");
-    assert!(mentions(&facts).is_empty());
+    let facts = docker(
+        "FROM a AS x\nCOPY kept.txt /k\nONBUILD COPY ./gone /g\nRUN <<EOF\ncp ./x /y\nEOF\n",
+    );
+    assert_eq!(mentions(&facts), [("kept.txt".to_string(), 2)]);
 }
 
 #[test]
