@@ -1,0 +1,34 @@
+name: py_function_copied_to_another_module_while_the_old_one_drops_it_is_removed
+mode: impact
+source: synthetic
+issue_state: closed
+# The decoy of the moved-and-reexported cases: the old module does not import the
+# name back, so what imports it from there broke, and the removal stands.
+tags: [python, moved, removed, lg-01]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/d.py: |
+      def f(x):
+          return x + 1
+
+
+      def other():
+          return 1
+    pkg/user.py: |
+      from pkg.d import f
+
+
+      def g():
+          return f(2)
+  changed_files:
+    pkg/e.py: |
+      def f(x):
+          return x + 2
+    pkg/d.py: |
+      def other():
+          return 1
+expect:
+  exact: false
+  removed: [f]
+  contracts: [pkg/d.py]

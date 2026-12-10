@@ -16,7 +16,7 @@ use diffctx_facts::facts::{
     facts_of, holds_data, members_of, semantic_changes,
 };
 
-use diffctx_resolve::resolve::{Binding, Definition};
+use diffctx_resolve::resolve::{Binding, Definition, Relation};
 
 use diffctx_resolve::vocabulary::family::{Family, Resolver};
 
@@ -175,6 +175,10 @@ impl Cell {
                             && from.local.container.as_slice() == outer)
                 })
         };
+        let added: FxHashSet<&DefKey> = (python.iter())
+            .filter(|d| matches!(d.change, DefChange::Added))
+            .map(|d| &d.key)
+            .collect();
         let mut by_key: BTreeMap<(DefKey, String), Changed> = BTreeMap::new();
         let mut removed: Vec<Changed> = Vec::new();
         for d in &python {
@@ -187,6 +191,9 @@ impl Cell {
                     let Some(file) = d.base.as_ref() else {
                         continue;
                     };
+                    if self.imported_from_added(file, &d.key, &added) {
+                        continue;
+                    }
                     let Some((kind, lines, public)) = self.base_definition(file, &d.key)? else {
                         continue;
                     };
@@ -882,6 +889,30 @@ impl Cell {
             }
         }
         Ok(moved)
+    }
+
+    /// A top-level Python name the old module still offers: it imports the name from a
+    /// definition the range adds. The definition moved and the module re-exports it, so
+    /// nothing is removed and what imported it from here still lands.
+    fn imported_from_added(
+        &self,
+        file: &RepoPath,
+        key: &DefKey,
+        added: &FxHashSet<&DefKey>,
+    ) -> bool {
+        self.family == Family::Python
+            && key.local.container.is_empty()
+            && (self
+                .bindings_by_file
+                .get(file.as_str())
+                .into_iter()
+                .flatten())
+            .map(|at| &self.head.bindings()[*at])
+            .any(|b| {
+                matches!(b.relation, Relation::Imports | Relation::Reexports)
+                    && b.name.as_str() == key.local.name.as_str()
+                    && b.targets().into_iter().any(|target| added.contains(target))
+            })
     }
 
     pub(super) fn declared(
