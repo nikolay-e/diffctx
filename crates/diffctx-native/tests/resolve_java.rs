@@ -844,12 +844,6 @@ fn the_java_corpus_is_answered_as_the_list_says() {
 
 // ---- the shapes
 
-/// An import binds the name it states, an alias under the alias, and a wildcard
-/// the declarations of its package; a name no import or package gives is not
-/// guessed.
-
-// ---- the shapes
-
 fn target(binding: &Binding) -> &DefKey {
     match &binding.resolution {
         Resolution::Resolved { target, .. } => target,
@@ -869,6 +863,10 @@ fn imports_and_packages_bind_types_and_static_calls() {
         (
             "b/App.java",
             "package b;\n\nimport a.Util;\n\npublic class App {\n    String go() {\n        return Util.slug(\"x\");\n    }\n\n    Util make() {\n        return new Util();\n    }\n}\n",
+        ),
+        (
+            "c/Util.java",
+            "package c;\n\npublic class Util {\n    public static String slug(String s) {\n        return s;\n    }\n}\n",
         ),
     ]);
     let f = "b/App.java";
@@ -891,6 +889,10 @@ fn static_and_on_demand_imports_bring_members_and_types() {
         (
             "a/Util.java",
             "package a;\n\npublic class Util {\n    public static String slug(String s) {\n        return s;\n    }\n\n    public static int twice(int x) {\n        return x * 2;\n    }\n}\n",
+        ),
+        (
+            "a/Other.java",
+            "package a;\n\npublic class Other {\n    public static String slug(String s) {\n        return s;\n    }\n\n    public static int twice(int x) {\n        return x * 3;\n    }\n}\n",
         ),
         (
             "b/Static.java",
@@ -926,7 +928,7 @@ fn static_and_on_demand_imports_bring_members_and_types() {
 fn receivers_are_typed_by_declarations_and_initialisers() {
     let fx = snapshot(&[(
         "t/Typing.java",
-        "package t;\n\nclass Repo {\n    String find(int id) {\n        return \"r\";\n    }\n}\n\nclass Base {\n    int shared() {\n        return 1;\n    }\n}\n\nclass Child extends Base {\n    private final Repo repo = new Repo();\n\n    String use(Repo given) {\n        Repo local = new Repo();\n        var made = new Repo();\n        String a = given.find(1);\n        String b = local.find(2);\n        String c = made.find(3);\n        String d = repo.find(4);\n        String e = this.repo.find(5);\n        return a + b + c + d + e + shared();\n    }\n}\n",
+        "package t;\n\nclass Repo {\n    String find(int id) {\n        return \"r\";\n    }\n}\n\nclass Base {\n    int shared() {\n        return 1;\n    }\n}\n\nclass Child extends Base {\n    private final Repo repo = new Repo();\n\n    String use(Repo given) {\n        Repo local = new Repo();\n        var made = new Repo();\n        String a = given.find(1);\n        String b = local.find(2);\n        String c = made.find(3);\n        String d = repo.find(4);\n        String e = this.repo.find(5);\n        return a + b + c + d + e + shared();\n    }\n}\n\nclass Index {\n    String find(int id) {\n        return \"i\";\n    }\n}\n\nclass Stray {\n    int shared() {\n        return 2;\n    }\n}\n",
     )]);
     let f = "t/Typing.java";
     for line in [21, 22, 23, 24, 25] {
@@ -952,7 +954,7 @@ fn receivers_are_typed_by_declarations_and_initialisers() {
 fn overloads_are_settled_by_the_argument_count_or_candidates() {
     let fx = snapshot(&[(
         "o/Over.java",
-        "package o;\n\nclass Over {\n    int add(int a) {\n        return a;\n    }\n\n    int add(int a, int b) {\n        return a + b;\n    }\n\n    void use() {\n        add(1);\n        add(1, 2);\n        add(1, 2, 3);\n    }\n}\n",
+        "package o;\n\nclass Over {\n    int add(int a) {\n        return a;\n    }\n\n    int add(int a, int b) {\n        return a + b;\n    }\n\n    void use() {\n        add(1);\n        add(1, 2);\n        add(1, 2, 3);\n    }\n}\n\nclass Other {\n    int add(int a) {\n        return a;\n    }\n}\n",
     )]);
     let f = "o/Over.java";
     assert_eq!(target(fx.at(f, "add", 13)).local.disambig, None);
@@ -973,7 +975,7 @@ fn overloads_are_settled_by_the_argument_count_or_candidates() {
 fn a_call_through_a_supertype_is_a_candidate_on_its_implementations() {
     let fx = snapshot(&[(
         "d/Disp.java",
-        "package d;\n\ninterface Repo {\n    String find(int id);\n}\n\nclass Mem implements Repo {\n    @Override public String find(int id) {\n        return \"m\";\n    }\n}\n\nclass Sql implements Repo {\n    public String find(int id) {\n        return \"s\";\n    }\n}\n\nclass Use {\n    String through(Repo repo) {\n        return repo.find(1);\n    }\n\n    String direct(Sql sql) {\n        return sql.find(2);\n    }\n}\n",
+        "package d;\n\ninterface Repo {\n    String find(int id);\n}\n\nclass Mem implements Repo {\n    @Override public String find(int id) {\n        return \"m\";\n    }\n}\n\nclass Sql implements Repo {\n    public String find(int id) {\n        return \"s\";\n    }\n}\n\nclass Use {\n    String through(Repo repo) {\n        return repo.find(1);\n    }\n\n    String direct(Sql sql) {\n        return sql.find(2);\n    }\n}\n\nclass Disk {\n    public String find(int id) {\n        return \"d\";\n    }\n}\n",
     )]);
     assert_eq!(
         fx.lands_at("d/Disp.java", "find", 21),
@@ -998,13 +1000,20 @@ fn a_call_through_a_supertype_is_a_candidate_on_its_implementations() {
 }
 
 /// A call through a receiver nothing types is a candidate for the methods of
-/// that name the file can hold a value of.
+/// that name the file can hold a value of: a type of another package it does not
+/// import is not one.
 #[test]
 fn untyped_receivers_are_candidates() {
-    let fx = snapshot(&[(
-        "u/Untyped.java",
-        "package u;\n\nclass Box {\n    void open() {\n    }\n}\n\nclass Use {\n    void run(java.util.List<Object> items) {\n        items.forEach(x -> x.open());\n    }\n}\n",
-    )]);
+    let fx = snapshot(&[
+        (
+            "u/Untyped.java",
+            "package u;\n\nclass Box {\n    void open() {\n    }\n}\n\nclass Use {\n    void run(java.util.List<Object> items) {\n        items.forEach(x -> x.open());\n    }\n}\n",
+        ),
+        (
+            "v/Door.java",
+            "package v;\n\npublic class Door {\n    public void open() {\n    }\n}\n",
+        ),
+    ]);
     assert_eq!(
         fx.lands_at("u/Untyped.java", "open", 10),
         "candidate(UntypedReceiver) u/Untyped.java::Box.open"
@@ -1035,8 +1044,10 @@ fn private_and_package_private_stop_where_java_stops_them() {
 fn kotlin_calls_java_statics_and_accessors() {
     let java = "package shop;\n\npublic class Pricing {\n    public static int total(int[] items) {\n        return items.length;\n    }\n\n    public boolean isActive() {\n        return true;\n    }\n\n    public String getName() {\n        return \"p\";\n    }\n\n    public void setName(String name) {\n    }\n}\n";
     let kotlin = "package shop\n\nfun charge(items: IntArray, p: Pricing): Int {\n    val t = Pricing.total(items)\n    val a = p.isActive\n    val n = p.name\n    p.name = \"x\"\n    return t\n}\n";
+    let rival = java.replace("Pricing", "Billing").replace("\"p\"", "\"b\"");
     let fx = snapshot(&[
         ("src/main/java/shop/Pricing.java", java),
+        ("src/main/java/shop/Billing.java", rival.as_str()),
         ("src/main/kotlin/shop/Checkout.kt", kotlin),
     ]);
     let (call, jv) = (
@@ -1060,13 +1071,16 @@ fn kotlin_calls_java_statics_and_accessors() {
 }
 
 /// A Kotlin import names a Java static through its type, as Java writes it, and
-/// the name it brings into the file is the alias when it states one.
+/// the name it brings into the file is the alias when it states one; a class of
+/// the package with the same statics is not the one named.
 #[test]
 fn kotlin_imports_a_java_static_by_its_name_or_under_an_alias() {
     let java = "package shop;\n\npublic class Pricing {\n    public static int total(int[] items) {\n        return items.length;\n    }\n\n    public static int roundedTotal(int amount) {\n        return amount;\n    }\n}\n";
     let kotlin = "package app\n\nimport shop.Pricing.roundedTotal as rt\nimport shop.Pricing.total\n\nfun charge(items: IntArray): Int {\n    val t = total(items)\n    return rt(t)\n}\n";
+    let rival = java.replace("Pricing", "Billing");
     let fx = snapshot(&[
         ("src/main/java/shop/Pricing.java", java),
+        ("src/main/java/shop/Billing.java", rival.as_str()),
         ("src/main/kotlin/app/Checkout.kt", kotlin),
     ]);
     let (call, jv) = (
@@ -1092,16 +1106,22 @@ fn a_java_definition_has_its_kotlin_callers() {
             "package shop;\n\npublic class Pricing {\n    public static int total(int[] items) {\n        return items.length;\n    }\n}\n",
         ),
         (
+            "src/main/java/shop/Billing.java",
+            "package shop;\n\npublic class Billing {\n    public static int total(int[] items) {\n        return 0;\n    }\n}\n",
+        ),
+        (
             "src/main/kotlin/shop/Checkout.kt",
             "package shop\n\nfun charge(items: IntArray): Int = Pricing.total(items)\n",
         ),
     ]);
-    let total = fx
-        .head
-        .definitions()
-        .iter()
-        .find(|d| d.key.local.name.as_str() == "total")
-        .expect("the Java definition");
+    let total_of = |file: &str| {
+        fx.head
+            .definitions()
+            .iter()
+            .find(|d| d.key.local.name.as_str() == "total" && d.file.as_str() == file)
+            .expect("the Java definition")
+    };
+    let total = total_of("src/main/java/shop/Pricing.java");
     let callers: Vec<(String, Relation)> = fx
         .head
         .references_to(&total.key)
@@ -1114,5 +1134,12 @@ fn a_java_definition_has_its_kotlin_callers() {
             "src/main/kotlin/shop/Checkout.kt".to_string(),
             Relation::Calls
         )]
+    );
+
+    assert!(
+        fx.head
+            .references_to(&total_of("src/main/java/shop/Billing.java").key)
+            .is_empty(),
+        "the same static of another class has no Kotlin caller"
     );
 }
