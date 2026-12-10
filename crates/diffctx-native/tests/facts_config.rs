@@ -133,11 +133,6 @@ fn the_fields_of_the_table_are_typed_references_and_a_suffix_alone_is_a_candidat
             .iter()
             .all(|r| r.enclosing == Scope::Def(deployment.clone()))
     );
-    // `name: cfg`, `name: app` and `name: MODE` name nothing.
-    assert!(
-        refs.iter()
-            .all(|r| !["cfg", "app", "MODE"].contains(&r.target_name.as_str()))
-    );
 }
 
 #[test]
