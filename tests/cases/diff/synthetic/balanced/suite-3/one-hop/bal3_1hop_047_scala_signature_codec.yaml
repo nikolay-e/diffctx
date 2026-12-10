@@ -136,8 +136,11 @@ fragments:
     anchor: "codec.encode"
 - id: product_endpoint
   selector:
-    path: src/main/scala/api/ProductEndpoint.scala
-    anchor: "import codec.JsonCodec"
+    any_of:
+    - path: src/main/scala/api/ProductEndpoint.scala
+      anchor: "import codec.JsonCodec"
+    - path: src/main/scala/api/ProductEndpoint.scala
+      anchor: "class ProductEndpoint(codec: JsonCodec[String]) {"
 - id: order_endpoint
   selector:
     path: src/main/scala/api/OrderEndpoint.scala

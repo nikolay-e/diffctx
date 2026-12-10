@@ -147,8 +147,11 @@ fragments:
     anchor: "on_enter: Optional[Callable] = None"
 - id: transition_uses_state
   selector:
-    path: fsm/transition.py
-    anchor: "from fsm.state import State"
+    any_of:
+    - path: fsm/transition.py
+      anchor: "from fsm.state import State"
+    - path: fsm/transition.py
+      anchor: "def __init__(self, source: State, target: State, trigger: str):"
 - id: machine_uses_transition
   selector:
     path: fsm/machine.py

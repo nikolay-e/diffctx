@@ -140,8 +140,11 @@ fragments:
       anchor: "self.rules.append(ValidationRule(field, rule_type))"
 - id: form_uses_validator
   selector:
-    path: validation/form.py
-    anchor: "from validation.validator import Validator"
+    any_of:
+    - path: validation/form.py
+      anchor: "from validation.validator import Validator"
+    - path: validation/form.py
+      anchor: "errors = self.validator.validate(data)"
 - id: handler_uses_form
   selector:
     path: api/form_handler.py

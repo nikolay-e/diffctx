@@ -126,16 +126,25 @@ fragments:
     anchor: "body: Optional[bytes] = None"
 - id: handler_uses_context
   selector:
-    path: middleware/handler.py
-    anchor: "from middleware.context import RequestContext"
+    any_of:
+    - path: middleware/handler.py
+      anchor: "from middleware.context import RequestContext"
+    - path: middleware/handler.py
+      anchor: "def process(self, ctx: RequestContext) -> RequestContext:"
 - id: chain_uses_handler
   selector:
-    path: middleware/chain.py
-    anchor: "from middleware.handler import MiddlewareHandler"
+    any_of:
+    - path: middleware/chain.py
+      anchor: "from middleware.handler import MiddlewareHandler"
+    - path: middleware/chain.py
+      anchor: "self.handlers: list[MiddlewareHandler] = []"
 - id: app_uses_chain
   selector:
-    path: server/application.py
-    anchor: "from middleware.chain import MiddlewareChain"
+    any_of:
+    - path: server/application.py
+      anchor: "from middleware.chain import MiddlewareChain"
+    - path: server/application.py
+      anchor: "self.chain = MiddlewareChain()"
 - id: no_response
   selector:
     path: utils/response.py

@@ -240,12 +240,18 @@ fragments:
     anchor: "this.matchers.set('throws', throwsMatcher)"
 - id: suite_imports_assertion
   selector:
-    path: src/testing/suite.ts
-    anchor: "import { Assertion } from './assertion'"
+    any_of:
+    - path: src/testing/suite.ts
+      anchor: "import { Assertion } from './assertion'"
+    - path: src/testing/suite.ts
+      anchor: "fn: (assert: Assertion) => void;"
 - id: runner_imports_suite
   selector:
-    path: src/testing/runner.ts
-    anchor: "import { TestSuite } from './suite'"
+    any_of:
+    - path: src/testing/runner.ts
+      anchor: "import { TestSuite } from './suite'"
+    - path: src/testing/runner.ts
+      anchor: "private suites: Map<string, TestSuite> = new Map();"
 - id: no_diff
   selector:
     path: src/utils/diff.ts

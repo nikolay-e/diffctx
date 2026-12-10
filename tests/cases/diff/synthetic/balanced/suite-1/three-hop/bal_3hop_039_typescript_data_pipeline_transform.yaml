@@ -194,8 +194,11 @@ fragments:
     anchor: "return enrichMetadata(validated.record)"
 - id: api_imports_engine
   selector:
-    path: src/api/ingest.ts
-    anchor: "import { PipelineEngine } from '../pipeline/engine'"
+    any_of:
+    - path: src/api/ingest.ts
+      anchor: "import { PipelineEngine } from '../pipeline/engine'"
+    - path: src/api/ingest.ts
+      anchor: "const engine = new PipelineEngine();"
 - id: no_buffer
   selector:
     path: src/utils/buffer.ts

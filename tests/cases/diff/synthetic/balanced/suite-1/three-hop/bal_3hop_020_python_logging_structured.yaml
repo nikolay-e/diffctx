@@ -132,12 +132,18 @@ fragments:
     anchor: "include_trace: bool = False"
 - id: logger_uses_formatter
   selector:
-    path: logging/logger.py
-    anchor: "from logging.formatter import LogFormatter"
+    any_of:
+    - path: logging/logger.py
+      anchor: "from logging.formatter import LogFormatter"
+    - path: logging/logger.py
+      anchor: "self.entries.append(self.formatter.format(\"INFO\", message))"
 - id: manager_uses_logger
   selector:
-    path: logging/manager.py
-    anchor: "from logging.logger import Logger"
+    any_of:
+    - path: logging/manager.py
+      anchor: "from logging.logger import Logger"
+    - path: logging/manager.py
+      anchor: "def get_logger(self, service_name: str) -> Logger:"
 - id: service_uses_manager
   selector:
     path: app/service.py

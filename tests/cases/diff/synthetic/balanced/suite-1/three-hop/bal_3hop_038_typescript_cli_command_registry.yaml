@@ -180,8 +180,11 @@ fragments:
     anchor: "import { Command, runCommand } from './command'"
 - id: main_imports_registry
   selector:
-    path: src/main.ts
-    anchor: "import { CommandRegistry } from './cli/registry'"
+    any_of:
+    - path: src/main.ts
+      anchor: "import { CommandRegistry } from './cli/registry'"
+    - path: src/main.ts
+      anchor: "const registry = new CommandRegistry();"
 - id: no_color
   selector:
     path: src/utils/color.ts

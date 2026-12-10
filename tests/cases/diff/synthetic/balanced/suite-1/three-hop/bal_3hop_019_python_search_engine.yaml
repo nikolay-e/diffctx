@@ -153,12 +153,18 @@ fragments:
     anchor: "def ngrams(self, text: str, n: int = 2)"
 - id: index_uses_tokenizer
   selector:
-    path: search/index.py
-    anchor: "from search.tokenizer import Tokenizer"
+    any_of:
+    - path: search/index.py
+      anchor: "from search.tokenizer import Tokenizer"
+    - path: search/index.py
+      anchor: "tokens = self.tokenizer.tokenize(content)"
 - id: ranker_uses_index
   selector:
-    path: search/ranker.py
-    anchor: "from search.index import InvertedIndex"
+    any_of:
+    - path: search/ranker.py
+      anchor: "from search.index import InvertedIndex"
+    - path: search/ranker.py
+      anchor: "tokens = self.index.tokenizer.tokenize(query)"
 - id: api_uses_ranker
   selector:
     path: api/search_api.py

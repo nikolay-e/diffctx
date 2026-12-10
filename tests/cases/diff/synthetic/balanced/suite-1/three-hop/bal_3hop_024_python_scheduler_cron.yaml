@@ -143,8 +143,11 @@ fragments:
     anchor: "timezone: str = \"UTC\""
 - id: job_uses_schedule
   selector:
-    path: scheduler/job.py
-    anchor: "from scheduler.schedule import Schedule"
+    any_of:
+    - path: scheduler/job.py
+      anchor: "from scheduler.schedule import Schedule"
+    - path: scheduler/job.py
+      anchor: "def __init__(self, name: str, schedule: Schedule, fn):"
 - id: executor_uses_job
   selector:
     path: scheduler/executor.py

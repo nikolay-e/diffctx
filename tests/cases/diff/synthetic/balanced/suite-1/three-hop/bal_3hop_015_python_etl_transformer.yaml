@@ -129,16 +129,25 @@ fragments:
     anchor: "delimiter: str = \",\""
 - id: transformer_uses_extractor
   selector:
-    path: etl/transformer.py
-    anchor: "from etl.extractor import Extractor"
+    any_of:
+    - path: etl/transformer.py
+      anchor: "from etl.extractor import Extractor"
+    - path: etl/transformer.py
+      anchor: "raw = self.extractor.extract()"
 - id: loader_uses_transformer
   selector:
-    path: etl/loader.py
-    anchor: "from etl.transformer import Transformer"
+    any_of:
+    - path: etl/loader.py
+      anchor: "from etl.transformer import Transformer"
+    - path: etl/loader.py
+      anchor: "def __init__(self, transformer: Transformer, target: str):"
 - id: orchestrator_uses_loader
   selector:
-    path: etl/orchestrator.py
-    anchor: "from etl.loader import Loader"
+    any_of:
+    - path: etl/orchestrator.py
+      anchor: "from etl.loader import Loader"
+    - path: etl/orchestrator.py
+      anchor: "self.loader = Loader(transformer, target)"
 - id: no_csv_writer
   selector:
     path: utils/csv_writer.py

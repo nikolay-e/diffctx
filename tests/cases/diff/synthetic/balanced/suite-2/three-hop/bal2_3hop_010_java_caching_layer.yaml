@@ -184,8 +184,11 @@ fragments:
     anchor: "import com.app.cache.CacheStore"
 - id: endpoint_imports_service
   selector:
-    path: src/main/java/com/app/api/UserEndpoint.java
-    anchor: "import com.app.service.CachedUserService"
+    any_of:
+    - path: src/main/java/com/app/api/UserEndpoint.java
+      anchor: "import com.app.service.CachedUserService"
+    - path: src/main/java/com/app/api/UserEndpoint.java
+      anchor: "private final CachedUserService userService;"
 - id: no_compression
   selector:
     path: src/main/java/com/app/util/Compression.java

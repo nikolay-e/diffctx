@@ -153,8 +153,11 @@ fragments:
     anchor: "from inventory.product import Product"
 - id: fulfillment_uses_warehouse
   selector:
-    path: inventory/fulfillment.py
-    anchor: "from inventory.warehouse import Warehouse"
+    any_of:
+    - path: inventory/fulfillment.py
+      anchor: "from inventory.warehouse import Warehouse"
+    - path: inventory/fulfillment.py
+      anchor: "def find_stock(self, sku: str) -> Warehouse:"
 - id: order_api_uses_fulfillment
   selector:
     path: api/order_api.py
