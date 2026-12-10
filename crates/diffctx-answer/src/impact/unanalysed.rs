@@ -895,20 +895,22 @@ impl UntracedNamers {
 
     /// The files outside code that spell `core`'s name, or a name it was renamed
     /// from, every one: the answer lists the first `MAX_UNTRACED_NAMERS` and counts
-    /// the rest.
+    /// the rest. A file that opens a foreign library is named beside a caller already
+    /// known; with none known the answer's gap says so (`beside_caller`).
     pub(super) fn of<'a>(
         &self,
         state: &ScoredState,
         core: &'a Fragment,
         left: impl Iterator<Item = &'a str>,
         linked: bool,
+        beside_caller: bool,
     ) -> Vec<UnanalysedFile> {
         let own = diffctx_resolve::vocabulary::family::Group::of_name(&rel(state, core.path()));
         let mut files: Vec<UnanalysedFile> = Vec::new();
         for name in spelled_name(core).into_iter().chain(left) {
             let named = self.named_in(name, |p| {
                 !is_code_file(p)
-                    || ((linked || unread_code(p) || self.foreign.contains(p))
+                    || ((linked || unread_code(p) || (beside_caller && self.foreign.contains(p)))
                         && diffctx_resolve::vocabulary::family::Group::of_name(p) != own)
             });
             for (path, line) in named {
