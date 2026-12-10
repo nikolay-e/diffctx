@@ -85,6 +85,17 @@ pub fn unanalysed_text(reason: &str) -> &'static str {
     }
 }
 
+const MINIFIED_MEAN_LINE_BYTES: usize = 200;
+
+/// A tool's bundle, told by content: a hashed or unmarked name is one too.
+pub(crate) fn is_minified(path: &str, content: &[u8]) -> bool {
+    let lines = content.iter().filter(|&&b| b == b'\n').count().max(1);
+    matches!(
+        file_extension_lower(path).as_str(),
+        ".js" | ".mjs" | ".cjs" | ".css"
+    ) && content.len() > MINIFIED_MEAN_LINE_BYTES * lines
+}
+
 pub fn fragment_file(path: Arc<str>, content: &str) -> Vec<Fragment> {
     for strategy in STRATEGIES.iter() {
         if strategy.can_handle(&path, content) {

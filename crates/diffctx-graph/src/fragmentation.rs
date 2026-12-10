@@ -16,10 +16,6 @@ use diffctx_snapshot::candidate_files::normalize_path;
 use diffctx_snapshot::resource::looks_binary;
 use diffctx_snapshot::source::Source;
 
-// Content reaching here is already-decoded UTF-8 text, so the only reliable
-// binary signal is an embedded NUL (matching git's own heuristic). The old
-// range flagged ESC/BS/etc., wrongly dropping changed text fixtures that embed
-// ANSI escape codes (snapshot/terminal-recording files).
 static GENERATED_FILENAME_PATTERNS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
     [
         ".pb.go",
@@ -108,18 +104,12 @@ fn has_generated_content_marker(content: &str) -> bool {
         return true;
     }
     for marker in GENERATED_CONTENT_MARKERS {
-        if !header.contains(marker) {
+        let Some(at) = header.find(marker) else {
             continue;
-        }
-        if *marker != "@generated" {
+        };
+        let next = header[at + marker.len()..].chars().next();
+        if *marker != "@generated" || next.is_none_or(|c| !c.is_ascii_lowercase()) {
             return true;
-        }
-        if header.contains("@generated") {
-            let after_idx = header.find("@generated").unwrap() + "@generated".len();
-            let next_char = header[after_idx..].chars().next();
-            if next_char.is_none() || !next_char.unwrap().is_ascii_lowercase() {
-                return true;
-            }
         }
     }
     false
@@ -128,8 +118,7 @@ fn has_generated_content_marker(content: &str) -> bool {
 pub fn is_generated_file(path: &Path, content: &str) -> bool {
     let name = path
         .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
+        .map_or_else(Default::default, |n| n.to_string_lossy());
     has_generated_filename(&name)
         || has_generated_path_segment(path)
         || has_generated_content_marker(content)
@@ -153,23 +142,17 @@ fn truncate_generated_fragments(file_frags: Vec<Fragment>) -> Vec<Fragment> {
                 return frag;
             }
             let lines: Vec<&str> = frag.content.lines().collect();
-            // `line_count()` comes from the id's span while the slice below
-            // indexes the actual text. The two agree for well-formed fragments,
-            // but nothing enforces it — a span wider than its content made
-            // `lines[..max_lines]` an out-of-bounds slice and the subtraction an
-            // underflow, i.e. a panic reachable from file content rather than a
-            // degraded fragment. Clamp instead: fewer lines than the cap means
-            // there is nothing to cut.
+            // The id's span and the text can disagree, and slicing past the text
+            // panicked on file content once: clamp to the text, never past it.
+            // Fewer lines than the cap leave nothing to cut.
             let keep = (max_lines as usize).min(lines.len());
             let remaining = lines.len().saturating_sub(keep);
             if remaining == 0 {
                 return frag;
             }
-            let truncated_lines = &lines[..keep];
             let truncated_content = format!(
-                "{}\n# ... [{} more lines]",
-                truncated_lines.join("\n"),
-                remaining
+                "{}\n# ... [{remaining} more lines]",
+                lines[..keep].join("\n")
             );
             let new_end = frag.start_line() + max_lines - 1;
             let identifiers = extract_identifiers(

@@ -10,6 +10,7 @@ use crate::facts::grammar;
 use crate::facts::language::Language;
 use crate::facts::model::{BlobFacts, FileFacts};
 use crate::facts::module;
+use crate::parsers::is_minified;
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Bytes, Decision, NotAnalysedReason, RepoPath, Result, SideTag, SnapshotReader,
 };
@@ -101,9 +102,14 @@ pub fn facts_of(
                 return Ok(None);
             };
             let seen = text_of_facts(&read);
-            let mut extracted =
+            let mut extracted = if is_minified(path.as_str(), &seen) {
+                let mut unread = BlobFacts::new(language);
+                unread.unsupported();
+                unread
+            } else {
                 catch_unwind(AssertUnwindSafe(|| extractor.extract(&seen, &ctx.run)))
-                    .unwrap_or_else(|_| BlobFacts::failed(language));
+                    .unwrap_or_else(|_| BlobFacts::failed(language))
+            };
             extracted.in_source_order();
             if seen != read {
                 extracted.lexical.clear();

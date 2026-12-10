@@ -1015,7 +1015,8 @@ impl TreeSitterStrategy {
 
 impl FragmentationStrategy for TreeSitterStrategy {
     fn can_handle(&self, path: &str, content: &str) -> bool {
-        find_lang_config_for(path, content).is_some()
+        !super::is_minified(path, content.as_bytes())
+            && find_lang_config_for(path, content).is_some()
     }
 
     fn fragment(&self, path: Arc<str>, content: &str) -> Vec<Fragment> {
@@ -1812,10 +1813,9 @@ mod grammar_tests {
         );
     }
 
-    // Regression for tree_sitter_strategy.rs:1055 (PARSE_TIMEOUT / minified
-    // files): a ~230KB single-line minified bundle collapses every
-    // definition onto physical line 1, so line-granularity fragmentation
-    // cannot separate them. The dangerous failure mode is unbounded output
+    // Regression for PARSE_TIMEOUT / minified files: a ~230KB single-line bundle
+    // collapses every definition onto physical line 1, so line granularity cannot
+    // separate them. The dangerous failure mode is unbounded output
     // (one fragment per repeated construct, or output size scaling with
     // the pathological repeat count) -- this pins that the algorithm's
     // existing dedup-by-(kind,end_line) keeps the fragment count bounded
