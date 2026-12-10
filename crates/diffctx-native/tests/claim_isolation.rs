@@ -1,7 +1,7 @@
 //! What a claim says comes from the cells and the token index, never from an old
 //! edge builder: the answer, impact and the decision read no path into
-//! `crate::edges` and ask the ranking graph nothing, which stay the ranking's alone (`facts` and `resolve` are held
-//! tighter by their own isolation tests).
+//! `diffctx_graph::edges` and ask the ranking graph nothing (`diffctx_graph::graph`, the graph a scoring run
+//! holds), which stay the ranking's alone. Reading the key table and the scores stays allowed.
 
 use std::fs;
 use std::path::Path;
@@ -21,15 +21,18 @@ const CLAIM_PATHS: [&str; 5] = [
 ];
 
 /// What the ranking graph answers to, which only the ranking may ask.
-const GRAPH_READS: &str = r"\b(?:for_each_reverse_neighbor|for_each_categorized_edge|edge_category|forward_edge_weight|is_forward|cap_stats)\b|\bscoring_result\s*\.\s*graph\b|\bcrate\s*::\s*graph\b";
+const GRAPH_READS: &str = r"\b(?:for_each_categorized_edge|edge_category|forward_edge_weight|cap_stats)\b|\bscoring_result\s*\.\s*graph\b|\bdiffctx_graph\s*::\s*graph\b";
 
 fn edge_paths(source: &str) -> Vec<String> {
     let source = without_comments(source);
     let graph = Regex::new(GRAPH_READS).expect("a pattern");
-    let direct = Regex::new(r"\b(?:crate|_diffctx|diffctx|super)\s*::\s*edges\b|\bedges\s*::")
-        .expect("a pattern");
-    let grouped = Regex::new(r"\b(?:crate|_diffctx|diffctx)\s*::\s*\{[^}]*\bedges\b[^}]*\}")
-        .expect("a pattern");
+    let direct =
+        Regex::new(r"\b(?:crate|_diffctx|diffctx|diffctx_graph|super)\s*::\s*edges\b|\bedges\s*::")
+            .expect("a pattern");
+    let grouped = Regex::new(
+        r"\b(?:crate|_diffctx|diffctx|diffctx_graph)\s*::\s*\{[^}]*\bedges\b[^}]*\}|\bdiffctx_graph\s*::\s*\{[^}]*\bgraph\b[^}]*\}",
+    )
+    .expect("a pattern");
     direct
         .find_iter(&source)
         .chain(grouped.find_iter(&source))
@@ -80,5 +83,9 @@ fn a_path_into_the_edges_is_a_violation() {
         1
     );
     assert_eq!(edge_paths("let g = &state.scoring_result.graph;").len(), 1);
-    assert_eq!(edge_paths("use crate::graph::EdgeCategory;").len(), 1);
+    assert_eq!(edge_paths("use diffctx_graph::edges;").len(), 1);
+    assert_eq!(edge_paths("use diffctx_graph::graph::Graph;").len(), 1);
+    assert_eq!(edge_paths("use diffctx_graph::{graph, keytable};").len(), 1);
+    assert!(edge_paths("use diffctx_graph::scoring::ScoringResult;").is_empty());
+    assert!(edge_paths("use diffctx_graph::{keytable, scoring};").is_empty());
 }
