@@ -34,6 +34,6 @@ expect:
   changed: [engine.py::compute]
   discloses: true
   no_negative_claims: true
-  coverage:
+  partial:
     engine.py::compute:
-      calls: partial
+      calls: unlanded

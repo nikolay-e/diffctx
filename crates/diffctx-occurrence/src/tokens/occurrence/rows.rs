@@ -29,7 +29,14 @@ pub(super) const MEMBER_OBJECTS: &[Family] = &[Family::TypeScript];
 pub(super) const ISOLATED_MODULES: &[Family] = &[Family::Python];
 
 /// Calls that run or load code no import states, by the name called.
-pub(super) const RUNS_CODE: &[&str] = &["eval", "exec", "__import__", "import_module"];
+pub(super) const RUNS_CODE: &[&str] = &[
+    "eval",
+    "exec",
+    "__import__",
+    "import_module",
+    "module_from_spec",
+    "exec_module",
+];
 
 /// The modules whose calls build any object a stream names, by the last qualifier.
 pub(super) const DESERIALIZERS: &[&str] = &[
