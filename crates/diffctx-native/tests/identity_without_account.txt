@@ -89,6 +89,7 @@ impact/rust/k7_cargo_feature_cfg_attribute_names_the_renamed_feature proven only
 impact/web/web_astro_collection_entry_is_read_by_its_page proven only a Markdown content entry changes: Markdown is no Language
 impact/web/web_astro_component_import_is_a_consumer proven Index.astro changes in markup only (<ul> to <ol>): its frontmatter declares no definition that changed
 impact/web/web_deleted_static_file_is_still_referenced_by_markup proven only portrait.jpg is deleted: a binary asset has no definition
+impact/web/web_pseudo_class_rule_is_named_by_the_class_it_styles proven only global.css changes: a CSS rule is no definition, global.css is no Language
 impact/web/web_removed_css_rule_is_still_used_by_markup proven global.css is no Language: a CSS rule is no definition
 symbol/web/web_symbol_css_class_and_its_markup_uses proven global.css has no family in Family::ALL: a CSS class's markup reads are searched by class_use, outside occurrence accounting
 symbol/web/web_symbol_css_class_composed_in_a_script_keeps_its_reads_open proven global.css has no family in Family::ALL: a CSS class's markup reads are searched by class_use, outside occurrence accounting
