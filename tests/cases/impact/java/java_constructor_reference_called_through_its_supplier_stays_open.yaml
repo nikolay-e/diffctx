@@ -1,0 +1,49 @@
+name: java_constructor_reference_called_through_its_supplier_stays_open
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [java, ext, jcg, constructor-reference]
+# `Class::new` is a `Supplier<Class>` and `classSupplier.get()` runs the constructor. A constructor
+# reference is not an instantiation here: the call stays an open route.
+repo:
+  initial_files:
+    id/Class.java: |
+      package id;
+
+      import java.util.function.Supplier;
+
+      class Class {
+          int n;
+
+          public Class() {
+              n = 0;
+          }
+
+          public static void main(String[] args) {
+              Supplier<Class> classSupplier = Class::new;
+              classSupplier.get();
+          }
+      }
+  changed_files:
+    id/Class.java: |
+      package id;
+
+      import java.util.function.Supplier;
+
+      class Class {
+          int n;
+
+          public Class() {
+              n = 1;
+          }
+
+          public static void main(String[] args) {
+              Supplier<Class> classSupplier = Class::new;
+              classSupplier.get();
+          }
+      }
+  commit_message: "class: the constructor sets one"
+expect:
+  exact: false
+  coverage:
+    id/Class.java::Class: {calls: partial}

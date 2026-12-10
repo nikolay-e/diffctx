@@ -1,0 +1,52 @@
+name: py_module_renamed_with_an_edit_keeps_the_row_of_a_definition_it_did_not_touch
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, rename, moved]
+repo:
+  initial_files:
+    shop/pricing.py: |
+      def total(items):
+          return sum(items)
+
+
+      def mean(items):
+          return sum(items) / len(items)
+
+
+      def spread(items):
+          return max(items) - min(items)
+    service.py: |
+      from shop.pricing import total
+
+
+      def bill(items):
+          return total(items)
+  renamed_files:
+    shop/pricing.py: shop/rates.py
+  changed_files:
+    shop/rates.py: |
+      def total(items):
+          return sum(items)
+
+
+      def mean(items):
+          return sum(items) / len(items)
+
+
+      def spread(items):
+          return max(items) - min(items)
+
+
+      def tax(amount):
+          return amount * 2
+  commit_message: "shop: rename pricing to rates and add tax"
+# Only a file git renames byte for byte took its definitions along. This one
+# gained `tax` (similarity below 100): `total` is untouched but its module
+# moved, and the importer that still says `shop.pricing` calls it by a path
+# that is gone, so its row is listed with that caller.
+expect:
+  exact: false
+  changed: [shop/rates.py::total]
+  callers:
+    "shop/rates.py::total": [service.py]

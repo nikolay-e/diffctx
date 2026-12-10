@@ -1,0 +1,45 @@
+name: erlang_symbol_module_qualified_call_is_a_textual_match
+mode: symbol
+source: gh#616
+issue_state: open
+tags:
+- tier3
+- erlang
+- calls
+repo:
+  initial_files:
+    shop.erl: |
+      -module(shop).
+      -export([total/1]).
+
+      -type price() :: non_neg_integer().
+
+      -spec total([price()]) -> price().
+      total(Items) ->
+          lists:sum(Items).
+    cart.erl: |
+      -module(cart).
+      -export([sum/1]).
+
+      -spec sum([shop:price()]) -> shop:price().
+      sum(Xs) ->
+          shop:total(Xs).
+  commit_message: Change erlang symbol module qualified call is a caller
+query:
+  symbol: total
+expect:
+  # Named limit (docs/limits.md, Other languages): no binding model reads Erlang, so `shop:total(Xs)`
+  # of cart.erl is named as a textual match, never as a caller, and the coverage stays open.
+  exact: true
+  definitions:
+  - shop.erl::total
+  callers:
+    total: []
+  unknowns:
+    total: not_modelled
+  discloses: true
+  no_negative_claims: true
+  partial:
+    shop.erl::total:
+      calls: not_traced
+      reads: not_traced

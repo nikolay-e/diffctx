@@ -1,0 +1,50 @@
+name: fold_decorator_order_swap_unreached_at_the_deadline_is_named
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, decorator-order, layout, false-clean, deadline]
+repo:
+  initial_files:
+    __init__.py: ""
+    c.py: |
+      def a(f):
+          return f
+
+
+      def b(f):
+          return f
+
+
+      @a
+      @b
+      def f(x):
+          return x
+    use.py: |
+      from c import f
+
+      f(1)
+  changed_files:
+    c.py: |
+      def a(f):
+          return f
+
+
+      def b(f):
+          return f
+
+
+      @b
+      @a
+      def f(x):
+          return x
+  commit_message: "wrap f the other way round"
+query:
+  env: {DIFFCTX_TEST_DEADLINE_EXPIRED: "1"}
+expect:
+  exact: false
+  # The run stops before it reaches f. The cell found the decorator order
+  # changed: a moved line is no verdict on it, so f is named as not traced,
+  # never set aside as layout.
+  changed: [c.py::f]
+  discloses: true
+  no_negative_claims: true

@@ -1,0 +1,45 @@
+name: py_two_source_roots_under_a_project_table_never_answer_no_callers
+mode: impact
+source: synthetic
+tags: [python, module-identity, source-roots, absence-claim]
+repo:
+  initial_files:
+    products/billing/src/api/core.py: |
+      def compute(n):
+          return n + 1
+    products/portal/src/api/core.py: |
+      def compute(n):
+          return n + 100
+    known.py: |
+      from products.portal.src.api.core import compute
+
+
+      def obvious():
+          return compute(1)
+    client.py: |
+      from api.core import compute
+
+
+      def run():
+          return compute(1)
+    pyproject.toml: |
+      [project]
+      name = "shop"
+      version = "0"
+
+      [tool.pytest.ini_options]
+      pythonpath = ["products/billing/src", "products/portal/src"]
+  changed_files:
+    products/portal/src/api/core.py: |
+      def compute(n):
+          return n + 2
+  commit_message: "portal: compute adds two"
+# With a [project] table the portal definition is still not answered with no callers: known.py imports it and
+# client.py may.
+expect:
+  changed: [products/portal/src/api/core.py::compute]
+  relations:
+    - {from: "known.py::obvious", to: "products/portal/src/api/core.py::compute",
+       kind: calls, resolution: candidate, site: 5}
+    - {from: "client.py::run", to: "products/portal/src/api/core.py::compute",
+       kind: calls, resolution: candidate, site: 5}

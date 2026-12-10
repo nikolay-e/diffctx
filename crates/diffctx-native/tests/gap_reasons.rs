@@ -392,6 +392,175 @@ fn a_token_set_cut_short_on_disk_is_read_again_and_the_outside_files_are_still_c
     }
 }
 
+/// A set that decodes is the set, and a set cut inside its last token is none: the tokens of a file
+/// are sorted, so a name that sorts last is the token the cut takes.
+#[test]
+fn a_token_set_on_disk_is_trusted_whole_and_dropped_when_cut_inside_its_last_token() {
+    let tmp = repo(
+        &[
+            ("other/b.yaml", "ref: zebra\n"),
+            ("pkg/values.yaml", "zebra: a\n"),
+        ],
+        &[("pkg/values.yaml", "zebra: b\n")],
+    );
+    let counts_outside = |stored: &str| {
+        let cache = TempDir::new().expect("tempdir");
+        let dir = cache.path().to_str().expect("utf-8 path");
+        let env = [("DIFFCTX_CACHE_DIR", dir)];
+        let run = || impact_in(tmp.path(), Some("pkg"), "json", &env).stdout;
+        assert!(String::from_utf8_lossy(&run()).contains("\"outside_scope\""));
+        let tokens = cache.path().join("diffctx").join("facts").join("tokens");
+        for path in files_under(&tokens) {
+            if std::fs::read_to_string(&path).is_ok_and(|text| text == "2\nref\nzebra\n") {
+                std::fs::write(&path, stored).expect("write");
+            }
+        }
+        String::from_utf8_lossy(&run()).contains("\"outside_scope\"")
+    };
+    assert!(
+        counts_outside("2\nref\nzebr"),
+        "a set cut inside its last token is read again, so the file still spells the name"
+    );
+    assert!(
+        !counts_outside("1\nref\n"),
+        "a set that decodes is trusted: the file does not spell the name"
+    );
+}
+
+/// What a function binds is in force in that function only, unless it declares the name `global`: a
+/// call of the same-named module variable in another function is then a use of the alias.
+#[test]
+fn a_name_a_function_binds_an_alias_to_is_in_force_in_its_body_and_where_it_is_declared_global() {
+    let app = |global: &str| {
+        format!(
+            "from lib import f\n\nh = None\n\n\ndef other():\n    return 1\n\n\ndef m():\n{global}    h = f\n    return h(2)\n\n\ndef use():\n    return h(1)\n"
+        )
+    };
+    let sites = |global: &str| {
+        let tmp = repo(
+            &[
+                ("lib.py", "def f(x):\n    return x\n"),
+                ("app.py", app(global).as_str()),
+            ],
+            &[("lib.py", "def f(x):\n    return x + 1\n")],
+        );
+        sites_of_unlanded(&gaps_of(tmp.path(), "f"))
+    };
+    let local = sites("");
+    assert!(
+        local.contains(&"app.py:12".to_string()),
+        "the call of the alias in its own body: {local:?}"
+    );
+    assert!(
+        !local.contains(&"app.py:16".to_string()),
+        "the module variable of that name in another function is no alias: {local:?}"
+    );
+    let global = sites("    global h\n");
+    assert!(
+        global.contains(&"app.py:13".to_string()) && global.contains(&"app.py:17".to_string()),
+        "a name declared global is the alias wherever it is called: {global:?}"
+    );
+}
+
+/// `Annotated[type, metadata...]` hands its metadata back as values, so a function named there may be
+/// called later, however many brackets and calls lie between the name and the `Annotated[` it is in.
+#[test]
+fn a_function_in_annotated_metadata_is_not_traced_past_nested_brackets_and_calls() {
+    let source = |body: &str| {
+        format!(
+            "from typing import Annotated, Optional\n\n\ndef positive(value):\n    return value {body}\n\n\ndef limit(value):\n    return value {body}\n\n\ndef inert(value):\n    return value {body}\n\n\ndef set_price(price: Annotated[int, table[0], positive]):\n    pass\n\n\ndef set_size(size: Annotated[int, Field(ge=0), limit]):\n    pass\n\n\ndef set_name(name: Optional[inert]):\n    pass\n"
+        )
+    };
+    let tmp = repo(
+        &[("main.py", source("> 0").as_str())],
+        &[("main.py", source(">= 0").as_str())],
+    );
+    for name in ["positive", "limit"] {
+        assert_eq!(
+            gaps_of(tmp.path(), name),
+            [serde_json::json!({"kind": "not_traced"})],
+            "{name}"
+        );
+    }
+    assert!(
+        gaps_of(tmp.path(), "inert").is_empty(),
+        "a type position outside `Annotated` is no value"
+    );
+}
+
+fn missed_paths(repo: &std::path::Path, symbol: &str) -> Vec<String> {
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(repo, "json").stdout).expect("impact JSON");
+    let definition = doc["definitions"]
+        .as_array()
+        .and_then(|all| all.iter().find(|d| d["symbol"] == symbol))
+        .unwrap_or_else(|| panic!("no definition {symbol}: {doc:#}"));
+    (definition["missed_in"].as_array().into_iter().flatten())
+        .map(|file| {
+            format!(
+                "{}:{}",
+                file["path"].as_str().unwrap_or_default(),
+                file["reason"].as_str().unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
+/// A spelling in a string is listed as not traced unless the same line holds a quoted name that
+/// resolved to another definition. A bare name that resolved there, with the byte after it the one
+/// before it, is no quoted string.
+#[test]
+fn a_literal_spelling_stays_listed_beside_a_bare_name_that_resolved_to_another_definition() {
+    let tmp = repo(
+        &[
+            ("pricing.py", "def total(x):\n    return x\n"),
+            ("other.py", "def total(x):\n    return x * 2\n"),
+            (
+                "use.py",
+                "from pricing import total\n\n\ndef go():\n    return total(1)\n",
+            ),
+            (
+                "app.py",
+                "from other import total\n\n\ndef run(mod, ok):\n    return total if ok else getattr(mod, \"total\")\n",
+            ),
+        ],
+        &[("pricing.py", "def total(x):\n    return x + 1\n")],
+    );
+    assert_eq!(missed_paths(tmp.path(), "total"), ["app.py:not_traced"]);
+}
+
+/// A name too short to be searched as text, spelled only inside a string of a parsed file, is a
+/// reflective use no tree reads: nothing calling it is qualified. The same name nobody spells is
+/// listed as having no caller.
+#[test]
+fn a_short_name_spelled_only_inside_a_string_is_not_said_to_have_no_caller() {
+    let tmp = repo(
+        &[
+            (
+                "lib.py",
+                "def go(x):\n    return x\n\n\ndef tap(x):\n    return x\n",
+            ),
+            ("app.py", "MESSAGE = \"go\"\n"),
+        ],
+        &[(
+            "lib.py",
+            "def go(x):\n    return x + 1\n\n\ndef tap(x):\n    return x + 1\n",
+        )],
+    );
+    assert_eq!(
+        gaps_of(tmp.path(), "go"),
+        [serde_json::json!({"kind": "name_unsearched", "name": "go"})]
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+    let unlisted: Vec<&str> = (doc["unlisted"]["no_caller"]["items"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["symbol"].as_str())
+        .collect();
+    assert_eq!(unlisted, ["tap"]);
+}
+
 const OTHER_FILE_CALLS_INNER: (&str, &str) = ("app.py", "def go(o):\n    return o.inner(1)\n");
 
 fn sites_of_unlanded(gaps: &[serde_json::Value]) -> Vec<String> {
@@ -829,4 +998,174 @@ fn a_disabled_builder_is_part_of_the_configuration_hash() {
     assert_ne!(plain, python);
     assert_eq!(python, hash(Some(" Python,, ")));
     assert_eq!(plain, hash(Some("")));
+}
+
+fn symbol_gap_sites(repo: &std::path::Path, symbol: &str) -> Vec<String> {
+    let out = diffctx_unclocked()
+        .current_dir(repo)
+        .args([".", "--symbol", symbol, "-q", "-f", "json"])
+        .output()
+        .expect("run diffctx");
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("symbol JSON");
+    let mut sites: Vec<String> = (doc["definitions"].as_array().into_iter().flatten())
+        .flat_map(|definition| {
+            sites_of_unlanded(definition["gaps"].as_array().map_or(&[][..], Vec::as_slice))
+        })
+        .collect();
+    sites.sort();
+    sites.dedup();
+    sites
+}
+
+/// A read of a local that is no call is a use the accounting cannot place, and it stays listed
+/// wherever it sits in the body: the last spelling of the body ends exactly where the body does, and
+/// a same-named local of an inner function hides only the spellings inside that function.
+#[test]
+fn a_read_of_a_local_is_listed_at_the_end_of_its_body_and_beside_a_hidden_inner_local() {
+    let at_the_end = repo(
+        &[(
+            "m.py",
+            "def lone(a):\n    def tax(x):\n        return x\n\n    assert tax\n",
+        )],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(at_the_end.path(), "tax"),
+        ["m.py:5"],
+        "the read ending at the end of the body is a candidate, not out of scope"
+    );
+    let hidden = repo(
+        &[(
+            "m.py",
+            "def total(items):\n    def tax(x):\n        return x\n\n    def other():\n        def tax(y):\n            return y\n\n        return tax(1)\n\n    assert tax\n    return items\n",
+        )],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(hidden.path(), "tax"),
+        ["m.py:11"],
+        "the call the inner local hides is not listed; the read beside it is"
+    );
+}
+
+/// A module is used where an import that landed on it spells its name; any other spelling of the
+/// name, before the import or after it, is a candidate no import explains.
+#[test]
+fn a_spelling_of_a_module_is_a_use_only_inside_the_import_that_landed_on_it() {
+    let tmp = repo(
+        &[
+            ("util.py", "def f():\n    return 1\n"),
+            ("app.py", "x = util.f()\nimport util\n"),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "util"), ["app.py:1"]);
+}
+
+/// A call of a name the language provides is no call of a definition of that name, unless an import
+/// may have bound the name: a glob import may bind any, so the call it could cover stays listed.
+#[test]
+fn a_call_of_a_builtin_name_stays_listed_beside_a_glob_import_that_may_bind_it() {
+    let tmp = repo(
+        &[
+            ("lib.py", "def len(x):\n    return 1\n"),
+            (
+                "app.py",
+                "from ext import *\n\n\ndef f(a):\n    return len(a)\n",
+            ),
+            ("plain.py", "def h(a):\n    return len(a)\n"),
+        ],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(tmp.path(), "len"),
+        ["app.py:5"],
+        "the call beside a glob import is a candidate; the one with no import is the builtin"
+    );
+}
+
+/// A name is a local's declaration only at the local's own site: a read of the same name after a
+/// block-scoped local ended is a use no definition explains, and stays listed beside reads that
+/// no local of the name covers.
+#[test]
+fn a_read_after_the_block_of_a_same_named_local_is_listed_not_taken_for_its_declaration() {
+    let tmp = repo(
+        &[
+            (
+                "Lib.java",
+                "class Lib {\n    static int total(int x) {\n        return x;\n    }\n}\n",
+            ),
+            (
+                "A.java",
+                "class A {\n    int one() {\n        int y = total;\n        return y;\n    }\n\n    int two() {\n        int total = 5;\n        return total;\n    }\n\n    int three() {\n        { int total = 1; }\n        return total;\n    }\n\n    int four() {\n        return total;\n    }\n}\n",
+            ),
+        ],
+        &[],
+    );
+    assert_eq!(
+        symbol_gap_sites(tmp.path(), "total"),
+        ["A.java:14", "A.java:18", "A.java:3"],
+        "the read after the inner block (line 14) is not the declaration on line 13"
+    );
+}
+
+/// A call through a path is never the call of a closure held in a local of the same name: the local
+/// call beside it is no use of the definition, the path call is a candidate no import explains.
+#[test]
+fn a_call_through_a_path_is_not_taken_for_the_call_of_a_local_closure_of_that_name() {
+    let tmp = repo(
+        &[
+            ("lib.rs", "pub fn read(p: u32) -> u32 {\n    p\n}\n"),
+            (
+                "app.rs",
+                "use ext::*;\n\nfn f() -> u32 {\n    let read = |p: u32| p;\n    let a = read(1);\n    let c = crate::q::read(2);\n    a + c\n}\n",
+            ),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "read"), ["app.rs:6"]);
+}
+
+/// A module a named Python project publishes is imported by code outside the snapshot: a read in it
+/// of the subject's name may be handed the object, while the same read in a module nothing
+/// publishes or imports is cut.
+#[test]
+fn a_read_in_a_module_a_python_project_publishes_stays_listed_beside_an_unpublished_one() {
+    let read = "def g(load):\n    a = load()\n    return a.config\n";
+    let tmp = repo(
+        &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"mypkg\"\nversion = \"1\"\n",
+            ),
+            ("mypkg/__init__.py", ""),
+            ("mypkg/lib.py", "def config():\n    return {}\n"),
+            ("mypkg/app.py", read),
+            ("tools/app.py", read),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "config"), ["mypkg/app.py:3"]);
+}
+
+/// A classic page that loads scripts sees the globals of those it names, so a call of the subject's
+/// global in it is no use of it; a page that also imports by a computed name may load any script.
+#[test]
+fn a_page_that_imports_by_a_computed_name_may_see_a_global_the_scripts_it_names_lack() {
+    let tmp = repo(
+        &[
+            ("lib.js", "function serveShell(x) {\n  return x;\n}\n"),
+            ("other.js", "var other = 1;\n"),
+            (
+                "a.html",
+                "<html>\n<body>\n<script src=\"other.js\"></script>\n<script>\nserveShell(1);\n</script>\n</body>\n</html>\n",
+            ),
+            (
+                "b.html",
+                "<html>\n<body>\n<script src=\"other.js\"></script>\n<script>\nimport(name);\nserveShell(2);\n</script>\n</body>\n</html>\n",
+            ),
+        ],
+        &[],
+    );
+    assert_eq!(symbol_gap_sites(tmp.path(), "serveShell"), ["b.html:6"]);
 }

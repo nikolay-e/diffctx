@@ -1,0 +1,33 @@
+name: textual_bridge_python_lua_beside_a_known_caller
+mode: impact
+source: synthetic
+tags: [lua, ffi, word-scan, false-absence]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      # package
+    pkg/core.py: |
+      def compute(x):
+          return x + 1
+    known.py: |
+      from pkg.core import compute
+
+
+      def obvious():
+          return compute(1)
+    call.lua: |
+      local py = require("python")
+      local c = py.import("pkg.core")
+      return c.compute(1)
+  changed_files:
+    pkg/core.py: |
+      def compute(x):
+          return x + 2
+  commit_message: "core: compute adds two"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: known.py::obvious, to: pkg/core.py::compute, kind: calls, resolution: resolved}
+    - {from: call.lua, to: pkg/core.py::compute, kind: calls, resolution: unresolved}

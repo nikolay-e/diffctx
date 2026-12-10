@@ -16,7 +16,7 @@ use diffctx_facts::facts::{
     facts_of, holds_data, members_of, semantic_changes,
 };
 
-use diffctx_resolve::resolve::{Binding, Definition};
+use diffctx_resolve::resolve::{Binding, Definition, Relation};
 
 use diffctx_resolve::vocabulary::family::{Family, Resolver};
 
@@ -25,6 +25,8 @@ use diffctx_snapshot::snapshot::{ChangeKind, RepoPath, SideTag};
 use super::super::verdict::{Reach, Subject};
 
 use super::super::changed::{Changed, How, Whole, is_label_definition, own_span, own_tokens_held};
+
+use diffctx_occurrence::tokens::Names;
 
 use super::super::cells::merge;
 
@@ -39,6 +41,19 @@ fn subject(def: &diffctx_resolve::resolve::Definition, reach: Reach) -> Subject 
         passing: None,
     }
 }
+
+/// The languages whose docstring a program may read as a value (`__doc__`, a
+/// grammar or a CLI help text, a doctest, a tool description).
+const READS_DOCSTRINGS_AT_RUN_TIME: &[Language] = &[Language::Python];
+
+/// Names a head file spells when it reads a docstring: `__doc__` itself, the
+/// `inspect` readers, a doctest runner, a CLI parser or a grammar library that
+/// takes its rule from one, a tool registered by its function.
+const DOCSTRING_READERS: [&str; 8] = [
+    "__doc__", "getdoc", "cleandoc", "doctest", "docopt", "ply", "yacc", "add_tool",
+];
+
+const DOCTEST_PROMPT: &str = ">>>";
 
 impl Cell {
     /// What the range did to the family's definitions: the cell's changed list.
@@ -100,12 +115,13 @@ impl Cell {
             .filter(|d| !moved.contains(&d.key))
             .collect();
         // A decorated function, method or class is never set aside as a doc or
-        // layout edit: a decorator may read the docstring (CLI help, routes). A
-        // docstring edit lists its rows; a comment-only one is traced and its rows
-        // fold as no code change (`basis_of`).
+        // layout edit: a decorator may read the docstring (CLI help, routes), and
+        // neither is one whose docstring the program reads (gh#637). A docstring
+        // edit lists its rows; a comment-only one is traced and its rows fold as
+        // no code change (`basis_of`).
         let mut decorated: FxHashSet<DefKey> = FxHashSet::default();
         for d in &python {
-            if own_tokens_held(d) && self.decorated_at_head(d) {
+            if own_tokens_held(d) && (self.decorated_at_head(d) || self.docstring_is_read(d)) {
                 decorated.insert(d.key.clone());
             }
         }
@@ -159,6 +175,10 @@ impl Cell {
                             && from.local.container.as_slice() == outer)
                 })
         };
+        let added: FxHashSet<&DefKey> = (python.iter())
+            .filter(|d| matches!(d.change, DefChange::Added))
+            .map(|d| &d.key)
+            .collect();
         let mut by_key: BTreeMap<(DefKey, String), Changed> = BTreeMap::new();
         let mut removed: Vec<Changed> = Vec::new();
         for d in &python {
@@ -171,6 +191,9 @@ impl Cell {
                     let Some(file) = d.base.as_ref() else {
                         continue;
                     };
+                    if self.imported_from_added(file, &d.key, &added) {
+                        continue;
+                    }
                     let Some((kind, lines, public)) = self.base_definition(file, &d.key)? else {
                         continue;
                     };
@@ -246,7 +269,9 @@ impl Cell {
                     {
                         continue;
                     }
-                    let unaccounted = whole(d) == Some(Whole::Unaccounted);
+                    // A decorated type whose data members swapped is just as
+                    // unaccounted: `whole` sets decorated ones aside, `wholes` does not.
+                    let unaccounted = wholes.get(&d.key) == Some(&Whole::Unaccounted);
                     let how = match change {
                         DefChange::Added => How::Added,
                         _ => How::Edited {
@@ -743,6 +768,36 @@ impl Cell {
         })
     }
 
+    /// Whether the edit of a definition's docstring is an edit of the program:
+    /// something at the head reads docstrings at run time, or the file's strings
+    /// hold a doctest. What cannot be told is read (`true`): it stays listed.
+    fn docstring_is_read(&self, d: &SemanticDef) -> bool {
+        let DefChange::Changed { delta, .. } = &d.change else {
+            return false;
+        };
+        if !delta.doc || !READS_DOCSTRINGS_AT_RUN_TIME.contains(&d.key.language) {
+            return false;
+        }
+        let group = self.tokens.group(self.family.group());
+        if !group.unread().is_empty()
+            || !group
+                .spelling(&Names::new(DOCSTRING_READERS.iter().copied()))
+                .is_empty()
+        {
+            return true;
+        }
+        let Some(file) = d.head.as_ref() else {
+            return true;
+        };
+        match self.string_pieces(file.as_str()) {
+            Ok(Some((text, pieces))) => pieces.iter().any(|piece| {
+                text.get(piece.start as usize..piece.end as usize)
+                    .map_or(true, |string| string.contains(DOCTEST_PROMPT))
+            }),
+            _ => true,
+        }
+    }
+
     /// What an edit in place did to a definition, as the folding table reads it.
     /// None when the facts of either side are unread, or when the edit moved the
     /// definition's visibility or only its docstring (a decorator may read it): then
@@ -834,6 +889,30 @@ impl Cell {
             }
         }
         Ok(moved)
+    }
+
+    /// A top-level Python name the old module still offers: it imports the name from a
+    /// definition the range adds. The definition moved and the module re-exports it, so
+    /// nothing is removed and what imported it from here still lands.
+    fn imported_from_added(
+        &self,
+        file: &RepoPath,
+        key: &DefKey,
+        added: &FxHashSet<&DefKey>,
+    ) -> bool {
+        self.family == Family::Python
+            && key.local.container.is_empty()
+            && (self
+                .bindings_by_file
+                .get(file.as_str())
+                .into_iter()
+                .flatten())
+            .map(|at| &self.head.bindings()[*at])
+            .any(|b| {
+                matches!(b.relation, Relation::Imports | Relation::Reexports)
+                    && b.name.as_str() == key.local.name.as_str()
+                    && b.targets().into_iter().any(|target| added.contains(target))
+            })
     }
 
     pub(super) fn declared(

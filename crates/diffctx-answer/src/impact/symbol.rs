@@ -216,11 +216,13 @@ fn symbol_blocks_output(root_dir: &Path, query: &str) -> ImpactOutput {
 
 /// A `--symbol` query that names a module: the module is the definition and the
 /// imports the resolver landed on it are its rows (gh#710). `None` when the name
-/// is no module of the tree.
+/// is no module of the tree. Files that spell its name beyond its importers (a
+/// YAML value, a command line) follow as rows of text, never counted.
 pub fn symbol_module_output(
     root_dir: &Path,
     query: &str,
     deadline: Instant,
+    named: Option<&SymbolNamed>,
 ) -> anyhow::Result<Option<ImpactOutput>> {
     let limits = (
         Some(deadline),
@@ -261,6 +263,24 @@ pub fn symbol_module_output(
             )
         })
         .collect();
+    for module in &mut output.changed {
+        let spelled: Vec<Caller> = named
+            .into_iter()
+            .flat_map(|n| &n.rows)
+            .filter(|r| r.path != module.path && module.callers.iter().all(|c| c.path != r.path))
+            .map(|r| {
+                Caller::at_line(
+                    r.path.clone(),
+                    None,
+                    format!("{0}-{0}", r.line),
+                    "name",
+                    "reference",
+                    r.line,
+                )
+            })
+            .collect();
+        module.callers.extend(spelled);
+    }
     Ok(Some(output))
 }
 

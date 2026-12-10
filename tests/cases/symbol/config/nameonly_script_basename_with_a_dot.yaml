@@ -1,0 +1,36 @@
+name: nameonly_script_basename_with_a_dot
+mode: symbol
+source: synthetic
+issue_state: open
+tags:
+- config
+- yaml
+- shell
+- symbol
+- textual
+repo:
+  initial_files:
+    ops/crontab.yaml: |
+      jobs:
+        - name: nightly
+          run: /opt/ops/cleanup_old.sh --keep 7
+    ops/rotate.sh: |
+      #!/bin/sh
+      /opt/ops/cleanup_old.sh --keep 30
+  commit_message: Name a dotted script basename only in yaml and shell
+query:
+  symbol: cleanup_old.sh
+expect:
+  relations:
+  - from: ops/crontab.yaml
+    to: cleanup_old.sh
+    kind: reads
+    resolution: candidate
+    site: 3
+  - from: ops/rotate.sh
+    to: cleanup_old.sh
+    kind: reads
+    resolution: candidate
+    site: 2
+  exact: true
+  never_empty: true

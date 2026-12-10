@@ -31,12 +31,40 @@ use diffctx_facts::facts::{
     UseKind,
 };
 use diffctx_snapshot::snapshot::{
-    AnalysisContext, Bytes, Loss, RepoPath, Result, SideTag, SnapshotReader, WorkspaceModel,
+    AnalysisContext, Bytes, Loss, NotAnalysedReason, RepoPath, Result, SideTag, SnapshotReader,
+    WorkspaceModel,
 };
 
 mod assigned;
 mod builtin_base;
 mod metaclass;
+
+/// Annotations that name no class a member could be looked up on: whatever
+/// holds them may be any object, so a member of one is a gap, never external.
+const OPEN_TYPES: &[&str] = &[
+    "Any",
+    "typing.Any",
+    "t.Any",
+    "typing_extensions.Any",
+    "object",
+    "ModuleType",
+    "types.ModuleType",
+];
+
+/// The definitions every `Maybe` of `entities` may be, once each.
+fn maybe_ids(entities: &[Entity]) -> Vec<usize> {
+    let mut ids: Vec<usize> = entities
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Maybe(ids) => Some(ids.iter().copied()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
 
 /// A call through an untyped receiver is a candidate for at most this many
 /// methods; past it the list says nothing a reader could use.
@@ -56,10 +84,10 @@ impl PythonResolver {
     pub fn open(ctx: &AnalysisContext, side: SideTag, cache: &FactsCache) -> Result<Self> {
         let reader = reader_of(ctx, side);
         let Gathered {
+            listing,
             mut losses,
             files,
             read,
-            ..
         } = gather(
             ctx,
             side,
@@ -72,12 +100,19 @@ impl PythonResolver {
             |file| file.language() == Language::Python,
         )?;
         let computers = computers_of(&files);
-        let engine = Engine::new(
-            Index::build(files, &ctx.workspace),
-            &ctx.workspace,
-            reader,
-            side,
-        );
+        let mut index = Index::build(files, &ctx.workspace);
+        for (path, reason) in &listing.not_analysed {
+            if *reason == NotAnalysedReason::Symlink {
+                let target = match reader.resolve_link(path)? {
+                    Some(file) => Some(file),
+                    None => reader.link_dir(path)?,
+                };
+                if let Some(target) = target {
+                    index.follow(path.as_str(), target.as_str());
+                }
+            }
+        }
+        let engine = Engine::new(index, &ctx.workspace, reader, side);
         let (definitions, bindings) = engine.run(ctx);
         losses.extend(engine.losses.take());
         Ok(Self {
@@ -124,11 +159,12 @@ enum Entity {
     Super(usize),
     /// A function, method, variable or other definition.
     Def(usize),
-    /// A module found only under a requirement that names no source.
-    DoubtfulModule(usize),
+    /// A module found only under a requirement that names no source, or only
+    /// elsewhere than the roots searched: any of these files.
+    DoubtfulModule(Vec<usize>),
     /// A definition reached through a `DoubtfulModule`: a possibility.
-    Maybe(usize),
-    /// Annotated `Any` or `object`: any class.
+    Maybe(Vec<usize>),
+    /// Annotated with an `OPEN_TYPES` row: any class.
     Dynamic,
     External,
     Builtin,
@@ -284,6 +320,30 @@ impl<'a> Engine<'a> {
             } => Some(*class),
             _ => None,
         };
+        // A variable that holds a definition (`quote = compute`) runs it when called.
+        let held = match &outcome {
+            Outcome::Found {
+                entity: Entity::Def(id),
+                evidence,
+            } if r.use_kind == UseKind::Call
+                && matches!(
+                    self.ix.defs[*id].def.kind,
+                    DefKind::Variable | DefKind::Constant
+                ) =>
+            {
+                match self.var_instance(*id) {
+                    entity @ (Entity::Def(_) | Entity::Class(_)) => Some(Outcome::Found {
+                        entity,
+                        evidence: Evidence::through(
+                            EvidenceKind::Aliased,
+                            evidence.through.clone(),
+                        ),
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
         let (relation, resolution) = self.finish(f, r.use_kind, outcome);
         let guarded = file
             .guards
@@ -298,7 +358,18 @@ impl<'a> Engine<'a> {
             resolution,
             entry_guard: guarded,
         };
-        out.push(binding(&r.name, relation, resolution));
+        // The variable is read to get at what it holds: beside the held binding it
+        // is no second call, which the answer would read as a conflict.
+        let shown = if held.is_some() {
+            Relation::Reads
+        } else {
+            relation
+        };
+        out.push(binding(&r.name, shown, resolution));
+        if let Some(held) = held {
+            let (relation, resolution) = self.finish(f, r.use_kind, held);
+            out.push(binding(&r.name, relation, resolution));
+        }
         // A class built or handed on that has no `__init__` of its own runs the
         // one of the base that has it, or of a class a base nothing binds may be.
         if matches!(relation, Relation::Instantiates | Relation::PassesAsValue)
@@ -729,20 +800,20 @@ impl<'a> Engine<'a> {
                         evidence,
                     },
                 ),
-                Entity::DoubtfulModule(g) => (
+                Entity::DoubtfulModule(gs) => (
                     plain,
                     Resolution::Module {
-                        file: self.path_of(g).clone(),
+                        file: self.path_of(gs[0]).clone(),
                         evidence: Evidence::through(
                             EvidenceKind::AmbiguousModule,
                             evidence.through,
                         ),
                     },
                 ),
-                Entity::Maybe(id) => (
-                    relation_for(use_kind, self.ix.defs[id].def.kind),
+                Entity::Maybe(ids) => (
+                    relation_for(use_kind, self.ix.defs[ids[0]].def.kind),
                     Resolution::Candidate {
-                        targets: vec![self.ix.defs[id].key.clone()],
+                        targets: self.keys_of(&ids),
                         reason: CandidateReason::AmbiguousModule,
                     },
                 ),
@@ -844,15 +915,35 @@ impl<'a> Engine<'a> {
         self.lookup_star(f, name)
     }
 
+    /// Imports of one name in one scope (`try`/`except` twins) are alternatives,
+    /// not rebindings: every one that names a definition is a possible target.
     fn lookup_import(&self, f: usize, scope: &[Name], name: &Name) -> Option<Hit> {
-        let rec = self.ix.files[f]
+        let mut through = Vec::new();
+        let mut entities: Vec<Entity> = self.ix.files[f]
             .imports
             .iter()
-            .rev()
-            .find(|r| r.scope.as_slice() == scope && r.local.as_ref() == Some(name))?;
-        let mut through = Vec::new();
-        let mut seen = Seen::new();
-        let entity = self.import_entity(f, rec, 0, &mut through, &mut seen);
+            .filter(|r| r.scope.as_slice() == scope && r.local.as_ref() == Some(name))
+            .map(|rec| self.import_entity(f, rec, 0, &mut through, &mut Seen::new()))
+            .collect();
+        if entities.windows(2).all(|w| w[0] == w[1]) {
+            return Some(Hit {
+                entity: entities.pop()?,
+                kind: EvidenceKind::ImportedName,
+                through,
+            });
+        }
+        let doubted: Vec<Entity> = entities.iter().cloned().map(Self::doubt).collect();
+        let ids = maybe_ids(&doubted);
+        let entity = if !ids.is_empty() {
+            Entity::Maybe(ids)
+        } else if let Some(module) = doubted
+            .iter()
+            .find(|e| matches!(e, Entity::DoubtfulModule(_)))
+        {
+            module.clone()
+        } else {
+            entities.pop()?
+        };
         Some(Hit {
             entity,
             kind: EvidenceKind::ImportedName,
@@ -892,17 +983,44 @@ impl<'a> Engine<'a> {
             ModuleRes::Package(p) => Entity::Package(p),
             ModuleRes::External => Entity::External,
             ModuleRes::Outside => Entity::Outside,
-            ModuleRes::Ambiguous(g) => Entity::DoubtfulModule(g),
+            ModuleRes::Ambiguous(gs) => Entity::DoubtfulModule(gs),
             ModuleRes::Missing => Entity::Unknown,
         }
+    }
+
+    fn keys_of(&self, ids: &[usize]) -> Vec<DefKey> {
+        ids.iter().map(|id| self.ix.defs[*id].key.clone()).collect()
     }
 
     /// The same entity as reached through a module that may not be the one meant.
     fn doubt(entity: Entity) -> Entity {
         match entity {
-            Entity::Class(id) | Entity::Def(id) => Entity::Maybe(id),
-            Entity::Module(g) => Entity::DoubtfulModule(g),
+            Entity::Class(id) | Entity::Def(id) => Entity::Maybe(vec![id]),
+            Entity::Module(g) => Entity::DoubtfulModule(vec![g]),
             other => other,
+        }
+    }
+
+    /// What the modules `gs` offer under `name`, each a possibility: the
+    /// definitions of all of them together.
+    fn doubtful_member(
+        &self,
+        gs: &[usize],
+        name: &Name,
+        depth: usize,
+        through: &mut Vec<usize>,
+        seen: &mut Seen,
+    ) -> Option<Entity> {
+        let found: Vec<Entity> = gs
+            .iter()
+            .filter_map(|g| self.member_of_module(*g, name, depth, through, seen))
+            .map(Self::doubt)
+            .collect();
+        let ids = maybe_ids(&found);
+        if ids.is_empty() {
+            found.into_iter().next()
+        } else {
+            Some(Entity::Maybe(ids))
         }
     }
 
@@ -929,9 +1047,9 @@ impl<'a> Engine<'a> {
                     ModuleRes::Package(q) => Entity::Package(q),
                     _ => Entity::Unknown,
                 },
-                ModuleRes::Ambiguous(g) => self
-                    .member_of_module(g, name, depth + 1, through, seen)
-                    .map_or(Entity::Unknown, Self::doubt),
+                ModuleRes::Ambiguous(gs) => self
+                    .doubtful_member(&gs, name, depth + 1, through, seen)
+                    .unwrap_or(Entity::Unknown),
                 ModuleRes::External => Entity::External,
                 ModuleRes::Outside => Entity::Outside,
                 ModuleRes::Missing => Entity::Unknown,
@@ -1139,10 +1257,7 @@ impl<'a> Engine<'a> {
     /// The instance a type written in code stands for.
     fn type_entity(&self, f: usize, scope: &[Name], text: &str) -> Entity {
         let text = text.trim().trim_matches(|c| c == '"' || c == '\'');
-        if matches!(
-            text,
-            "Any" | "typing.Any" | "t.Any" | "typing_extensions.Any" | "object"
-        ) {
+        if OPEN_TYPES.contains(&text) {
             return Entity::Dynamic;
         }
         if !is_dotted_name(text) {
@@ -1203,12 +1318,12 @@ impl<'a> Engine<'a> {
                 ModuleRes::Outside => Lookup::Absent(UnresolvedReason::OutsideProject),
                 _ => Lookup::Absent(UnresolvedReason::NoBinding),
             },
-            Entity::DoubtfulModule(g) => {
+            Entity::DoubtfulModule(gs) => {
                 let mut through = Vec::new();
                 let mut seen = Seen::new();
-                match self.member_of_module(*g, name, 0, &mut through, &mut seen) {
+                match self.doubtful_member(gs, name, 0, &mut through, &mut seen) {
                     Some(entity) => Lookup::Found {
-                        entity: Self::doubt(entity),
+                        entity,
                         through,
                         inherited: false,
                     },
@@ -1414,13 +1529,13 @@ impl<'a> Engine<'a> {
         let mut files = HashSet::new();
         for rec in &self.ix.files[f].imports {
             match &rec.spec {
-                Spec::Module { relative, dotted } => {
-                    if let ModuleRes::File(g) | ModuleRes::Ambiguous(g) =
-                        self.module(f, *relative, dotted)
-                    {
+                Spec::Module { relative, dotted } => match self.module(f, *relative, dotted) {
+                    ModuleRes::File(g) => {
                         files.insert(g);
                     }
-                }
+                    ModuleRes::Ambiguous(gs) => files.extend(gs),
+                    _ => {}
+                },
                 Spec::Star { relative, module } => {
                     if let ModuleRes::File(g) = self.module(f, *relative, module) {
                         files.insert(g);
@@ -1480,8 +1595,8 @@ impl<'a> Engine<'a> {
                     file: self.path_of(*g).clone(),
                     evidence: Evidence::new(kind),
                 },
-                ModuleRes::Ambiguous(g) => Resolution::Module {
-                    file: self.path_of(*g).clone(),
+                ModuleRes::Ambiguous(gs) => Resolution::Module {
+                    file: self.path_of(gs[0]).clone(),
                     evidence: Evidence::new(EvidenceKind::AmbiguousModule),
                 },
                 other => module_failure(other),
@@ -1517,13 +1632,13 @@ impl<'a> Engine<'a> {
                         },
                     }
                 }
-                ModuleRes::Ambiguous(g) => {
+                ModuleRes::Ambiguous(gs) => {
                     let mut through = Vec::new();
                     let mut seen = Seen::new();
-                    match self.member_of_module(*g, name, 0, &mut through, &mut seen) {
+                    match self.doubtful_member(gs, name, 0, &mut through, &mut seen) {
                         Some(entity) => self.imported_resolution(
                             f,
-                            Self::doubt(entity),
+                            entity,
                             Evidence::through(kind, self.paths(&through)),
                         ),
                         None => Resolution::Unresolved {
@@ -1560,8 +1675,8 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            Entity::Maybe(id) => Resolution::Candidate {
-                targets: vec![self.ix.defs[id].key.clone()],
+            Entity::Maybe(ids) => Resolution::Candidate {
+                targets: self.keys_of(&ids),
                 reason: CandidateReason::AmbiguousModule,
             },
             Entity::Module(g) => Resolution::Module {

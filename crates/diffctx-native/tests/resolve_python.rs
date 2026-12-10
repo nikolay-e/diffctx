@@ -823,6 +823,12 @@ const RED: &[(&str, &str)] = &[
          not resolved to the member",
     ),
     (
+        "symbol/python/gh718_loop_variable_over_an_annotated_list_is_an_unlanded_read",
+        "gh#718: a loop variable over a `list[Frame]` attribute stays untyped, so its reads are \
+         not resolved to the member; the resolver names no definition for the queried \
+         `Frame.last_instruction`, and the unlanded-read gap the case pins is the answer's",
+    ),
+    (
         "impact/python/py_base_handed_to_type_is_reached_by_a_constructor_change",
         "the answer's use of the class handed to `type(...)` sits in the building function; the \
          resolver reports it at the file",
@@ -924,6 +930,22 @@ const RED: &[(&str, &str)] = &[
     (
         "impact/python/py_removed_override_keeps_a_caller_in_a_file_the_range_changed_elsewhere",
         "the resolver binds `b.m()` to the inherited `A.m` the head holds and relates nothing to the removed override; keeping the caller of the removed `B.m` as a candidate is the impact layer's removed-row rule",
+    ),
+    (
+        "impact/python/g25_two_statements_on_one_line_name_the_cell_that_calls",
+        "the resolver scopes a module-level statement to the module; the cell that calls is the answer's, chosen by the bytes of the statement that holds the use",
+    ),
+    (
+        "impact/python/py_class_field_lifted_with_its_value_into_a_new_base_moves_no_field",
+        "which rows a field lifted into a new base moves is the pipeline's change judgement over the definitions; the resolver binds no row",
+    ),
+    (
+        "impact/python/py_module_renamed_with_an_edit_keeps_the_row_of_a_definition_it_did_not_touch",
+        "the row of a definition a renamed and edited module left untouched is the pipeline's change pairing; the resolver states no row",
+    ),
+    (
+        "impact/python/py_removed_defaulted_field_of_an_undecorated_class_keeps_the_class_row",
+        "whether a removed field of an undecorated class leaves the class row is the pipeline's judgement of the construction; the resolver binds every construction",
     ),
 ];
 
@@ -1935,4 +1957,29 @@ fn a_package_init_reexports_an_overloaded_function() {
     assert_eq!(offered.len(), 1, "{offered:#?}");
     assert_eq!(fx.lands(offered[0]), "pkg/decorators.py::command");
     assert!(!offered[0].relation.uses());
+}
+
+/// A tracked symlink holds what it names: a file link is its target's module,
+/// a directory link is its target's package.
+#[cfg(unix)]
+#[test]
+fn an_import_through_a_symlink_lands_on_the_target() {
+    let repo = Repo::init();
+    repo.write("pkg/__init__.py", "");
+    repo.write("pkg/core.py", "def compute(x):\n    return x\n");
+    repo.write("engine/__init__.py", "");
+    repo.write("engine/core.py", "def run(x):\n    return x\n");
+    repo.write(
+        "client.py",
+        "from facade import compute\nfrom sdk.core import run\n\n\ndef go():\n    run(1)\n    return compute(1)\n",
+    );
+    repo.symlink("facade.py", "pkg/core.py");
+    repo.symlink("sdk", "engine");
+    let head = repo.commit("links");
+    let fx = open(repo, RangeSpec::At(Side::Tree(head)));
+    assert_eq!(
+        fx.lands_at("client.py", "compute", 7),
+        "pkg/core.py::compute"
+    );
+    assert_eq!(fx.lands_at("client.py", "run", 6), "engine/core.py::run");
 }

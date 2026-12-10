@@ -1,0 +1,38 @@
+name: gh748_jinja_filter_call_of_a_removed_when_is_searched_as_text
+mode: impact
+source: gh#748
+issue_state: open
+tags: [config, value-grammar, ansible, textual]
+repo:
+  initial_files:
+    site.yml: |
+      - hosts: all
+        roles:
+          - role: a
+            when: enable_a | default(true)
+    roles/b/tasks/main.yml: |
+      - name: x
+        debug: msg=hi
+        when: other | default(true)
+    vars.yml: |
+      enable_a: true
+  changed_files:
+    site.yml: |
+      - hosts: all
+        roles:
+          - role: a
+    vars.yml: ""
+  commit_message: drop the condition
+expect:
+  # Named limit (docs/limits.md, value grammar, gh#748): the removed `when:` value holds a Jinja
+  # filter call, `default(true)`, searched as text, so the unrelated `when:` of another role
+  # matches. The row is labelled a textual match (a candidate), never a binding.
+  exact: false
+  relations:
+  - from: roles/b/tasks/main.yml
+    to: site.yml
+    kind: references_path
+    resolution: candidate
+    site: 3
+  named_by: [roles/b/tasks/main.yml]
+  mention_class: {roles/b/tasks/main.yml: config}

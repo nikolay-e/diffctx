@@ -383,7 +383,7 @@ pub fn enforce_strict_env() -> anyhow::Result<()> {
     )
 }
 
-pub fn undeclared_names(names: impl IntoIterator<Item = String>) -> Vec<String> {
+fn undeclared_names(names: impl IntoIterator<Item = String>) -> Vec<String> {
     let declared: BTreeSet<&str> = SEMANTIC_ENV
         .iter()
         .chain(NON_SEMANTIC_ENV.iter())

@@ -291,6 +291,8 @@ pub enum CandidateReason {
     /// An unqualified name and a definition of another schema: the schemas it
     /// resolves through are the session's search path, which no file states.
     SearchPath,
+    /// A Swift name defined in another top-level directory of the unnamed module: another unit's.
+    OtherUnit,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

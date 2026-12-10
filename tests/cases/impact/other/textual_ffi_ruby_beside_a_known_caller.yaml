@@ -1,0 +1,31 @@
+name: textual_ffi_ruby_beside_a_known_caller
+mode: impact
+source: synthetic
+tags: [other, ffi, ruby, word-scan, false-absence]
+repo:
+  initial_files:
+    native/native.c: |
+      int nt_cents_sum(int a, int b) { return a + b; }
+    native/total.c: |
+      int nt_cents_sum(int a, int b);
+
+      int total(void) { return nt_cents_sum(1, 2); }
+    lib/native.rb: |
+      require 'ffi'
+      module Native
+        extend FFI::Library
+        ffi_lib 'native'
+        attach_function :nt_cents_sum, [:int, :int], :int
+      end
+      Native.nt_cents_sum(1, 2)
+  changed_files:
+    native/native.c: |
+      int nt_cents_sum(int a, int b) { return a + b + 1; }
+  commit_message: "native: the sum adds one"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: native/total.c::total, to: native/native.c::nt_cents_sum, kind: calls, resolution: resolved}
+    - {from: lib/native.rb, to: native/native.c::nt_cents_sum, kind: calls, resolution: unresolved}

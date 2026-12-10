@@ -1,0 +1,30 @@
+name: py_a_class_whose_data_members_swapped_places_keeps_its_users_listed
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, whole, unaccounted, mutation-kill]
+repo:
+  initial_files:
+    cfg.py: |
+      class Cfg:
+          a = 1
+          b = 2
+    use.py: |
+      from cfg import Cfg
+
+
+      def make():
+          return Cfg()
+  changed_files:
+    cfg.py: |
+      class Cfg:
+          b = 2
+          a = 1
+  commit_message: "cfg: b before a"
+# The class's own tokens held, but its data members changed places: what it accounts for is
+# not what it was (`Whole::Unaccounted`), so no basis is taken for it and nothing folds its
+# user as unaffected, as it does for a comment-only edit of a class.
+expect:
+  changed: [cfg.py::Cfg]
+  relations:
+    - {from: use.py::make, to: cfg.py::Cfg, kind: instantiates, resolution: resolved, site: 5}

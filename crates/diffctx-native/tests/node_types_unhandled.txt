@@ -56,6 +56,7 @@ c conditional_expression
 c continue_statement
 c do_statement
 c else_clause
+c expression_statement
 c extension_expression
 c generic_expression
 c gnu_asm_clobber_list
@@ -152,6 +153,7 @@ c_sharp empty_statement
 c_sharp event_declaration
 c_sharp event_field_declaration
 c_sharp expression_element
+c_sharp expression_statement
 c_sharp extension_body
 c_sharp extern_alias_directive
 c_sharp field_declaration
@@ -383,6 +385,7 @@ cpp dependent_name
 cpp dependent_type
 cpp do_statement
 cpp else_clause
+cpp expression_statement
 cpp extension_expression
 cpp field_initializer
 cpp fold_expression
@@ -458,7 +461,6 @@ cpp variadic_type_parameter_declaration
 cpp virtual_specifier
 cpp while_statement
 css adjacent_sibling_selector
-css arguments
 css at_keyword
 css at_rule
 css attribute_selector
@@ -547,6 +549,7 @@ dart dotted_identifier_list
 dart empty_statement
 dart equality_expression
 dart equality_operator
+dart expression_statement
 dart extension_body
 dart extension_type_declaration
 dart extension_type_name
@@ -848,6 +851,7 @@ go break_statement
 go continue_statement
 go defer_statement
 go empty_statement
+go expression_statement
 go fallthrough_statement
 go for_clause
 go go_statement
@@ -954,6 +958,7 @@ groovy element_value_array_initializer
 groovy element_value_pair
 groovy enhanced_for_statement
 groovy explicit_constructor_invocation
+groovy expression_statement
 groovy false
 groovy field_access
 groovy field_declaration
@@ -1532,6 +1537,7 @@ objc dictionary_pair
 objc do_statement
 objc else_clause
 objc encode_expression
+objc expression_statement
 objc extension_expression
 objc false
 objc field_declaration
@@ -1833,6 +1839,7 @@ php else_clause
 php else_if_clause
 php error_suppression_expression
 php exit_statement
+php expression_statement
 php final_modifier
 php finally_clause
 php formal_parameters
@@ -2058,6 +2065,7 @@ rust binary_expression
 rust break_expression
 rust closure_parameters
 rust continue_expression
+rust expression_statement
 rust extern_modifier
 rust field_declaration_list
 rust field_initializer_list
@@ -2514,6 +2522,7 @@ zig errdefer_statement
 zig error_set_declaration
 zig error_type
 zig error_union_type
+zig expression_statement
 zig field_expression
 zig field_initializer
 zig float

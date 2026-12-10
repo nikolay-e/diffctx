@@ -51,3 +51,8 @@ expect:
     to: shop/highlight.py::ReprHighlighter
     kind: passes_as_value
     resolution: resolved
+  # Named limit (docs/limits.md, Python):
+  # `self.HIGHLIGHTER_CLASS()` builds the class held in the attribute, and that call is not followed.
+  partial:
+    shop/highlight.py::ReprHighlighter:
+      calls: unlanded

@@ -9,6 +9,8 @@ use crate::decide::cells::Cells;
 
 use crate::run_provenance::state::ScoredState;
 
+use diffctx_base::languages::runtime_of;
+
 use diffctx_base::types::{Fragment, FragmentId};
 
 use diffctx_occurrence::tokens::Names;
@@ -76,22 +78,11 @@ pub(super) fn names_of(symbol: &str) -> Vec<String> {
     names
 }
 
-pub(super) fn runtime_tag(path: &str) -> &'static str {
-    match diffctx_base::languages::get_language_for_file(path).unwrap_or("") {
-        "java" | "kotlin" | "scala" | "groovy" | "clojure" => "jvm",
-        "javascript" | "typescript" | "tsx" | "jsx" | "html" | "svelte" | "vue" => "js",
-        "python" | "cython" => "python",
-        "csharp" | "c_sharp" | "fsharp" => "dotnet",
-        "swift" | "objectivec" | "c" | "cpp" => "native",
-        other => other,
-    }
-}
-
 /// No runtime crosses from one to the other: a Kotlin test cannot run a
 /// Swift function, and a Python name in a Kotlin file is not a call of it
 /// (#458, #487).
 pub(super) fn same_runtime(a: &str, b: &str) -> bool {
-    let (ra, rb) = (runtime_tag(a), runtime_tag(b));
+    let (ra, rb) = (runtime_of(a), runtime_of(b));
     ra.is_empty() || rb.is_empty() || ra == rb
 }
 
@@ -433,6 +424,24 @@ pub(super) fn moved_verbatim(
         && hunks
             .iter()
             .any(|h| h.path == run.path && h.added.is_empty() && text(&h.removed) == added)
+}
+
+/// Whether a definition's hunks are only a formatter's or a move. The
+/// formatter's verdict (`h.layout`) stands whatever the hashes say; a moved
+/// line is no verdict on a definition whose own tokens its cell found changed
+/// (two decorators swapped, two statements exchanged).
+pub(super) fn set_aside_by_hunks(
+    hunks: &[&diffctx_base::changed_lines::HunkText],
+    texts: &[diffctx_base::changed_lines::HunkText],
+    cell: Option<&crate::decide::changed::Changed>,
+) -> bool {
+    let tokens_changed = cell
+        .and_then(|def| def.delta)
+        .is_some_and(|d| d.signature || d.body || d.visibility || d.decorators);
+    !hunks.is_empty()
+        && hunks
+            .iter()
+            .all(|h| h.layout || (!tokens_changed && moved_verbatim(h, texts)))
 }
 
 pub(super) fn is_schema_file(path: &str) -> bool {

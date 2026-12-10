@@ -43,3 +43,9 @@ expect:
   exact: false
   never_empty: true
   no_negative_claims: true
+  # Named limit (docs/limits.md, Go):
+  # checkout.go is read with a syntax error, so `Total`'s coverage keeps it as an unread file.
+  partial:
+    pricing/pricing.go::Total:
+      calls: unaccounted
+      reads: unaccounted

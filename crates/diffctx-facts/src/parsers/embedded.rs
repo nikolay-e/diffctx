@@ -7,11 +7,7 @@ use super::code_text;
 /// Whether `text` holds `name` as a whole word; `$` is a word character,
 /// as in a JavaScript identifier.
 pub fn names_word(text: &str, name: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    text.match_indices(name).any(|(at, _)| {
-        !text[..at].chars().next_back().is_some_and(word)
-            && !text[at + name.len()..].chars().next().is_some_and(word)
-    })
+    diffctx_base::types::names_word(text, name, &['$'])
 }
 
 fn children_of<'t>(node: tree_sitter::Node<'t>, kind: &str) -> Vec<tree_sitter::Node<'t>> {

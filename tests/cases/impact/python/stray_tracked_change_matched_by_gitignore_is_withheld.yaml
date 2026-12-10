@@ -1,0 +1,29 @@
+name: stray_tracked_change_matched_by_gitignore_is_withheld
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, withheld, gitignore]
+repo:
+  initial_files:
+    generated.py: |
+      def compute(x):
+          return x + 1
+    client.py: |
+      from generated import compute
+
+
+      def run():
+          return compute(1)
+  changed_files:
+    .gitignore: |
+      generated.py
+    generated.py: |
+      def compute(x):
+          return x + 2
+  commit_message: "ignore the generated module and change it"
+expect:
+  # generated.py stays tracked, so its edit is a change; the ignore rule withholds it from the read, and the
+  # answer says so instead of counting the file as nothing
+  exact: false
+  never_empty: true
+  discloses: true

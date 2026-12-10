@@ -53,6 +53,7 @@ const SCOPES: &[(&str, Option<&[&str]>)] = &[
     ("parsers/python_decls.rs", Some(&["python"])),
     ("facts/lang/typescript.rs", Some(JS)),
     ("facts/lang/typescript/blocks.rs", Some(JS)),
+    ("facts/lang/typescript/dynamic.rs", Some(JS)),
     ("overlay/javascript.rs", Some(JS)),
     ("overlay/css.rs", Some(&["css"])),
     ("facts/lang/rust.rs", Some(&["rust"])),

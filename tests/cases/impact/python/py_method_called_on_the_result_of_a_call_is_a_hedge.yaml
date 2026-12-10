@@ -1,0 +1,57 @@
+name: py_method_called_on_the_result_of_a_call_is_a_hedge
+mode: impact
+source: synthetic
+tags: [python, pycg, hedge, coverage]
+repo:
+  initial_files:
+    main.py: |
+      def func1():
+          pass
+
+      def func2():
+          pass
+
+      class Pipeline:
+          def __init__(self):
+              self.steps = []
+
+          def add(self, step):
+              self.steps.append(step)
+              return self
+
+          def run(self):
+              for step in self.steps:
+                  step()
+
+      Pipeline().add(func1).add(func2).run()
+  changed_files:
+    main.py: |
+      def func1():
+          pass
+
+      def func2():
+          pass
+
+      class Pipeline:
+          def __init__(self):
+              self.steps = []
+
+          def add(self, step):
+              self.steps.append(step)
+              return self
+
+          def run(self):
+              for step in self.steps:
+                  step()
+              return 1
+
+      Pipeline().add(func1).add(func2).run()
+  commit_message: "main: change the callee"
+expect:
+  # `Pipeline().add(func1).add(func2).run()`: a call's result is no receiver type (`add` returns `self`), so
+  # `run` has a gap.
+  never_empty: true
+  discloses: true
+  partial:
+    main.py::Pipeline.run:
+      calls: unlanded

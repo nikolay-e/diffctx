@@ -7,6 +7,7 @@
 
 use std::fmt::Write as _;
 
+use crate::answer::envelope::DisplayPath;
 use diffctx_resolve::vocabulary::Absence;
 use rustc_hash::FxHashMap;
 
@@ -218,7 +219,7 @@ fn write_spelled(out: &mut String, a: &Answer, symbol: &str, spelled: &Spelled) 
         spelled.files
     );
     for row in &spelled.rows {
-        let _ = writeln!(out, "  - {}:{}", row.path, row.line);
+        let _ = writeln!(out, "  - {}:{}", DisplayPath(&row.path), row.line);
     }
     let listed = Page::of(&spelled.rows, usize::MAX, 0).total;
     if spelled.files > listed {
@@ -304,7 +305,8 @@ fn write_deleted_modules(out: &mut String, a: &Answer) {
         let _ = writeln!(
             out,
             "- deleted module {}: {} definition(s){listed}, {found}",
-            m.path, m.definitions
+            DisplayPath(&m.path),
+            m.definitions
         );
     }
     if modules.omitted() > 0 {
@@ -322,8 +324,8 @@ fn write_unfinished(out: &mut String, a: &Answer, stalled: &[&Definition]) {
         .shown
         .iter()
         .map(|d| match &d.symbol {
-            Some(name) => format!("{}::{name}", d.path),
-            None => d.path.clone(),
+            Some(name) => format!("{}::{name}", DisplayPath(&d.path)),
+            None => DisplayPath(&d.path).to_string(),
         })
         .collect();
     let more = page.rest();
@@ -357,8 +359,8 @@ fn write_omitted(out: &mut String, a: &Answer) {
         .iter()
         .map(|d| {
             let name = match &d.def.symbol {
-                Some(symbol) => format!("{}::{symbol}", d.def.path),
-                None => d.def.path.clone(),
+                Some(symbol) => format!("{}::{symbol}", DisplayPath(&d.def.path)),
+                None => DisplayPath(&d.def.path).to_string(),
             };
             format!("{name}:{} ({})", d.def.lines, d.shed.total())
         })
@@ -414,7 +416,13 @@ fn named_list(symbols: &[&Definition]) -> String {
     let names: Vec<String> = page
         .shown
         .iter()
-        .map(|d| format!("{}::{}", d.path, d.symbol.as_deref().unwrap_or("?")))
+        .map(|d| {
+            format!(
+                "{}::{}",
+                DisplayPath(&d.path),
+                d.symbol.as_deref().unwrap_or("?")
+            )
+        })
         .collect();
     let more = page.rest();
     if more > 0 {
@@ -453,7 +461,7 @@ fn reachable<'a>(
         if n > 0 {
             line.push_str(", ");
         }
-        line.push_str(path);
+        line.push_str(&DisplayPath(path).to_string());
         if let Some(name) = name {
             let _ = write!(line, "::{name}");
         }
@@ -759,7 +767,8 @@ fn write_resolved_callers(out: &mut String, d: &Definition, tests_known: bool) {
     for (path, (more, untested)) in folded {
         let _ = writeln!(
             out,
-            "  - and {more} more call site(s) in {path}{}",
+            "  - and {more} more call site(s) in {}{}",
+            DisplayPath(path),
             if untested > 0 && tests_known {
                 format!(", {untested} without a static test link")
             } else {

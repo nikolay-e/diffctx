@@ -83,3 +83,8 @@ expect:
   - launchd/com.example.prune.plist
   - launchd/com.example.sync.plist
   - README.md
+  # Named limit (docs/limits.md, Scheduler config): the unit is named by the script's basename; the
+  # `verify` arm it runs and the README line that spells the command are not linked, so the script's
+  # callers stay not traced.
+  partial:
+    tools/backup: {calls: not_traced}

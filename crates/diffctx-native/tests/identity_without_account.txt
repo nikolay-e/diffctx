@@ -28,10 +28,13 @@ impact/other/ruby_changed_method_nothing_calls_is_not_modelled proven Ruby (.rb)
 impact/other/ruby_method_named_in_a_rakefile_and_an_extensionless_script proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/scala_changed_method_nothing_calls_is_not_modelled proven Scala (.scala) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/scala_same_file_caller_of_a_changed_method proven Scala (.scala) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/scala_same_file_call_of_a_changed_method_is_a_textual_match proven Scala (.scala) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/unmodelled_range_is_not_reported_as_zero_callers proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/csharp_symbol_makes_no_absence_claim proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/erlang_symbol_module_qualified_call_is_a_caller proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
+symbol/other/erlang_symbol_module_qualified_call_is_a_textual_match proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/erlang_symbol_type_alias_is_a_definition proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
+symbol/other/erlang_symbol_type_alias_read_is_not_traced proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/ruby_symbol_makes_no_absence_claim proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/config/config_a_cap_that_cannot_list_the_path_consumers_never_calls_the_answer_empty proven secrets.md is Markdown, no Language: no definition, and the answer claims no absence
 impact/config/config_bare_basename_built_into_a_path_is_no_reference_to_the_changed_file proven Info.plist is no Language: no definition
@@ -58,6 +61,7 @@ impact/config/config_renamed_nested_compose_key_is_no_service_name_a_script_coul
 impact/config/config_renamed_package_export_is_named_by_the_importer_of_its_subpath proven package.json is no Language: no definition
 impact/config/config_renamed_workflow_is_named_by_the_workflow_that_runs_after_it proven the workflow file is a CI file: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
 impact/config/config_shared_gradle_block_says_its_reach_is_not_analysed proven build.gradle.kts is Kotlin script: the changed lines sit in a top-level block that declares nothing
+impact/config/config_shared_gradle_block_reach_is_not_traced proven build.gradle.kts is Kotlin script: the changed lines sit in a top-level block that declares nothing
 impact/config/config_yaml_key_with_a_files_basename_is_no_path_reference proven tests/alerts.yaml has no groups[].rules[] and no object: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
 impact/config/fj262_a_compact_json_list_names_the_script_spelling_its_old_word proven plugins.json is no Language: no definition
 impact/config/fj262_a_compact_json_value_followed_by_a_key_names_its_reader proven rollout.json is no Language: no definition
@@ -69,6 +73,7 @@ impact/config/gh412_nix_directory_import_names_its_default_nix proven default.ni
 impact/config/gh431_deleted_file_routed_page_leaves_its_links_stale proven the deleted .astro pages have empty frontmatter and markup only: no definition to account
 impact/config/gh620_lock_bump_is_not_an_exact_zero_callers proven uv.lock is no Language: no definition
 impact/config/gh638_new_manifest_its_kustomization_does_not_list_is_flagged proven the added c.yaml has kind and name but no apiVersion: facts/config/object.rs reads no object from it
+impact/config/gh638_new_manifest_missing_from_kustomization_is_not_flagged proven the added c.yaml has kind and name but no apiVersion: facts/config/object.rs reads no object from it
 impact/config/gh638_unfollowed_config_change_is_not_an_exact_zero_callers proven values.cfg is no Language: no definition
 impact/config/gh639_crt_certificate_bundle_is_withheld_like_pem proven k8s/bundle/kustomization.yaml has no apiVersion/kind/name (no object) and roots.crt is no Language
 impact/config/gh691_changed_keys_searched_as_text_line_is_capped proven the added ev/*.json files is no Language: no definition
@@ -77,14 +82,21 @@ impact/config/gh743_new_record_is_read_by_the_readers_of_its_siblings_keys prove
 impact/config/k7_renamed_directory_is_named_with_its_slash_a_glob_or_a_paths_filter proven every file is a byte-for-byte rename (R100): cell/changes.rs drops the pure moves, so no definition is changed and none accounted; stale readers are the file-level channel's
 impact/config/k7_renamed_operation_id_is_named_where_a_client_calls_it proven openapi.yaml has no kind/apiVersion object: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
 impact/config/k7_renamed_short_key_is_named_where_a_script_still_spells_it proven docker-compose.yml and config.yml are plain keys: facts/lang/config.rs states a definition only for an apiVersion/kind/name object, a rule or a values key, none is here; the renamed key is searched as text and named, never owned
+impact/config/stray_relative_mention_resolves_to_the_file_beside_it proven DECISIONS.md is Markdown, no Language: no definition, and the answer claims no absence
+impact/config/stray_suffix_of_a_subproject_path_is_not_the_root_files_path proven DECISIONS.md is Markdown, no Language: no definition, and the answer claims no absence
 symbol/config/config_symbol_name_only_in_yaml_and_shell proven no definition has the name: the symbol answer is text-only (symbol_named) and claims nothing
+symbol/config/nameonly_dotted_config_key_in_yaml_and_shell proven no definition has the name: the symbol answer is text-only (symbol_named) and claims nothing
+symbol/config/nameonly_script_basename_with_a_dot proven no definition has the name: the symbol answer is text-only (symbol_named) and claims nothing
 impact/sql/sql_migration_drop_column_names_its_users proven the added migration is ALTER TABLE only: the SQL reader defines routines and views, not tables or columns
 impact/sql/sql_migration_rename_column_names_its_users proven the added migration is ALTER TABLE only: the SQL reader defines routines and views, not tables or columns
 impact/sql/sql_migration_rename_table_names_its_users proven the added migration is ALTER TABLE only: the SQL reader defines routines and views, not tables or columns
 impact/rust/k7_cargo_feature_cfg_attribute_names_the_renamed_feature proven only core/Cargo.toml changes: TOML is no Language
 impact/web/web_astro_collection_entry_is_read_by_its_page proven only a Markdown content entry changes: Markdown is no Language
 impact/web/web_astro_component_import_is_a_consumer proven Index.astro changes in markup only (<ul> to <ol>): its frontmatter declares no definition that changed
+impact/web/web_astro_component_markup_is_untraced_not_a_consumer proven Index.astro changes in markup only (<ul> to <ol>): its frontmatter declares no definition that changed
 impact/web/web_deleted_static_file_is_still_referenced_by_markup proven only portrait.jpg is deleted: a binary asset has no definition
+impact/web/web_functional_pseudo_class_rule_is_not_named_has_or_not proven only a.css changes: a CSS rule is no definition, a.css is no Language
+impact/web/web_pseudo_class_rule_is_named_by_the_class_it_styles proven only global.css changes: a CSS rule is no definition, global.css is no Language
 impact/web/web_removed_css_rule_is_still_used_by_markup proven global.css is no Language: a CSS rule is no definition
 symbol/web/web_symbol_css_class_and_its_markup_uses proven global.css has no family in Family::ALL: a CSS class's markup reads are searched by class_use, outside occurrence accounting
 symbol/web/web_symbol_css_class_composed_in_a_script_keeps_its_reads_open proven global.css has no family in Family::ALL: a CSS class's markup reads are searched by class_use, outside occurrence accounting
@@ -92,8 +104,18 @@ impact/typescript/ts_block_scoped_const_is_no_definition_called_from_a_sibling_b
 impact/typescript/ts_function_local_const_has_no_callers_in_other_files_or_languages proven the changed const is a local of a test callback: no definition changed
 impact/typescript/ts_loop_variable_in_a_top_level_block_is_not_a_changed_definition proven the changed lines are a loop and its variable in a top-level block: no definition changed
 impact/typescript/ts_method_assigned_onto_an_augmented_external_type_is_disclosed proven the change is inside `express.request.audit = function`, a member assignment the facts do not state as a definition; the answer discloses it
+impact/python/fold_decorator_order_swap_unreached_at_the_deadline_is_named proven DIFFCTX_TEST_DEADLINE_EXPIRED: the run stops before any account; the answer is partial and says so
+impact/python/fold_module_docstring_read_as_dunder_doc_is_not_nothing proven only a module docstring changes: the module is no definition (python.rs emits no module row), so no account can hold one; the answer is text-only and claims nothing
+impact/python/fold_module_docstring_read_by_another_module_is_not_nothing proven only a module docstring changes: the module is no definition (python.rs emits no module row), so no account can hold one; the answer is text-only and claims nothing
 impact/python/gh648_mass_rename_and_delete_answers_partially_at_the_deadline proven DIFFCTX_TEST_DEADLINE_EXPIRED: the run stops before any account; the answer is partial and says so
 impact/python/gh719_partial_review_of_a_large_change_lists_what_it_reached proven DIFFCTX_TEST_DEADLINE_AFTER_POLLS=3: the run stops at the changed-file and candidate polls, before build_impact reads its first definition (its loop polls first); the answer is partial and says so
 impact/python/py_module_body_loop_local_is_not_a_changed_definition proven the changed lines are a loop and its variable in a module body: no definition changed
 impact/python/py_partial_run_does_not_claim_zero_callers proven DIFFCTX_TEST_DEADLINE_EXPIRED: the run stops before any account; the answer is partial and says so
 impact/python/py_top_level_code_in_a_test_file_is_disclosed_never_silently_lost proven only top-level statements of a test file change: no definition, and the answer discloses them
+impact/python/stray_tracked_change_matched_by_gitignore_is_withheld proven the only changed Python file is withheld by .gitignore, so no definition is read; the answer says the file is withheld and claims no count or absence
+impact/config/fj165_version_bump_is_searched_as_a_fragment_and_labelled_a_textual_match proven only pyproject.toml and docs/install.md change: TOML and Markdown are no Language, so no definition; the version fragment is searched as text and labelled a textual match
+impact/config/gh748_jinja_filter_call_of_a_removed_when_is_searched_as_text proven site.yml is an Ansible play and vars.yml is emptied: neither has an apiVersion/kind/name object, a rule or a values key, so facts/lang/config.rs states no definition; the removed `when:` value is searched as text and named, never owned
+impact/config/gh916_words_removed_from_a_yaml_block_scalar_are_searched_as_names proven prompts/review.yaml has a name and a block scalar but no apiVersion/kind object, rule or values key: facts/lang/config.rs states no definition here; the removed words are searched as text and kept apart as prose
+symbol/sql/fj185_tsql_bracketed_function_is_a_textual_match_without_a_definition proven the SQL reader does not read a [bracket]-quoted name, so no definition has the name: the symbol answer is text-only (symbol_named) and claims nothing
+impact/typescript/js_edit_inside_a_top_level_iife_is_changed_code_outside_any_definition proven the changed line sits in a handler inside a top-level IIFE, which is no tracked definition: the answer counts it as changed code outside any definition and claims no caller count
+symbol/typescript/fj185_ts_string_named_member_is_a_textual_match_without_a_definition proven a member named by a string literal is no definition of its name: the symbol answer is text-only (symbol_named) and claims nothing

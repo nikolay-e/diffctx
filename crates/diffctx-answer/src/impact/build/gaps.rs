@@ -9,7 +9,7 @@ use diffctx_base::types::Fragment;
 use diffctx_resolve::vocabulary::{self, RelationKind};
 
 use super::super::callers::is_code_file;
-use super::super::changes::{changed_rels, layout_files, lines_of, moved_verbatim, rel};
+use super::super::changes::{changed_rels, layout_files, lines_of, rel, set_aside_by_hunks};
 use super::super::coverage::{uncovered_symbol, unfinished_symbol};
 use super::super::dispatch::base_symbol;
 use super::super::output::{ChangedSymbol, Unknown};
@@ -136,10 +136,7 @@ pub(super) fn unfinished(
             let hunks = hunks_in(core);
             let skipped = query.is_none()
                 && (bordering.contains(&core.id)
-                    || (!hunks.is_empty()
-                        && hunks
-                            .iter()
-                            .all(|h| h.layout || moved_verbatim(h, &state.hunk_texts))));
+                    || set_aside_by_hunks(&hunks, &state.hunk_texts, t.cell_defs.get(&core.id)));
             if !skipped {
                 found.changed.push(unfinished_symbol(
                     rel(state, core.path()),

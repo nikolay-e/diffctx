@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use super::{Binding, CandidateReason, Definition, Relation, Resolution};
+use super::{Binding, CandidateReason, Definition, EvidenceKind, Relation, Resolution};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -89,6 +89,7 @@ impl Solved {
         read: Vec<RepoPath>,
     ) -> Self {
         rebind(&definitions, &mut bindings);
+        hedge_units(&definitions, &mut bindings);
         Self {
             by_target: index_targets(&bindings),
             definitions,
@@ -335,6 +336,9 @@ const ALTERNATIVES: [Language; 4] = [
 /// later binding winning at run time: the others refuse the program.
 const REBINDS: [Language; 1] = [Language::Python];
 
+/// The languages whose unnamed module may be several build units, one per top-level directory.
+const UNIT_DIRECTORIES: [Language; 1] = [Language::Swift];
+
 type Entity = (ProjectId, ModulePath, Vec<Name>, Name, Namespace);
 
 /// What a name stands for when the code binds it more than once. A use that a
@@ -355,21 +359,24 @@ fn rebind(definitions: &[Definition], bindings: &mut [Binding]) {
     }
     for binding in bindings.iter_mut() {
         let used = binding.relation.uses() && binding.relation != Relation::Overrides;
-        let Resolution::Resolved { target, .. } = &binding.resolution else {
+        let Resolution::Resolved { target, evidence } = &binding.resolution else {
             continue;
         };
         if !used || !ALTERNATIVES.contains(&target.language) {
             continue;
         }
-        let mut targets: Vec<DefKey> = twins.get(target).map_or_else(Vec::new, Clone::clone);
-        if target.local.container.is_empty() && REBINDS.contains(&target.language) {
+        let twin = twins.get(target);
+        let mut targets: Vec<DefKey> = twin.map_or_else(Vec::new, Clone::clone);
+        // What a variable holds is not what the imports of its spelling rival.
+        let held = evidence.kind == EvidenceKind::Aliased;
+        if !held && target.local.container.is_empty() && REBINDS.contains(&target.language) {
             let rival = imported.get(&(binding.file.clone(), binding.name.clone()));
             targets.extend(rival.into_iter().flatten().cloned());
         }
         targets.push(target.clone());
         targets.sort();
         targets.dedup();
-        if targets.len() > 1 {
+        if twin.is_some() || targets.len() > 1 {
             binding.resolution = Resolution::Candidate {
                 targets,
                 reason: CandidateReason::Overloaded,
@@ -380,9 +387,11 @@ fn rebind(definitions: &[Definition], bindings: &mut [Binding]) {
 
 /// Of every definition, the ones that may be what its name means instead: the same
 /// entity under another condition (a twin with an alternative disambiguator) or
-/// in another file of one module (`m.js` and the `m.d.ts` that declares it).
+/// in another file of one module (`m.js` and the `m.d.ts` that declares it), or a key two
+/// files share (two source roots both holding `api/core.py`): which file a use
+/// binds is the run's path order, not the code's.
 fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
-    let mut groups: HashMap<Entity, Vec<&DefKey>> = HashMap::new();
+    let mut groups: HashMap<Entity, Vec<(&DefKey, &str)>> = HashMap::new();
     for definition in definitions {
         let key = &definition.key;
         if !ALTERNATIVES.contains(&key.language) {
@@ -399,11 +408,16 @@ fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
             key.local.name.clone(),
             key.local.ns,
         );
-        groups.entry(entity).or_default().push(key);
+        let stem = definition.file.as_str();
+        let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
+        groups.entry(entity).or_default().push((key, stem));
     }
     let mut twins: HashMap<DefKey, Vec<DefKey>> = HashMap::new();
     for (_, mut keys) in groups {
         keys.sort();
+        keys.dedup();
+        let shared = keys.windows(2).any(|w| w[0].0 == w[1].0);
+        let mut keys: Vec<&DefKey> = keys.into_iter().map(|(key, _)| key).collect();
         keys.dedup();
         let across = keys
             .iter()
@@ -414,11 +428,38 @@ fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
                 .as_ref()
                 .is_some_and(|d| d.is_alternative())
         });
-        if keys.len() > 1 && (across || alternative) {
+        if shared || (keys.len() > 1 && (across || alternative)) {
             for key in &keys {
                 twins.insert((*key).clone(), keys.iter().map(|k| (*k).clone()).collect());
             }
         }
     }
     twins
+}
+
+/// A bare name (same scope, module attribute) that lands in the unnamed module's other top-level
+/// directory is a candidate, never a binding: the directories may be separate units.
+fn hedge_units(definitions: &[Definition], bindings: &mut [Binding]) {
+    let top = |path: &str| path.split_once('/').map_or("", |(dir, _)| dir).to_string();
+    let home: HashMap<&DefKey, &str> = (definitions.iter())
+        .map(|d| (&d.key, d.file.as_str()))
+        .collect();
+    for b in bindings {
+        let Resolution::Resolved { target, evidence } = &b.resolution else {
+            continue;
+        };
+        let bare = matches!(
+            evidence.kind,
+            EvidenceKind::SameScope | EvidenceKind::ModuleAttribute
+        );
+        let apart = |file: &&str| top(file) != top(b.file.as_str());
+        let split =
+            UNIT_DIRECTORIES.contains(&target.language) && target.module.as_str().is_empty();
+        if bare && split && home.get(target).is_some_and(apart) {
+            b.resolution = Resolution::Candidate {
+                targets: vec![target.clone()],
+                reason: CandidateReason::OtherUnit,
+            };
+        }
+    }
 }

@@ -26,7 +26,9 @@ crates/diffctx-native/tests/native_cli.rs
 crates/diffctx-native/tests/needle_rows.rs
 crates/diffctx-native/tests/orphan_children.rs
 crates/diffctx-native/tests/orphan_children_windows.rs
+crates/diffctx-native/tests/path_display.rs
 crates/diffctx-native/tests/reaping.rs
+crates/diffctx-native/tests/resolve_python.rs
 crates/diffctx-native/tests/resolve_typescript.rs
 crates/diffctx-native/tests/snapshot_admission.rs
 crates/diffctx-native/tests/snapshot_fixture/mod.rs

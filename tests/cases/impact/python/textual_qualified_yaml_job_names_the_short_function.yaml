@@ -1,0 +1,31 @@
+name: textual_qualified_yaml_job_names_the_short_function
+mode: impact
+source: synthetic
+tags: [python, literal-name, dotted-path, short-name]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/core.py: |
+      def run(x):
+          return x + 1
+    pkg/use.py: |
+      from pkg.core import run
+
+
+      def go():
+          return run(1)
+    conf/job.yaml: |
+      job:
+        target: pkg.core.run
+  changed_files:
+    pkg/core.py: |
+      def run(x):
+          return x + 2
+  commit_message: "core: run adds two"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: "pkg/use.py::go", to: pkg/core.py::run, kind: calls, resolution: resolved}
+    - {from: conf/job.yaml, to: pkg/core.py::run, kind: calls, resolution: unresolved}

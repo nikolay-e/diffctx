@@ -295,7 +295,28 @@ pub(super) struct UntracedNamers {
     literal: super::keys::LiteralNames,
     /// The files in scope that could spell a name no cell traces.
     pub(super) unread: UnreadFiles,
+    /// The files that open a foreign library, by the loader words of their language.
+    pub(super) foreign: FxHashSet<String>,
 }
+
+/// The words that open a foreign library from a language's own source: a file with
+/// one calls the library's C functions by their bare name, which no cell traces.
+const FOREIGN_LOADERS: &[(&str, &[&str])] = &[
+    (
+        "python",
+        &["CDLL", "WinDLL", "PyDLL", "LoadLibrary", "dlopen", "cdef"],
+    ),
+    ("ruby", &["ffi_lib", "attach_function", "PyCall", "pycall"]),
+    ("lua", &["cdef", "python"]),
+    ("javascript", PYODIDE),
+    ("typescript", PYODIDE),
+];
+
+/// Pyodide's entry points: a script that runs Python names its functions by their bare name.
+const PYODIDE: &[&str] = &["pyimport", "runPython", "runPythonAsync", "loadPyodide"];
+
+/// The archives a language's loader imports code from, and no cell opens.
+const CODE_ARCHIVES: &[(&str, &[&str])] = &[("python", &["pyz", "pyzw", "zip"])];
 
 /// The files of the searched tree that could spell a definition's name without a
 /// cell having read them: a script, a template, a config, code of another language.
@@ -309,6 +330,8 @@ pub(super) struct UnreadFiles {
     /// The files of the groups whose cell leaves a region of a file unread (a C macro
     /// body, a shell command word), by group.
     hiding: FxHashMap<diffctx_resolve::vocabulary::family::Group, Vec<String>>,
+    /// The archives that can carry code, with the language that imports from them.
+    archives: Vec<(&'static str, String)>,
 }
 
 impl UnreadFiles {
@@ -327,6 +350,12 @@ impl UnreadFiles {
                 &state.scope,
             )
         }) {
+            if let Some((language, _)) = CODE_ARCHIVES
+                .iter()
+                .find(|(_, extensions)| extensions.contains(&extension(path).as_str()))
+            {
+                unread.archives.push((language, path.clone()));
+            }
             if !is_code_file(path) {
                 if reads_a_name(path) && !holds_no_command(path) {
                     unread
@@ -542,6 +571,14 @@ fn assembly_symbol(text: &str, word: &str) -> bool {
         .any(|(at, _)| text[..at].ends_with('·') && text[at + word.len()..].starts_with(['(', '<']))
 }
 
+/// Whether `word` is a loader word of the language `path` is written in.
+fn opens_foreign_library(path: &str, word: &str) -> bool {
+    let language = diffctx_base::languages::get_language_for_file(path);
+    FOREIGN_LOADERS
+        .iter()
+        .any(|(l, words)| Some(*l) == language && words.contains(&word))
+}
+
 fn module_stem(path: &str) -> Option<&str> {
     Path::new(path)
         .file_stem()
@@ -583,11 +620,32 @@ fn untraced_needles(
     needles
 }
 
+/// `needles` and the loader words of every language, when anything is searched.
+fn with_loaders(mut needles: Vec<String>) -> Vec<String> {
+    if !needles.is_empty() {
+        needles.extend(
+            FOREIGN_LOADERS
+                .iter()
+                .flat_map(|(_, words)| words.iter().map(|word| (*word).to_string())),
+        );
+    }
+    needles
+}
+
 /// What the readers that plan after the tests' sources search for, announced
 /// with theirs so the run starts one search: the words the changed definitions
 /// are spelled by, and the paths the changed files are named by.
 pub(super) fn later_needles(state: &ScoredState, cores: &[&Fragment]) -> Vec<String> {
-    let mut needles = untraced_needles(cores, &[], &[], &[]);
+    let mut needles = with_loaders(untraced_needles(cores, &[], &[], &[]));
+    let defs: Vec<(String, &str)> = cores
+        .iter()
+        .filter_map(|c| spelled_name(c).map(|name| (rel(state, c.path()), name)))
+        .collect();
+    needles.extend(
+        super::keys::qualified_spellings_of(defs.iter().map(|(file, name)| (file.as_str(), *name)))
+            .into_iter()
+            .map(|(spelling, _)| spelling),
+    );
     needles.extend(super::mentions::named_by_path_needles(state));
     needles
 }
@@ -629,7 +687,8 @@ impl UntracedNamers {
             .map(|(_, name, _)| name.as_str())
             .collect();
         let changed: FxHashSet<String> = changed_rels(state).collect();
-        let grepped = spelled_lines(state, diff_range, &needles);
+        let grepped = spelled_lines(state, diff_range, &with_loaders(needles.clone()));
+        let mut foreign: FxHashSet<String> = FxHashSet::default();
         let mut rows: FxHashMap<String, Vec<(String, u32)>> = FxHashMap::default();
         let mut read = 0u64;
         for (path, line, text) in state.run.scan(&grepped.rows) {
@@ -644,6 +703,9 @@ impl UntracedNamers {
             }
             let mut seen: FxHashSet<&str> = FxHashSet::default();
             for word in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+                if opens_foreign_library(path, word) {
+                    foreign.insert(path.clone());
+                }
                 // A plain word in a JSON file is a label or a value, no reader of a name;
                 // a plain Go name is a name only in assembly (`·Helper(SB)`).
                 if wanted.contains(word)
@@ -663,7 +725,14 @@ impl UntracedNamers {
             rows,
             literal,
             unread,
+            foreign,
         }
+    }
+
+    /// Whether a file's hit stays beside a known caller: it opens a foreign library,
+    /// or it is an archive no cell opens.
+    pub(super) fn survives(&self, path: &str) -> bool {
+        self.foreign.contains(path) || self.unread.archives.iter().any(|(_, p)| p == path)
     }
 
     /// `sym` with the files that spell the name of `def`, or one it was renamed
@@ -839,7 +908,7 @@ impl UntracedNamers {
         for name in spelled_name(core).into_iter().chain(left) {
             let named = self.named_in(name, |p| {
                 !is_code_file(p)
-                    || ((linked || unread_code(p))
+                    || ((linked || unread_code(p) || self.foreign.contains(p))
                         && diffctx_resolve::vocabulary::family::Group::of_name(p) != own)
             });
             for (path, line) in named {
@@ -847,6 +916,15 @@ impl UntracedNamers {
                     files.push(UnanalysedFile::new(path, "not_traced", vec![line]));
                 }
             }
+        }
+        let language = diffctx_base::languages::get_language_for_file(core.path());
+        for (_, path) in self
+            .unread
+            .archives
+            .iter()
+            .filter(|(l, _)| Some(*l) == language)
+        {
+            files.push(UnanalysedFile::new(path.clone(), "unreadable", Vec::new()));
         }
         files
     }
@@ -866,6 +944,13 @@ impl UntracedNamers {
         files.sort_unstable();
         files.dedup();
         for own in files {
+            // A web file is imported by its path and its components are named as
+            // identifiers (the name search lists those): a bare stem spells no path.
+            if diffctx_resolve::vocabulary::family::Group::of_name(&rel(state, own))
+                == Some(diffctx_resolve::vocabulary::family::Group::Web)
+            {
+                continue;
+            }
             let Some(stem) = module_stem(own) else {
                 continue;
             };

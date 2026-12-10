@@ -414,13 +414,45 @@ impl SnapshotReader {
     /// not admitted resolves to `None`.
     pub fn resolve_link(&self, path: &RepoPath) -> Result<Option<RepoPath>> {
         let table = self.table()?;
+        let Some(end) = self.link_end(&table, path)? else {
+            return Ok(None);
+        };
+        Ok(table
+            .get(&end)
+            .is_some_and(|row| row.decision == Decision::Admit)
+            .then_some(end))
+    }
+
+    /// The directory a symlink names, followed inside this snapshot only: the
+    /// one that holds an admitted file, which a link to a file or a dangling
+    /// link does not.
+    pub fn link_dir(&self, path: &RepoPath) -> Result<Option<RepoPath>> {
+        let table = self.table()?;
+        let Some(end) = self.link_end(&table, path)? else {
+            return Ok(None);
+        };
+        let prefix = format!("{end}/");
+        let from = table
+            .rows
+            .partition_point(|row| row.path.as_str() < prefix.as_str());
+        Ok(table.get(&end).is_none().then_some(end).filter(|_| {
+            table.rows[from..]
+                .iter()
+                .take_while(|row| row.path.as_str().starts_with(&prefix))
+                .any(|row| row.decision == Decision::Admit)
+        }))
+    }
+
+    /// Where a chain of links stops: at a path that is no link, or at one the
+    /// snapshot lists no file for (a directory, or nothing).
+    fn link_end(&self, table: &Table, path: &RepoPath) -> Result<Option<RepoPath>> {
         let mut current = path.clone();
         for _ in 0..8 {
-            let Some(row) = table.get(&current) else {
-                return Ok(None);
-            };
-            if row.mode != Mode::Symlink {
-                return Ok((row.decision == Decision::Admit).then_some(current));
+            if table
+                .get(&current)
+                .is_none_or(|row| row.mode != Mode::Symlink)
+            {
+                return Ok(Some(current));
             }
             let Some(text) = self.read(&current)? else {
                 return Ok(None);

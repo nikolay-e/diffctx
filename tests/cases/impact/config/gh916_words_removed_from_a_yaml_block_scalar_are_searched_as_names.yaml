@@ -1,0 +1,30 @@
+name: gh916_words_removed_from_a_yaml_block_scalar_are_searched_as_names
+mode: impact
+source: gh#916
+issue_state: open
+tags: [config, value-grammar, prose]
+repo:
+  initial_files:
+    prompts/review.yaml: |
+      name: review
+      system: |
+        Most reviewers find this useless unless the diff is small.
+        Answer briefly.
+    docs/notes.md: |
+      Most teams call a long checklist useless; keep it short.
+    src/stats.py: |
+      def most(xs):
+          return max(xs)
+  changed_files:
+    prompts/review.yaml: |
+      name: review
+      system: |
+        Answer briefly.
+  commit_message: drop the prose sentence
+expect:
+  # Named limit (docs/limits.md, value grammar, gh#916): the words of a removed block scalar are
+  # searched as changed keys, so a document that spells `Most` and `useless` is listed. The rows
+  # are kept apart as prose under "spelling a word the change took out", never as readers.
+  exact: false
+  key_spelled_in: [docs/notes.md]
+  not_named_by: [docs/notes.md, src/stats.py]

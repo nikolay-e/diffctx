@@ -1184,9 +1184,9 @@ impl<'a> Reading<'a> {
         })
     }
 
-    /// A word after a listed command names no function (an unlisted command may run it); a script, only after a
-    /// listed command that runs nothing (`cat check`, not `bash check`). Part of a longer word
-    /// (`lint.sh`, `--lint`, `lint-all`) it is no function's name at all.
+    /// A word after a listed command names no function (an unlisted command may run it) and no variable a
+    /// `$` does not expand; a script, only after a listed command that runs nothing (`cat check`, not `bash
+    /// check`). Part of a longer word (`lint.sh`, `--lint`, `lint-all`) it is no function's name at all.
     fn command_argument(&self, occurrence: &Occurrence) -> Option<Witness> {
         let language = self.file.language();
         let family = COMMAND_ARGUMENTS.iter().find(|row| row.0.has(language))?.0;
@@ -1226,7 +1226,7 @@ impl<'a> Reading<'a> {
         let plain = if self.subject.kind == DefKind::Module {
             family.has(self.subject.key.language) && row.is_some_and(|row| !row.2)
         } else {
-            row.is_some() && !writable(self.subject)
+            row.is_some() && !(writable(self.subject) && self.text[..at as usize].ends_with(b"$"))
         };
         let shadowed = (self.view.index.functions).contains(&(language, call.name.clone()));
         (plain && !shadowed && !between.iter().any(|b| b"\n;&|(){}`".contains(b)))

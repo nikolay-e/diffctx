@@ -1,0 +1,54 @@
+name: gh336_prometheus_alert_rule_test_read_is_unlanded
+mode: symbol
+source: gh#336
+issue_state: open
+tags:
+- config
+- prometheus
+- symbol
+repo:
+  initial_files:
+    docs/runbook.md: |
+      # Runbook
+
+      When QueueBacklogHigh fires, scale the workers.
+    rule-tests/app_test.yaml: |
+      rule_files:
+        - ../rules/app.yaml
+      tests:
+        - interval: 1m
+          input_series:
+            - series: queue_depth
+              values: "200x20"
+          alert_rule_test:
+            - eval_time: 15m
+              alertname: QueueBacklogHigh
+              exp_alerts:
+                - exp_labels:
+                    severity: warning
+    rules/app.yaml: |
+      apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+        name: app-rules
+      spec:
+        groups:
+          - name: app
+            rules:
+              - alert: QueueBacklogHigh
+                expr: queue_depth > 100
+                for: 10m
+                labels:
+                  severity: warning
+  commit_message: init
+query:
+  symbol: QueueBacklogHigh
+expect:
+  # Named limit (docs/limits.md, Prometheus): the alert is a definition, but no cell links a promtool
+  # rule test to the rule it loads, so the test's read of the alert name is an open `reads` gap.
+  definitions:
+  - rules/app.yaml::QueueBacklogHigh
+  never_empty: true
+  partial:
+    rules/app.yaml::QueueBacklogHigh: {reads: unlanded}
+  exact: false

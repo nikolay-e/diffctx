@@ -39,7 +39,7 @@ witness | READERS | impact/config/config_key_spelled_only_in_a_readme_and_a_comm
 witness | READERS | impact/python/py_document_naming_a_replaced_dependency_is_stale | a document that names a replaced package was kept apart, not stale
 witness | EXT-B | impact/python/py_closure_cell_rebound_after_the_inner_def_keeps_the_call_open | a call through an alias no row lists was settled
 witness | EXT-B | impact/python/py_call_of_a_call_result_through_a_local_alias_stays_open | a call through an alias no row lists was settled
-witness | EXT-B | impact/python/py_package_attribute_alias_called_by_an_importer_stays_open | a call through an alias no row lists was settled
+witness | EXT-B | impact/python/py_package_attribute_alias_called_by_an_importer_is_a_listed_caller | a call through an alias no row lists was settled
 
 cap | diffctx-answer/src/decide/cell.rs:MAX_UNPLACED_LISTED | -
 cap | diffctx-answer/src/decide/gap.rs:MAX_PATHS_NAMED | -

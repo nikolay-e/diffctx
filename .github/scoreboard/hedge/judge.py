@@ -2,7 +2,7 @@
 
 Ports the matching of tests/common/oracle/{model,judge}.rs that the hedge
 comparison needs: Node.covers, relation pairing (resolution, sites, from),
-exactness per (target, family), and the coverage / unknowns expectations.
+exactness per (target, family), and the coverage / unknowns / partial expectations.
 Not ported: text-form checks, lists (stale, contracts, untested, ...), decoys.
 """
 
@@ -220,6 +220,14 @@ def target_exact(case, wants, listed, rels, folded, target, fam):
     return True
 
 
+def declared_kinds(groups):
+    """The gap kinds `expect.partial` declares for a definition, over its calls and reads groups."""
+    kinds = set()
+    for reasons in groups.values():
+        kinds.update([reasons] if isinstance(reasons, str) else reasons)
+    return kinds
+
+
 class Verdicts:
     """What the case says about one binary's answer, per target and per row."""
 
@@ -230,6 +238,7 @@ class Verdicts:
         exp = case.get("expect") or {}
         self.coverage = {Node.target(k): v for k, v in (exp.get("coverage") or {}).items()}
         self.unknowns = None if exp.get("unknowns") is None else {Node.target(k): v for k, v in exp["unknowns"].items()}
+        self.partial = {Node.target(k): declared_kinds(v) for k, v in (exp.get("partial") or {}).items()}
 
     def targets_for(self, d):
         node = Node(d["path"], d["symbol"])
@@ -237,6 +246,12 @@ class Verdicts:
 
     def def_judged(self, d):
         return bool(self.targets_for(d)) or self._cov_keys(d) or self._unk_keys(d)
+
+    def candidate_files(self, d):
+        """The files the case lists as the `from` of a candidate or unresolved code relation to the
+        definition (the corpus gate's `candidate_files`): a gap whose every site lies in them is set aside."""
+        node = Node(d["path"], d["symbol"])
+        return {w.frm.path for w in self.wants if w.family == "code" and w.resolution != "resolved" and w.to.covers(node)}
 
     def _cov_keys(self, d):
         node = Node(d["path"], d["symbol"])
@@ -270,7 +285,15 @@ class Verdicts:
     def expects_unknown(self, d):
         return bool(self._unk_keys(d))
 
+    def declared_partial(self, d):
+        """The gap kinds the case declares under `partial` for the definition; None when it declares none."""
+        node = Node(d["path"], d["symbol"])
+        found = [kinds for key, kinds in self.partial.items() if key.covers(node)]
+        return set().union(*found) if found else None
+
     def expects_partial(self, d):
+        if self.declared_partial(d) is not None:
+            return True
         for key in self._cov_keys(d):
             if "partial" in self.coverage[key].values():
                 return True

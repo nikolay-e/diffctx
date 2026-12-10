@@ -1,0 +1,37 @@
+name: py_single_source_root_still_resolves_its_callers
+mode: impact
+source: synthetic
+tags: [python, module-identity, source-roots]
+repo:
+  initial_files:
+    products/portal/src/api/core.py: |
+      def compute(n):
+          return n + 100
+    known.py: |
+      from products.portal.src.api.core import compute
+
+
+      def obvious():
+          return compute(1)
+    client.py: |
+      from api.core import compute
+
+
+      def run():
+          return compute(1)
+    pyproject.toml: |
+      [tool.pytest.ini_options]
+      pythonpath = ["products/portal/src"]
+  changed_files:
+    products/portal/src/api/core.py: |
+      def compute(n):
+          return n + 2
+  commit_message: "portal: compute adds two"
+# One file holds the key: the callers stay resolved.
+expect:
+  changed: [products/portal/src/api/core.py::compute]
+  relations:
+    - {from: "known.py::obvious", to: "products/portal/src/api/core.py::compute",
+       kind: calls, resolution: resolved, site: 5}
+    - {from: "client.py::run", to: "products/portal/src/api/core.py::compute",
+       kind: calls, resolution: resolved, site: 5}

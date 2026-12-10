@@ -17,7 +17,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_facts::facts::{
-    DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, ModulePath,
+    DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, LocalKey, ModulePath,
     ProjectId, Scope, facts_of,
 };
 
@@ -76,6 +76,8 @@ const NO_RELEASE: &str = "no_release";
 const CASE_FOLD: &str = "case_fold";
 
 const SEARCH_PATH: &str = "search_path";
+
+const OTHER_UNIT: &str = "other_unit";
 
 const REBOUND: &str = "rebound";
 
@@ -210,6 +212,7 @@ fn standing_of(resolution: &Resolution, subject: Option<&DefKey>) -> Option<Stan
             CandidateReason::NoRelease => NO_RELEASE,
             CandidateReason::CaseFold => CASE_FOLD,
             CandidateReason::SearchPath => SEARCH_PATH,
+            CandidateReason::OtherUnit => OTHER_UNIT,
         })),
         Resolution::Module { .. } | Resolution::Unresolved { .. } => None,
     }
@@ -788,6 +791,14 @@ impl Cell {
     fn defs_in(&self, file: &str) -> impl Iterator<Item = &diffctx_resolve::resolve::Definition> {
         let at = self.defs_by_file.get(file).into_iter().flatten();
         at.map(|at| &self.head.definitions()[*at])
+    }
+
+    /// The head's definitions in `file` whose bytes hold `site`.
+    pub(crate) fn holding(&self, file: &str, site: &Range<u32>) -> Vec<&LocalKey> {
+        self.defs_in(file)
+            .filter(|d| d.span.bytes.start <= site.start && site.end <= d.span.bytes.end)
+            .map(|d| &d.key.local)
+            .collect()
     }
 
     /// The definition called `name` whose span is nearest `lines` in `file`.

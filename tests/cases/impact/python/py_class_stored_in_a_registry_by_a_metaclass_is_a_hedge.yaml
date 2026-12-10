@@ -1,0 +1,68 @@
+name: py_class_stored_in_a_registry_by_a_metaclass_is_a_hedge
+mode: impact
+source: synthetic
+tags: [python, pycg, hedge, coverage]
+repo:
+  initial_files:
+    main.py: |
+      registry = {}
+
+
+      class Registered(type):
+          def __init__(cls, name, bases, namespace):
+              super().__init__(name, bases, namespace)
+              registry[name] = cls
+
+
+      class Base(metaclass=Registered):
+          def run(self):
+              pass
+
+
+      class Alpha(Base):
+          def run(self):
+              pass
+
+
+      class Beta(Base):
+          def run(self):
+              pass
+
+
+      registry["Alpha"]().run()
+  changed_files:
+    main.py: |
+      registry = {}
+
+
+      class Registered(type):
+          def __init__(cls, name, bases, namespace):
+              super().__init__(name, bases, namespace)
+              registry[name] = cls
+
+
+      class Base(metaclass=Registered):
+          def run(self):
+              pass
+
+
+      class Alpha(Base):
+          def run(self):
+              return 1
+
+
+      class Beta(Base):
+          def run(self):
+              pass
+
+
+      registry["Alpha"]().run()
+  commit_message: "main: change the callee"
+expect:
+  # `registry[name] = cls` stores each class from the metaclass `__init__`; `registry["Alpha"]().run()` reads
+  # it by key: the receiver has no type, so the call is a gap.
+  never_empty: true
+  discloses: true
+  partial:
+    main.py::Alpha.run:
+      calls: unlanded

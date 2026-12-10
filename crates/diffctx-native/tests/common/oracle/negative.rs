@@ -532,7 +532,10 @@ fn the_engines_kinds_the_harnesss_and_the_schemas_are_one_vocabulary() -> Result
     }
     for harness in Kind::ALL {
         let name = harness.name();
-        if diffctx_resolve::vocabulary::RelationKind::parse(name).is_none_or(|k| k.name() != name) {
+        if !diffctx_resolve::vocabulary::RelationKind::ALL
+            .iter()
+            .any(|k| k.name() == name)
+        {
             wrong.push(format!("the engine does not know the harness's `{name}`"));
         }
     }

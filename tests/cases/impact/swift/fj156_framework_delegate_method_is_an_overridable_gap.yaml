@@ -1,0 +1,35 @@
+name: fj156_framework_delegate_method_is_an_overridable_gap
+mode: impact
+source: fj#156
+issue_state: open
+tags: [swift, delegate, entry]
+repo:
+  initial_files:
+    README.md: |
+      demo
+  changed_files:
+    Sources/Cam/Cam.swift: |
+      import AVFoundation
+
+      final class Cam: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+          func captureOutput(
+              _ output: AVCaptureOutput,
+              didOutput sampleBuffer: CMSampleBuffer,
+              from connection: AVCaptureConnection
+          ) {
+              count += 1
+          }
+          var count = 0
+      }
+  commit_message: "cam: count frames"
+expect:
+  changed: [Sources/Cam/Cam.swift::captureOutput, Sources/Cam/Cam.swift::count]
+  # Named limit (docs/limits.md, Swift): the method conforms through `NSObject` and a framework
+  # protocol the repository does not declare, so it is an unknown ("not traced"), not "entered by the
+  # framework".
+  unknowns:
+    captureOutput: overridable
+  partial:
+    Sources/Cam/Cam.swift::captureOutput:
+      calls: not_traced
+      reads: not_traced

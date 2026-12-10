@@ -1906,6 +1906,36 @@ fn unresolved_callers_are_not_reported_as_none() {
     assert!(!header(&md).contains(" 0 caller(s)"), "{md}");
 }
 
+/// fj#171: two definitions of one name, each with callers no binding settles, name
+/// the name once in the header, as the C# case
+/// `csharp_two_definitions_of_a_name_list_a_word_match_once` pins in the corpus.
+#[test]
+fn two_definitions_of_a_name_with_unresolved_callers_name_it_once() {
+    let class = |name: &str, n: u32| {
+        format!("namespace App;\n\npublic class {name}\n{{\n    public int Drop() => {n};\n}}\n")
+    };
+    let tmp = repo(
+        &[
+            ("src/Pool.cs", &class("Pool", 1)),
+            ("src/Cache.cs", &class("Cache", 1)),
+            (
+                "src/Program.cs",
+                "namespace App;\n\npublic class Program\n{\n    public static int Main(object x) => x.Drop();\n}\n",
+            ),
+        ],
+        &[
+            ("src/Pool.cs", &class("Pool", 2)),
+            ("src/Cache.cs", &class("Cache", 2)),
+        ],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        header(&md).contains("callers unresolved for `Drop`"),
+        "{md}"
+    );
+    assert_eq!(header(&md).matches("`Drop`").count(), 1, "{md}");
+}
+
 /// A file `.diffctx/ignore` withholds is never named by impact: not by a
 /// definition its hunk removed, not as a deleted file.
 #[test]
@@ -4306,6 +4336,29 @@ fn only_declarations_the_head_lost_are_removed_definitions() {
         !contracts.contains(&"removed_api record".to_string()),
         "{doc}"
     );
+}
+
+/// A public method moved to another type is gone from the first, whose callers still name it, and
+/// is new in the second with its text unchanged: both are contracts that moved.
+#[test]
+fn a_public_kotlin_method_moved_to_another_type_is_a_removed_and_a_moved_contract() {
+    let tmp = repo(
+        &[
+            (
+                "Foo.kt",
+                "class Foo {\n    fun a(): Int = 1\n\n    fun total(): Int = 2\n}\n\nclass Bar\n",
+            ),
+            ("Use.kt", "fun go(f: Foo): Int = f.total()\n"),
+        ],
+        &[(
+            "Foo.kt",
+            "class Foo {\n    fun a(): Int = 1\n}\n\nclass Bar {\n    fun total(): Int = 2\n}\n",
+        )],
+    );
+    let contracts = contract_symbols(&impact(tmp.path(), "HEAD~1..HEAD"));
+    for kind in ["removed_api total", "public_api total"] {
+        assert!(contracts.contains(&kind.to_string()), "{contracts:?}");
+    }
 }
 
 /// #470, #471, #458, #450: a caller of a removed definition is code that can
@@ -8198,6 +8251,28 @@ fn a_changed_key_is_read_in_an_ungrouped_file_up_to_a_mebibyte_and_the_larger_is
     );
 }
 
+/// A file past the snapshot's 16 MB read cap is never listed among the entries, only as not
+/// analysed (oversize): a key a config file changes may be spelled in it and nothing says it is
+/// not, so the answer names it as unread, never silent.
+#[test]
+fn a_changed_key_names_a_file_past_the_read_cap_as_unread() {
+    let big = format!("{}\nAPI_URL\n", "x".repeat(16_100_000));
+    let tmp = repo(
+        &[
+            (".env", "API_URL=http://a\n"),
+            ("deploy.xyz", "run --url $API_URL\n"),
+            ("huge.xyz", &big),
+        ],
+        &[(".env", "API_URL=http://b\n")],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    assert_eq!(
+        doc["coverage"]["unanalysed"]["items"],
+        serde_json::json!([{"path": "huge.xyz", "reason": "too_large"}]),
+        "{doc:#}"
+    );
+}
+
 /// A Terraform file its cell reads whole is traced inside; nothing outside consumes it the way a
 /// workflow runs a Dockerfile, so it is no gap.
 #[test]
@@ -8242,6 +8317,34 @@ fn a_default_export_that_changed_its_form_keeps_the_importers_it_had() {
     );
     let doc = impact(tmp.path(), "HEAD~1..HEAD");
     assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
+}
+
+/// The export changed its form and nothing it says: the pair is a rename of one export whose
+/// body is the arrow function's and the function's, so the answer says the body changed and the
+/// signature did not.
+#[test]
+fn a_default_export_that_changed_its_form_is_a_body_change_of_the_renamed_export() {
+    let tmp = repo(
+        &[
+            (
+                "src/rate.ts",
+                "export default (x: number, y: number): number => x * y;\n",
+            ),
+            (
+                "src/use.ts",
+                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
+            ),
+        ],
+        &[(
+            "src/rate.ts",
+            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
+        )],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    let change = &row(&doc, "mono")["change"];
+    assert_eq!(change["origin"], "renamed", "{doc:#}");
+    assert_eq!(change["delta"]["body"], true, "{doc:#}");
+    assert_eq!(change["delta"]["signature"], false, "{doc:#}");
 }
 
 #[test]
@@ -8501,4 +8604,99 @@ fn a_use_in_an_object_literal_arrow_of_a_changed_method_is_named_by_the_method()
         .filter_map(|r| r["symbol"].as_str().map(str::to_string))
         .collect();
     assert_eq!(named, ["create"], "{doc:#}");
+}
+
+fn impact_markdown_under(repo: &Path, env: &[(&str, &str)]) -> String {
+    let out = diffctx_unclocked()
+        .envs(env.iter().copied())
+        .current_dir(repo)
+        .args([
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "md",
+        ])
+        .output()
+        .expect("run diffctx");
+    String::from_utf8(out.stdout).expect("utf8")
+}
+
+/// A definition carries three limits: a file of its group that could not be read (the one that
+/// limits the search most), a call through a receiver nothing types, and a file of another language
+/// that spells the name. The text names the first; a file that was lost or not read is listed by
+/// name, the file of another language is only counted.
+#[test]
+fn a_lost_file_limits_the_search_more_than_a_candidate_or_a_file_of_another_language() {
+    let tmp = repo(
+        &[
+            (
+                "app.py",
+                "# totals: compute_total\n\n\ndef banner():\n    return 'cart'\n",
+            ),
+            (
+                "cart.py",
+                "class Cart:\n    def compute_total(self):\n        return 1\n",
+            ),
+            (
+                "run.py",
+                "def run(cart):\n    return cart.compute_total()\n",
+            ),
+            ("conf.yaml", "hook: compute_total\n"),
+        ],
+        &[(
+            "cart.py",
+            "class Cart:\n    def compute_total(self):\n        return 2\n",
+        )],
+    );
+    let md = impact_markdown_under(tmp.path(), &[("DIFFCTX_TEST_LOSS", "read_failed:0")]);
+    assert!(
+        md.contains(
+            "callers not resolved: callers not determined: 1 file(s) of its interaction group not read: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
+        ),
+        "{md}"
+    );
+}
+
+/// A family whose cell cannot be resolved (a blob read of the run fails while it opens) names its
+/// changed definitions as not searched, never answers them from the paths the cell replaced. Which
+/// read opens the cell is the run's order, so every read of the first dozen is struck in turn and
+/// one of them must lose the family: the file and its definition named together.
+#[test]
+fn a_family_whose_cell_could_not_be_resolved_is_named_as_not_searched() {
+    let tmp = repo(
+        &[
+            (
+                "cart.py",
+                "class Cart:\n    def compute_total(self):\n        return 1\n",
+            ),
+            (
+                "run.py",
+                "def run(cart):\n    return cart.compute_total()\n",
+            ),
+        ],
+        &[(
+            "cart.py",
+            "class Cart:\n    def compute_total(self):\n        return 2\n",
+        )],
+    );
+    let no_cache = tmp.path().join(".git").join("no-cache");
+    std::fs::write(&no_cache, "").unwrap();
+    let no_cache = no_cache.to_str().expect("utf-8 path").to_string();
+    let named = (0..12).any(|n| {
+        let fault = n.to_string();
+        let md = impact_markdown_under(
+            tmp.path(),
+            &[
+                ("DIFFCTX_CACHE_DIR", no_cache.as_str()),
+                ("DIFFCTX_TEST_READ_FAULT", fault.as_str()),
+            ],
+        );
+        md.contains(
+            "callers not determined for 2 changed definition(s): the run stopped (read_failed) before they were searched: cart.py, cart.py::compute_total",
+        )
+    });
+    assert!(named, "no struck read lost the Python cell");
 }

@@ -43,6 +43,29 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// A path as text on a line-oriented surface (markdown, plain text): every
+/// control character is written `\n`, `\r`, `\t` or `\xNN` and a backslash is
+/// doubled, so one path never breaks its line. JSON keys and identities stay raw.
+pub struct DisplayPath<'a>(pub &'a str);
+
+impl std::fmt::Display for DisplayPath<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use std::fmt::Write;
+        for c in self.0.chars() {
+            match c {
+                '\\' => f.write_str("\\\\")?,
+                '\n' => f.write_str("\\n")?,
+                '\r' => f.write_str("\\r")?,
+                '\t' => f.write_str("\\t")?,
+                c if c.is_control() => write!(f, "\\x{:02x}", c as u32)?,
+                '\u{2028}' | '\u{2029}' => write!(f, "\\u{:04x}", c as u32)?,
+                c => f.write_char(c)?,
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Inventory {
     pub fn new(
         changed: Vec<String>,

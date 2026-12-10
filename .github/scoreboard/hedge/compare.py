@@ -115,23 +115,18 @@ def both(a, b):
 
 
 def justified(v, d):
-    """The answer's gaps are what the case itself expects: it expects partial or an
-    unknown for the definition, or every gap names only sites that a candidate or
-    unresolved row the case expects already covers."""
+    """The answer's gaps are what the case itself expects, as the corpus gate reads them: a gap
+    whose every site lies in a file the case lists as a candidate or unresolved `from` is set
+    aside; what is left must be what the case declares (`partial` names exactly the kinds) or
+    expects as partial (coverage/unknowns)."""
+    files = v.candidate_files(d)
+    named = {g["text"] for g in d["gaps"] if not g.get("sites") or not set(g["sites"]) <= files}
+    declared = v.declared_partial(d)
+    if declared is not None:
+        return named <= declared
     if v.expects_partial(d):
         return True
-    gaps = d["gaps"]
-    if not gaps and not d["missed_in"]:
-        return True
-    if d["missed_in"] or any(not g.get("sites") for g in gaps):
-        return False
-    covered = set()
-    for row in d["rows"]:
-        if row["standing"] != "resolved":
-            listed, ok = v.row_expected(d, row)
-            if listed and ok:
-                covered.add(row["path"])
-    return all(site in covered for g in gaps for site in g["sites"])
+    return not named and not d["missed_in"]
 
 
 def ok_for(v, d, partial):
@@ -199,12 +194,27 @@ def direction(a, b):
     return "other"
 
 
+def align_defs(a, b):
+    """Re-key the definitions of `b` that name one `a` holds under another key: the corpus gate pairs
+    definitions by `Node.covers`, so `Item.text` is `text` and the key is no identity of its own."""
+    only_a = [k for k in a["defs"] if k not in b["defs"] and a["defs"][k]["symbol"]]
+    for key in [k for k in b["defs"] if k not in a["defs"] and b["defs"][k]["symbol"]]:
+        node = node_of(b["defs"][key])
+        for other in only_a:
+            twin = node_of(a["defs"][other])
+            if twin.covers(node) or node.covers(twin):
+                moved = b["defs"].pop(key)
+                b["defs"][other] = norm.merge_def(b["defs"][other], moved) if other in b["defs"] else moved
+                break
+
+
 def compare_case(case, lang, mode, stem, norms, src, dst, via, notes):  # noqa: C901
     rows_out = []
     a, b = norms.get(src), norms.get(dst)
     if a is None or b is None:
         return rows_out
     m = norms.get(via) if via else None
+    align_defs(a, b)
     va, vb = judge.Verdicts(case, a), judge.Verdicts(case, b)
     ident = f"{mode}/{lang}/{stem}"
 
@@ -296,6 +306,8 @@ def compare_case(case, lang, mode, stem, norms, src, dst, via, notes):  # noqa: 
                 # --unfold lists the rows the answer folds; BASE (1.20.0) has no such flag
                 continue
             d = db if key in b["defs"] else da
+            # a word match is the textual section of the answer, no relation: the corpus gate skips it
+            textual_gain = st_a == "absent" and st_b == "name"
             emit(
                 "row",
                 direc,
@@ -304,7 +316,7 @@ def compare_case(case, lang, mode, stem, norms, src, dst, via, notes):  # noqa: 
                 (row_state(rows_m[ck]) if ck in rows_m else "absent") if m else None,
                 st_b,
                 row_ok(va, da if key in a["defs"] else d, ra, ck[:2]),
-                row_ok(vb, d, rb, ck[:2]),
+                None if textual_gain else row_ok(vb, d, rb, ck[:2]),
                 f"sites {ra['sites'] if ra else ''} -> {rb['sites'] if rb else ''}; reason "
                 f"{ra['reason'] if ra else ''} -> {rb['reason'] if rb else ''}",
             )

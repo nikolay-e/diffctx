@@ -87,8 +87,10 @@ pub(super) fn note_public_api(
         }
     };
     // A test's declarations are no API: nothing but its runner calls
-    // them (#517).
-    if let Some(kind) = kind.filter(|_| query.is_none() && !tests.is_test(core)) {
+    // them (#517). A row without a name says nothing a reader could check.
+    if let Some(kind) =
+        kind.filter(|_| query.is_none() && !tests.is_test(core) && symbol != Some(""))
+    {
         found.public_api.push((
             callers.is_empty(),
             Contract {

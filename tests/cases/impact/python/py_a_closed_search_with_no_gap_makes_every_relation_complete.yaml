@@ -1,0 +1,27 @@
+name: py_a_closed_search_with_no_gap_makes_every_relation_complete
+mode: impact
+source: synthetic
+tags: [python, absence-claim, coverage]
+repo:
+  initial_files:
+    shop/pricing.py: |
+      def total(items):
+          return sum(items)
+    shop/checkout.py: |
+      from shop.pricing import total
+
+
+      def charge(items):
+          return total(items)
+  changed_files:
+    shop/pricing.py: |
+      def total(items):
+          return sum(items) + 1
+  commit_message: "pricing: total adds one"
+expect:
+  exact: true
+  callers: {total: [shop/checkout.py::charge]}
+  coverage:
+    shop/pricing.py::total:
+      calls: complete
+      reads: complete

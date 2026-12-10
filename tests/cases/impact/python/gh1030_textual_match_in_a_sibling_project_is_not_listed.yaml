@@ -57,3 +57,8 @@ expect:
     appa/tests/helpers.py::explode:
     - appb/tests/test_dynamic.py
     - appb/tests/test_other.py
+  # Named limit (docs/limits.md, Python): the spelling search is by language, not by project (gh#1030).
+  partial:
+    appa/tests/helpers.py::explode:
+      calls: unaccounted
+      reads: unaccounted

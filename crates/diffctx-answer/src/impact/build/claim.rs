@@ -81,7 +81,7 @@ pub(super) fn settle(
         .as_ref()
         .and_then(|_| enclosing_class(core, file_of(core)));
     let class_tested =
-        || class.is_some_and(|class| !tests.tested_by(class, state, by_id, &link).is_empty());
+        || class.is_some_and(|class| !tests.tested_by(class, None, state, by_id, &link).is_empty());
     let tests_absent = query.is_none()
         && tests.any()
         && !tests.is_test(core)
@@ -89,7 +89,7 @@ pub(super) fn settle(
         && !callers
             .iter()
             .any(|c| c.tests.iter().any(|t| t.via.is_none()))
-        && tests.tested_by(core, state, by_id, &link).is_empty()
+        && tests.tested_by(core, None, state, by_id, &link).is_empty()
         && !class_tested();
     let compatible_callers = if compatible {
         let n = callers
@@ -105,13 +105,15 @@ pub(super) fn settle(
         .as_ref()
         .map_or_else(Vec::new, |v| unaccounted_rows(v, &rel(state, core.path())));
     let mut outside = 0;
-    let nothing_known = callers.is_empty()
-        && compatible_callers == 0
-        && (unresolved.is_none()
+    // A route no model traces beside no caller still leaves the name unsearched as text.
+    let nothing_called = callers.is_empty() && compatible_callers == 0 && missed_in.is_empty();
+    let only_placed = |routes| {
+        unresolved.is_none()
             || verdict
                 .as_ref()
-                .is_some_and(decide::verdict::Verdict::gaps_are_only_unaccounted))
-        && missed_in.is_empty();
+                .is_some_and(|v| v.gaps_are_only_unaccounted(routes))
+    };
+    let nothing_known = nothing_called && only_placed(false);
     // A script calls a shell or Ruby definition by its bare name: a CI step's
     // `run:` block, a Rakefile, a script with no extension.
     let runs_script = |file: &UnanalysedFile| {
@@ -142,7 +144,9 @@ pub(super) fn settle(
     let named = untraced
         .of(state, core, left(), linked)
         .into_iter()
-        .filter(|f| !by_path_only && (nothing_known || runs_script(f)))
+        .filter(|f| {
+            !by_path_only && (nothing_known || runs_script(f) || untraced.survives(&f.path))
+        })
         .map(|file| (file, false))
         .chain(spelled);
     // A config that spells the name is no test: only a test file that does
@@ -151,11 +155,14 @@ pub(super) fn settle(
     let mut listed_namers = 0;
     let mut unlisted_namers = 0;
     // A string on the line of a call that computes a name (`globals()["handle_" +
-    // kind]`) is that call's route no model traces, named by the verdict or the line.
-    let traced = verdict
+    // kind]`) is that call's route no model traces: the call site is listed as named
+    // whether or not the verdict holds the gap, for it is the evidence of the route.
+    let mut computed = false;
+    // A file that opens a foreign library and names a definition whose export the
+    // search already states as a route no model traces is that route's evidence.
+    let route_stated = verdict
         .as_ref()
         .is_some_and(decide::verdict::Verdict::not_traced);
-    let mut computed = false;
     for (file, literal) in named {
         let on_computed = literal
             && cells.of(&file.path).is_some_and(|cell| {
@@ -165,12 +172,11 @@ pub(super) fn settle(
             });
         if !missed_in.iter().any(|m| m.path == file.path)
             && !(literal
-                && ((traced && on_computed)
-                    || verdict.as_ref().is_some_and(|v| {
-                        file.lines
-                            .iter()
-                            .any(|line| v.names_another(&file.path, *line))
-                    })))
+                && verdict.as_ref().is_some_and(|v| {
+                    file.lines
+                        .iter()
+                        .any(|line| v.names_another(&file.path, *line))
+                }))
             && !callers.iter().any(|c| c.path == file.path)
             && !(literal
                 && callers
@@ -183,7 +189,9 @@ pub(super) fn settle(
                     if sites.iter().any(|s| s.path == file.path))
         {
             computed |= on_computed;
-            outside += usize::from(!on_computed);
+            outside += usize::from(
+                !on_computed && !(route_stated && untraced.foreign.contains(&file.path)),
+            );
             outside_tests += usize::from(!literal || tests.is_test_file(&file.path));
             if listed_namers < MAX_UNTRACED_NAMERS {
                 listed_namers += 1;
@@ -196,7 +204,8 @@ pub(super) fn settle(
     let tests_coverage = search_coverage(verdict.as_ref(), unresolved.as_ref(), outside_tests);
     // An absence claimed for a name never searched as text is no witness.
     let unsearched =
-        nothing_known
+        nothing_called
+            && only_placed(true)
             && outside == 0
             && also_changed.is_empty()
             && possibly_also_changed.is_empty()
@@ -247,7 +256,7 @@ pub(super) fn settle(
             && !tests.is_test(core)
             && entry.is_none()
             && untested.is_none()
-            && (class_tested() || !tests.tested_by(core, state, by_id, &link).is_empty())
+            && (class_tested() || !tests.tested_by(core, None, state, by_id, &link).is_empty())
     };
     // Nothing said of a definition needs every relation of it known; a test link
     // nobody found and nobody ruled out is not known, and the lists here claim none.

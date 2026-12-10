@@ -9,7 +9,7 @@ use diffctx_base::types::Fragment;
 
 use super::super::MAX_DEFINITIONS;
 use super::super::callers::is_member;
-use super::super::changes::{moved_verbatim, names_of};
+use super::super::changes::{names_of, set_aside_by_hunks};
 use super::super::entry::compatible_extension;
 
 use super::context::{Findings, Impact};
@@ -59,10 +59,7 @@ pub(super) fn read<'a, 't>(
     // did not move.
     // The run's own formatter test (`settle_layout`) still decides what the
     // hashes cannot see through: a trailing comma, a quote style.
-    let hunk_layout = !core_hunks.is_empty()
-        && core_hunks
-            .iter()
-            .all(|h| h.layout || moved_verbatim(h, &state.hunk_texts));
+    let hunk_layout = set_aside_by_hunks(&core_hunks, &state.hunk_texts, py);
     // A decorated definition (a decorator may read what the edit touched) or a
     // type whose data members swapped places is never set aside as layout. A
     // comment-only edit is traced and folds as no code change; a doc edit is listed.
@@ -89,7 +86,7 @@ pub(super) fn read<'a, 't>(
     // has no signature of: the fields a class gained.
     let compatible = query.is_none()
         && py.is_none_or(|def| def.new_parameters().is_empty())
-        && compatible_extension(core, &core_hunks);
+        && compatible_extension(core, &core_hunks, cx.by_id.values().copied());
     let symbol = core.symbol_name.as_deref();
     let member = is_member(core, file_of(core));
     let stem = Path::new(core.path())

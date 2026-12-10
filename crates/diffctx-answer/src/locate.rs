@@ -671,8 +671,8 @@ mod tests {
     #[test]
     fn the_grouping_uses_the_shared_test_classifier() {
         for path in [
-            "src/main/java/com/example/FooTest.java",
-            "src/main/scala/AuthSpec.scala",
+            "src/test/java/com/example/FooTest.java",
+            "src/test/scala/AuthSpec.scala",
             "src/XMLTest.java",
             "ui/widget-spec.js",
             "src/tests.rs",
@@ -681,6 +681,22 @@ mod tests {
                 group_of(path, FragmentKind::Function),
                 Some("test"),
                 "not grouped as a test: {path}"
+            );
+        }
+    }
+
+    /// A production source set (`src/main`) holds classes of the product whatever
+    /// their names say; the grouping follows the shared classifier there too.
+    #[test]
+    fn a_spec_class_under_a_production_source_set_is_not_a_test() {
+        for path in [
+            "src/main/java/com/example/FooTest.java",
+            "src/main/scala/AuthSpec.scala",
+        ] {
+            assert_eq!(
+                group_of(path, FragmentKind::Function),
+                None,
+                "grouped as a test: {path}"
             );
         }
     }

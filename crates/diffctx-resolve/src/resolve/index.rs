@@ -1,7 +1,7 @@
 //! The definitions, scopes and imports of every Python file of a snapshot,
 //! indexed for the questions the resolver asks.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -91,12 +91,18 @@ pub(super) struct Index {
     pub by_file: HashMap<String, usize>,
     /// Directories holding a Python file anywhere below.
     pub dirs: HashSet<String>,
+    /// Files by every dotted tail of their module path: `lib/core.py` is under
+    /// `lib/core` and `core`.
+    pub by_module: HashMap<String, Vec<usize>>,
     /// Methods and nested classes by name: what an untyped receiver may be.
     pub members: HashMap<Name, Vec<usize>>,
     /// Classes by name: what a base nothing binds may be.
     pub classes: HashMap<Name, Vec<usize>>,
     /// The import roots of each file, once found.
     pub roots_cache: RefCell<HashMap<usize, Vec<String>>>,
+    /// The directories some file's `sys.path` edit or test suite puts on the
+    /// path for the files that rule covers, found once.
+    pub placed_roots: OnceCell<HashSet<String>>,
 }
 
 pub(super) fn dir_of(path: &str) -> &str {
@@ -132,13 +138,22 @@ impl Index {
         for (at, facts) in files.into_iter().enumerate() {
             let path = facts.path.as_str().to_string();
             index.by_file.insert(path.clone(), at);
-            let mut dir = dir_of(&path);
+            let stem = path
+                .rsplit_once('.')
+                .map_or(path.as_str(), |(stem, _)| stem);
+            let mut tail = stem.strip_suffix("/__init__").unwrap_or(stem);
             loop {
-                if !index.dirs.insert(dir.to_string()) || dir.is_empty() {
-                    break;
+                index
+                    .by_module
+                    .entry(tail.to_string())
+                    .or_default()
+                    .push(at);
+                match tail.split_once('/') {
+                    Some((_, rest)) => tail = rest,
+                    None => break,
                 }
-                dir = dir_of(dir);
             }
+            index.add_dirs(&path);
             let project = workspace.project_of(&path);
             let is_init = path.rsplit('/').next() == Some("__init__.py");
             let file = FileRec {
@@ -160,6 +175,37 @@ impl Index {
             index.read(at);
         }
         index
+    }
+
+    fn add_dirs(&mut self, path: &str) {
+        let mut dir = dir_of(path);
+        loop {
+            if !self.dirs.insert(dir.to_string()) || dir.is_empty() {
+                break;
+            }
+            dir = dir_of(dir);
+        }
+    }
+
+    /// A symlink holds what it names: the module a link to a file is, and the
+    /// package a link to a directory is, are the target's own.
+    pub(super) fn follow(&mut self, link: &str, target: &str) {
+        let under = format!("{target}/");
+        let held: Vec<(String, usize)> = self
+            .by_file
+            .iter()
+            .filter_map(|(path, at)| {
+                if path == target {
+                    return Some((link.to_string(), *at));
+                }
+                let rest = path.strip_prefix(&under)?;
+                Some((join(link, rest), *at))
+            })
+            .collect();
+        for (path, at) in held {
+            self.add_dirs(&path);
+            self.by_file.entry(path).or_insert(at);
+        }
     }
 
     fn read(&mut self, at: usize) {

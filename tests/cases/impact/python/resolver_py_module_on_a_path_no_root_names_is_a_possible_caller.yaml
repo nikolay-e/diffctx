@@ -1,0 +1,37 @@
+name: resolver_py_module_on_a_path_no_root_names_is_a_possible_caller
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, imports, module-identity, candidate]
+repo:
+  initial_files:
+    lib/core.py: |
+      def compute(n):
+          return n + 1
+    compat/core.py: |
+      def compute(n):
+          return n + 100
+    client.py: |
+      from core import compute
+
+
+      def run():
+          return compute(1)
+    known.py: |
+      from lib.core import compute
+
+
+      def obvious():
+          return compute(1)
+  changed_files:
+    lib/core.py: |
+      def compute(n):
+          return n + 2
+  commit_message: change
+expect:
+  changed: ['lib/core.py::compute']
+  relations:
+    - {from: 'client.py::run', to: 'lib/core.py::compute', kind: calls, resolution: candidate, site: 5}
+    - {from: 'known.py::obvious', to: 'lib/core.py::compute', kind: calls, resolution: resolved, site: 5}
+  exact: false
+  never_empty: true

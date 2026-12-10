@@ -52,7 +52,7 @@ impl Answer<'_> {
     /// What the files it read say: nothing outside the diff depends on the change.
     /// Whether the files it did not read could say otherwise is
     /// [`Self::proves_empty`].
-    pub fn reaches_nothing(&self) -> bool {
+    fn reaches_nothing(&self) -> bool {
         let doc = self.doc;
         doc.spelled.is_none()
             && doc.omitted.is_none()

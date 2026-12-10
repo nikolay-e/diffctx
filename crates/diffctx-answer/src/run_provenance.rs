@@ -73,7 +73,7 @@ pub struct Provenance {
 /// `DIFFCTX_PROVENANCE=full` puts the whole effective configuration and the
 /// resource caps into every artifact. Off by default: the block costs ~500
 /// tokens per artifact, and the hash already says whether two runs differ.
-pub fn full_record_requested() -> bool {
+fn full_record_requested() -> bool {
     std::env::var("DIFFCTX_PROVENANCE").as_deref() == Ok("full")
 }
 

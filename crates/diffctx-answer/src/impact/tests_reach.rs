@@ -19,6 +19,7 @@
 //! says tests are in view and the search above it is closed
 //! ([`TestsReach::open_above`]): every definition above it is accounted for.
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::path::Path;
 
@@ -27,16 +28,55 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use diffctx_facts::facts::EntryKind;
 
 use super::cells::{cell_caller, lifted_caller};
-use super::changes::{rel, runtime_tag, spelling_files};
+use super::changes::{rel, spelling_files};
 use super::dispatch::{base_symbol, enclosing_class, is_constructor};
 use super::output::TestLink;
 use super::removed::{noted, noted_or_default, read_or_note};
 use super::runs::{self, RunIndex, TestFilter, spelled_as_command};
 use super::rust;
 use super::{Cells, Fragment, FragmentId, FragmentKind, Link, MAX_TEST_HOPS, ScoredState};
+use diffctx_base::languages::runtime_of;
 use diffctx_base::testfiles::{DeclaredTests, naming_links};
+use diffctx_base::types::names_word;
 use diffctx_occurrence::tokens::Names;
 use diffctx_resolve::vocabulary::family::Group;
+
+/// The words that name a test runner, by extension: a file that spells one and
+/// is no test file by any rule may be run as tests by a command the answer does
+/// not read (`python3 -m unittest checks`, `node --test`).
+const RUNNER_WORDS: &[(&[&str], &[&str])] = &[
+    (&["py"], &["unittest", "pytest", "nose", "__test__"]),
+    (
+        &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
+        &["node:test", "tape", "uvu", "jasmine", "mocha", "vitest"],
+    ),
+];
+
+fn runner_words(path: &str) -> &'static [&'static str] {
+    let ext = Path::new(path).extension().map(|e| e.to_string_lossy());
+    RUNNER_WORDS
+        .iter()
+        .find(|(exts, _)| ext.as_deref().is_some_and(|e| exts.contains(&e)))
+        .map_or(&[], |&(_, words)| words)
+}
+
+/// A runner's own configuration (`vitest.config.ts`) and pytest's `conftest.py`: they
+/// name the runner without holding tests.
+fn supports_runner(shown: &str) -> bool {
+    let name = shown.rsplit('/').next().unwrap_or(shown);
+    name == "conftest.py" || name.contains(".config.")
+}
+
+/// How a route table's run (`Run::shallow`) counts: for `core`, the definition
+/// asked about, only where its route renders `core`, however many hops the table
+/// is above it; in full where the table is the definition asked about; with no
+/// `core`, not above the table.
+#[derive(Clone, Copy)]
+enum Listed<'f> {
+    Never,
+    Of(&'f Fragment),
+    Any,
+}
 
 /// What a use of a definition leads to one hop up: the fragments that hold it,
 /// and the tests of a file whose own code does with no fragment to name them
@@ -59,7 +99,7 @@ pub(super) struct TestsReach<'a> {
     test_fragments: Vec<&'a Fragment>,
     test_fragment_files: FxHashSet<&'a str>,
     is_test_by_path: FxHashMap<&'a str, bool>,
-    runtime_by_path: FxHashMap<&'a str, &'static str>,
+    runtime_by_path: FxHashMap<&'a str, String>,
     /// Fragments outside test files that sit in a test scope the framework
     /// itself makes: a Rust `#[test]` in an inline `mod tests` (#528), Vitest's
     /// in-source block, a `unittest.TestCase`, a `TEST_CASE` (the scope that holds
@@ -101,6 +141,9 @@ pub(super) struct TestsReach<'a> {
     /// The changed files, by the path the answer prints: a test the change itself
     /// touches is named before the others.
     changed: FxHashSet<String>,
+    /// Some file no rule reads as a test spells a runner's word ([`RUNNER_WORDS`]):
+    /// a command may run tests there that nothing here can see.
+    undetermined: OnceCell<bool>,
 }
 
 impl<'a> TestsReach<'a> {
@@ -139,10 +182,10 @@ impl<'a> TestsReach<'a> {
             .copied()
             .map(|path| (path, diffctx_base::testfiles::is_test_path(Path::new(path))))
             .collect();
-        let runtime_by_path: FxHashMap<&str, &'static str> = listed
+        let runtime_by_path: FxHashMap<&str, String> = listed
             .iter()
             .copied()
-            .map(|path| (path, runtime_tag(path)))
+            .map(|path| (path, runtime_of(path)))
             .collect();
         let named: FxHashSet<String> = naming_links(&listed)
             .into_iter()
@@ -285,11 +328,38 @@ impl<'a> TestsReach<'a> {
             above: RefCell::default(),
             declared,
             changed: super::changes::changed_rels(state).collect(),
+            undetermined: OnceCell::new(),
         }
     }
 
+    /// Whether a file outside the test scopes spells a word of its language's
+    /// runners: the tests it may hold are neither in view nor absent.
+    fn undetermined(&self) -> bool {
+        *self.undetermined.get_or_init(|| {
+            self.state
+                .run
+                .bounded(&self.rel_of)
+                .any(|(&spelled, shown)| {
+                    let words = runner_words(shown);
+                    !words.is_empty()
+                        && !self.test_fragment_files.contains(spelled)
+                        && !self.test_spans.contains_key(shown)
+                        && !supports_runner(shown)
+                        && self
+                            .state
+                            .run
+                            .source()
+                            .read_to_string(Path::new(spelled))
+                            .is_some_and(|text| {
+                                words.iter().any(|word| names_word(&text, word, &[]))
+                            })
+                })
+        })
+    }
+
     pub(super) fn any(&self) -> bool {
-        !self.test_fragments.is_empty()
+        self.undetermined()
+            || !self.test_fragments.is_empty()
             || !self.named.is_empty()
             || !self.runs.is_empty()
             || !self.doctests.is_empty()
@@ -333,11 +403,11 @@ impl<'a> TestsReach<'a> {
             || self.inline_tests.contains(&f.id)
     }
 
-    fn runtime_of(&self, path: &str) -> &'static str {
-        self.runtime_by_path
-            .get(path)
-            .copied()
-            .unwrap_or_else(|| runtime_tag(path))
+    fn runtime_of(&self, path: &str) -> Cow<'_, str> {
+        self.runtime_by_path.get(path).map_or_else(
+            || Cow::Owned(runtime_of(path)),
+            |tag| Cow::Borrowed(tag.as_str()),
+        )
     }
 
     /// The cell that reads the file of `f`, with the path the answer prints.
@@ -352,7 +422,12 @@ impl<'a> TestsReach<'a> {
     /// script) attributed guards to tests that never import the file (#312),
     /// and a test edge to the file proves the file is tested, not the caller.
     /// A test function names itself; a run of an entry names the file only.
-    fn direct(&self, caller: &Fragment, link: &Link) -> Vec<(String, Option<String>)> {
+    fn direct(
+        &self,
+        caller: &Fragment,
+        link: &Link,
+        listed: Listed<'_>,
+    ) -> Vec<(String, Option<String>)> {
         if self.is_test(caller) {
             return vec![(
                 caller.path().to_string(),
@@ -366,8 +441,8 @@ impl<'a> TestsReach<'a> {
         // names `main`.
         let name = caller.symbol_name.as_deref().map(base_symbol);
         let mut found: Vec<(String, Option<String>)> = self
-            .entered_by(&self.runs, caller)
-            .chain(self.entered_by(&self.asserted, caller))
+            .entered_by(&self.runs, caller, listed)
+            .chain(self.entered_by(&self.asserted, caller, listed))
             .collect();
         // A test that does not spell the name cannot link to it.
         if let Some(name) = name.filter(|s| s.len() >= 3) {
@@ -399,8 +474,17 @@ impl<'a> TestsReach<'a> {
         &'r self,
         runs: &'r RunIndex,
         caller: &'r Fragment,
+        listed: Listed<'r>,
     ) -> impl Iterator<Item = (String, Option<String>)> + 'r {
         runs.entering(caller)
+            .filter(move |run| match (&run.shallow, listed) {
+                (None, _) | (_, Listed::Any) => true,
+                (Some(places), Listed::Of(core)) => places.iter().any(|(file, symbol)| {
+                    file == core.path()
+                        && core.symbol_name.as_deref().map(base_symbol) == Some(symbol.as_str())
+                }),
+                (Some(_), Listed::Never) => false,
+            })
             .flat_map(|run| &run.tests)
             .map(|(path, line)| {
                 let name = self
@@ -419,11 +503,12 @@ impl<'a> TestsReach<'a> {
     pub(super) fn tested_by(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> Vec<TestLink> {
-        self.reach(caller, state, by_id, link).0
+        self.reach(caller, core, state, by_id, link).0
     }
 
     /// Whether the tests of `caller` are the nearest only: a user above the
@@ -432,24 +517,31 @@ impl<'a> TestsReach<'a> {
     pub(super) fn nearest_only(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> bool {
-        self.reach(caller, state, by_id, link).1
+        self.reach(caller, core, state, by_id, link).1
     }
 
     fn reach(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> (Vec<TestLink>, bool) {
-        if let Some(known) = self.memo.borrow().get(&caller.id) {
-            return known.clone();
+        // Which tables' runs count depends on `core`: an answer for it is not the caller's.
+        let memoed = core.is_none() || !self.runs.listed;
+        if let Some(known) = memoed
+            .then(|| self.memo.borrow().get(&caller.id).cloned())
+            .flatten()
+        {
+            return known;
         }
-        let (mut answer, nearest) = self.walk_up(caller, state, by_id, link);
+        let (mut answer, nearest) = self.walk_up(caller, core, state, by_id, link);
         for test in &mut answer {
             test.path = rel(state, &test.path);
         }
@@ -459,9 +551,11 @@ impl<'a> TestsReach<'a> {
         });
         answer.dedup();
         let known = (answer, nearest || state.run.tripped());
-        self.memo
-            .borrow_mut()
-            .insert(caller.id.clone(), known.clone());
+        if memoed {
+            self.memo
+                .borrow_mut()
+                .insert(caller.id.clone(), known.clone());
+        }
         known
     }
 
@@ -649,12 +743,13 @@ impl<'a> TestsReach<'a> {
     fn walk_up(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> (Vec<TestLink>, bool) {
-        let direct = |f: &Fragment, via: Option<&String>| -> Vec<TestLink> {
-            self.direct(f, link)
+        let direct = |f: &Fragment, via: Option<&String>, listed: Listed<'_>| -> Vec<TestLink> {
+            self.direct(f, link, listed)
                 .into_iter()
                 .map(|(path, name)| TestLink {
                     path,
@@ -664,7 +759,7 @@ impl<'a> TestsReach<'a> {
                 .collect()
         };
         let doctested = |f: &Fragment, via: Option<&String>| -> Vec<TestLink> {
-            self.entered_by(&self.doctests, f)
+            self.entered_by(&self.doctests, f, Listed::Any)
                 .map(|(path, name)| TestLink {
                     path,
                     name,
@@ -689,7 +784,7 @@ impl<'a> TestsReach<'a> {
                 .any(|(path, name)| !named(path, name.as_deref()))
         };
         let mut doctests = doctested(caller, None);
-        let mut found = direct(caller, None);
+        let mut found = direct(caller, None, core.map_or(Listed::Any, Listed::Of));
         if !found.is_empty() {
             // A caller that is itself the test it found has no tests above it to miss.
             let itself = found.iter().any(|t| {
@@ -740,7 +835,11 @@ impl<'a> TestsReach<'a> {
                         via: None,
                     });
                 } else {
-                    found.extend(direct(up, up.symbol_name.as_ref()));
+                    found.extend(direct(
+                        up,
+                        up.symbol_name.as_ref(),
+                        core.map_or(Listed::Never, Listed::Of),
+                    ));
                     doctests.extend(doctested(up, up.symbol_name.as_ref()));
                 }
             }
@@ -792,13 +891,17 @@ impl<'a> TestsReach<'a> {
 
     /// Ends the search above it: a test, one that names it, or a definition whose
     /// occurrence account holds a hedge (a file no cell reads has none).
+    /// A route table's run names the table, not what it lists: it ends nothing above.
     fn stops(&self, f: &Fragment, link: &Link) -> bool {
         if let Some(&known) = self.stops.borrow().get(&f.id) {
             return known;
         }
         let stops = self.is_test(f)
-            || !self.direct(f, link).is_empty()
-            || self.entered_by(&self.doctests, f).next().is_some()
+            || !self.direct(f, link, Listed::Never).is_empty()
+            || self
+                .entered_by(&self.doctests, f, Listed::Any)
+                .next()
+                .is_some()
             || self.hedged(f);
         self.stops.borrow_mut().insert(f.id.clone(), stops);
         stops
@@ -821,6 +924,7 @@ impl<'a> TestsReach<'a> {
     /// it, or the run stopped. An absence needs a closed search.
     pub(super) fn open_above(&self, f: &'a Fragment, link: &Link, own: bool) -> bool {
         self.tests_outside_scope
+            || self.undetermined()
             || (own && self.stops(f, link))
             || self.asserted.entering(f).any(|run| run.tests.is_empty())
             || self.reaches_open(f, link)
@@ -937,15 +1041,18 @@ fn repo_holds_test_file(
     declared: &TestFilter,
     wanted: impl Fn(&Path) -> bool,
 ) -> bool {
-    match state.run.source().list() {
-        Ok(listing) => state.run.bounded(&listing.blobs).any(|b| {
+    let listing = noted(
+        state,
+        state.run.source().list().map_err(anyhow::Error::from),
+    );
+    listing.is_some_and(|listing| {
+        state.run.bounded(&listing.blobs).any(|b| {
             wanted(&b.path)
                 && declared.runs(&diffctx_base::paths::to_posix_display(
                     b.path.to_string_lossy(),
                 ))
-        }),
-        Err(_) => false,
-    }
+        })
+    })
 }
 
 /// Whether a script's facts hold a call of a test registrar: `describe(`, `it(`,

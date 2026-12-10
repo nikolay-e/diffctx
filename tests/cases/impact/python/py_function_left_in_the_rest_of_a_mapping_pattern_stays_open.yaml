@@ -1,0 +1,41 @@
+name: py_function_left_in_the_rest_of_a_mapping_pattern_stays_open
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, ext, pycg, dict-literal, match]
+# `rest` is what a mapping pattern leaves of `config`, so `rest["on_stop"]()` calls `func2`. The
+# rest of a pattern is no flow of the dict's values: the call stays an open route.
+repo:
+  initial_files:
+    main.py: |
+      def func1():
+          pass
+
+
+      def func2():
+          return 0
+
+
+      config = {"on_start": func1, "on_stop": func2}
+      match config:
+          case {"on_start": handler, **rest}:
+              rest["on_stop"]()
+  changed_files:
+    main.py: |
+      def func1():
+          pass
+
+
+      def func2():
+          return 1
+
+
+      config = {"on_start": func1, "on_stop": func2}
+      match config:
+          case {"on_start": handler, **rest}:
+              rest["on_stop"]()
+  commit_message: "func2: returns one"
+expect:
+  exact: false
+  coverage:
+    main.py::func2: {calls: partial}

@@ -1,0 +1,43 @@
+name: py_a_class_added_with_a_constructor_that_cannot_be_paired_names_the_unpaired_gap
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, merge, unpaired, mutation-kill]
+repo:
+  initial_files:
+    cfg.py: |
+      class Cfg:
+          def __init__(self, n):
+              self.n = n
+              self.m = n * 2
+    use.py: |
+      from cfg import Cfg
+
+
+      def make():
+          return Cfg(1)
+  changed_files:
+    cfg.py: |
+      class Cfg:
+          pass
+
+
+      class Left:
+          def __init__(self, n):
+              self.n = n
+              self.m = n * 2
+
+
+      class Right:
+          def __init__(self, n):
+              self.n = n
+              self.m = n * 2
+  commit_message: "cfg: the constructor moves into two copies"
+# One constructor body at the base, two equal ones at the head: the constructors cannot be
+# paired, and each added class that holds one carries the unpaired gap. The class's own
+# report (added, paired) and the constructor's (unpaired) are one row: the flag survives
+# the merge (`|=`).
+expect:
+  partial:
+    cfg.py::Left: {calls: unpaired, reads: unpaired}
+    cfg.py::Right: {calls: unpaired, reads: unpaired}

@@ -1,0 +1,39 @@
+name: dynamic_py_module_made_at_run_time_keeps_the_calls_partial
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, importlib, dynamic-name, coverage]
+repo:
+  initial_files:
+    engine.py: |
+      def compute(x):
+          return x
+    known.py: |
+      from engine import compute
+
+
+      def obvious():
+          return compute(1)
+    client.py: |
+      from importlib.util import module_from_spec, spec_from_file_location
+
+      spec = spec_from_file_location("job", "engine.py")
+      job = module_from_spec(spec)
+      spec.loader.exec_module(job)
+
+
+      def run():
+          return job.compute(1)
+  changed_files:
+    engine.py: |
+      def compute(x):
+          return x + 1
+  commit_message: "engine: compute adds one"
+expect:
+  # `job` is a module loaded from a path at run time: its `.compute` may be the changed function.
+  changed: [engine.py::compute]
+  discloses: true
+  no_negative_claims: true
+  partial:
+    engine.py::compute:
+      calls: unlanded

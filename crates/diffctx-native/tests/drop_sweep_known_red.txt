@@ -13,7 +13,6 @@ fault:diffctx-answer/src/decide/cell/changes.rs:imports_at | unmeasured: forced 
 fault:diffctx-answer/src/decide/cell/changes.rs:held_strings_at | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cell/changes.rs:held_strings_in | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cell/changes.rs:framework_entries_in | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
-fault:diffctx-answer/src/decide/cell/changes.rs:removed_entries_at | unmeasured: forced by `reads:removed`, not run yet; the first run settles red or green
 fault:diffctx-answer/src/decide/cell/search.rs:overridden_via | unmeasured: forced by `reads:lib`, not run yet; the first run settles red or green
 fault:diffctx-native/src/pipeline.rs:sibling_locals | unmeasured: no run forces this site yet
 fault:diffctx-native/src/pipeline/keyword_binding.rs:parameter_owners | unmeasured: no run forces this site yet

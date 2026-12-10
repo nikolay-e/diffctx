@@ -66,6 +66,10 @@ expect:
   exact: false
   not_untested:
   - SaveIndicator
+  # Named limit (docs/limits.md, TypeScript, gh#304): a UI-copy string literal is no fact, so the
+  # spec that asserts the text is not named; the caller's row says its test search is open.
+  tests_open:
+  - src/LibraryPage.tsx::LibraryPage
   decoys:
     src/SaveIndicator.tsx:
     - tests/e2e/player.spec.ts

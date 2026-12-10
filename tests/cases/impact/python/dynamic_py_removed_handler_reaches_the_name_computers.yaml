@@ -1,0 +1,35 @@
+name: dynamic_py_removed_handler_reaches_the_name_computers
+mode: impact
+source: fj#407
+issue_state: open
+tags: [python, globals, removed, dynamic-name, coverage]
+repo:
+  initial_files:
+    main.py: |
+      def handle_a():
+          return 1
+
+
+      def handle_b():
+          return 2
+
+
+      def dispatch(suffix):
+          return globals()["handle_a" + suffix]()
+  changed_files:
+    main.py: |
+      def handle_b():
+          return 2
+
+
+      def dispatch(suffix):
+          return globals()["handle_a" + suffix]()
+  commit_message: "main: drop handle_a"
+expect:
+  exact: false
+  removed: [handle_a]
+  discloses: true
+  no_negative_claims: true
+  coverage:
+    main.py::handle_a:
+      calls: partial

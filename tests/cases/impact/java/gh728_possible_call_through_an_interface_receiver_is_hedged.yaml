@@ -1,0 +1,82 @@
+name: gh728_possible_call_through_an_interface_receiver_is_hedged
+mode: impact
+source: gh#728
+issue_state: open
+tags: [java, double-listing, possible-call]
+repo:
+  initial_files:
+    src/main/java/shop/Checker.java: |
+      package shop;
+
+      public interface Checker {
+          String check(String root);
+      }
+    src/main/java/shop/RoleAChecker.java: |
+      package shop;
+
+      public class RoleAChecker implements Checker {
+          @Override
+          public String check(String root) {
+              return root + "A";
+          }
+      }
+    src/main/java/shop/RoleBChecker.java: |
+      package shop;
+
+      public class RoleBChecker implements Checker {
+          @Override
+          public String check(String root) {
+              return root + "B";
+          }
+      }
+    src/main/java/shop/Handlers.java: |
+      package shop;
+
+      import java.util.Map;
+
+      public class Handlers {
+          public Map<String, Checker> handlers() {
+              return Map.of("A", new RoleAChecker(), "B", new RoleBChecker());
+          }
+      }
+    src/main/java/shop/Stats.java: |
+      package shop;
+
+      public class Stats {
+          private final Checker checker;
+
+          public Stats(Checker checker) {
+              this.checker = checker;
+          }
+
+          public String run() {
+              return checker.check("x");
+          }
+      }
+  changed_files:
+    src/main/java/shop/RoleAChecker.java: |
+      package shop;
+
+      public class RoleAChecker implements Checker {
+          @Override
+          public String check(String root) {
+              return root + "A2";
+          }
+      }
+  commit_message: change A
+expect:
+  changed: [src/main/java/shop/RoleAChecker.java::RoleAChecker.check]
+  relations:
+    - from: src/main/java/shop/Stats.java::run
+      to: src/main/java/shop/RoleAChecker.java::RoleAChecker.check
+      kind: calls
+      resolution: candidate
+      site: 11
+  discloses: true
+  no_negative_claims: true
+  # Named limit (docs/limits.md, Java): the one site, Stats.java:11, is printed
+  # twice, as the gap's "possibly called from" and as the possible-caller row; the gap
+  # says the call is not traced.
+  partial:
+    src/main/java/shop/RoleAChecker.java::RoleAChecker.check:
+      calls: [not_traced]

@@ -29,9 +29,10 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
 use tree_sitter::Node;
 
-use super::walker::hash_tree;
+use super::walker::{hash_tree, nfkc_identifiers};
 use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span};
 use crate::facts::framework;
 use crate::facts::{
@@ -81,7 +82,8 @@ fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
         budget,
         error_lines,
         |root, blob| {
-            let mut walker = Walker::new(text, budget);
+            let folded = nfkc_identifiers(Language::Python, text, root);
+            let mut walker = Walker::new(text, &folded, budget);
             walker.run(root);
             blob.walked(
                 std::mem::take(&mut walker.facts),
@@ -449,6 +451,8 @@ struct Cx {
 
 struct Walker<'t> {
     bytes: &'t [u8],
+    /// The identifiers Python compares after NFKC, as they read (`text` serves them).
+    folded: &'t FxHashMap<(usize, usize), String>,
     budget: &'t RunBudget,
     ticks: usize,
     halted: bool,
@@ -467,9 +471,14 @@ struct Walker<'t> {
 }
 
 impl<'t> Walker<'t> {
-    fn new(bytes: &'t [u8], budget: &'t RunBudget) -> Self {
+    fn new(
+        bytes: &'t [u8],
+        folded: &'t FxHashMap<(usize, usize), String>,
+        budget: &'t RunBudget,
+    ) -> Self {
         Self {
             bytes,
+            folded,
             budget,
             ticks: 0,
             halted: false,
@@ -501,7 +510,7 @@ impl<'t> Walker<'t> {
         self.migration_entries(root);
     }
 
-    walker_methods!();
+    walker_methods!(folded);
 
     /// A migration script names its revision (`revision`, `down_revision` at the top of
     /// the module): the runner enters `upgrade` and `downgrade` by that id.
@@ -1724,6 +1733,10 @@ impl<'t> Walker<'t> {
             "type_alias_statement" => self.type_alias(node, cx, d),
             "if_statement" => self.if_statement(node, cx, d),
             "call" => self.call(node, cx, UseKind::Call, d),
+            "subscript" => {
+                self.dict_lookup(node);
+                self.children(node, None, cx, d);
+            }
             "identifier" | "attribute" => self.chain(node, cx, cx.read, d),
             "keyword_argument" => self.visit_field(node, "value", cx, d),
             "type" => self.type_expr(node, cx, d),
@@ -2382,13 +2395,15 @@ impl<'t> Walker<'t> {
                 ["importlib", "import_module"] | ["import_module"] | ["__import__"] => {
                     self.dynamic_import(arguments.first(), cx);
                 }
-                ["getattr"]
-                    if arguments
-                        .get(1)
-                        .is_none_or(|n| self.plain_string(*n).is_none()) =>
+                ["getattr"] => {
+                    self.computed_access(node, arguments.first(), arguments.get(1).copied());
+                }
+                [spelling]
+                    if namespace::DICT_OF.contains(spelling)
+                        && namespace::looked_up_by_key(node) =>
                 {
-                    let prefix = arguments.get(1).and_then(|n| self.literal_prefix(*n));
-                    self.computed_name(node, true, false, prefix);
+                    let key = namespace::lookup_key(node, self.bytes);
+                    self.computed_access(node, arguments.first(), key);
                 }
                 ["eval" | "exec"] => self.computed_name(node, false, false, None),
                 ["globals" | "locals"] if namespace::looked_up_by_key(node) => {

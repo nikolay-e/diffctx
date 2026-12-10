@@ -1,0 +1,62 @@
+name: config_alert_read_in_a_rule_test_is_a_hedged_read
+mode: impact
+source: gh#336
+issue_state: open
+tags: [config, prometheus, wrong-reason-hedge]
+repo:
+  initial_files:
+    rule-tests/app_test.yaml: |
+      rule_files:
+        - ../rules/app.yaml
+      tests:
+        - interval: 1m
+          input_series:
+            - series: queue_depth
+              values: "200x20"
+          alert_rule_test:
+            - eval_time: 15m
+              alertname: QueueBacklogHigh
+              exp_alerts:
+                - exp_labels:
+                    severity: warning
+    rules/app.yaml: |
+      apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+        name: app-rules
+      spec:
+        groups:
+          - name: app
+            rules:
+              - alert: QueueBacklogHigh
+                expr: queue_depth > 100
+                for: 10m
+                labels:
+                  severity: warning
+  changed_files:
+    rules/app.yaml: |
+      apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+        name: app-rules
+      spec:
+        groups:
+          - name: app
+            rules:
+              - alert: QueueBacklogHigh
+                expr: queue_depth > 150
+                for: 10m
+                labels:
+                  severity: warning
+  commit_message: raise the alert threshold
+expect:
+  changed: [rules/app.yaml::QueueBacklogHigh]
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  # Named limit (docs/limits.md, config): the promtool test's `alertname:` is a read
+  # no binding settles, and the answer says so, but in the words of a receiver
+  # ("through a receiver the binding model cannot type"), which YAML has none of.
+  partial:
+    rules/app.yaml::QueueBacklogHigh:
+      reads: unlanded
