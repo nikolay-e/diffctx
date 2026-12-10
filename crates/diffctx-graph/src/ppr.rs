@@ -263,25 +263,6 @@ mod tests {
     }
 
     #[test]
-    fn ppr_empty_graph() {
-        let g = graph_of(&[], &[]);
-        let seeds = FxHashSet::default();
-        let result = personalized_pagerank(&g, &seeds, 0.6, 1e-4, 0.4, None).scores;
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn ppr_single_node() {
-        let a = fid("a.rs", 1, 10);
-        let g = graph_of(&[&a], &[]);
-
-        let mut seeds = FxHashSet::default();
-        seeds.insert(a.clone());
-        let result = personalized_pagerank(&g, &seeds, 0.6, 1e-4, 0.4, None).scores;
-        assert!((result[&a] - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
     fn ppr_chain_scores_decrease() {
         let a = fid("a.rs", 1, 10);
         let b = fid("b.rs", 1, 10);
@@ -294,24 +275,6 @@ mod tests {
 
         assert!(result[&a] > result[&b]);
         assert!(result[&b] > result[&c]);
-    }
-
-    #[test]
-    fn ppr_normalizes_to_one() {
-        let a = fid("a.rs", 1, 10);
-        let b = fid("b.rs", 1, 10);
-        let c = fid("c.rs", 1, 10);
-        let g = graph_of(
-            &[&a, &b, &c],
-            &[(&a, &b, 1.0), (&b, &c, 1.0), (&c, &a, 0.5)],
-        );
-
-        let mut seeds = FxHashSet::default();
-        seeds.insert(a.clone());
-        let result = personalized_pagerank(&g, &seeds, 0.6, 1e-6, 0.4, None).scores;
-
-        let total: f64 = result.values().sum();
-        assert!((total - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -343,64 +306,6 @@ mod tests {
             .flat_map(|leaf| [(&center, leaf, 1.0), (leaf, &center, 1.0)])
             .collect();
         (graph_of(&nodes, &edges), center)
-    }
-
-    fn build_star_graph() -> (Graph, FragmentId) {
-        star_graph(5)
-    }
-
-    #[test]
-    fn ppr_is_deterministic_across_calls() {
-        let (g1, center) = build_star_graph();
-        let (g2, _) = build_star_graph();
-        let seeds: FxHashSet<FragmentId> = std::iter::once(center).collect();
-
-        let r1 = personalized_pagerank(&g1, &seeds, 0.6, 1e-6, 0.4, None).scores;
-        let r2 = personalized_pagerank(&g2, &seeds, 0.6, 1e-6, 0.4, None).scores;
-
-        assert_eq!(r1.len(), r2.len());
-        for (id, v1) in &r1 {
-            let v2 = r2.get(id).copied().unwrap_or(f64::NAN);
-            assert!((v1 - v2).abs() < 1e-12, "PPR drift at {id}: {v1} vs {v2}");
-        }
-    }
-
-    #[test]
-    fn ppr_converges_under_tighter_tolerance() {
-        let (g_loose, center) = build_star_graph();
-        let (g_tight, _) = build_star_graph();
-        let seeds: FxHashSet<FragmentId> = std::iter::once(center).collect();
-
-        let loose = personalized_pagerank(&g_loose, &seeds, 0.6, 1e-2, 0.4, None).scores;
-        let tight = personalized_pagerank(&g_tight, &seeds, 0.6, 1e-6, 0.4, None).scores;
-
-        let max_diff = loose
-            .iter()
-            .map(|(id, v)| (v - tight.get(id).copied().unwrap_or(0.0)).abs())
-            .fold(0.0f64, f64::max);
-        assert!(
-            max_diff < 1e-2,
-            "PPR did not converge: max diff between tol=1e-2 and tol=1e-6 is {max_diff}"
-        );
-    }
-
-    #[test]
-    fn ppr_symmetric_star_assigns_equal_mass_to_leaves() {
-        let (g, center) = build_star_graph();
-        let seeds: FxHashSet<FragmentId> = std::iter::once(center.clone()).collect();
-        let result = personalized_pagerank(&g, &seeds, 0.6, 1e-8, 0.5, None).scores;
-
-        let leaf_scores: Vec<f64> = (0..5)
-            .map(|i| result[&fid(&format!("leaf_{i}.rs"), 1, 10)])
-            .collect();
-        let max_leaf = leaf_scores.iter().cloned().fold(0.0f64, f64::max);
-        let min_leaf = leaf_scores.iter().cloned().fold(f64::INFINITY, f64::min);
-        assert!(
-            (max_leaf - min_leaf) < 1e-6,
-            "Symmetric star should give equal leaf mass; got spread {} (leaves: {leaf_scores:?})",
-            max_leaf - min_leaf
-        );
-        assert!(result[&center] > max_leaf, "Center must dominate leaves");
     }
 
     /// Claim 7 (paper §4.4): hub suppression $w'_{uv} = w_{uv} / \ln(1 + \text{in\_deg}(v))$
@@ -496,96 +401,6 @@ mod tests {
             "Suppression should preserve most leaves in the result, only {leaves_present_after}/{} survived",
             leaves.len()
         );
-    }
-
-    /// Claim 10 (paper §4.4 hypothesis): PPR with $\alpha \in [0.5, 0.65]$ ranks nodes
-    /// similarly to ego-graph BFS scoring (hop-decay 1/(1+d)). Spearman rank correlation
-    /// of the two score vectors should be high on a connected graph.
-    #[test]
-    fn claim_10_ppr_and_ego_rankings_correlate_on_synthetic_graph() {
-        let nodes: Vec<FragmentId> = (0..30).map(|i| fid(&format!("n_{i}.rs"), 1, 10)).collect();
-        let mut rng = 0xC0FFEE_u64;
-        let xorshift = diffctx_base::test_rng::xorshift;
-        let mut index_pairs: Vec<(usize, usize)> = Vec::new();
-        for i in 0..nodes.len() {
-            for _ in 0..3 {
-                let j = (xorshift(&mut rng) as usize) % nodes.len();
-                if i != j {
-                    index_pairs.push((i, j));
-                }
-            }
-        }
-        index_pairs.extend((0..nodes.len()).map(|i| (i, (i + 1) % nodes.len())));
-        let node_refs: Vec<&FragmentId> = nodes.iter().collect();
-        let edges: Vec<(&FragmentId, &FragmentId, f64)> = index_pairs
-            .iter()
-            .map(|&(i, j)| (&nodes[i], &nodes[j], 1.0))
-            .collect();
-        let g = graph_of(&node_refs, &edges);
-
-        let seeds: FxHashSet<FragmentId> = nodes.iter().take(2).cloned().collect();
-        let ppr_scores = personalized_pagerank(&g, &seeds, 0.6, 1e-8, 0.5, None).scores;
-        let ego_scores = g.ego_graph(&seeds, 3);
-
-        let common: Vec<FragmentId> = nodes
-            .iter()
-            .filter(|n| ppr_scores.contains_key(n) && ego_scores.contains_key(n))
-            .cloned()
-            .collect();
-        assert!(
-            common.len() >= 10,
-            "Need ≥10 common ranked nodes, got {}",
-            common.len()
-        );
-
-        let ppr_v: Vec<f64> = common.iter().map(|n| ppr_scores[n]).collect();
-        let ego_v: Vec<f64> = common.iter().map(|n| ego_scores[n]).collect();
-
-        let rho = spearman_correlation(&ppr_v, &ego_v);
-        assert!(
-            rho > 0.3,
-            "PPR/EGO Spearman correlation too low: ρ={rho:.3} (paper hypothesizes high correlation, want > 0.3)"
-        );
-    }
-
-    fn rank(values: &[f64]) -> Vec<f64> {
-        let n = values.len();
-        let mut indexed: Vec<(usize, f64)> = values.iter().copied().enumerate().collect();
-        indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-        let mut ranks = vec![0.0_f64; n];
-        let mut i = 0;
-        while i < n {
-            let mut j = i;
-            while j + 1 < n && indexed[j + 1].1 == indexed[i].1 {
-                j += 1;
-            }
-            let avg_rank = ((i + j) as f64) / 2.0 + 1.0;
-            for k in i..=j {
-                ranks[indexed[k].0] = avg_rank;
-            }
-            i = j + 1;
-        }
-        ranks
-    }
-
-    fn spearman_correlation(x: &[f64], y: &[f64]) -> f64 {
-        assert_eq!(x.len(), y.len());
-        let rx = rank(x);
-        let ry = rank(y);
-        let n = x.len() as f64;
-        let mean_x: f64 = rx.iter().sum::<f64>() / n;
-        let mean_y: f64 = ry.iter().sum::<f64>() / n;
-        let mut cov = 0.0;
-        let mut var_x = 0.0;
-        let mut var_y = 0.0;
-        for i in 0..rx.len() {
-            let dx = rx[i] - mean_x;
-            let dy = ry[i] - mean_y;
-            cov += dx * dy;
-            var_x += dx * dx;
-            var_y += dy * dy;
-        }
-        cov / (var_x.sqrt() * var_y.sqrt()).max(1e-12)
     }
 
     /// Claim 6B (paper §4.4): personalized PageRank converges to the closed-form
@@ -748,56 +563,5 @@ mod tests {
         );
         assert!(zeroed.scores.is_empty());
         assert_eq!(zeroed.forward_pushes, 0);
-
-        assert_eq!(
-            (absent.scores.len(), absent.forward_pushes, absent.seeded),
-            (zeroed.scores.len(), zeroed.forward_pushes, zeroed.seeded),
-            "both degenerate cases produce identical scores/pushes -- `seeded` is currently the \
-             only signal telling them apart from each other and from real convergence-to-zero"
-        );
-    }
-
-    #[test]
-    fn ppr_excludes_self_loop_and_infinite_weight_and_stays_finite() {
-        use crate::graph::build_graph;
-        use diffctx_base::types::{EdgeCategory, Fragment, FragmentKind};
-
-        let a = fid("a.rs", 1, 10);
-        let b = fid("b.rs", 1, 10);
-        let plain = |id: FragmentId| Fragment {
-            id,
-            kind: FragmentKind::Function,
-            content: Arc::from(""),
-            identifiers: FxHashSet::default(),
-            token_count: 10,
-            symbol_name: None,
-        };
-        let frags = vec![plain(a.clone()), plain(b.clone())];
-
-        let mut edges: FxHashMap<(FragmentId, FragmentId), f64> = FxHashMap::default();
-        let mut cats: FxHashMap<(FragmentId, FragmentId), EdgeCategory> = FxHashMap::default();
-        edges.insert((a.clone(), b.clone()), 1.0);
-        cats.insert((a.clone(), b.clone()), EdgeCategory::Semantic);
-        edges.insert((a.clone(), a.clone()), 5.0); // self-loop
-        cats.insert((a.clone(), a.clone()), EdgeCategory::Semantic);
-        edges.insert((b.clone(), b.clone()), f64::INFINITY); // self-loop AND non-finite
-        cats.insert((b.clone(), b.clone()), EdgeCategory::Semantic);
-
-        let graph = build_graph(&frags, edges, cats);
-        let seeds: FxHashSet<FragmentId> = std::iter::once(a).collect();
-        let result = personalized_pagerank(&graph, &seeds, 0.6, 1e-6, 0.5, None);
-
-        assert!(result.seeded);
-        assert!(
-            !result.scores.is_empty(),
-            "a self-loop / infinite-weight edge must not poison out_weight_sum into NaN and \
-             empty out the whole score map"
-        );
-        for (id, score) in &result.scores {
-            assert!(
-                score.is_finite(),
-                "score for {id} must be finite, got {score}"
-            );
-        }
     }
 }

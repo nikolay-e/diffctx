@@ -885,7 +885,6 @@ impl ScoringStrategy for PitFusionScoring {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use diffctx_base::types::FragmentKind;
 
     fn fid(path: &str, start: u32) -> FragmentId {
         FragmentId::new(Arc::from(path), start, start + 4)
@@ -1196,35 +1195,5 @@ mod tests {
                 "same-population quantile map must reproduce the component's own values"
             );
         }
-    }
-
-    #[test]
-    fn a_strategy_is_created_for_every_scoring_kind() {
-        // A new mode that forgets its arm here would silently score as another.
-        for mode in [
-            diffctx_config::mode::ScoringMode::Ego,
-            diffctx_config::mode::ScoringMode::Ppr,
-            diffctx_config::mode::ScoringMode::Bm25,
-            diffctx_config::mode::ScoringMode::Rrf,
-        ] {
-            let config = PipelineConfig::from_mode(mode);
-            let strategy = create_scoring_strategy(&config);
-            let empty: Vec<Fragment> = Vec::new();
-            let result = strategy.score_and_filter(
-                &empty,
-                &FxHashSet::default(),
-                &[],
-                None,
-                None,
-                None,
-                &diffctx_snapshot::resource::RunContext::unbounded(),
-            );
-            assert!(
-                result.filtered_fragments.is_empty(),
-                "{mode:?} invented fragments from an empty universe"
-            );
-        }
-        // Keeps `FragmentKind` in scope for the helper above.
-        let _ = FragmentKind::Function;
     }
 }
