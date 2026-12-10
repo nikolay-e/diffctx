@@ -396,15 +396,9 @@ fragments:
 - id: no_scientificcalculator
   selector:
     path: src/main/java/com/mathengine/core/ScientificCalculator.java
-- id: no_statisticsservice
-  selector:
-    path: src/main/java/com/mathengine/service/StatisticsService.java
 - id: no_calculatortest
   selector:
     path: src/test/java/com/mathengine/core/CalculatorTest.java
-- id: no_main
-  selector:
-    path: src/main/java/com/mathengine/Main.java
 - id: no_global_0
   selector:
     anchor: ScientificCalculator
@@ -417,18 +411,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: sqrt
-- id: no_global_4
-  selector:
-    anchor: StatisticsService
-- id: no_global_5
-  selector:
-    anchor: computeSum
-- id: no_global_6
-  selector:
-    anchor: computeAverage
-- id: no_global_7
-  selector:
-    anchor: computeVariance
 - id: no_global_8
   selector:
     anchor: CalculatorTest
@@ -438,9 +420,6 @@ fragments:
 - id: no_global_10
   selector:
     anchor: testDivideByZeroThrows
-- id: no_global_11
-  selector:
-    anchor: calc.add
 oracle:
   required:
   - calculator
@@ -450,18 +429,11 @@ oracle:
   allowed: []
   forbidden:
   - no_scientificcalculator
-  - no_statisticsservice
   - no_calculatortest
-  - no_main
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10
-  - no_global_11

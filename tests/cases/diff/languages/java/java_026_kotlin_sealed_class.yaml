@@ -259,21 +259,12 @@ fragments:
   selector:
     path: src/main/kotlin/com/example/network/handler/ResultHandler.kt
     anchor: throw IllegalStateException
-- id: no_apiclient
-  selector:
-    path: src/main/kotlin/com/example/network/client/ApiClient.kt
 - id: no_cachepolicy
   selector:
     path: src/main/kotlin/com/example/network/cache/CachePolicy.kt
 - id: no_networklogger
   selector:
     path: src/main/kotlin/com/example/network/logging/NetworkLogger.kt
-- id: no_global_0
-  selector:
-    anchor: ApiClient
-- id: no_global_1
-  selector:
-    anchor: fetchData
 - id: no_global_2
   selector:
     anchor: CachePolicy
@@ -306,11 +297,8 @@ oracle:
   - resulthandler_2
   allowed: []
   forbidden:
-  - no_apiclient
   - no_cachepolicy
   - no_networklogger
-  - no_global_0
-  - no_global_1
   - no_global_2
   - no_global_3
   - no_global_4

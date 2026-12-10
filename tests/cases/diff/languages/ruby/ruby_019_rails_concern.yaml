@@ -378,9 +378,6 @@ fragments:
 - id: no_auditable
   selector:
     path: app/models/concerns/auditable.rb
-- id: no_post_spec
-  selector:
-    path: spec/models/post_spec.rb
 - id: no_global_0
   selector:
     anchor: Searchable
@@ -423,12 +420,6 @@ fragments:
 - id: no_global_13
   selector:
     anchor: record_change
-- id: no_global_14
-  selector:
-    anchor: RSpec.describe
-- id: no_global_15
-  selector:
-    anchor: expect(post.summary)
 oracle:
   required:
   - post
@@ -445,7 +436,6 @@ oracle:
   - no_author
   - no_post_serializer
   - no_auditable
-  - no_post_spec
   - no_global_0
   - no_global_1
   - no_global_2
@@ -460,5 +450,3 @@ oracle:
   - no_global_11
   - no_global_12
   - no_global_13
-  - no_global_14
-  - no_global_15

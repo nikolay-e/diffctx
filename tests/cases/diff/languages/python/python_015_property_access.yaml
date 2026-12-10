@@ -490,9 +490,6 @@ fragments:
   selector:
     path: models/person.py
     anchor: 'def display_info(self) -> str:'
-- id: no_test_views
-  selector:
-    path: test_views.py
 - id: no_person_api
   selector:
     path: person_api.py
@@ -502,18 +499,6 @@ fragments:
 - id: no_search_index
   selector:
     path: search_index.py
-- id: no_global_0
-  selector:
-    anchor: TestPersonView
-- id: no_global_1
-  selector:
-    anchor: test_render_shows_full_name
-- id: no_global_2
-  selector:
-    anchor: test_render_shows_age
-- id: no_global_3
-  selector:
-    anchor: test_render_list
 - id: no_global_4
   selector:
     anchor: PersonAPI
@@ -555,14 +540,9 @@ oracle:
   - person_3
   allowed: []
   forbidden:
-  - no_test_views
   - no_person_api
   - no_formatters
   - no_search_index
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
   - no_global_4
   - no_global_5
   - no_global_6

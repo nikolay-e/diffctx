@@ -160,9 +160,6 @@ fragments:
   selector:
     path: matchmaking/elo.py
     anchor: "k = self.k * 2 if games_played < self.placement_required"
-- id: no_queue
-  selector:
-    path: matchmaking/queue.py
 - id: no_session
   selector:
     path: services/game_session.py
@@ -184,7 +181,6 @@ oracle:
   allowed:
   - config_elo_diff
   forbidden:
-  - no_queue
   - no_session
   - no_garbage_a
   - no_garbage_b

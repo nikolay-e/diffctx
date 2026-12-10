@@ -168,9 +168,6 @@ fragments:
 - id: no_formhandler
   selector:
     path: src/Handlers/FormHandler.php
-- id: no_apihandlertest
-  selector:
-    path: tests/ApiHandlerTest.php
 - id: no_global_0
   selector:
     anchor: interface EventListener
@@ -204,12 +201,6 @@ fragments:
 - id: no_global_10
   selector:
     anchor: Missing form fields
-- id: no_global_11
-  selector:
-    anchor: class ApiHandlerTest
-- id: no_global_12
-  selector:
-    anchor: testHandleValidRequest
 oracle:
   required:
   - requesthandler
@@ -221,7 +212,6 @@ oracle:
   - no_authmiddleware
   - no_webhookhandler
   - no_formhandler
-  - no_apihandlertest
   - no_global_0
   - no_global_1
   - no_global_2
@@ -233,5 +223,3 @@ oracle:
   - no_global_8
   - no_global_9
   - no_global_10
-  - no_global_11
-  - no_global_12

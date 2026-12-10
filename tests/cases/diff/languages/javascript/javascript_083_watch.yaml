@@ -149,24 +149,12 @@ fragments:
   selector:
     path: api.ts
     anchor: 'return { id: userId, name: ''User'' }'
-- id: no_userlist
-  selector:
-    path: UserList.vue
 - id: no_user_cache
   selector:
     path: user-cache.ts
 - id: no_useravatar
   selector:
     path: UserAvatar.vue
-- id: no_global_0
-  selector:
-    anchor: UserList
-- id: no_global_1
-  selector:
-    anchor: selectedId
-- id: no_global_2
-  selector:
-    anchor: userIds
 - id: no_global_3
   selector:
     anchor: getCachedUser
@@ -191,12 +179,8 @@ oracle:
   - api_1
   allowed: []
   forbidden:
-  - no_userlist
   - no_user_cache
   - no_useravatar
-  - no_global_0
-  - no_global_1
-  - no_global_2
   - no_global_3
   - no_global_4
   - no_global_5

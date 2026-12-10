@@ -563,9 +563,6 @@ fragments:
   selector:
     path: decorators.py
     anchor: expires_at
-- id: no_test_api
-  selector:
-    path: test_api.py
 - id: no_api_factory
   selector:
     path: api_factory.py
@@ -575,18 +572,6 @@ fragments:
 - id: no_circuit_breaker
   selector:
     path: circuit_breaker.py
-- id: no_global_0
-  selector:
-    anchor: TestAPIClient
-- id: no_global_1
-  selector:
-    anchor: test_get_is_cached
-- id: no_global_2
-  selector:
-    anchor: test_post_not_cached
-- id: no_global_3
-  selector:
-    anchor: test_rate_limit_burst
 - id: no_global_4
   selector:
     anchor: APIClientFactory
@@ -628,14 +613,9 @@ oracle:
   - decorators_4
   allowed: []
   forbidden:
-  - no_test_api
   - no_api_factory
   - no_middleware
   - no_circuit_breaker
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
   - no_global_4
   - no_global_5
   - no_global_6

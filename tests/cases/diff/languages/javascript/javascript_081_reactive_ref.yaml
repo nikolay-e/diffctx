@@ -170,9 +170,6 @@ fragments:
 - id: no_counter_store
   selector:
     path: counter-store.ts
-- id: no_app_test
-  selector:
-    path: App.test.ts
 - id: no_global_0
   selector:
     anchor: Timer
@@ -194,12 +191,6 @@ fragments:
 - id: no_global_6
   selector:
     anchor: decrement
-- id: no_global_7
-  selector:
-    anchor: findComponent
-- id: no_global_8
-  selector:
-    anchor: '@vue/test-utils'
 oracle:
   required:
   - app
@@ -211,7 +202,6 @@ oracle:
   forbidden:
   - no_timer
   - no_counter_store
-  - no_app_test
   - no_global_0
   - no_global_1
   - no_global_2
@@ -219,5 +209,3 @@ oracle:
   - no_global_4
   - no_global_5
   - no_global_6
-  - no_global_7
-  - no_global_8

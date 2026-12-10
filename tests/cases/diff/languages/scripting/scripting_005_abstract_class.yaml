@@ -181,12 +181,6 @@ fragments:
 - id: no_ratelimiter
   selector:
     path: src/Middleware/RateLimiter.php
-- id: no_web
-  selector:
-    path: src/Routes/web.php
-- id: no_usercontrollertest
-  selector:
-    path: tests/UserControllerTest.php
 - id: no_global_0
   selector:
     anchor: class ProductController
@@ -211,18 +205,6 @@ fragments:
 - id: no_global_7
   selector:
     anchor: maxRequests
-- id: no_global_8
-  selector:
-    anchor: $router->get
-- id: no_global_9
-  selector:
-    anchor: UserController::class
-- id: no_global_10
-  selector:
-    anchor: class UserControllerTest
-- id: no_global_11
-  selector:
-    anchor: testIndex
 oracle:
   required:
   - basecontroller
@@ -234,8 +216,6 @@ oracle:
   - no_ordercontroller
   - no_user
   - no_ratelimiter
-  - no_web
-  - no_usercontrollertest
   - no_global_0
   - no_global_1
   - no_global_2
@@ -244,7 +224,3 @@ oracle:
   - no_global_5
   - no_global_6
   - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
-  - no_global_11

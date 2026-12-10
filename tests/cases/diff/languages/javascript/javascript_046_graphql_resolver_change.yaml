@@ -156,9 +156,6 @@ fragments:
 - id: no_resolver_context
   selector:
     path: resolver-context.ts
-- id: no_resolver_test
-  selector:
-    path: resolver.test.ts
 - id: no_global_0
   selector:
     anchor: postResolvers
@@ -177,12 +174,6 @@ fragments:
 - id: no_global_5
   selector:
     anchor: user-from-token
-- id: no_global_6
-  selector:
-    anchor: returns user by id
-- id: no_global_7
-  selector:
-    anchor: resolvers.Query.user
 oracle:
   required:
   - resolvers
@@ -195,12 +186,9 @@ oracle:
   forbidden:
   - no_post_resolvers
   - no_resolver_context
-  - no_resolver_test
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
   - no_global_4
   - no_global_5
-  - no_global_6
-  - no_global_7

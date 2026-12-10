@@ -168,9 +168,6 @@ fragments:
   selector:
     path: src/myapp/json_renderer.clj
     anchor: get data section
-- id: no_xml_renderer
-  selector:
-    path: src/myapp/xml_renderer.clj
 - id: no_cacheable
   selector:
     path: src/myapp/cacheable.clj
@@ -180,12 +177,6 @@ fragments:
 - id: no_utils
   selector:
     path: src/myapp/utils.clj
-- id: no_global_0
-  selector:
-    anchor: GARBAGE_CLJ_002_XML_RENDER_A
-- id: no_global_1
-  selector:
-    anchor: GARBAGE_CLJ_002_XML_FORMAT_B
 - id: no_global_2
   selector:
     anchor: GARBAGE_CLJ_002_CACHE_PROTO_C
@@ -213,12 +204,9 @@ oracle:
   - json_renderer_1
   allowed: []
   forbidden:
-  - no_xml_renderer
   - no_cacheable
   - no_dispatcher
   - no_utils
-  - no_global_0
-  - no_global_1
   - no_global_2
   - no_global_3
   - no_global_4

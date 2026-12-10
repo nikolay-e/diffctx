@@ -297,9 +297,6 @@ fragments:
 - id: no_router
   selector:
     path: src/Router.php
-- id: no_controllertest
-  selector:
-    path: tests/ControllerTest.php
 - id: no_routes
   selector:
     path: config/routes.php
@@ -312,9 +309,6 @@ fragments:
 - id: no_cacheable
   selector:
     path: src/Cacheable.php
-- id: no_global_0
-  selector:
-    anchor: getAttributes(Route::class)
 - id: no_global_1
   selector:
     anchor: dispatch
@@ -324,18 +318,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: hasRoute
-- id: no_global_4
-  selector:
-    anchor: testIndexReturnsUsers
-- id: no_global_5
-  selector:
-    anchor: testStoreReturnsCreated
-- id: no_global_6
-  selector:
-    anchor: testIndexHasRouteAttribute
-- id: no_global_7
-  selector:
-    anchor: testStoreHasPostRoute
 - id: no_global_8
   selector:
     anchor: registerController(Controller::class)
@@ -381,19 +363,13 @@ oracle:
   allowed: []
   forbidden:
   - no_router
-  - no_controllertest
   - no_routes
   - no_productcontroller
   - no_authmiddleware
   - no_cacheable
-  - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10

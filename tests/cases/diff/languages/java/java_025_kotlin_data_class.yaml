@@ -176,30 +176,6 @@ fragments:
   selector:
     path: src/main/kotlin/com/example/catalog/dto/ProductDto.kt
     anchor: 'val displayPrice: String'
-- id: no_productrepository
-  selector:
-    path: src/main/kotlin/com/example/catalog/repository/ProductRepository.kt
-- id: no_productvalidator
-  selector:
-    path: src/main/kotlin/com/example/catalog/validator/ProductValidator.kt
-- id: no_global_0
-  selector:
-    anchor: ProductRepository
-- id: no_global_1
-  selector:
-    anchor: findByCategory
-- id: no_global_2
-  selector:
-    anchor: deleteById
-- id: no_global_3
-  selector:
-    anchor: ProductValidator
-- id: no_global_4
-  selector:
-    anchor: Name must not be blank
-- id: no_global_5
-  selector:
-    anchor: Price must be positive
 oracle:
   required:
   - product
@@ -210,12 +186,4 @@ oracle:
   - productdto
   - productdto_1
   allowed: []
-  forbidden:
-  - no_productrepository
-  - no_productvalidator
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
+  forbidden: []

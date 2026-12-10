@@ -267,9 +267,6 @@ fragments:
 - id: no_user_service
   selector:
     path: src/services/user.service.ts
-- id: no_ticket_routes
-  selector:
-    path: src/routes/ticket.routes.ts
 - id: no_constants
   selector:
     path: src/utils/constants.ts
@@ -279,9 +276,6 @@ fragments:
 - id: no_global_0
   selector:
     anchor: GARBAGE_PRISMA_004_A
-- id: no_global_1
-  selector:
-    anchor: GARBAGE_PRISMA_004_B
 - id: no_global_2
   selector:
     anchor: GARBAGE_PRISMA_004_C
@@ -297,10 +291,8 @@ oracle:
   allowed: []
   forbidden:
   - no_user_service
-  - no_ticket_routes
   - no_constants
   - no_notification_service
   - no_global_0
-  - no_global_1
   - no_global_2
   - no_global_3

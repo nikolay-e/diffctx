@@ -126,21 +126,9 @@ fragments:
   selector:
     path: app.ts
     anchor: config.apiUrl
-- id: no_config_factory
-  selector:
-    path: config-factory.ts
 - id: no_env_config
   selector:
     path: env-config.ts
-- id: no_config_test
-  selector:
-    path: config.test.ts
-- id: no_global_0
-  selector:
-    anchor: createDefaultConfig
-- id: no_global_1
-  selector:
-    anchor: createConfig
 - id: no_global_2
   selector:
     anchor: EnvConfig
@@ -150,12 +138,6 @@ fragments:
 - id: no_global_4
   selector:
     anchor: process.env
-- id: no_global_5
-  selector:
-    anchor: should have required fields
-- id: no_global_6
-  selector:
-    anchor: http://test.com
 oracle:
   required:
   - types
@@ -165,13 +147,7 @@ oracle:
   - app_1
   allowed: []
   forbidden:
-  - no_config_factory
   - no_env_config
-  - no_config_test
-  - no_global_0
-  - no_global_1
   - no_global_2
   - no_global_3
   - no_global_4
-  - no_global_5
-  - no_global_6

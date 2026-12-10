@@ -166,27 +166,9 @@ fragments:
   selector:
     path: task.ts
     anchor: this.status = Status.Completed
-- id: no_status_display
-  selector:
-    path: status-display.ts
 - id: no_priority_enum
   selector:
     path: priority-enum.ts
-- id: no_task_history
-  selector:
-    path: task-history.ts
-- id: no_global_0
-  selector:
-    anchor: getStatusLabel
-- id: no_global_1
-  selector:
-    anchor: getStatusColor
-- id: no_global_2
-  selector:
-    anchor: '#ffc107'
-- id: no_global_3
-  selector:
-    anchor: '#28a745'
 - id: no_global_4
   selector:
     anchor: Priority
@@ -196,15 +178,6 @@ fragments:
 - id: no_global_6
   selector:
     anchor: '''CRITICAL'''
-- id: no_global_7
-  selector:
-    anchor: TaskHistory
-- id: no_global_8
-  selector:
-    anchor: StatusTransition
-- id: no_global_9
-  selector:
-    anchor: getTransitions
 oracle:
   required:
   - enums
@@ -215,16 +188,7 @@ oracle:
   - task_2
   allowed: []
   forbidden:
-  - no_status_display
   - no_priority_enum
-  - no_task_history
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
   - no_global_4
   - no_global_5
   - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9

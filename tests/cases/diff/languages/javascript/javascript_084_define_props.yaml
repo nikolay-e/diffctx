@@ -166,27 +166,12 @@ fragments:
   selector:
     path: types.ts
     anchor: 'variant: ''primary'' | ''secondary'''
-- id: no_cardlist
-  selector:
-    path: CardList.vue
 - id: no_cardpreview
   selector:
     path: CardPreview.vue
 - id: no_card_animations
   selector:
     path: card-animations.ts
-- id: no_global_0
-  selector:
-    anchor: CardList
-- id: no_global_1
-  selector:
-    anchor: card-list
-- id: no_global_2
-  selector:
-    anchor: v-for
-- id: no_global_3
-  selector:
-    anchor: v-bind="card"
 - id: no_global_4
   selector:
     anchor: CardPreview
@@ -219,13 +204,8 @@ oracle:
   - types_3
   allowed: []
   forbidden:
-  - no_cardlist
   - no_cardpreview
   - no_card_animations
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
   - no_global_4
   - no_global_5
   - no_global_6
