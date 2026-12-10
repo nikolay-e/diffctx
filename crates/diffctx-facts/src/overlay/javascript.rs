@@ -156,6 +156,9 @@ fn read_js_facts(path: &str, text: &str) -> Option<JsFacts> {
                     define(node.child_by_field_name("name"), DeclKind::Class, None);
                 }
             }
+            "function_signature" if !overloaded(node, bytes) => {
+                define(node.child_by_field_name("name"), DeclKind::Assignment, None);
+            }
             "assignment_expression"
             | "property_signature"
             | "method_signature"
@@ -258,6 +261,30 @@ fn declared_member<'t>(
         }
     };
     Some((name, Some(class), node))
+}
+
+/// Whether the next statement declares a function of the same name: of an
+/// overload set, the last signature or the implementation is the definition.
+fn overloaded(signature: tree_sitter::Node, bytes: &[u8]) -> bool {
+    let wrapper =
+        |n: tree_sitter::Node| matches!(n.kind(), "export_statement" | "ambient_declaration");
+    let mut statement = signature;
+    while let Some(outer) = statement.parent().filter(|p| wrapper(*p)) {
+        statement = outer;
+    }
+    let mut next = statement.next_named_sibling();
+    while let Some(n) = next.filter(|n| n.kind() == "comment" || wrapper(*n)) {
+        next = if wrapper(n) {
+            n.named_child(0)
+        } else {
+            n.next_named_sibling()
+        };
+    }
+    let name = |n: tree_sitter::Node| n.child_by_field_name("name")?.utf8_text(bytes).ok();
+    next.is_some_and(|n| {
+        matches!(n.kind(), "function_declaration" | "function_signature")
+            && name(n) == name(signature)
+    })
 }
 
 /// The named class whose body holds `member`; a method of an object
