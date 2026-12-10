@@ -458,7 +458,6 @@ cpp variadic_type_parameter_declaration
 cpp virtual_specifier
 cpp while_statement
 css adjacent_sibling_selector
-css arguments
 css at_keyword
 css at_rule
 css attribute_selector
