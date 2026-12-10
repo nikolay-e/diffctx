@@ -1,0 +1,43 @@
+name: py_function_fetched_by_operator_itemgetter_from_a_dict_stays_open
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, ext, pycg, dict-literal, itemgetter]
+# `operator.itemgetter("save")(actions)` is `actions["save"]`, so the call runs `save`. The library
+# call is not modelled as a subscript: the call stays an open route.
+repo:
+  initial_files:
+    main.py: |
+      import operator
+
+
+      def save():
+          return 0
+
+
+      def load():
+          pass
+
+
+      actions = {"save": save, "load": load}
+      operator.itemgetter("save")(actions)()
+  changed_files:
+    main.py: |
+      import operator
+
+
+      def save():
+          return 1
+
+
+      def load():
+          pass
+
+
+      actions = {"save": save, "load": load}
+      operator.itemgetter("save")(actions)()
+  commit_message: "save: returns one"
+expect:
+  exact: false
+  coverage:
+    main.py::save: {calls: partial}
