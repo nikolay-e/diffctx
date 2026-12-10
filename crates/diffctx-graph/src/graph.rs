@@ -248,16 +248,7 @@ impl Graph {
         }
     }
 
-    pub fn ego_graph(
-        &self,
-        seeds: &FxHashSet<FragmentId>,
-        radius: usize,
-    ) -> FxHashMap<FragmentId, f64> {
-        let weighted: FxHashMap<FragmentId, f64> = seeds.iter().map(|s| (s.clone(), 1.0)).collect();
-        self.ego_graph_weighted(&weighted, radius)
-    }
-
-    /// `ego_graph` with a starting weight per seed: a seed at `w` is a
+    /// Ego scores from seeds with a starting weight each: a seed at `w` is a
     /// seed whose every path is scaled by `w`, which is how a change is
     /// lifted to the file that contains it at the containment discount.
     pub fn ego_graph_weighted(
@@ -306,7 +297,7 @@ impl Graph {
 /// Implements the paper's `R_ego` kernel (§4.4.2):
 /// `R_ego(v) = Σ_{u∈E_0} 1[d_hop(u,v) ≤ L] · γ^{d_hop} · W_path(u,v)`
 /// where `W_path(u,v) = max_π ∏_{(a,b)∈π} w_{ab}` over paths of length
-/// equal to `d_hop`. The `Σ` over seeds is performed in `ego_graph`;
+/// equal to `d_hop`. The `Σ` over seeds is performed in `ego_graph_weighted`;
 /// per-seed shortest-distance + max-product is computed here.
 fn bfs_from_seed_with_path_weight(
     fwd: &CsrGraph,
@@ -832,10 +823,9 @@ mod tests {
         let v = fid("v.rs", 1, 10);
         let g = graph_of(&[&a, &b, &v], &[(&a, &v, 1.0), (&b, &v, 1.0)]);
 
-        let mut seeds = FxHashSet::default();
-        seeds.insert(a.clone());
-        seeds.insert(b.clone());
-        let scores = g.ego_graph(&seeds, 1);
+        let seeds: FxHashMap<FragmentId, f64> =
+            [(a.clone(), 1.0), (b.clone(), 1.0)].into_iter().collect();
+        let scores = g.ego_graph_weighted(&seeds, 1);
 
         let gamma = diffctx_config::config::scoring::EGO.per_hop_decay;
         assert!(
@@ -852,9 +842,8 @@ mod tests {
         let c = fid("c.rs", 1, 10);
         let g = graph_of(&[&a, &b, &c], &[(&a, &b, 0.7), (&b, &c, 0.4)]);
 
-        let mut seeds = FxHashSet::default();
-        seeds.insert(a.clone());
-        let scores = g.ego_graph(&seeds, 2);
+        let seeds: FxHashMap<FragmentId, f64> = [(a.clone(), 1.0)].into_iter().collect();
+        let scores = g.ego_graph_weighted(&seeds, 2);
 
         let gamma = diffctx_config::config::scoring::EGO.per_hop_decay;
         assert!(
