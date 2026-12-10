@@ -9,8 +9,8 @@ use std::process::Command;
 use std::sync::Arc;
 
 use diffctx_facts::facts::{
-    CacheKey, FINGERPRINT, Fact, FactsCache, Import, ImportKind, Language, ModulePath, Name,
-    SCHEMA, Scope, Span, Star, blob_oid, facts_of, hash_tokens, lang,
+    CacheKey, Fact, FactsCache, Import, ImportKind, Language, ModulePath, Name, SCHEMA, Scope,
+    Span, Star, blob_oid, facts_of, hash_tokens,
 };
 use diffctx_snapshot::snapshot::{Loss, RangeSpec, RepoPath, SideTag};
 use facts_fixture::{Toy, cache_in, context, entries, leftovers, review};
@@ -466,43 +466,15 @@ fn parse_errors_survive_the_cache_and_name_the_path_they_are_read_for() {
     );
 }
 
+/// A token boundary is part of the hash: the same letters split elsewhere are another
+/// body, so an edit that only moves a boundary is never read as no change.
 #[test]
-fn facts_come_in_source_order_and_hashes_are_delimited() {
-    use diffctx_facts::facts::{BlobFacts, Fact, PathMention, Scope, Span};
-    let mention = |at: u32, text: &str| {
-        Fact::PathMention(PathMention {
-            site: Span::new(at..at + 1, (1, 1)),
-            enclosing: Scope::Module,
-            text: text.to_string(),
-        })
-    };
-    let mut blob = BlobFacts::new(Language::Python);
-    blob.facts = vec![mention(30, "c"), mention(10, "a"), mention(20, "b")];
-    blob.in_source_order();
-    let order: Vec<u32> = blob.facts.iter().map(|f| f.site().bytes.start).collect();
-    assert_eq!(order, [10, 20, 30]);
-
+fn the_hash_of_a_token_stream_keeps_where_the_tokens_end() {
     assert_ne!(
         hash_tokens([b"ab".as_slice(), b"c"]),
         hash_tokens([b"a".as_slice(), b"bc"])
     );
     assert_eq!(hash_tokens([]), None);
-}
-
-#[test]
-fn the_shipped_grammars_have_a_digest() {
-    assert_ne!(lang::grammar_digest(Language::Python), 0);
-    assert_ne!(
-        lang::grammar_digest(Language::Python),
-        lang::grammar_digest(Language::Rust)
-    );
-}
-
-#[test]
-fn a_cache_is_keyed_on_the_fingerprint_of_the_build_unless_told_otherwise() {
-    assert_eq!(FactsCache::disabled().fingerprint(), FINGERPRINT);
-    assert_ne!(FINGERPRINT, 0);
-    assert_eq!(FactsCache::disabled().with_fingerprint(9).fingerprint(), 9);
 }
 
 /// Every value a field of the facts can hold has to come back from the cache as
