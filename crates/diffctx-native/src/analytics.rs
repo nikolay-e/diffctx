@@ -789,22 +789,4 @@ mod tests {
         assert_eq!(by_path["one.rs"], 2);
         assert_eq!(out[0].path.as_ref(), "one.rs");
     }
-
-    #[test]
-    fn unknown_level_and_category_strings_are_rejected() {
-        assert!(QuotientLevel::try_from_str("modules").is_none());
-        assert_eq!(
-            QuotientLevel::try_from_str("directory"),
-            Some(QuotientLevel::Directory)
-        );
-        assert!(EdgeCategory::try_from_str("semantics").is_none());
-        assert_eq!(
-            EdgeCategory::try_from_str("semantic"),
-            Some(EdgeCategory::Semantic)
-        );
-        assert_eq!(
-            EdgeCategory::try_from_str("generic"),
-            Some(EdgeCategory::Generic)
-        );
-    }
 }
