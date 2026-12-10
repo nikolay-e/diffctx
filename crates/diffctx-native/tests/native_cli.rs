@@ -1062,7 +1062,21 @@ fn a_sibling_file_that_is_no_utf8_is_read_lossily_by_the_symbol_answer() {
         !limit_reasons(&doc).contains(&"read_failed".to_string()),
         "{doc}"
     );
-    assert!(doc.to_string().contains("outer.py"), "{doc}");
+    let local = doc["definitions"]
+        .as_array()
+        .and_then(|d| d.iter().find(|d| d["path"] == "outer.py"))
+        .unwrap_or_else(|| panic!("the Latin-1 file's local is not a definition: {doc:#}"));
+    assert_eq!(local["local_of"]["enclosing"], "outer.py::outer", "{doc:#}");
+    // The same files in UTF-8 answer complete: the encoding alone must not hedge `lib.py::helper`.
+    for definition in doc["definitions"].as_array().expect("definitions") {
+        for side in ["calls", "reads"] {
+            assert_eq!(
+                definition["coverage"][side]["complete"], true,
+                "{} {side}: {doc:#}",
+                definition["path"]
+            );
+        }
+    }
 }
 
 /// `--symbol helper` given an absolute directory owes the locals of that subtree: the
