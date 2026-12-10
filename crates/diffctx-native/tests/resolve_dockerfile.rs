@@ -10,7 +10,6 @@
 //! layers above it. Readings fixed here:
 //! - an `imports` binding is no caller: it is matched when a case asks for it
 //!   and is never an extra;
-//! - a type use of a definition is a read of it;
 //! - a caller that is itself a changed definition may be listed or left out;
 //! - in impact mode a target that no change touched is not judged: the cases
 //!   assert what the answer reports about the changed definitions.
@@ -768,7 +767,6 @@ fn the_dockerfile_corpus_is_answered_as_the_list_says() {
             }
         }
     }
-    assert!(cases.len() >= 7, "the walk found {} cases", cases.len());
     let (mut green, mut idle, mut disputed) = (0, 0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
@@ -805,6 +803,10 @@ fn the_dockerfile_corpus_is_answered_as_the_list_says() {
         unexpected.join("\n\n"),
         stale.join("\n")
     );
+
+    // 16 cases, 6 of them assert nothing a resolver answers: a walk that lost
+    // cases, or cases that all went idle, must not pass as green.
+    assert!(green >= 9, "{green} of {} cases were judged", cases.len());
 }
 
 // ---- the shapes
