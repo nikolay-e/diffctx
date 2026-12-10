@@ -253,32 +253,11 @@ pub fn declarations(path: &str, content: &str) -> Option<Vec<Declaration>> {
 }
 
 fn declares(kind: &str) -> bool {
-    const DECLARING: [&str; 13] = [
-        "function",
-        "method",
-        "class",
-        "interface",
-        "struct",
-        "enum",
-        "trait",
-        "type_alias",
-        "type_item",
-        "type_spec",
-        "module",
-        "mod_item",
-        "signature",
-    ];
-    const NOT: [&str; 8] = [
-        "call",
-        "invocation",
-        "expression",
-        "reference",
-        "access",
-        "argument",
-        "parameter",
-        "type_annotation",
-    ];
-    DECLARING.iter().any(|k| kind.contains(k)) && !NOT.iter().any(|k| kind.contains(k))
+    const DECLARING: &str = "function method class interface struct enum trait type_alias type_item type_spec module mod_item signature";
+    const NOT: &str =
+        "call invocation expression reference access argument parameter type_annotation";
+    let within = |words: &str| words.split(' ').any(|k| kind.contains(k));
+    within(DECLARING) && !within(NOT)
 }
 
 fn collect_declarations(
@@ -346,23 +325,18 @@ fn collect_declarations(
 fn bound_definition<'a>(node: Node, content: &'a str) -> Option<&'a str> {
     let text = |n: Node| n.utf8_text(content.as_bytes()).ok();
     let grandparent = node.parent().and_then(|p| p.parent()).map(|g| g.kind());
-    match node.kind() {
-        "variable_declarator" => {
-            let name = node
-                .child_by_field_name("name")
-                .filter(|n| n.kind() == "identifier")?;
-            let function_valued = node.child_by_field_name("value").is_some_and(|v| {
-                matches!(
-                    v.kind(),
-                    "arrow_function" | "function_expression" | "function" | "generator_function"
-                )
-            });
-            (function_valued || grandparent == Some("export_statement"))
-                .then(|| text(name))
-                .flatten()
-        }
-        _ => None,
-    }
+    let name = node
+        .child_by_field_name("name")
+        .filter(|n| n.kind() == "identifier")?;
+    let function_valued = node.child_by_field_name("value").is_some_and(|v| {
+        matches!(
+            v.kind(),
+            "arrow_function" | "function_expression" | "function" | "generator_function"
+        )
+    });
+    (function_valued || grandparent == Some("export_statement"))
+        .then(|| text(name))
+        .flatten()
 }
 
 fn is_interpolation(kind: &str) -> bool {
