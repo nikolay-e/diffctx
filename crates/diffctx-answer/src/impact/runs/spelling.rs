@@ -65,6 +65,9 @@ pub(in crate::impact) fn within_projects(state: &ScoredState, runs: Vec<Run>) ->
 pub(in crate::impact) struct RunIndex {
     runs: Vec<Run>,
     by_file: FxHashMap<String, Vec<usize>>,
+    /// A route table's run is among them: what a caller's tests are depends on the
+    /// definition asked about.
+    pub(in crate::impact) listed: bool,
 }
 
 impl RunIndex {
@@ -73,7 +76,12 @@ impl RunIndex {
         for (i, run) in runs.iter().enumerate() {
             by_file.entry(run.file.clone()).or_default().push(i);
         }
-        Self { runs, by_file }
+        let listed = runs.iter().any(|run| run.shallow.is_some());
+        Self {
+            runs,
+            by_file,
+            listed,
+        }
     }
 
     pub(in crate::impact) fn is_empty(&self) -> bool {
