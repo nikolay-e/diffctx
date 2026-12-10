@@ -89,7 +89,8 @@ fn knob(name: &str) -> Option<String> {
 }
 
 // The cases of one language directory, in path order, as the corpus names
-// them. A file that does not parse is the corpus gate's business.
+// them. A file that does not read or parse stops the sweep: a case dropped here
+// would be a case no property ever judged.
 fn load(language: &str) -> Vec<Loaded> {
     let filter = knob("DIFFCTX_CLASS_FILTER");
     let every: usize = knob("DIFFCTX_CLASS_EVERY")
@@ -116,12 +117,11 @@ fn load(language: &str) -> Vec<Loaded> {
                 continue;
             }
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            let Ok(raw) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            if let Ok(case) = parse(&raw, stem, mode) {
-                loaded.push(Loaded { name, case });
-            }
+            let raw = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{name}: cannot read the case: {e}"));
+            let case = parse(&raw, stem, mode)
+                .unwrap_or_else(|e| panic!("{name}: the case does not parse: {e}"));
+            loaded.push(Loaded { name, case });
         }
     }
     loaded
@@ -779,6 +779,7 @@ fn proof(language: &str) {
 
 macro_rules! per_language {
     ($($name:ident),* $(,)?) => {
+        const SWEPT: &[&str] = &[$(stringify!($name)),*];
         mod a_enumeration {
             use super::*;
             $(#[test] fn $name() { enumeration(stringify!($name)); })*
@@ -811,26 +812,16 @@ fn every_corpus_directory_is_swept() {
     }
     on_disk.sort();
     on_disk.dedup();
-    let swept = [
-        "python",
-        "typescript",
-        "rust",
-        "kotlin",
-        "java",
-        "php",
-        "c",
-        "cpp",
-        "swift",
-        "go",
-        "shell",
-        "config",
-        "terraform",
-        "dockerfile",
-        "web",
-        "sql",
-        "other",
-    ];
     for dir in on_disk {
-        assert!(swept.contains(&dir.as_str()), "{dir} is not swept");
+        assert!(SWEPT.contains(&dir.as_str()), "{dir} is not swept");
+    }
+    for language in oracle::LANGUAGES {
+        assert!(SWEPT.contains(language), "{language} is not swept");
+    }
+    for swept in SWEPT {
+        assert!(
+            oracle::LANGUAGES.contains(swept),
+            "{swept} is swept but is not a corpus language"
+        );
     }
 }

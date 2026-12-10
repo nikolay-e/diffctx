@@ -6,8 +6,9 @@
 // knob per case, runs the case as the corpus does and fails on any violation line.
 // The case's expectations are not read: the identity is a property of the account.
 //
-// The per-language tests are the measurement and are ignored until the identity
-// holds on the whole corpus; the planted witness runs in every debug build.
+// The per-language tests are the measurement: they need a debug build, so a plain
+// `cargo test` ignores them and the `Identity corpus` job of ci.yml runs them with
+// `--ignored`; the planted witness runs in every debug build.
 //
 // A case the binary wrote no account for is checked against nothing. Each is listed in
 // identity_without_account.txt with its verdict and reason, and the list is enforced in
@@ -202,6 +203,7 @@ fn identity(language: &str) {
 
 macro_rules! per_language {
     ($($name:ident),* $(,)?) => {
+        const MEASURED: &[&str] = &[$(stringify!($name)),*];
         mod corpus {
             use super::*;
             $(
@@ -220,27 +222,14 @@ per_language! {
 
 #[test]
 fn every_corpus_language_is_measured() {
-    let measured = [
-        "python",
-        "typescript",
-        "rust",
-        "kotlin",
-        "java",
-        "php",
-        "c",
-        "cpp",
-        "swift",
-        "go",
-        "shell",
-        "config",
-        "terraform",
-        "dockerfile",
-        "web",
-        "sql",
-        "other",
-    ];
     for language in oracle::LANGUAGES {
-        assert!(measured.contains(language), "{language} is not measured");
+        assert!(MEASURED.contains(language), "{language} is not measured");
+    }
+    for measured in MEASURED {
+        assert!(
+            oracle::LANGUAGES.contains(measured),
+            "{measured} is measured but is not a corpus language"
+        );
     }
 }
 
