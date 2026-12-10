@@ -663,6 +663,31 @@ fn a_parse_error_is_a_loss_and_the_rest_is_read() {
     );
 }
 
+/// Red on the base: the loss names line 1, the first item, for a break on
+/// line 5; the same file in Go names the broken lines. A reader told that line 1
+/// is unread distrusts a healthy item and trusts the broken one.
+#[test]
+fn a_parse_errors_lines_are_the_broken_ones() {
+    let blob = extract("fn ok() {}\n\nfn tail() { ok(); }\n\nfn bad( {\n\nfn z() {}\n");
+    let unread: Vec<(u32, u32)> = blob
+        .losses
+        .iter()
+        .filter_map(|l| match l {
+            Loss::ParseError { lines, .. } => Some(lines.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(
+        unread.iter().any(|(from, to)| *from <= 5 && 5 <= *to),
+        "the break is on line 5: {unread:?}"
+    );
+    assert!(
+        unread.iter().all(|(from, _)| *from >= 4),
+        "`ok` and `tail` are whole and read: {unread:?}"
+    );
+}
+
 #[test]
 fn an_expired_budget_is_a_deadline_loss() {
     let budget = RunBudget {
