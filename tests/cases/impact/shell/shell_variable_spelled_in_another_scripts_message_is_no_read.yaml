@@ -1,0 +1,42 @@
+name: shell_variable_spelled_in_another_scripts_message_is_no_read
+mode: impact
+source: gh#1151
+issue_state: closed
+tags:
+- shell
+- variable
+- reads
+- strings
+repo:
+  initial_files:
+    report.sh: |
+      #!/bin/sh
+      echo "the file is $n bytes, over the cap" >&2
+  changed_files:
+    size.sh: |
+      #!/bin/sh
+      file=$1
+      bytes=$(wc -c <"$file")
+      cap=100
+      [ "$bytes" -gt "$cap" ] && echo "$file: $bytes bytes over $cap"
+  commit_message: Add a size script
+expect:
+  changed:
+  - size.sh::file
+  - size.sh::bytes
+  - size.sh::cap
+  exact: false
+  decoys:
+    size.sh::file:
+    - report.sh
+    size.sh::bytes:
+    - report.sh
+    size.sh::cap:
+    - report.sh
+  coverage:
+    size.sh::file:
+      reads: complete
+    size.sh::bytes:
+      reads: complete
+    size.sh::cap:
+      reads: complete
