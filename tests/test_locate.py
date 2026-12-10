@@ -233,9 +233,9 @@ class TestCoverageAndOverflow:
         doc = json.loads(_run(repo.path, [".", "--diff", f"{base}..{head}", "--mode", "locate", "-q"]).stdout)
         assert "README.md" not in doc.get("coverage", {}).get("selection", {}).get("unparsed_files", [])
 
-    def test_pack_output_is_unchanged_by_the_coverage_fields(self, locate_repo):
-        """The coverage block is a locate-mode disclosure. If it moved a single
-        byte of pack output it would be a Q-class change to the shipped default."""
+    def test_pack_output_is_repeatable_and_carries_no_locate_disclosures(self, locate_repo):
+        """The coverage and overflow blocks are locate-mode disclosures: a pack
+        reply that grows them is a Q-class change to the shipped default."""
         repo, diff_range = locate_repo
         first = _run(repo.path, [".", "--diff", diff_range, "-q", "--budget", "4000"])
         second = _run(repo.path, [".", "--diff", diff_range, "-q", "--budget", "4000"])
