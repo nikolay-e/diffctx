@@ -292,6 +292,8 @@ repos:
         files: ^(Cargo\.(toml|lock)|crates/)
         types: [file]
 
+      # Clippy, the suites and the audit build the workspace: they run on CI
+      # (ci.yml runs the manual stage), never at commit on a laptop.
       - id: cargo-clippy
         name: cargo clippy (Rust linting)
         language: system
@@ -301,6 +303,7 @@ repos:
         pass_filenames: false
         files: ^(Cargo\.(toml|lock)|crates/)
         types: [file]
+        stages: [manual]
 
       - id: cargo-test
         name: cargo test (Rust unit tests)
@@ -316,6 +319,7 @@ repos:
         # tests/cases must run it too, or a case lands with no run.
         files: ^(Cargo\.(toml|lock)|crates/|tests/cases/)
         types: [file]
+        stages: [manual]
 
       - id: cargo-audit
         name: cargo audit (dependency vulnerabilities)
@@ -334,6 +338,7 @@ repos:
         pass_filenames: false
         files: ^(Cargo\.(toml|lock)|crates/[^/]+/Cargo\.toml)$
         types: [file]
+        stages: [manual]
 
   # ============================================================================
   # COMMIT MESSAGE QUALITY

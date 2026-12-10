@@ -92,10 +92,13 @@ jobs:
           uv sync --locked --no-build --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
-      # cargo-test runs scripts/cargo-test-suites.sh, which the Rust jobs below
-      # run in full on every OS; here it only repeated the Linux one.
+      # The manual stage holds the hooks that build; cargo-test runs
+      # scripts/cargo-test-suites.sh, which the Rust jobs below run in full on
+      # every OS, and cargo-audit has its own job.
       - name: Run pre-commit
-        run: SKIP=cargo-test pre-commit run --all-files
+        run: |
+          pre-commit run --all-files
+          pre-commit run cargo-clippy --all-files --hook-stage manual
 
   # ============================================================================
   # A consumer pins the commit a release tag first named (#500, #513): a tag

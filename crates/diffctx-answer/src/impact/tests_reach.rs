@@ -237,19 +237,23 @@ impl<'a> TestsReach<'a> {
                     .read_to_string(&state.root_dir.join(path))
             },
         );
-        for (&spelled, shown) in &rel_of {
+        let mut loaded_read = 0;
+        for (&spelled, shown) in state.run.bounded(&rel_of) {
             if declared.is_test(shown)
-                || (declared.is_loaded(shown)
-                    && state
+                || (declared.is_loaded(shown) && {
+                    loaded_read += 1;
+                    state
                         .run
                         .source()
                         .read_to_string(Path::new(spelled))
                         .and_then(|text| diffctx_facts::facts::local_facts(shown, &text))
-                        .is_some_and(|blob| holds_test_calls(&blob)))
+                        .is_some_and(|blob| holds_test_calls(&blob))
+                })
             {
                 tests_at.entry(spelled).or_default().push((1, u32::MAX));
             }
         }
+        diffctx_base::profile::count("impact.tests.loaded_read", loaded_read);
         let declared = TestFilter::new(declared);
         let inline_tests: FxHashSet<&FragmentId> = state
             .all_fragments
