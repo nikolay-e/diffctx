@@ -1,5 +1,6 @@
 import base64
 import datetime
+import hashlib
 import tomllib
 from pathlib import Path
 
@@ -55,8 +56,10 @@ def test_the_draw_is_a_function_of_the_seed_and_the_names_alone():
 def test_the_order_is_the_documented_hash_of_the_seed_and_the_full_name():
     chosen = seeds.draw_set(pools(), 7, {"python": 3}, set())["python"]
 
+    # The hash of seeds.py's rule written out independently of seeds.order_key: a change of it re-draws every set.
     expected = sorted(
-        (e["full_name"] for e in pools()["languages"]["python"] if e["feasible"]), key=lambda n: seeds.order_key(7, n)
+        (e["full_name"] for e in pools()["languages"]["python"] if e["feasible"]),
+        key=lambda name: hashlib.sha256(f"7:{name}".encode()).hexdigest(),
     )
     assert [e["full_name"] for e in chosen] == expected[:3]
 
@@ -255,7 +258,8 @@ def test_python_needs_a_package_file_and_typescript_a_package_json_without_a_pnp
 def test_go_needs_a_root_module_within_the_runner_toolchain_and_no_workspace():
     ok = f"module x\n\ngo 1.{feasibility.GO_MAX_MINOR}\n"
     assert feasibility.reject("go", frozenset({"go.mod"}), {"go.mod": ok}) is None
-    assert feasibility.reject("go", frozenset({"go.mod"}), {"go.mod": ok.replace("1.24", "1.25")}) is not None
+    above = f"module x\n\ngo 1.{feasibility.GO_MAX_MINOR + 1}\n"
+    assert feasibility.reject("go", frozenset({"go.mod"}), {"go.mod": above}) is not None
     assert feasibility.reject("go", frozenset({"go.mod", "go.work"}), {"go.mod": ok}) is not None
     assert feasibility.reject("go", frozenset(), {"go.mod": None}) is not None
 
