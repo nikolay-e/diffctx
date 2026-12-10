@@ -255,11 +255,29 @@ pub(super) fn read<'a>(
         // A definition the facts layer reports no change in, whose hunks are
         // only what a formatter makes (a trailing space, a comma), is layout.
         if query.is_none() {
+            // A data member's place is its type's layout: when the type is listed
+            // as not set aside, a member that only moved is the type's change and
+            // no caller-invisible one of its own, whichever line git calls moved.
+            let carried = |core: &Fragment, hunks: &[&diffctx_base::changed_lines::HunkText]| {
+                matches!(core.kind, FragmentKind::Variable | FragmentKind::Property)
+                    && !hunks.is_empty()
+                    && hunks.iter().all(|h| moved_verbatim(h, &state.hunk_texts))
+                    && cell_defs.values().chain(&cell_apart).any(|c| {
+                        c.not_layout
+                            && c.file == rel(state, core.path())
+                            && c.lines.0 <= core.start_line()
+                            && core.end_line() <= c.lines.1
+                            && c.lines != (core.start_line(), core.end_line())
+                    })
+            };
             for core in owned {
                 if cell_defs.contains_key(&core.id) {
                     continue;
                 }
                 let hunks = hunks_in(core);
+                if carried(core, &hunks) {
+                    continue;
+                }
                 if !hunks.is_empty()
                     && hunks
                         .iter()
