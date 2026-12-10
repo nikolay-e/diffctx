@@ -1,34 +1,15 @@
 //! The module-level statements that change what a module variable holds.
 
 use super::{MAX_DEPTH, Walker, is_container};
+use crate::facts::lexical::listed;
 use tree_sitter::Node;
 
 /// The methods of a dict, list or set that change it in place.
-const MUTATING_METHODS: [&str; 12] = [
-    "pop",
-    "update",
-    "append",
-    "extend",
-    "insert",
-    "remove",
-    "clear",
-    "setdefault",
-    "add",
-    "discard",
-    "sort",
-    "reverse",
-];
+const MUTATING_METHODS: &str = "pop update append extend insert remove clear setdefault add \
+    discard sort reverse";
 
 /// What builds a dict, a list or a set.
-const CONTAINER_CONSTRUCTORS: [&str; 7] = [
-    "dict",
-    "list",
-    "set",
-    "defaultdict",
-    "OrderedDict",
-    "Counter",
-    "deque",
-];
+const CONTAINER_CONSTRUCTORS: &str = "dict list set defaultdict OrderedDict Counter deque";
 
 impl<'t> Walker<'t> {
     /// The module-level statements (in any block of the module's own code except
@@ -101,7 +82,7 @@ impl<'t> Walker<'t> {
                     let method = function.child_by_field_name("attribute")?;
                     if function.kind() != "attribute"
                         || object.kind() != "identifier"
-                        || !MUTATING_METHODS.contains(&self.text(method))
+                        || !listed(MUTATING_METHODS, self.text(method))
                     {
                         return None;
                     }
@@ -146,7 +127,10 @@ impl<'t> Walker<'t> {
                 .child_by_field_name("function")
                 .is_some_and(|function| {
                     let callee = self.text(function);
-                    CONTAINER_CONSTRUCTORS.contains(&callee.rsplit('.').next().unwrap_or(callee))
+                    listed(
+                        CONTAINER_CONSTRUCTORS,
+                        callee.rsplit('.').next().unwrap_or(callee),
+                    )
                 }),
             _ => false,
         }

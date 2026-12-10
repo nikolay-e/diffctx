@@ -35,6 +35,7 @@ use tree_sitter::Node;
 use super::walker::{hash_tree, nfkc_identifiers};
 use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span};
 use crate::facts::framework;
+use crate::facts::lexical::listed;
 use crate::facts::{
     BlobFacts, ComputedImport, Def, DefKind, Disambig, EntryKind, EntryPoint, Export, Extractor,
     Fact, Framework, Hasher, HeldAs, HeldString, Import, ImportKind, Language, Local, LocalKey,
@@ -47,17 +48,8 @@ mod mutations;
 mod namespace;
 
 const MAX_DEPTH: u16 = 256;
-const DESTRUCTURING: [&str; 9] = [
-    "pattern_list",
-    "tuple_pattern",
-    "list_pattern",
-    "list_splat_pattern",
-    "as_pattern_target",
-    "parenthesized_expression",
-    "expression_list",
-    "tuple",
-    "list",
-];
+const DESTRUCTURING: &str = "pattern_list tuple_pattern list_pattern list_splat_pattern \
+    as_pattern_target parenthesized_expression expression_list tuple list";
 const POLL_EVERY: usize = 256;
 
 pub struct PythonExtractor;
@@ -281,73 +273,17 @@ fn is_container(kind: &str) -> bool {
 
 /// Builtins and library calls that use a callable argument to the end inside
 /// the call: a function handed to one goes nowhere.
-const RUNS_CALLABLE: [&str; 27] = [
-    "map",
-    "filter",
-    "sorted",
-    "min",
-    "max",
-    "sum",
-    "any",
-    "all",
-    "list",
-    "tuple",
-    "set",
-    "frozenset",
-    "zip",
-    "enumerate",
-    "reversed",
-    "next",
-    "iter",
-    "callable",
-    "isinstance",
-    "issubclass",
-    "print",
-    "len",
-    "repr",
-    "str",
-    "bool",
-    "type",
-    "id",
-];
-const RUNS_CALLABLE_METHODS: [&str; 8] = [
-    "reduce",
-    "starmap",
-    "takewhile",
-    "dropwhile",
-    "filterfalse",
-    "groupby",
-    "accumulate",
-    "sort",
-];
+const RUNS_CALLABLE: &str = "map filter sorted min max sum any all list tuple set frozenset zip \
+    enumerate reversed next iter callable isinstance issubclass print len repr str bool type id";
+const RUNS_CALLABLE_METHODS: &str = "reduce starmap takewhile dropwhile filterfalse groupby \
+    accumulate sort";
 /// Decorators that return the function they wrap, changed, to the name it was
 /// bound to: they hand it nowhere.
-const WRAPPING_DECORATORS: [&str; 14] = [
-    "wraps",
-    "lru_cache",
-    "cache",
-    "cached_property",
-    "partial",
-    "contextmanager",
-    "asynccontextmanager",
-    "staticmethod",
-    "classmethod",
-    "property",
-    "abstractmethod",
-    "overload",
-    "final",
-    "total_ordering",
-];
+const WRAPPING_DECORATORS: &str = "wraps lru_cache cache cached_property partial contextmanager \
+    asynccontextmanager staticmethod classmethod property abstractmethod overload final \
+    total_ordering";
 /// Calls that keep their argument in the object they are called on.
-const STORES_ARGUMENT: [&str; 7] = [
-    "append",
-    "extend",
-    "add",
-    "insert",
-    "appendleft",
-    "setdefault",
-    "update",
-];
+const STORES_ARGUMENT: &str = "append extend add insert appendleft setdefault update";
 
 enum Flow<'t> {
     /// A value a function hands back: out of the definition when that function
@@ -777,7 +713,7 @@ impl<'t> Walker<'t> {
     fn leaf_targets(&self, node: Node<'t>, out: &mut Vec<Node<'t>>) {
         match node.kind() {
             "identifier" | "attribute" | "subscript" => out.push(node),
-            kind if DESTRUCTURING.contains(&kind) => {
+            kind if listed(DESTRUCTURING, kind) => {
                 let mut cursor = node.walk();
                 for child in node.named_children(&mut cursor) {
                     self.leaf_targets(child, out);
@@ -1041,11 +977,11 @@ impl<'t> Walker<'t> {
                     };
                     let (root, last) = (path[0], path[path.len() - 1]);
                     if local(root) {
-                        if path.len() > 1 && STORES_ARGUMENT.contains(&last) {
+                        if path.len() > 1 && listed(STORES_ARGUMENT, last) {
                             stored.extend(names.iter().map(|n| (n.to_string(), root.to_string())));
                         }
-                    } else if !(path.len() == 1 && RUNS_CALLABLE.contains(&root))
-                        && !(path.len() > 1 && RUNS_CALLABLE_METHODS.contains(&last))
+                    } else if !(path.len() == 1 && listed(RUNS_CALLABLE, root))
+                        && !(path.len() > 1 && listed(RUNS_CALLABLE_METHODS, last))
                     {
                         leaving.extend(names.iter().map(|n| n.to_string()));
                     }
@@ -1062,7 +998,7 @@ impl<'t> Walker<'t> {
                         })
                         .and_then(|e| self.simple_chain(e));
                     let wraps = callee.as_ref().is_some_and(|path| {
-                        local(path[0]) || WRAPPING_DECORATORS.contains(&path[path.len() - 1])
+                        local(path[0]) || listed(WRAPPING_DECORATORS, path[path.len() - 1])
                     });
                     if !wraps {
                         leaving.insert((*name).to_string());
@@ -1933,7 +1869,7 @@ impl<'t> Walker<'t> {
         match node.kind() {
             "identifier" => self.local(node, LocalKind::Variable, cx),
             "attribute" => self.chain(node, cx, UseKind::Write, depth),
-            kind if DESTRUCTURING.contains(&kind) => {
+            kind if listed(DESTRUCTURING, kind) => {
                 let mut cursor = node.walk();
                 for child in node.named_children(&mut cursor) {
                     self.bind_targets(child, cx, depth);
