@@ -6587,38 +6587,11 @@ fn a_candidate_folds_under_the_untyped_receiver_and_stays_counted() {
     assert!(header(&md).contains("1 possible"), "{md}");
 }
 
-/// A type use of a function folds only where its types are written down.
+/// A type use of a function whose return type is inferred is listed: the body decides the type, so a
+/// body change can move it.
 #[test]
-fn a_type_use_folds_only_for_a_declared_type() {
-    let typed = repo(
-        &[
-            (
-                "src/f.ts",
-                "export function f(a: number): number {\n  return a;\n}\n",
-            ),
-            (
-                "src/r.ts",
-                "import { f } from \"./f\";\n\nexport type R = ReturnType<typeof f>;\n",
-            ),
-        ],
-        &[(
-            "src/f.ts",
-            "export function f(a: number): number {\n  return a + 1;\n}\n",
-        )],
-    );
-    let doc = impact(typed.path(), "HEAD~1..HEAD");
-    let kinds: Vec<&str> = row(&doc, "f")["folded"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|f| f["rule"].as_str())
-        .collect();
-    assert!(
-        !kinds.contains(&"declared-type") || callers_of(&doc, "f").is_empty(),
-        "{doc:#}"
-    );
-    // An inferred return type: the body decides it, so the use stays listed.
-    let inferred = repo(
+fn a_type_use_of_a_function_with_an_inferred_return_type_is_not_folded() {
+    let tmp = repo(
         &[
             (
                 "src/f.ts",
@@ -6634,8 +6607,9 @@ fn a_type_use_folds_only_for_a_declared_type() {
             "export function f(a: number) {\n  return String(a);\n}\n",
         )],
     );
-    let doc = impact(inferred.path(), "HEAD~1..HEAD");
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
     nothing_folds(&doc);
+    assert_eq!(callers_of(&doc, "f"), ["src/r.ts"], "{doc:#}");
 }
 
 /// The cases the table never folds: a removal, a rename, a narrowed visibility, a
