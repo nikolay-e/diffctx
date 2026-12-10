@@ -217,17 +217,24 @@ fn a_broken_parse_is_a_line_range_and_the_rest_is_still_read() {
     let blob = extract(
         "helper() {\n  echo one\n}\n: \"${SEL:=input[type=\\\"text\\\"], input[type=\\\"email\\\"]}\"\nhelper\n",
     );
-    assert!(
-        blob.losses
-            .iter()
-            .any(|l| matches!(l, Loss::ParseError { .. })),
-        "{:?}",
-        blob.losses
-    );
+    // Only the broken fourth line is unread; `helper` (1-3) and its call stay read.
+    let unread: Vec<&Vec<(u32, u32)>> = blob
+        .losses
+        .iter()
+        .filter_map(|l| match l {
+            Loss::ParseError { lines, .. } => Some(lines),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(unread, [&vec![(4, 4)]], "{:?}", blob.losses);
     assert!(
         defs(&blob)
             .iter()
             .any(|d| d.local.name.as_str() == "helper")
+    );
+    assert_eq!(
+        names_of(&blob, UseKind::Call).last(),
+        Some(&("helper".to_string(), 5))
     );
 }
 

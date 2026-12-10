@@ -52,37 +52,38 @@ fn impact_json(repo: &Path) -> serde_json::Value {
 
 #[test]
 fn an_absence_names_the_bound_of_its_languages_tier() {
-    let python = repo(
-        &[("app/users.py", "def orphan(i):\n    return i\n")],
-        &[("app/users.py", "def orphan(i):\n    return i + 1\n")],
-    );
-    let doc = impact_json(python.path());
-    assert_eq!(doc["summary"]["bound"], "model", "{doc:#}");
-    // A zero over the model is the model's finding: its count is never exact.
-    assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
-    let md = impact(python.path(), "md");
-    assert!(
-        md.contains("0 caller(s) outside the diff (heuristic model)"),
-        "{md}"
-    );
-    assert!(
-        md.contains("Changed, no static caller found among the candidates (heuristic model)"),
-        "{md}"
-    );
-    assert!(!md.contains("nothing calls them"), "{md}");
-
-    let go = repo(
-        &[(
-            "svc/users.go",
-            "package svc\n\nfunc Orphan(id int) int {\n\treturn id\n}\n",
-        )],
-        &[(
-            "svc/users.go",
-            "package svc\n\nfunc Orphan(id int) int {\n\treturn id + 1\n}\n",
-        )],
-    );
-    assert_ne!(impact_json(go.path())["summary"]["bound"], "precise");
-    assert!(!impact(go.path(), "md").contains("nothing calls them"));
+    let modelled = [
+        repo(
+            &[("app/users.py", "def orphan(i):\n    return i\n")],
+            &[("app/users.py", "def orphan(i):\n    return i + 1\n")],
+        ),
+        repo(
+            &[(
+                "svc/users.go",
+                "package svc\n\nfunc Orphan(id int) int {\n\treturn id\n}\n",
+            )],
+            &[(
+                "svc/users.go",
+                "package svc\n\nfunc Orphan(id int) int {\n\treturn id + 1\n}\n",
+            )],
+        ),
+    ];
+    for tree in &modelled {
+        let doc = impact_json(tree.path());
+        assert_eq!(doc["summary"]["bound"], "model", "{doc:#}");
+        // A zero over the model is the model's finding: its count is never exact.
+        assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
+        let md = impact(tree.path(), "md");
+        assert!(
+            md.contains("0 caller(s) outside the diff (heuristic model)"),
+            "{md}"
+        );
+        assert!(
+            md.contains("Changed, no static caller found among the candidates (heuristic model)"),
+            "{md}"
+        );
+        assert!(!md.contains("nothing calls them"), "{md}");
+    }
 
     let ruby = repo(
         &[(
@@ -96,6 +97,9 @@ fn an_absence_names_the_bound_of_its_languages_tier() {
     );
     let doc = impact_json(ruby.path());
     assert!(doc["summary"].get("bound").is_none(), "{doc:#}");
+    let md = impact(ruby.path(), "md");
+    assert!(md.contains("no binding model reads ruby"), "{md}");
+    assert!(!md.contains("heuristic model"), "{md}");
 }
 
 /// The bound is the answer's basis, not a property of an empty list: one resolved
@@ -160,8 +164,12 @@ fn a_module_named_by_a_yaml_value_lists_the_value_as_text() {
         &[("deploy/cron-foo-check.yaml", cron)],
     );
     let md = symbol(tree.path(), "foo_check");
+    assert!(md.contains("0 caller(s)"), "{md}");
     assert!(md.contains("Named in code"), "{md}");
-    assert!(md.contains("deploy/cron-foo-check.yaml:5"), "{md}");
+    assert!(
+        md.contains("  - deploy/cron-foo-check.yaml:5 names controls/foo_check.py\n"),
+        "{md}"
+    );
 }
 
 /// A reader of a renamed Terraform variable may spell the name the variable left: its
@@ -180,8 +188,10 @@ fn a_hit_for_a_renamed_definition_does_not_claim_the_new_spelling() {
         &[("modules/db/main.tf", &module("port"))],
     );
     let md = impact(tree.path(), "md");
-    assert!(md.contains("live/prod/terragrunt.hcl:2 names"), "{md}");
-    assert!(md.contains("or the name it left"), "{md}");
+    assert!(
+        md.contains("  - live/prod/terragrunt.hcl:2 names var.port or the name it left "),
+        "{md}"
+    );
 }
 
 /// The families the engine reads and the README's tiers are two tables: a
