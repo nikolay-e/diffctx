@@ -1,0 +1,30 @@
+name: ts_renamed_reexport_is_no_unlanded_use_of_its_definition
+mode: symbol
+source: synthetic
+issue_state: closed
+tags: [typescript, barrel, re-export, alias, coverage]
+repo:
+  initial_files:
+    src/b.ts: |
+      export function beta() { return 2; }
+    src/index.ts: |
+      export { beta as gamma } from './b';
+    src/app.ts: |
+      import { gamma } from './index';
+      export function go() { return gamma(); }
+  commit_message: Add the barrel
+# `export { beta as gamma } from './b'` names `beta` once and settles it, as the unrenamed
+# re-export and `import { beta as g }` do: the line is no candidate use left open.
+query:
+  symbol: beta
+expect:
+  definitions: [src/b.ts::beta]
+  relations:
+    - from: "src/app.ts::go"
+      to: "src/b.ts::beta"
+      kind: "calls"
+      resolution: "resolved"
+      site: 2
+  coverage:
+    src/b.ts::beta:
+      calls: complete

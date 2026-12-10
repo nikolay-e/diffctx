@@ -854,7 +854,6 @@ impl<'a> Reading<'a> {
     /// binding of the name holds it, or none does.
     fn unbound(&self, occurrence: &Occurrence) -> Claim {
         let spelled = self.spelled(occurrence);
-        let bytes = &occurrence.bytes;
         if let Some(claim) = self
             .keyword_field(occurrence)
             .or_else(|| self.scoped_site(occurrence, spelled))
@@ -878,10 +877,11 @@ impl<'a> Reading<'a> {
             return Claim::not_ours(None, witness);
         }
         let mut wides = self.view.in_file(&occurrence.file).filter(|binding| {
-            let site = &binding.site.bytes;
-            site.start <= bytes.start
-                && bytes.end <= site.end
-                && same(binding.name.as_str(), spelled, self.case)
+            binding.site.bytes.contains(&occurrence.bytes.start)
+                && occurrence.bytes.end <= binding.site.bytes.end
+                && (same(binding.name.as_str(), spelled, self.case)
+                    || (binding.relation == Relation::Reexports
+                        && binding.targets().contains(&&self.subject.key)))
         });
         let wide = wides.next();
         self.renamed(occurrence, spelled, wide).unwrap_or_else(|| {
