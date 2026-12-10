@@ -1,0 +1,34 @@
+name: swift_a_bare_name_across_directories_of_one_target_is_resolved
+mode: impact
+source: gh#1123
+issue_state: closed
+tags: [swift, bare-name, build-unit]
+repo:
+  initial_files:
+    Package.swift: |
+      // swift-tools-version:5.9
+      import PackageDescription
+      let package = Package(name: "Kit", targets: [.target(name: "Kit")])
+    Sources/Kit/Task.swift: |
+      struct Task {
+          var id: Int
+      }
+    Sources/Kit/Views/View.swift: |
+      func start() {
+          Task(id: 1)
+      }
+  changed_files:
+    Sources/Kit/Task.swift: |
+      struct Task {
+          var id: Int
+          var title: String = ""
+      }
+  commit_message: "kit: a task has a title"
+expect:
+  exact: false
+  relations:
+    - from: "Sources/Kit/Views/View.swift::start"
+      to: "Sources/Kit/Task.swift::Task"
+      kind: calls
+      resolution: resolved
+      site: 2

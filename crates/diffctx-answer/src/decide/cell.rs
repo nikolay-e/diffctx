@@ -77,6 +77,8 @@ const CASE_FOLD: &str = "case_fold";
 
 const SEARCH_PATH: &str = "search_path";
 
+const OTHER_UNIT: &str = "other_unit";
+
 const REBOUND: &str = "rebound";
 
 /// The most lines a removed name is listed at where nothing says they were its uses.
@@ -210,6 +212,7 @@ fn standing_of(resolution: &Resolution, subject: Option<&DefKey>) -> Option<Stan
             CandidateReason::NoRelease => NO_RELEASE,
             CandidateReason::CaseFold => CASE_FOLD,
             CandidateReason::SearchPath => SEARCH_PATH,
+            CandidateReason::OtherUnit => OTHER_UNIT,
         })),
         Resolution::Module { .. } | Resolution::Unresolved { .. } => None,
     }
