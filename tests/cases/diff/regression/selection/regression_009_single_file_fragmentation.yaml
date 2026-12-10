@@ -54,9 +54,9 @@ fragments:
 - id: req_global_1
   selector:
     anchor: verify_password
-- id: no_global_0
+- id: no_unchanged_validate_session
   selector:
-    anchor: GARBAGE_REG_009_A
+    anchor: validate_session
 oracle:
   required:
   - login_file
@@ -64,4 +64,4 @@ oracle:
   - req_global_1
   allowed: []
   forbidden:
-  - no_global_0
+  - no_unchanged_validate_session

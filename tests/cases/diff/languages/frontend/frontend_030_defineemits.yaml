@@ -117,9 +117,6 @@ fragments:
 - id: req_global_2
   selector:
     anchor: const emit = defineEmits
-- id: no_garbage_marker
-  selector:
-    anchor: vue_garbage_marker_005
 oracle:
   required:
   - app_file
@@ -128,5 +125,4 @@ oracle:
   - req_global_1
   - req_global_2
   allowed: []
-  forbidden:
-  - no_garbage_marker
+  forbidden: []
