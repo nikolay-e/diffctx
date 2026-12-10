@@ -22,9 +22,9 @@
 // git_faults.rs, which fails each git call of a run in turn.
 //
 // The second half of the file is the absence accounting (arch migration,
-// phase 1): a seed for each of the twelve families of the registry, one
-// changed definition with one known caller (support/families.rs). A
-// transformation hides the caller from the extractor or the resolver, and the
+// phase 1): a seed for each family of the registry, one changed definition
+// with one known caller (support/families.rs). A transformation hides the
+// caller from the extractor or the resolver, and the
 // answer then names the link or names a gap: `empty: true` is a claim that
 // nothing calls the definition and is never made over a caller. Every family
 // also keeps a control with no caller anywhere, which has to stay a clean
@@ -1123,8 +1123,5 @@ fn a_changed_file_past_the_definition_cap_is_named_not_lost() {
     );
     named_over_the_cap(&[]);
     let md = ask("md", &[]);
-    assert!(
-        md.contains("server.py") && md.contains("over the size cap"),
-        "{md}"
-    );
+    assert!(md.contains("(over the size cap): server.py"), "{md}");
 }
