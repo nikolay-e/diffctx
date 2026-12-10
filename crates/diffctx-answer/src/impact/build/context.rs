@@ -388,7 +388,7 @@ impl<'a> Impact<'a> {
         let link = |user: &Fragment, used: &Fragment| self.link(user, used);
         let reaches_file = |test: &Fragment, caller: &Fragment| self.reaches_file(test, caller);
         let registration = |f: &Fragment| self.registration(f);
-        let tested = tests.tested_by(frag, state, by_id, &link);
+        let tested = tests.tested_by(frag, core, state, by_id, &link);
         let registered_by = tested.is_empty().then(|| registration(frag)).flatten();
         Caller {
             in_test_file: diffctx_base::testfiles::is_test_path(Path::new(
@@ -406,7 +406,8 @@ impl<'a> Impact<'a> {
                     || tests.open_above(frag, &link, true),
                     |core| tests.caller_open(frag, core, &link),
                 ),
-            tests_partial: !tested.is_empty() && tests.nearest_only(frag, state, by_id, &link),
+            tests_partial: !tested.is_empty()
+                && tests.nearest_only(frag, core, state, by_id, &link),
             registered_by,
             tests: tested,
             ..Caller::default()

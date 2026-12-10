@@ -77,7 +77,7 @@ pub(super) fn of(
     // The role that gives the definition an implicit caller: where a
     // static test link exists it is shown, otherwise the role is named.
     let test_link = |frag| {
-        let found = tests.tested_by(frag, state, by_id, &link);
+        let found = tests.tested_by(frag, None, state, by_id, &link);
         (!found.is_empty()).then(|| super::super::text::reachable_from_tests(&found))
     };
     let mut linkless_role = false;

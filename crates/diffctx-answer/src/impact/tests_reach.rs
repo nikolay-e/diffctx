@@ -42,10 +42,7 @@ use diffctx_resolve::vocabulary::family::Group;
 /// is no test file by any rule may be run as tests by a command the answer does
 /// not read (`python3 -m unittest checks`, `node --test`).
 const RUNNER_WORDS: &[(&[&str], &[&str])] = &[
-    (
-        &["py"],
-        &["unittest", "doctest", "pytest", "nose", "__test__", ">>>"],
-    ),
+    (&["py"], &["unittest", "pytest", "nose", "__test__"]),
     (
         &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
         &["node:test", "tape", "uvu", "jasmine", "mocha", "vitest"],
@@ -60,6 +57,13 @@ fn runner_words(path: &str) -> &'static [&'static str] {
         .map_or(&[], |&(_, words)| words)
 }
 
+/// A runner's own configuration (`vitest.config.ts`) and pytest's `conftest.py`: they
+/// name the runner without holding tests.
+fn supports_runner(shown: &str) -> bool {
+    let name = shown.rsplit('/').next().unwrap_or(shown);
+    name == "conftest.py" || name.contains(".config.")
+}
+
 /// Whether `text` spells `word` whole: `nose` is not `diagnose`.
 fn spells_word(text: &str, word: &str) -> bool {
     let ident = |c: char| c.is_alphanumeric() || c == '_';
@@ -72,6 +76,16 @@ fn spells_word(text: &str, word: &str) -> bool {
         };
         apart(first, before) && apart(last, after)
     })
+}
+
+/// How a route table's run (`Run::shallow`) counts: not a hop above the table,
+/// for a caller of `core` only where its route renders `core`, in full where the
+/// table is the definition asked about.
+#[derive(Clone, Copy)]
+enum Listed<'f> {
+    Never,
+    Of(&'f Fragment),
+    Any,
 }
 
 /// What a use of a definition leads to one hop up: the fragments that hold it,
@@ -339,6 +353,8 @@ impl<'a> TestsReach<'a> {
                     let words = runner_words(shown);
                     !words.is_empty()
                         && !self.test_fragment_files.contains(spelled)
+                        && !self.test_spans.contains_key(shown)
+                        && !supports_runner(shown)
                         && self
                             .state
                             .run
@@ -414,7 +430,12 @@ impl<'a> TestsReach<'a> {
     /// script) attributed guards to tests that never import the file (#312),
     /// and a test edge to the file proves the file is tested, not the caller.
     /// A test function names itself; a run of an entry names the file only.
-    fn direct(&self, caller: &Fragment, link: &Link, above: bool) -> Vec<(String, Option<String>)> {
+    fn direct(
+        &self,
+        caller: &Fragment,
+        link: &Link,
+        listed: Listed<'_>,
+    ) -> Vec<(String, Option<String>)> {
         if self.is_test(caller) {
             return vec![(
                 caller.path().to_string(),
@@ -428,8 +449,8 @@ impl<'a> TestsReach<'a> {
         // names `main`.
         let name = caller.symbol_name.as_deref().map(base_symbol);
         let mut found: Vec<(String, Option<String>)> = self
-            .entered_by(&self.runs, caller, above)
-            .chain(self.entered_by(&self.asserted, caller, above))
+            .entered_by(&self.runs, caller, listed)
+            .chain(self.entered_by(&self.asserted, caller, listed))
             .collect();
         // A test that does not spell the name cannot link to it.
         if let Some(name) = name.filter(|s| s.len() >= 3) {
@@ -461,10 +482,17 @@ impl<'a> TestsReach<'a> {
         &'r self,
         runs: &'r RunIndex,
         caller: &'r Fragment,
-        above: bool,
+        listed: Listed<'r>,
     ) -> impl Iterator<Item = (String, Option<String>)> + 'r {
         runs.entering(caller)
-            .filter(move |run| !(above && run.shallow))
+            .filter(move |run| match (&run.shallow, listed) {
+                (None, _) | (_, Listed::Any) => true,
+                (Some(places), Listed::Of(core)) => places.iter().any(|(file, symbol)| {
+                    file == core.path()
+                        && core.symbol_name.as_deref().map(base_symbol) == Some(symbol.as_str())
+                }),
+                (Some(_), Listed::Never) => false,
+            })
             .flat_map(|run| &run.tests)
             .map(|(path, line)| {
                 let name = self
@@ -483,11 +511,12 @@ impl<'a> TestsReach<'a> {
     pub(super) fn tested_by(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> Vec<TestLink> {
-        self.reach(caller, state, by_id, link).0
+        self.reach(caller, core, state, by_id, link).0
     }
 
     /// Whether the tests of `caller` are the nearest only: a user above the
@@ -496,24 +525,31 @@ impl<'a> TestsReach<'a> {
     pub(super) fn nearest_only(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> bool {
-        self.reach(caller, state, by_id, link).1
+        self.reach(caller, core, state, by_id, link).1
     }
 
     fn reach(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> (Vec<TestLink>, bool) {
-        if let Some(known) = self.memo.borrow().get(&caller.id) {
-            return known.clone();
+        // Which tables' runs count depends on `core`: an answer for it is not the caller's.
+        let memoed = core.is_none() || !self.runs.entering(caller).any(|run| run.shallow.is_some());
+        if let Some(known) = memoed
+            .then(|| self.memo.borrow().get(&caller.id).cloned())
+            .flatten()
+        {
+            return known;
         }
-        let (mut answer, nearest) = self.walk_up(caller, state, by_id, link);
+        let (mut answer, nearest) = self.walk_up(caller, core, state, by_id, link);
         for test in &mut answer {
             test.path = rel(state, &test.path);
         }
@@ -523,9 +559,11 @@ impl<'a> TestsReach<'a> {
         });
         answer.dedup();
         let known = (answer, nearest || state.run.tripped());
-        self.memo
-            .borrow_mut()
-            .insert(caller.id.clone(), known.clone());
+        if memoed {
+            self.memo
+                .borrow_mut()
+                .insert(caller.id.clone(), known.clone());
+        }
         known
     }
 
@@ -713,12 +751,13 @@ impl<'a> TestsReach<'a> {
     fn walk_up(
         &self,
         caller: &'a Fragment,
+        core: Option<&Fragment>,
         state: &ScoredState,
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> (Vec<TestLink>, bool) {
-        let direct = |f: &Fragment, via: Option<&String>, above: bool| -> Vec<TestLink> {
-            self.direct(f, link, above)
+        let direct = |f: &Fragment, via: Option<&String>, listed: Listed<'_>| -> Vec<TestLink> {
+            self.direct(f, link, listed)
                 .into_iter()
                 .map(|(path, name)| TestLink {
                     path,
@@ -728,7 +767,7 @@ impl<'a> TestsReach<'a> {
                 .collect()
         };
         let doctested = |f: &Fragment, via: Option<&String>| -> Vec<TestLink> {
-            self.entered_by(&self.doctests, f, false)
+            self.entered_by(&self.doctests, f, Listed::Any)
                 .map(|(path, name)| TestLink {
                     path,
                     name,
@@ -753,7 +792,7 @@ impl<'a> TestsReach<'a> {
                 .any(|(path, name)| !named(path, name.as_deref()))
         };
         let mut doctests = doctested(caller, None);
-        let mut found = direct(caller, None, false);
+        let mut found = direct(caller, None, core.map_or(Listed::Any, Listed::Of));
         if !found.is_empty() {
             // A caller that is itself the test it found has no tests above it to miss.
             let itself = found.iter().any(|t| {
@@ -804,7 +843,7 @@ impl<'a> TestsReach<'a> {
                         via: None,
                     });
                 } else {
-                    found.extend(direct(up, up.symbol_name.as_ref(), true));
+                    found.extend(direct(up, up.symbol_name.as_ref(), Listed::Never));
                     doctests.extend(doctested(up, up.symbol_name.as_ref()));
                 }
             }
@@ -856,13 +895,17 @@ impl<'a> TestsReach<'a> {
 
     /// Ends the search above it: a test, one that names it, or a definition whose
     /// occurrence account holds a hedge (a file no cell reads has none).
+    /// A route table's run names the table, not what it lists: it ends nothing above.
     fn stops(&self, f: &Fragment, link: &Link) -> bool {
         if let Some(&known) = self.stops.borrow().get(&f.id) {
             return known;
         }
         let stops = self.is_test(f)
-            || !self.direct(f, link, false).is_empty()
-            || self.entered_by(&self.doctests, f, false).next().is_some()
+            || !self.direct(f, link, Listed::Never).is_empty()
+            || self
+                .entered_by(&self.doctests, f, Listed::Any)
+                .next()
+                .is_some()
             || self.hedged(f);
         self.stops.borrow_mut().insert(f.id.clone(), stops);
         stops

@@ -81,7 +81,7 @@ pub(super) fn settle(
         .as_ref()
         .and_then(|_| enclosing_class(core, file_of(core)));
     let class_tested =
-        || class.is_some_and(|class| !tests.tested_by(class, state, by_id, &link).is_empty());
+        || class.is_some_and(|class| !tests.tested_by(class, None, state, by_id, &link).is_empty());
     let tests_absent = query.is_none()
         && tests.any()
         && !tests.is_test(core)
@@ -89,7 +89,7 @@ pub(super) fn settle(
         && !callers
             .iter()
             .any(|c| c.tests.iter().any(|t| t.via.is_none()))
-        && tests.tested_by(core, state, by_id, &link).is_empty()
+        && tests.tested_by(core, None, state, by_id, &link).is_empty()
         && !class_tested();
     let compatible_callers = if compatible {
         let n = callers
@@ -247,7 +247,7 @@ pub(super) fn settle(
             && !tests.is_test(core)
             && entry.is_none()
             && untested.is_none()
-            && (class_tested() || !tests.tested_by(core, state, by_id, &link).is_empty())
+            && (class_tested() || !tests.tested_by(core, None, state, by_id, &link).is_empty())
     };
     // Nothing said of a definition needs every relation of it known; a test link
     // nobody found and nobody ruled out is not known, and the lists here claim none.
