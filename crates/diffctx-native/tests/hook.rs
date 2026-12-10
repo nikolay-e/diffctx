@@ -216,20 +216,28 @@ fn a_change_one_session_was_shown_is_news_to_the_next() {
     assert!(!context.contains("shown earlier"), "{context}");
 }
 
+/// A manual impact run counts as the review, whether it names the working
+/// tree against `HEAD` or leaves the diff to the default.
 #[test]
-fn a_manual_impact_run_just_before_still_counts() {
-    let tmp = repo_with_pending_change();
-    let repo = tmp.path();
-    let cache = TempDir::new().unwrap();
-    let manual = diffctx()
-        .current_dir(repo)
-        .env("DIFFCTX_CACHE_DIR", cache.path())
-        .args(["--diff", "HEAD", "--mode", "impact", "-q"])
-        .output()
-        .expect("run diffctx");
-    assert!(manual.status.success());
-    let h = line_in("fresh", repo, cache.path(), &[], "git commit -am vat");
-    assert_reminder(&h);
+fn a_manual_impact_run_counts_as_the_review() {
+    for args in [
+        &["--diff", "HEAD", "--mode", "impact", "-q"][..],
+        &["--mode", "impact", "-q"][..],
+    ] {
+        let tmp = repo_with_pending_change();
+        let repo = tmp.path();
+        let cache = TempDir::new().unwrap();
+        let manual = diffctx()
+            .current_dir(repo)
+            .env("DIFFCTX_CACHE_DIR", cache.path())
+            .args(args)
+            .stdout(Stdio::null())
+            .status()
+            .expect("run diffctx");
+        assert!(manual.success(), "{args:?}");
+        let h = run_line(repo, cache.path(), "git commit -am 'vat'");
+        assert_reminder(&h);
+    }
 }
 
 /// A line that recorded a change whose impact the agent already read: one
@@ -454,23 +462,6 @@ fn a_plain_commit_reviews_the_index_not_the_working_tree() {
     // `-a` takes the working tree, and the inventory caller with it.
     let context = context_of(&run_line(repo, cache.path(), "git commit -am 'restock'"));
     assert!(context.contains("shop/shelf.py::refill"), "{context}");
-}
-
-#[test]
-fn a_manual_impact_run_counts_as_the_review() {
-    let tmp = repo_with_pending_change();
-    let cache = TempDir::new().unwrap();
-    let repo = tmp.path();
-    let status = diffctx()
-        .current_dir(repo)
-        .env("DIFFCTX_CACHE_DIR", cache.path())
-        .args(["--mode", "impact", "-q"])
-        .stdout(Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let h = run_line(repo, cache.path(), "git commit -am 'vat'");
-    assert_reminder(&h);
 }
 
 /// #454: a commit of code this build reads as text is not silence — the
