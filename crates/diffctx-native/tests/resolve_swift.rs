@@ -160,8 +160,9 @@ fn a_free_function_is_no_method_namesake_and_text_names_nothing() {
         fx.head
             .bindings()
             .iter()
-            .all(|b| b.file.as_str() != "Sources/Other.swift" || b.site.lines.0 != 11),
-        "a comment and a string are no use"
+            .all(|b| b.file.as_str() != "Sources/Other.swift"
+                || !(10..=11).contains(&b.site.lines.0)),
+        "a comment (line 10) and a string (line 11) are no use"
     );
 }
 

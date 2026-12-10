@@ -91,6 +91,10 @@ fn an_impact_answer_names_the_untracked_directory_the_read_left() {
         md.contains("1 untracked director(y/ies) not read: bulk"),
         "{md}"
     );
+    assert!(
+        md.contains("called from shop/checkout.py::charge"),
+        "the directory the read left costs the answer nothing it did read: {md}"
+    );
 }
 
 #[test]
