@@ -1,0 +1,48 @@
+name: php_symbol_method_of_an_unrelated_class_is_complete_beside_an_interface_call
+mode: symbol
+source: synthetic
+tags: [php, dispatch, interface, false-hedge]
+repo:
+  initial_files:
+    a/Repo.php: |
+      <?php
+      namespace A;
+
+      interface Repo { public function find(): int; }
+
+      class Sql implements Repo { public function find(): int { return 1; } }
+
+      function viaIface(Repo $r): int { return $r->find(); }
+    b/Index.php: |
+      <?php
+      namespace B;
+
+      class Index { public function find(): int { return 2; } }
+query:
+  symbol: find
+expect:
+  definitions:
+    - a/Repo.php::Repo.find
+    - a/Repo.php::Sql.find
+    - b/Index.php::Index.find
+  relations:
+    - from: a/Repo.php::viaIface
+      to: a/Repo.php::Repo.find
+      kind: calls
+      resolution: resolved
+      site: 8
+    - from: a/Repo.php::Sql
+      to: a/Repo.php::Repo.find
+      kind: overrides
+      resolution: resolved
+      site: 6
+    - from: a/Repo.php::viaIface
+      to: a/Repo.php::Sql.find
+      kind: calls
+      resolution: candidate
+      site: 8
+  # The call is typed `Repo`: Sql's implementation may run. `Index.find` belongs to a
+  # class outside Repo's hierarchy, so the call is no use of it and it carries no hedge.
+  partial:
+    a/Repo.php::Sql.find:
+      calls: [not_traced]

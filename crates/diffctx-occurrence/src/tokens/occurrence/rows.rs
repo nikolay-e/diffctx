@@ -88,11 +88,16 @@ pub(super) const KEYWORD_ARGUMENTS: &[Family] = &[Family::Python];
 /// call through an external type runs, whatever the subject's class declares.
 pub(super) const STRUCTURAL_TYPES: &[Family] = &[Family::TypeScript, Family::Go];
 
-/// The candidates a resolver reads off one class's members (overloads cut by the argument
-/// count, a member and the overrides below it): they name every callee among that class.
-pub(super) const CLASS_CANDIDATES: &[(Family, CandidateReason)] = &[
+/// The candidate sets that list every callee of a typed call: a definition outside one is no
+/// callee. Not the structural families (any type with the members may be one), nor Python,
+/// whose set names only the subclasses that define the member themselves.
+pub(super) const ENUMERATED_CANDIDATES: &[(Family, CandidateReason)] = &[
     (Family::Java, CandidateReason::Overloaded),
     (Family::Java, CandidateReason::Declared),
+    (Family::Kotlin, CandidateReason::Declared),
+    (Family::Swift, CandidateReason::Declared),
+    (Family::Php, CandidateReason::Declared),
+    (Family::Rust, CandidateReason::Dispatch),
 ];
 
 /// Commands whose arguments name no function; `true`: they run the program named (`sudo check`).

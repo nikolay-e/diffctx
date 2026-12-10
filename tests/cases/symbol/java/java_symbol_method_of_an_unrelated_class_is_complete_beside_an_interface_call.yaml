@@ -1,0 +1,64 @@
+name: java_symbol_method_of_an_unrelated_class_is_complete_beside_an_interface_call
+mode: symbol
+source: synthetic
+tags: [java, dispatch, interface, false-hedge]
+repo:
+  initial_files:
+    pom.xml: |
+      <project><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>a</artifactId><version>1</version></project>
+    src/main/java/a/Repo.java: |
+      package a;
+
+      public interface Repo {
+          String find(int id);
+      }
+    src/main/java/a/Sql.java: |
+      package a;
+
+      public class Sql implements Repo {
+          public String find(int id) {
+              return "s";
+          }
+      }
+    src/main/java/a/Use.java: |
+      package a;
+
+      public class Use {
+          String through(Repo repo) {
+              return repo.find(1);
+          }
+      }
+    src/main/java/b/Index.java: |
+      package b;
+
+      public final class Index {
+          public String find(int id) {
+              return "i";
+          }
+      }
+query:
+  symbol: find
+expect:
+  definitions:
+    - src/main/java/a/Repo.java::Repo.find
+    - src/main/java/a/Sql.java::Sql.find
+    - src/main/java/b/Index.java::Index.find
+  relations:
+    - from: src/main/java/a/Use.java::Use.through
+      to: src/main/java/a/Repo.java::Repo.find
+      kind: calls
+      resolution: resolved
+      site: 5
+    - from: src/main/java/a/Sql.java::Sql.find
+      to: src/main/java/a/Repo.java::Repo.find
+      kind: overrides
+      resolution: resolved
+      site: 4
+    - from: src/main/java/a/Use.java::Use.through
+      to: src/main/java/a/Sql.java::Sql.find
+      kind: calls
+      resolution: candidate
+      site: 5
+  # The call is typed `Repo`: Sql's implementation may run, so the call is a candidate
+  # use of it. `Index.find` belongs to a final class outside Repo's hierarchy, so the call
+  # is no use of it and it carries no hedge.

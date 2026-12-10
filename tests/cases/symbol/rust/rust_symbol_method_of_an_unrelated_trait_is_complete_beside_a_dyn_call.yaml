@@ -1,0 +1,66 @@
+name: rust_symbol_method_of_an_unrelated_trait_is_complete_beside_a_dyn_call
+mode: symbol
+source: synthetic
+tags: [rust, dispatch, trait-object, false-hedge]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "geo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub mod region;
+      pub mod shape;
+
+      use shape::Shape;
+
+      pub fn via_dyn(s: &dyn Shape) -> f64 {
+          s.area()
+      }
+    src/shape.rs: |
+      pub trait Shape {
+          fn area(&self) -> f64;
+      }
+
+      pub struct Circle(pub f64);
+
+      impl Shape for Circle {
+          fn area(&self) -> f64 {
+              self.0
+          }
+      }
+    src/region.rs: |
+      pub trait Region {
+          fn area(&self) -> f64;
+      }
+
+      pub struct Blob(pub f64);
+
+      impl Region for Blob {
+          fn area(&self) -> f64 {
+              self.0
+          }
+      }
+query:
+  symbol: area
+expect:
+  definitions:
+    - src/shape.rs::area
+    - src/region.rs::area
+  relations:
+    - from: src/lib.rs::via_dyn
+      to: src/shape.rs::area
+      kind: calls
+      resolution: candidate
+      site: 7
+  # The call is through `dyn Shape`: Circle's impl may run, Blob's (a trait the call
+  # never names) cannot. Both stay `dispatched` (an impl is reachable through its trait);
+  # only the first is also hedged for the call.
+  partial:
+    src/shape.rs::area:
+      calls: [dispatched]
+      reads: [dispatched]
+    src/region.rs::area:
+      calls: [dispatched]
+      reads: [dispatched]

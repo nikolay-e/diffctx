@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::implicit::C_EXPORTS;
 use super::rows::{
-    BARE_HEADS, CLASS_CANDIDATES, COMMAND_ARGUMENTS, DECLARING_KEYWORDS, DECLARING_LOCALS,
+    BARE_HEADS, COMMAND_ARGUMENTS, DECLARING_KEYWORDS, DECLARING_LOCALS, ENUMERATED_CANDIDATES,
     FOREIGN_TEXT, LOCAL_CALLS, MEMBER_OBJECTS, MODULE_PATHS, NAMED_LOCALS, OFFERING_MODULES,
     PACKAGE_HEADS, PAIRED_PROTOTYPES, PATH_SEPARATORS, SCHEMA_OBJECTS, SCOPED_LOCALS,
     STATEMENT_NAMES, STRUCTURAL_TYPES,
@@ -629,9 +629,8 @@ impl<'a> Reading<'a> {
         }
     }
 
-    /// The declaration a `Declared` call names is called; a head definition of the class the
-    /// candidates were read from, left out of them and no override of one, is not; any other
-    /// subject may be.
+    /// The declaration a `Declared` call names is called; a head definition outside a candidate
+    /// set that lists every callee, and no override of one, is not; any other subject may be.
     fn candidate(
         &self,
         targets: &[DefKey],
@@ -642,15 +641,11 @@ impl<'a> Reading<'a> {
         if reason == CandidateReason::Declared && targets.first() == Some(subject) {
             return Claim::new(relation, Outcome::Ours, Basis::Resolved);
         }
-        let class = |a: &DefKey, b: &DefKey| {
-            a.project == b.project && a.module == b.module && a.local.container == b.local.container
-        };
-        let listed = CLASS_CANDIDATES
-            .iter()
-            .any(|(family, kind)| *kind == reason && family.has(self.file.language()))
-            && self.view.index.definitions.contains(subject);
-        let left_out = targets.iter().find(|key| class(key, subject)).filter(|_| {
-            listed
+        let left_out = targets.first().filter(|_| {
+            ENUMERATED_CANDIDATES
+                .iter()
+                .any(|(family, kind)| *kind == reason && family.has(self.file.language()))
+                && self.view.index.definitions.contains(subject)
                 && targets.iter().all(|key| {
                     key != subject
                         && !self.family.contains(key)

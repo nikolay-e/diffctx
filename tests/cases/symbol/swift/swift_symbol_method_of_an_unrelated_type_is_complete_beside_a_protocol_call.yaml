@@ -1,0 +1,39 @@
+name: swift_symbol_method_of_an_unrelated_type_is_complete_beside_a_protocol_call
+mode: symbol
+source: synthetic
+tags: [swift, dispatch, protocol, false-hedge]
+repo:
+  initial_files:
+    Sources/A/Repo.swift: |
+      protocol Repo { func find() -> Int }
+
+      class Sql: Repo { func find() -> Int { return 1 } }
+
+      func viaProto(r: Repo) -> Int { return r.find() }
+    Sources/B/Index.swift: |
+      class Index { func find() -> Int { return 2 } }
+query:
+  symbol: find
+expect:
+  definitions:
+    - Sources/A/Repo.swift::Repo.find
+    - Sources/A/Repo.swift::Sql.find
+    - Sources/B/Index.swift::Index.find
+  relations:
+    - from: Sources/A/Repo.swift::viaProto
+      to: Sources/A/Repo.swift::Repo.find
+      kind: calls
+      resolution: resolved
+      site: 5
+    - from: Sources/A/Repo.swift::Sql
+      to: Sources/A/Repo.swift::Repo.find
+      kind: overrides
+      resolution: resolved
+      site: 3
+    - from: Sources/A/Repo.swift::viaProto
+      to: Sources/A/Repo.swift::Sql.find
+      kind: calls
+      resolution: candidate
+      site: 5
+  # The call is typed `Repo`: Sql's implementation may run. `Index.find` is a member of
+  # a type that does not adopt Repo, so the call is no use of it and it carries no hedge.
