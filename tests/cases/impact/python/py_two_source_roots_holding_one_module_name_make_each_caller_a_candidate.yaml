@@ -1,0 +1,41 @@
+name: py_two_source_roots_holding_one_module_name_make_each_caller_a_candidate
+mode: impact
+source: synthetic
+tags: [python, module-identity, source-roots, absence-claim]
+repo:
+  initial_files:
+    products/billing/src/api/core.py: |
+      def compute(n):
+          return n + 1
+    products/portal/src/api/core.py: |
+      def compute(n):
+          return n + 100
+    known.py: |
+      from products.portal.src.api.core import compute
+
+
+      def obvious():
+          return compute(1)
+    client.py: |
+      from api.core import compute
+
+
+      def run():
+          return compute(1)
+    pyproject.toml: |
+      [tool.pytest.ini_options]
+      pythonpath = ["products/billing/src", "products/portal/src"]
+  changed_files:
+    products/portal/src/api/core.py: |
+      def compute(n):
+          return n + 2
+  commit_message: "portal: compute adds two"
+# Both roots hold api.core and the runtime binds the name to the first on the path: a caller of either is
+# possibly a caller of both, never resolved for one.
+expect:
+  changed: [products/portal/src/api/core.py::compute]
+  relations:
+    - {from: "known.py::obvious", to: "products/portal/src/api/core.py::compute",
+       kind: calls, resolution: candidate, site: 5}
+    - {from: "client.py::run", to: "products/portal/src/api/core.py::compute",
+       kind: calls, resolution: candidate, site: 5}

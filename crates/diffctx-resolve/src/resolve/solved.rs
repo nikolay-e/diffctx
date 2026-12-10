@@ -361,7 +361,8 @@ fn rebind(definitions: &[Definition], bindings: &mut [Binding]) {
         if !used || !ALTERNATIVES.contains(&target.language) {
             continue;
         }
-        let mut targets: Vec<DefKey> = twins.get(target).map_or_else(Vec::new, Clone::clone);
+        let twin = twins.get(target);
+        let mut targets: Vec<DefKey> = twin.map_or_else(Vec::new, Clone::clone);
         // What a variable holds is not what the imports of its spelling rival.
         let held = evidence.kind == EvidenceKind::Aliased;
         if !held && target.local.container.is_empty() && REBINDS.contains(&target.language) {
@@ -371,7 +372,7 @@ fn rebind(definitions: &[Definition], bindings: &mut [Binding]) {
         targets.push(target.clone());
         targets.sort();
         targets.dedup();
-        if targets.len() > 1 {
+        if twin.is_some() || targets.len() > 1 {
             binding.resolution = Resolution::Candidate {
                 targets,
                 reason: CandidateReason::Overloaded,
@@ -382,9 +383,11 @@ fn rebind(definitions: &[Definition], bindings: &mut [Binding]) {
 
 /// Of every definition, the ones that may be what its name means instead: the same
 /// entity under another condition (a twin with an alternative disambiguator) or
-/// in another file of one module (`m.js` and the `m.d.ts` that declares it).
+/// in another file of one module (`m.js` and the `m.d.ts` that declares it), or a key two
+/// files share (two source roots both holding `api/core.py`): which file a use
+/// binds is the run's path order, not the code's.
 fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
-    let mut groups: HashMap<Entity, Vec<&DefKey>> = HashMap::new();
+    let mut groups: HashMap<Entity, Vec<(&DefKey, &str)>> = HashMap::new();
     for definition in definitions {
         let key = &definition.key;
         if !ALTERNATIVES.contains(&key.language) {
@@ -401,11 +404,16 @@ fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
             key.local.name.clone(),
             key.local.ns,
         );
-        groups.entry(entity).or_default().push(key);
+        let stem = definition.file.as_str();
+        let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
+        groups.entry(entity).or_default().push((key, stem));
     }
     let mut twins: HashMap<DefKey, Vec<DefKey>> = HashMap::new();
     for (_, mut keys) in groups {
         keys.sort();
+        keys.dedup();
+        let shared = keys.windows(2).any(|w| w[0].0 == w[1].0);
+        let mut keys: Vec<&DefKey> = keys.into_iter().map(|(key, _)| key).collect();
         keys.dedup();
         let across = keys
             .iter()
@@ -416,7 +424,7 @@ fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
                 .as_ref()
                 .is_some_and(|d| d.is_alternative())
         });
-        if keys.len() > 1 && (across || alternative) {
+        if shared || (keys.len() > 1 && (across || alternative)) {
             for key in &keys {
                 twins.insert((*key).clone(), keys.iter().map(|k| (*k).clone()).collect());
             }
