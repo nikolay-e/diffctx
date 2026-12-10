@@ -305,12 +305,12 @@ impl<'a> Engine<'a> {
             } => Some(*class),
             _ => None,
         };
-        // A variable that holds a definition (`quote = compute`) runs it too.
+        // A variable that holds a definition (`quote = compute`) runs it when called.
         let held = match &outcome {
             Outcome::Found {
                 entity: Entity::Def(id),
                 evidence,
-            } if r.use_kind != UseKind::Write
+            } if r.use_kind == UseKind::Call
                 && matches!(
                     self.ix.defs[*id].def.kind,
                     DefKind::Variable | DefKind::Constant
