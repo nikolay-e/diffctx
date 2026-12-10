@@ -395,10 +395,9 @@ enum Shape {
     Argument,
     /// A shell function's name in command position in a file that is no shell script.
     Command,
-    /// A name an inline handler attribute of a template or a page calls.
+    /// A name an inline handler attribute of a template or a page calls, or a
+    /// `>>>` doctest line of a document or a docstring uses: one search for both.
     Handler,
-    /// A name a `>>>` doctest line of a document or a docstring uses.
-    Doctest,
 }
 
 /// What opens a doctest line: its text is code a reader runs.
@@ -437,6 +436,21 @@ fn qualified_spellings(file: &str, name: &str) -> Vec<String> {
         .flat_map(|from| {
             let module = modules[from..].join(".");
             [format!("{module}.{name}"), format!("{module}:{name}")]
+        })
+        .collect()
+}
+
+/// The qualified spellings of the (file, name) definitions, each with its definition:
+/// what the run searches for beside a known caller, announced with the other needles.
+pub(super) fn qualified_spellings_of<'a>(
+    defs: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<(String, (&'a str, &'a str))> {
+    defs.into_iter()
+        .filter(|(_, name)| name.chars().all(word_char))
+        .flat_map(|(file, name)| {
+            qualified_spellings(file, name)
+                .into_iter()
+                .map(move |s| (s, (file, name)))
         })
         .collect()
 }
@@ -1132,8 +1146,12 @@ impl LiteralNames {
             let mut found = Vec::new();
             if !callable.is_empty() {
                 found.push((call_pattern(&callable), unmapped.clone(), Shape::Call));
-                found.push((handler_pattern(&callable), Vec::new(), Shape::Handler));
-                found.push((doctest_pattern(&callable), Vec::new(), Shape::Doctest));
+                let pattern = format!(
+                    "{}|{}",
+                    handler_pattern(&callable),
+                    doctest_pattern(&callable)
+                );
+                found.push((pattern, Vec::new(), Shape::Handler));
             }
             let commands: Vec<&str> = chunk
                 .iter()
@@ -1164,7 +1182,7 @@ impl LiteralNames {
                 );
                 state.run.note_withheld(grepped.withheld);
                 for (path, line, text) in state.run.bounded(&grepped.rows) {
-                    if set_aside(path, text, matches!(shape, Shape::Handler | Shape::Doctest)) {
+                    if set_aside(path, text, shape == Shape::Handler) {
                         continue;
                     }
                     let reading = Reading::of(path);
@@ -1176,14 +1194,14 @@ impl LiteralNames {
                             reading.is_some_and(|r| !r.values && !r.json) && language.is_some()
                         }
                         Shape::Command => !runs_as_shell(state, path),
-                        Shape::Doctest => true,
-                        Shape::Handler => HANDLER_EXTENSIONS
-                            .split(' ')
-                            .any(|e| e == super::callers::extension(path)),
+                        Shape::Handler => true,
                     };
                     if !eligible {
                         continue;
                     }
+                    let handler_file = HANDLER_EXTENSIONS
+                        .split(' ')
+                        .any(|e| e == super::callers::extension(path));
                     let inside = |name: &str| {
                         own.iter().any(|(file, own_name, (from, to))| {
                             file == path && own_name == name && (*from..=*to).contains(line)
@@ -1224,8 +1242,10 @@ impl LiteralNames {
                             (Shape::Command, ..) => {
                                 commands.iter().any(|command| runs_command(command, name))
                             }
-                            (Shape::Handler, ..) => handler_calls(text, name),
-                            (Shape::Doctest, ..) => call_name(name) && doctested(text, name),
+                            (Shape::Handler, ..) => {
+                                (handler_file && handler_calls(text, name))
+                                    || (call_name(name) && doctested(text, name))
+                            }
                             _ => false,
                         };
                     for name in chunk.iter().filter(|n| !inside(n) && hit(n, &held)) {
@@ -1258,42 +1278,36 @@ impl LiteralNames {
                 }
             }
         }
-        let mut spelled: Vec<(String, &str)> = own
-            .iter()
-            .filter(|(_, name, _)| names.contains(&name.as_str()) && name.chars().all(word_char))
-            .flat_map(|(file, name, _)| {
-                qualified_spellings(file, name)
-                    .into_iter()
-                    .map(move |s| (s, name.as_str()))
-            })
-            .collect();
+        let mut spelled = qualified_spellings_of(
+            own.iter()
+                .filter(|(_, name, _)| names.contains(&name.as_str()))
+                .map(|(file, name, _)| (file.as_str(), name.as_str())),
+        );
         spelled.sort_unstable();
         spelled.dedup();
-        for chunk in spelled.chunks(NAMES_PER_SEARCH) {
-            if !state.run.check() {
-                break;
-            }
-            let all = alternation(chunk.iter().map(|(spelling, _)| spelling.as_str()));
-            let pattern = format!("(^|[^[:alnum:]_])({all})([^[:alnum:]_]|$)");
-            let grepped = super::removed::read_or_note(
-                state,
-                diffctx_snapshot::grep::grep_lines_matching(
-                    &state.root_dir,
-                    &source,
-                    &pattern,
-                    head.as_deref(),
-                    &[],
-                ),
-            );
+        let needles: Vec<String> = spelled
+            .iter()
+            .map(|(spelling, _)| spelling.clone())
+            .collect();
+        if !needles.is_empty() {
+            let grepped = super::changes::spelled_lines(state, diff_range, &needles);
             state.run.note_withheld(grepped.withheld);
+            let consoles = std::cell::OnceCell::new();
             for (path, line, text) in state.run.bounded(&grepped.rows) {
                 if set_aside(path, text, false) {
                     continue;
                 }
-                for (_, name) in chunk
+                for (_, (file, name)) in spelled
                     .iter()
                     .filter(|(s, _)| spells_qualified(text, s, path))
                 {
+                    if path.ends_with("pyproject.toml")
+                        && consoles
+                            .get_or_init(|| super::runs::console_functions(state))
+                            .contains(&((*file).to_string(), (*name).to_string()))
+                    {
+                        continue;
+                    }
                     let inside = own.iter().any(|(file, own_name, (from, to))| {
                         file == path && own_name == name && (*from..=*to).contains(line)
                     });

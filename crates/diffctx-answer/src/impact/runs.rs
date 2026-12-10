@@ -563,6 +563,19 @@ fn declared_scripts(state: &ScoredState, paths: &FxHashSet<String>) -> Vec<Scrip
     scripts
 }
 
+/// The (file, function) pairs the manifests' console scripts run: a manifest line
+/// that spells one of them is the script's declaration, read as a script already.
+pub(super) fn console_functions(state: &ScoredState) -> FxHashSet<(String, String)> {
+    let paths: FxHashSet<String> =
+        read_or_note(state, state.run.source().list_paths(&state.root_dir))
+            .into_iter()
+            .collect();
+    declared_scripts(state, &paths)
+        .into_iter()
+        .filter_map(|script| Some((script.file, script.function?)))
+        .collect()
+}
+
 fn join(dir: &str, rest: &str) -> String {
     let rest = rest.trim_start_matches("./");
     if dir.is_empty() {
