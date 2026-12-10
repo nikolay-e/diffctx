@@ -1,8 +1,10 @@
 //! What the resolvers of neighbouring families write alike, once each: the engines differ
 //! in their indexes, not in how they read a candidate list or a reach, or in what a name lands on.
 
+use super::index::{DefRec, Path};
 use super::{CandidateReason, Evidence, EvidenceKind, UnresolvedReason};
-use diffctx_facts::facts::{DefKey, Ref, Span};
+use diffctx_facts::facts::{DefKey, DefKind, Name, Ref, Span};
+use std::collections::HashMap;
 
 /// A type a value has, for the engines that follow a value to its type's methods.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,6 +40,23 @@ pub(super) fn qualifier_sites(text: Option<&[u8]>, r: &Ref) -> Vec<Span> {
         end = start;
     }
     sites
+}
+
+pub(super) fn named_in(
+    defs: &[DefRec],
+    children: &HashMap<Path, Vec<usize>>,
+    container: &[Name],
+    name: &Name,
+) -> Vec<usize> {
+    let ids = children.get(container).into_iter().flatten().copied();
+    ids.filter(|id| defs[*id].def.local.name == *name).collect()
+}
+
+/// A get/set pair is two properties sharing one path: a lookup reaches both, never one.
+pub(super) fn accessor_pair(defs: &[DefRec], twins: Option<&Vec<usize>>, id: usize) -> Vec<usize> {
+    let property = |t: &usize| defs[*t].def.kind == DefKind::Property;
+    let twins = twins.filter(|_| property(&id));
+    twins.map_or(vec![id], |t| t.iter().copied().filter(property).collect())
 }
 
 /// What a name lands on, before it is a binding.
