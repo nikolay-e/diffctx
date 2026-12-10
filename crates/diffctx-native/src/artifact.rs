@@ -13,9 +13,9 @@ use std::fmt::Write as _;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
+use diffctx_answer::answer::envelope::DisplayPath;
 use diffctx_answer::answer::v2::Range;
 use diffctx_answer::render::{CONTEXT_SCHEMA, DiffContextOutput, FragmentEntry};
-use diffctx_base::paths::DisplayPath;
 use diffctx_base::tokenizer::count_tokens;
 use diffctx_snapshot::resource::{CoverageStatus, ResourceUsage};
 

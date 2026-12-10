@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use diffctx_base::paths::DisplayPath;
+use crate::answer::envelope::DisplayPath;
 use diffctx_resolve::vocabulary::Absence;
 use rustc_hash::FxHashMap;
 
@@ -461,7 +461,7 @@ fn reachable<'a>(
         if n > 0 {
             line.push_str(", ");
         }
-        let _ = write!(line, "{}", DisplayPath(path));
+        line.push_str(&DisplayPath(path).to_string());
         if let Some(name) = name {
             let _ = write!(line, "::{name}");
         }

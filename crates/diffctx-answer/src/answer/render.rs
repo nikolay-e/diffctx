@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 
+use super::envelope::DisplayPath;
 use super::v2::unlisted::Unreached;
 use super::v2::{Basis, Bound, DefRef, Gap, GuardState, How, ImpactV2, Listing, Range, Standing};
 use super::{Answer, Page};
@@ -15,7 +16,6 @@ use crate::impact::output::{reason_names, stops_of};
 use crate::impact::symbol::{MAX_TEXTUAL_SHOWN, MAX_UNTESTED_NAMED, TEXTUAL_MATCH};
 use crate::impact::unanalysed::OUTSIDE_DEFINITIONS;
 use crate::impact::{MAX_REMOVED_NAME_HITS, MAX_TEST_HOPS, UNANALYSED_EXAMPLES};
-use diffctx_base::paths::DisplayPath;
 use diffctx_snapshot::resource::LimitReason;
 
 /// A definition as the text names it: `path::symbol (lines)`, or `path:lines`.
