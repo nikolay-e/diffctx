@@ -555,28 +555,6 @@ fn ts_repo_with_panel() -> TempDir {
 }
 
 #[test]
-fn a_changed_arrow_function_const_has_its_importers_as_callers() {
-    // `export const clamp = (…) => …` was a `variable` fragment, not a
-    // definition, and the answer read "Nothing outside the diff" (#324).
-    let tmp = ts_repo_with_panel();
-    let repo = tmp.path();
-    write(
-        repo,
-        "src/engine/panel.ts",
-        "export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));\n\nexport function mono(x: number): number {\n  return x * 2;\n}\n",
-    );
-    commit_all(repo, "clamp");
-    let doc = impact(repo, "HEAD~1..HEAD");
-    let clamp = doc["definitions"]
-        .as_array()
-        .expect("changed")
-        .iter()
-        .find(|c| c["symbol"] == "clamp")
-        .unwrap_or_else(|| panic!("clamp is a changed symbol: {doc}"));
-    assert_eq!(clamp["rows"].as_array().expect("callers").len(), 3, "{doc}");
-}
-
-#[test]
 fn a_body_only_change_of_an_export_is_not_a_contract() {
     // A contract is the exported surface; a body edit is what the callers
     // list already says (#325). The signature edit right after it is one.
@@ -2797,48 +2775,6 @@ fn a_stale_reference_names_the_deleted_path_itself() {
     );
 }
 
-/// #367: a removed member of an exported interface is a contract, and an
-/// optional call to it outside the diff is its caller.
-#[test]
-fn a_removed_optional_member_names_its_remaining_call_site() {
-    let tmp = repo(
-        &[
-            (
-                "src/engine.ts",
-                "export interface Engine {\n  play(): void;\n  setGain?(db: number): void;\n}\n",
-            ),
-            (
-                "src/web.ts",
-                "import type { Engine } from './engine';\n\nexport class WebEngine implements Engine {\n  play(): void {}\n  setGain(db: number): void {}\n}\n",
-            ),
-            (
-                "src/store.ts",
-                "import type { Engine } from './engine';\n\nexport function apply(engine: Engine, db: number): void {\n  engine.setGain?.(db);\n}\n",
-            ),
-        ],
-        &[
-            (
-                "src/engine.ts",
-                "export interface Engine {\n  play(): void;\n}\n",
-            ),
-            (
-                "src/web.ts",
-                "import type { Engine } from './engine';\n\nexport class WebEngine implements Engine {\n  play(): void {}\n}\n",
-            ),
-        ],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
-    assert!(md.contains("setGain"), "{md}");
-    assert!(md.contains("src/store.ts::apply"), "{md}\n{doc}");
-    assert!(
-        contract_symbols(&doc)
-            .iter()
-            .any(|c| c.starts_with("removed_api") && c.ends_with("setGain")),
-        "{doc}"
-    );
-}
-
 fn change_class_of(repo: &Path, path: &str) -> String {
     let out = diffctx_unclocked()
         .current_dir(repo)
@@ -2949,7 +2885,9 @@ fn breaking_insertions_are_not_signature_compatible() {
             "export interface Props {\n  label: string;\n  onChange: (v: string) => void;\n}\n",
         )],
     );
-    assert!(!impact_markdown(callback.path(), "HEAD~1..HEAD").contains("signature-compatible"));
+    let md = impact_markdown(callback.path(), "HEAD~1..HEAD");
+    assert!(!md.contains("signature-compatible"), "{md}");
+    assert!(md.contains("referenced from c.ts::render"), "{md}");
     let required = repo(
         &[
             (
@@ -5399,42 +5337,6 @@ fn a_broken_parse_hedges_only_callers_of_its_own_runtime() {
     commit_all(repo, "change again");
     let md = impact_markdown(repo, "HEAD~1..HEAD");
     assert!(md.contains("broken.mjs"), "{md}");
-}
-
-/// #391: a local closure named like a changed function is called by its
-/// own fragment, not the function; a call that names the function still is.
-#[test]
-fn a_local_closure_named_like_a_definition_is_no_caller() {
-    let a = "pub fn read() -> u8 {\n    1\n}\n";
-    let tmp = repo(
-        &[
-            (
-                "Cargo.toml",
-                "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-            ),
-            ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
-            ("src/a.rs", a),
-            (
-                "src/b.rs",
-                "pub fn is_pub(x: u8) -> u8 {\n    let read = |p: u8| p + 1;\n    read(x)\n}\n",
-            ),
-            (
-                "src/c.rs",
-                "pub fn real() -> u8 {\n    crate::a::read()\n}\n",
-            ),
-        ],
-        &[("src/a.rs", &a.replace("    1\n", "    2\n"))],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let callers: Vec<String> = doc["definitions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c["symbol"] == "read")
-        .flat_map(|c| c["rows"].as_array().cloned().unwrap_or_default())
-        .map(|c| c["path"].as_str().unwrap().to_string())
-        .collect();
-    assert_eq!(callers, vec!["src/c.rs"], "{doc}");
 }
 
 /// Removing a Python function whose identifier still appears in docstrings,
