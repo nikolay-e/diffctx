@@ -186,8 +186,6 @@ struct Expect {
 #[derive(Deserialize)]
 struct Case {
     mode: String,
-    #[serde(default)]
-    dispute: Option<String>,
     repo: Files,
     #[serde(default)]
     query: Query,
@@ -685,7 +683,9 @@ fn build(case: &Case) -> Fixture {
 enum Verdict {
     /// The case asserts nothing the resolver answers.
     NotApplicable,
-    Green,
+    /// Green, with the number of targets it judged: an impact target no change
+    /// touched is skipped, so a change set read as empty would skip them all.
+    Green(usize),
     Red(Vec<String>),
 }
 
@@ -705,8 +705,10 @@ fn run_case(case: &Case) -> Verdict {
     let changed = changed_in(&fixture);
     let judged = |target: &Node| case.mode != "impact" || !untouched(&fixture, target, &changed);
     let mut failures = Vec::new();
+    let mut judged_targets = 0;
     for (target, list) in &wants {
         if judged(target) {
+            judged_targets += 1;
             judge_target(
                 &fixture,
                 target,
@@ -733,7 +735,7 @@ fn run_case(case: &Case) -> Verdict {
     judge_definitions(&fixture, case, &mut failures);
     judge_unknowns(&fixture, case, &changed, &mut failures);
     if failures.is_empty() {
-        Verdict::Green
+        Verdict::Green(judged_targets)
     } else {
         Verdict::Red(failures)
     }
@@ -756,6 +758,10 @@ const RED: &[(&str, &str)] = &[(
     "the candidate is the removal side's: a read through a receiver nothing types is `UntypedRead` for the resolver, and decide() names the surviving read of a removed member's name as a possible use; no binding states it",
 )];
 
+/// Far below what the corpus judges today; it only fails when the skip that spares an
+/// untouched impact target takes over.
+const MIN_JUDGED: usize = 5;
+
 #[test]
 fn the_cpp_corpus_is_answered_as_the_list_says() {
     let root = cases_root();
@@ -775,22 +781,21 @@ fn the_cpp_corpus_is_answered_as_the_list_says() {
         }
     }
     assert!(cases.len() >= 7, "the walk found {} cases", cases.len());
-    let (mut green, mut idle, mut disputed) = (0, 0, 0);
+    let (mut green, mut idle, mut judged) = (0, 0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
     for (name, path) in &cases {
         let raw = fs::read_to_string(path).expect("a case file");
         let case: Case = diffctx_base::yaml::from_str(&raw)
             .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        if case.dispute.is_some() {
-            disputed += 1;
-            continue;
-        }
         let listed = RED.iter().find(|(n, _)| n == name);
         match (run_case(&case), listed) {
             (Verdict::NotApplicable, _) => idle += 1,
-            (Verdict::Green, None) => green += 1,
-            (Verdict::Green, Some((_, reason))) => {
+            (Verdict::Green(targets), None) => {
+                green += 1;
+                judged += targets;
+            }
+            (Verdict::Green(_), Some((_, reason))) => {
                 stale.push(format!("{name} is green now; drop it from RED ({reason})"));
             }
             (Verdict::Red(_), Some(_)) => {}
@@ -801,9 +806,13 @@ fn the_cpp_corpus_is_answered_as_the_list_says() {
     }
     eprintln!(
         "cpp corpus: {} cases, {green} green, {} red as listed, {idle} assert nothing the \
-         resolver answers, {disputed} disputed",
+         resolver answers, {judged} targets judged",
         cases.len(),
         RED.len()
+    );
+    assert!(
+        judged >= MIN_JUDGED,
+        "only {judged} targets were judged: the cases are passing by being skipped"
     );
     assert!(
         unexpected.is_empty() && stale.is_empty(),
@@ -831,7 +840,8 @@ fn rel_at(fx: &Fixture, file: &str, name: &str, line: u32) -> Vec<(Relation, Str
 }
 
 /// A name written with its namespace, one a `using` declaration brings and one
-/// a directive brings land on the definition and on the declaration beside it.
+/// a directive brings land on the definition and on the declaration beside it,
+/// never on a same-named function of another namespace.
 #[test]
 fn namespaces_and_using_bind_names() {
     let fx = snapshot(&[
@@ -842,6 +852,10 @@ fn namespaces_and_using_bind_names() {
         (
             "src/geo.cpp",
             "#include \"geo.hpp\"\n\nint geo::dist(int a, int b)\n{\n    return a - b;\n}\n",
+        ),
+        (
+            "src/other.hpp",
+            "namespace other {\nint dist(int a, int b) { return 0; }\n}\n",
         ),
         (
             "src/use.cpp",
@@ -858,13 +872,17 @@ fn namespaces_and_using_bind_names() {
 
 /// Members are found on the class, on the base a class lists, through the
 /// implicit `this`; a virtual one reached through a base is also what overrides
-/// it.
+/// it. A class outside the hierarchy that declares the same names is none of it.
 #[test]
 fn members_are_found_on_classes_and_bases_and_virtual_calls_are_candidates() {
     let fx = snapshot(&[
         (
             "src/a.hpp",
             "class Base {\npublic:\n    int id() const { return 1; }\n    virtual int run() { return 2; }\n};\n\nclass Derived : public Base {\npublic:\n    int run() override { return id() + helper(); }\n    int helper() { return 3; }\n};\n",
+        ),
+        (
+            "src/c.hpp",
+            "class Other {\npublic:\n    int id() const { return 5; }\n    virtual int run() { return 6; }\n    int helper() { return 7; }\n};\n",
         ),
         (
             "src/b.cpp",
@@ -883,13 +901,20 @@ fn members_are_found_on_classes_and_bases_and_virtual_calls_are_candidates() {
 }
 
 /// Overloads are settled by the number of arguments where that settles them and
-/// are candidates where it does not.
+/// are candidates where it does not; an overload of another namespace is not
+/// one of them, even where its count fits.
 #[test]
 fn overloads_are_settled_by_the_argument_count_or_are_candidates() {
-    let fx = snapshot(&[(
-        "src/o.cpp",
-        "int f(int a) { return a; }\n\nint f(int a, int b = 2) { return a + b; }\n\nint x() { return f(1); }\n\nint y() { return f(1, 2); }\n\nint z() { return f(1, 2, 3); }\n",
-    )]);
+    let fx = snapshot(&[
+        (
+            "src/o.cpp",
+            "int f(int a) { return a; }\n\nint f(int a, int b = 2) { return a + b; }\n\nint x() { return f(1); }\n\nint y() { return f(1, 2); }\n\nint z() { return f(1, 2, 3); }\n",
+        ),
+        (
+            "src/p.cpp",
+            "namespace other {\nint f(int a, int b, int c) { return c; }\n}\n",
+        ),
+    ]);
     let both = "candidate(Overloaded) src/o.cpp::f, src/o.cpp::f";
     assert_eq!(fx.lands_at("src/o.cpp", "f", 5), both);
     assert_eq!(fx.lands_at("src/o.cpp", "f", 7), "src/o.cpp::f");
@@ -897,10 +922,15 @@ fn overloads_are_settled_by_the_argument_count_or_are_candidates() {
 }
 
 /// An object declared by value and one made with `new` are instantiations of its
-/// class; a member is found through either.
+/// class; a member is found through either, and a class of the same name in
+/// another namespace has neither.
 #[test]
 fn objects_are_instantiations_and_their_members_resolve() {
     let fx = snapshot(&[
+        (
+            "src/t.hpp",
+            "namespace other {\nclass Shape {\npublic:\n    Shape(int n);\n    int sides() const { return 0; }\n};\n}\n",
+        ),
         (
             "src/s.hpp",
             "class Shape {\npublic:\n    Shape(int n);\n    int sides() const { return n_; }\nprivate:\n    int n_;\n};\n",
@@ -934,10 +964,15 @@ fn objects_are_instantiations_and_their_members_resolve() {
 
 /// A receiver typed by a name the resolver cannot follow (a namespace alias of
 /// an alias) is no library type when the project defines that name: its member
-/// is a candidate among the project's methods of that name.
+/// is a candidate among the methods of that type; a same-named method of an
+/// unrelated class is not.
 #[test]
 fn an_unfollowed_type_the_project_defines_is_no_library_receiver() {
     let fx = snapshot(&[
+        (
+            "src/mat.hpp",
+            "class Mat {\npublic:\n    int dot(int k) const { return k; }\n};\n",
+        ),
         (
             "src/vec.hpp",
             "namespace geo {\nclass Vec {\npublic:\n    int dot(const Vec& o) const { return 1; }\n};\n}\n",
