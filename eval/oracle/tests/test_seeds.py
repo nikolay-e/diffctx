@@ -1,6 +1,7 @@
 import base64
 import datetime
 import hashlib
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -356,13 +357,13 @@ def test_a_seed_file_loads_through_extends_with_its_own_seed_and_repositories(tm
     chosen = {lang: [entry(f"o/{lang}-1"), entry(f"o/{lang}-2")] for lang in LANGUAGES}
     pins = {e["full_name"]: "a" * 40 for group in chosen.values() for e in group}
     text = seeds.seed_file(2, 99, "2026-11-27", True, "2026-11-27", chosen, "2026-11-27", pins)
-    written = corpus.ROOT / "seeds" / "seed-test-fixture.toml"
-    written.parent.mkdir(exist_ok=True)
+    # `extends = "../corpus.toml"` is read relative to the seed file: a copy of the tree in tmp_path keeps the test from
+    # leaving a seed-*.toml in the committed seeds/ that a parallel worker's `recorded_pins` glob would read.
+    shutil.copy(corpus.ROOT / "corpus.toml", tmp_path / "corpus.toml")
+    written = tmp_path / "seeds" / "seed-test-fixture.toml"
+    written.parent.mkdir()
     written.write_text(text, encoding="utf-8")
-    try:
-        loaded = load_corpus(written)
-    finally:
-        written.unlink()
+    loaded = load_corpus(written)
 
     base = load_corpus(corpus.ROOT / "corpus.toml")
     assert tomllib.loads(text)["holdout"] is True
