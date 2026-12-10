@@ -790,11 +790,16 @@ const RED: &[(&str, &str)] = &[
     ),
     (
         "impact/python/py_deleted_module_nothing_imports_lists_no_field_as_too_common_to_trace",
-        "fj#151: open ticket; the case asserts what the engine does not yet answer",
+        "fj#151: the claim is the removed-field sweep's (`unknowns: {}`: a deleted module nothing \
+         imports owes no word-count hedge for the common names of its fields), not a binding; the \
+         engine answers it (`no importers`), the resolver binds no use to a deleted module's \
+         fields",
     ),
     (
         "symbol/python/py_module_name_is_a_definition_and_its_importers_are_resolved",
-        "gh#710: open ticket; the case asserts what the engine does not yet answer",
+        "gh#710: the symbol answer names the module file as the definition of a module name and \
+         its importers as resolved; the resolver resolves the import to the module \
+         (`Resolution::Module`) but holds no definition for a module",
     ),
     (
         "impact/python/gh293_fetch_call_site_links_to_the_route_handler_it_hits",
