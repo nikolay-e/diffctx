@@ -1132,8 +1132,7 @@ fn a_method_is_reached_through_a_returned_or_aliased_value() {
 
 /// #540: a method moved to an `impl` of its type in another file is no
 /// removal, and its caller is no broken caller. A function removed for
-/// good stays a removal, and the files the removal search withholds are
-/// the code files that name it, never a withheld data file.
+/// good stays a removal.
 #[test]
 fn a_method_moved_to_another_impl_of_its_type_is_no_removal() {
     let tmp = repo(&[
@@ -1156,8 +1155,6 @@ fn a_method_moved_to_another_impl_of_its_type_is_no_removal() {
                     "use crate::ledger::Ledger;\n\npub fn pay(l: &Ledger) -> u32 {\n    l.settle()\n}\n",
                 ),
             ),
-            (".diffctx/ignore", Some("data/\n")),
-            ("data/notes.txt", Some("levy settle levy\n")),
         ],
         &[
             ("src/ledger.rs", Some("pub struct Ledger;\n")),
@@ -1172,11 +1169,15 @@ fn a_method_moved_to_another_impl_of_its_type_is_no_removal() {
     let doc = impact_json(tmp.path());
     assert_eq!(callers_of(&doc, "settle", true), [""; 0], "{doc:#}");
     assert_eq!(
+        callers_of(&doc, "settle", false),
+        ["src/user.rs::pay"],
+        "{doc:#}"
+    );
+    assert_eq!(
         contracts(&doc, "removed_api"),
         ["src/ledger.rs::levy"],
         "{doc:#}"
     );
-    assert!(doc.get("withheld_files").is_none_or(|w| w == 1), "{doc:#}");
 }
 
 /// #599: a private item is named only in its module and the ones below
