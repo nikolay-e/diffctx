@@ -121,7 +121,7 @@ kotlin 13 12 17
 lane_rs 11 10 16
 lane_e1 13 14 14
 resolve_go 1 6 14
-fragment_snapshot 7 13 10
+fragment_invariants 7 13 10
 resolve_php 2 5 13
 occurrence_outcome 1 6 11
 test_claim 7 9 11
