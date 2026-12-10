@@ -1,6 +1,7 @@
 //! The Kotlin extractor, read through the facts it states: one table per kind of
 //! fact, each fixture small enough to read its answer off the source.
 
+use diffctx_facts::facts::kotlin::facts as read_kotlin;
 use diffctx_facts::facts::lang::kotlin::KotlinExtractor;
 use diffctx_facts::facts::{
     BlobFacts, Def, DefKind, Disambig, EntryKind, Export, Extractor, Fact, Import, ImportKind,
@@ -478,4 +479,107 @@ fn a_file_jvmname_is_the_files_default_export() {
     );
     assert!(exported("@file:Suppress(\"JvmName\")\npackage shop\n\nfun shout() {}\n").is_empty());
     assert!(exported("package shop\n\nfun shout() {}\n").is_empty());
+}
+
+#[test]
+fn an_extension_written_in_a_class_is_owned_by_the_class_then_its_receiver() {
+    let facts = kt("class W {\n    private fun String.pad(): String = this\n}\n");
+    assert_eq!(
+        defs(&facts),
+        ["W@type Class", "W.String.pad#ext:String Function"]
+    );
+}
+
+/// An `override` that states no visibility inherits one the file does not show,
+/// but never reaches past its owners; a member is bound by every type around it.
+#[test]
+fn an_override_is_no_wider_than_its_owners_and_a_nested_member_is_bound_by_all_of_them() {
+    let facts = kt(
+        "internal class A : Base() {\n    override fun run() {}\n}\nclass B : Base() {\n    override fun run() {}\n}\nprivate class P : Base() {\n    override fun run() {}\n}\ninternal class C {\n    class D {\n        fun deep() {}\n    }\n}\n",
+    );
+    let visibility = |name: &str| def_named(&facts, name).visibility;
+    assert_eq!(visibility("A.run"), Visibility::Crate);
+    assert_eq!(visibility("B.run"), Visibility::Public);
+    assert_eq!(visibility("P.run"), Visibility::Private);
+    assert_eq!(visibility("C.D.deep"), Visibility::Crate);
+}
+
+#[test]
+fn a_definition_carries_its_annotations_by_name_without_their_arguments() {
+    let facts = kt(
+        "@Service\ninternal class Worker {\n    @Throws(IllegalStateException::class)\n    fun save() {}\n\n    fun plain() {}\n}\n",
+    );
+    let decorators = |name: &str| -> Vec<String> {
+        def_named(&facts, name)
+            .decorators
+            .iter()
+            .map(|d| d.as_str().to_string())
+            .collect()
+    };
+    assert_eq!(decorators("Worker@type"), ["Service"]);
+    assert_eq!(decorators("Worker.save"), ["Throws"]);
+    assert!(decorators("Worker.plain").is_empty());
+}
+
+/// What the type-keyed resolver walks up: outer names, in the order written, a
+/// constructor call, a delegation and a qualified generic included.
+#[test]
+fn a_type_names_the_outer_name_of_each_supertype_in_source_order() {
+    let read = read_kotlin(
+        "class Worker(private val repo: Port) : Base(), Port by repo, Runnable, a.b.Tagged<Int>\n",
+    )
+    .expect("kotlin grammar");
+    assert_eq!(
+        read.supertypes_of("Worker"),
+        [
+            "Base".to_string(),
+            "Port".to_string(),
+            "Runnable".to_string(),
+            "Tagged".to_string()
+        ]
+    );
+    assert!(read.supertypes_of("Other").is_empty());
+}
+
+/// A local types its chain from the end of its binding to the end of its scope,
+/// a parameter in an expression body too; before it and outside it the name is
+/// the resolver's.
+#[test]
+fn a_local_types_its_chain_only_within_its_scope() {
+    let facts = kt(
+        "class W {\n    fun typed(x: Port) {\n        val local: Port = x\n        local.save(1)\n    }\n    fun before(x: Port) {\n        local.save(0)\n        val local: Port = x\n    }\n    fun elsewhere() {\n        local.save(2)\n    }\n    fun expression(limit: Limit): Int = limit.read()\n}\n",
+    );
+    assert_eq!(
+        uses(&facts, "save"),
+        [
+            "Call typed Port [local] in W.typed",
+            "Call none [local] in W.before",
+            "Call none [local] in W.elsewhere"
+        ]
+    );
+    assert_eq!(
+        uses(&facts, "read"),
+        ["Call typed Limit [limit] in W.expression"]
+    );
+}
+
+#[test]
+fn a_callable_reference_passes_the_function_named_after_the_value_or_type_before_it() {
+    let facts = kt(
+        "class W(private val repo: Port) {\n    fun fetch(): Item = Item()\n\n    fun run() {\n        go(::fetch, repo::save, Port::save)\n    }\n}\n",
+    );
+    assert_eq!(uses(&facts, "fetch"), ["PassAsValue none [] in W.run"]);
+    assert_eq!(
+        uses(&facts, "save"),
+        [
+            "PassAsValue none [repo] in W.run",
+            "PassAsValue none [Port] in W.run"
+        ]
+    );
+}
+
+#[test]
+fn a_call_inside_a_string_interpolation_is_a_use() {
+    let facts = kt("fun greet(name: String): String = \"hi ${tag(1)} $name\"\n");
+    assert_eq!(uses(&facts, "tag"), ["Call none [] in greet"]);
 }
