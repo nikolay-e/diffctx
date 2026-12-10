@@ -51,7 +51,6 @@ pub(crate) struct Outcome {
     /// What the coverage gate found; empty under a released binary, whose
     /// answers carry no coverage.
     pub hedges: Vec<String>,
-    pub disputed: bool,
     pub report: report::CaseReport,
 }
 
@@ -76,14 +75,6 @@ pub(crate) fn evaluate(
         .unwrap_or_default();
     let case = case::parse(&raw, stem, mode)?;
     let compiled = case.expect.compile()?;
-    if case.dispute.is_some() {
-        return Ok(Outcome {
-            failures: Vec::new(),
-            hedges: Vec::new(),
-            disputed: true,
-            report: report::CaseReport::new(name, &case, language),
-        });
-    }
     let answer = engine::run(&case, name)?;
     let (failures, report) = judge::judge(name, &case, &compiled, language, &answer);
     // Judged under DIFFCTX_BIN too: the class test must see a base binary's false hedge.
@@ -91,7 +82,6 @@ pub(crate) fn evaluate(
     Ok(Outcome {
         failures,
         hedges,
-        disputed: false,
         report,
     })
 }

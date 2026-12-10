@@ -30,7 +30,6 @@ query:
   args: ["--budget", "4000"]  # never --diff, --mode, -f/--format, --symbol, -q
   env: {DIFFCTX_TEST_DEADLINE_EXPIRED: "1"}  # DIFFCTX_TEST_* only: a partial run
 expect: {}          # below
-dispute: "one line" # the harness skips the case until the orchestrator decides
 ```
 
 Impact mode runs `--diff <base>..HEAD --mode impact` (`--diff HEAD` for
@@ -224,8 +223,7 @@ are counted apart as "possible"), and a "called from", "referenced from" or
 as `impact/<language>/<name>` (or `symbol/...`), with a trailing `# gh#N open`
 or a reason. It is enforced both ways: an unlisted failure fails, and a listed
 case that passes fails. A case that does not parse or build is an error
-whatever the baseline says. A `dispute:` case is skipped and reported as
-`disputed`.
+whatever the baseline says.
 
 `crates/diffctx-native/tests/known_false_hedges.txt` lists, in the same form and
 enforced both ways, the cases whose answer hedges a definition the case proves
@@ -237,7 +235,7 @@ a hedge to declare under `partial:`.
 `DIFFCTX_ORACLE_REPORT=<path>` writes
 `{"schema": "diffctx.oracle-report.v1", "cases": [...]}`: per case the mode,
 language, source, issue state, tags, state (`pass`, `fail`, `baselined_red`,
-`stale_baseline`, `false_hedge`, `stale_false_hedge`, `disputed`), per-target
+`stale_baseline`, `false_hedge`, `stale_false_hedge`), per-target
 TP/FP/FN by relation, the unknowns named, `empty`, `disclosed`, absence
 claims, kind mismatches and failures.
 

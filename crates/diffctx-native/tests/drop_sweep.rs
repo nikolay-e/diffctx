@@ -237,9 +237,6 @@ fn judge_case(case: &Judged) -> Option<String> {
         Ok(outcome) => outcome,
         Err(why) => return Some(format!("the case did not run: {why}")),
     };
-    if outcome.disputed {
-        return None;
-    }
     let bad: Vec<&str> = outcome
         .failures
         .iter()

@@ -45,8 +45,6 @@ pub(crate) struct Case {
     #[serde(default)]
     pub query: Query,
     pub expect: Expect,
-    #[serde(default)]
-    pub dispute: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

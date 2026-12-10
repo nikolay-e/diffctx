@@ -745,11 +745,6 @@ fn run_oracle_case(
 ) -> Result<(), Failed> {
     let mut outcome =
         oracle::evaluate(case_name, case_path, mode, language).map_err(Failed::from)?;
-    if outcome.disputed {
-        outcome.report.state = "disputed";
-        oracle::report::record(outcome.report);
-        return Ok(());
-    }
     let red = !outcome.failures.is_empty();
     let baselined = known_below_threshold().contains(case_name);
     let hedged = !outcome.hedges.is_empty();
