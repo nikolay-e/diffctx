@@ -2846,6 +2846,15 @@ fn a_loop_variable_is_never_a_changed_definition() {
         &[("regression.mjs", &js(-30)), ("loops.py", &py("[1:]"))],
     );
     let md = impact_markdown(tmp.path());
+    // Both edits sit outside any tracked definition: disclosed, never silently lost.
+    assert!(
+        md.contains("2 with changed code outside any tracked definition"),
+        "{md}"
+    );
+    assert!(
+        md.contains("loops.py:2–2") && md.contains("regression.mjs:4–4"),
+        "{md}"
+    );
     for counter in [
         "regression.mjs::k (",
         "regression.mjs::f0 (",
@@ -3065,7 +3074,9 @@ fn a_stopped_run_names_the_definitions_it_did_not_finish_never_a_count_of_nothin
             );
         } else if out.status.success() {
             assert!(
-                md.contains("before the run stopped") || md.contains("callers not determined"),
+                md.lines()
+                    .next()
+                    .is_some_and(|header| header.contains("before the run stopped")),
                 "poll {n}: a stopped lookup says nothing of it:\n{md}"
             );
         } else {
