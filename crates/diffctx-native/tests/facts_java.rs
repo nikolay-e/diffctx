@@ -272,23 +272,37 @@ fn a_method_that_states_override_has_an_override_reference_to_its_name() {
 #[test]
 fn locals_are_visible_from_their_binding_to_the_end_of_their_scope() {
     let facts = java(SERVICE);
-    let locals: Vec<(&str, LocalKind)> = facts
-        .facts
-        .iter()
-        .filter_map(|fact| match fact {
-            Fact::LocalBinding(local) => Some((local.name.as_str(), local.kind)),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        locals.contains(&("draft", LocalKind::Parameter)),
-        "{locals:?}"
+    let at = |needle: &str| SERVICE.find(needle).expect(needle) as u32;
+    // The body of `details` closes at the `}` before the nested enum.
+    let method_end = at("    }\n\n    enum Color") + "    }".len() as u32;
+    let local = |name: &str| {
+        facts
+            .facts
+            .iter()
+            .find_map(|fact| match fact {
+                Fact::LocalBinding(local) if local.name.as_str() == name => Some(local),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no local {name}"))
+    };
+    let draft = local("draft");
+    assert_eq!(draft.kind, LocalKind::Parameter);
+    assert_eq!(scope(&draft.enclosing), "MedicineService.details");
+    assert!(draft.site.bytes.start <= at("Draft draft"), "{draft:?}");
+    assert_eq!(draft.site.bytes.end, method_end);
+    // A variable holds its name from the end of its initializer.
+    let made = local("local");
+    assert_eq!(made.kind, LocalKind::Variable);
+    assert_eq!(
+        made.site.bytes,
+        at("new DrugMapper();") + "new DrugMapper()".len() as u32..method_end
     );
-    assert!(
-        locals.contains(&("local", LocalKind::Variable)),
-        "{locals:?}"
+    let runnable = local("r");
+    assert_eq!(runnable.kind, LocalKind::Variable);
+    assert_eq!(
+        runnable.site.bytes,
+        at("this::close;") + "this::close".len() as u32..method_end
     );
-    assert!(locals.contains(&("r", LocalKind::Variable)), "{locals:?}");
 }
 
 #[test]

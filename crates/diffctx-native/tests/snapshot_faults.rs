@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use diffctx_snapshot::snapshot::{
-    Admission, RepoPath, RunBudget, Side, SnapshotError, SnapshotReader,
+    Admission, Loss, RepoPath, RunBudget, Side, SideTag, SnapshotError, SnapshotReader,
 };
 use snapshot_fixture::Repo;
 
@@ -144,7 +144,13 @@ fn an_injected_fault_fails_exactly_the_read_it_names_and_the_loss_is_recorded() 
     assert!(reader.read(&path("a.py")).expect("read").is_some());
     assert!(reader.read(&path("b.py")).is_err());
     assert!(reader.read(&path("a.py")).expect("read").is_some());
-    assert_eq!(reader.losses().len(), 1);
+    assert_eq!(
+        reader.losses(),
+        [Loss::ReadFailed {
+            path: path("b.py"),
+            side: SideTag::Head
+        }]
+    );
 }
 
 /// Every `.git/config` line git cannot parse is a `fatal:` on every call: the

@@ -148,7 +148,17 @@ fn a_file_with_a_loss_reads_every_spelling_as_code() {
     let file = file_of(blob);
     let found = scan(&file, text.as_bytes(), &["helper"], Case::Sensitive);
     assert!(found.lost);
-    assert_eq!(found.code.len(), 4, "the comment and the literal count too");
+    let code: Vec<(u32, Class)> = found.code.iter().map(|hit| (hit.line, hit.class)).collect();
+    assert_eq!(
+        code,
+        vec![
+            (1, Class::Code),
+            (2, Class::Code),
+            (3, Class::Code),
+            (3, Class::Code)
+        ],
+        "the comment and the literal count too"
+    );
     assert!(found.mentions.is_empty());
 }
 
@@ -157,7 +167,17 @@ fn a_language_without_ranges_has_only_code() {
     let (text, _) = classified_source();
     let file = file_with(Language::Python, Vec::new());
     let found = scan(&file, text.as_bytes(), &["helper"], Case::Sensitive);
-    assert_eq!(found.code.len(), 4);
+    let code: Vec<(u32, Class)> = found.code.iter().map(|hit| (hit.line, hit.class)).collect();
+    assert_eq!(
+        code,
+        vec![
+            (1, Class::Code),
+            (2, Class::Code),
+            (3, Class::Code),
+            (3, Class::Code)
+        ]
+    );
+    assert!(found.mentions.is_empty());
 }
 
 #[test]

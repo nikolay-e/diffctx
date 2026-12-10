@@ -290,11 +290,9 @@ fn java_item_beside(method: &str) -> FileOutcomes {
 }
 
 #[test]
-fn a_read_of_a_local_after_its_declaration_is_no_declaration() {
+fn a_read_of_a_local_after_its_declaration_is_a_read_of_the_local() {
     let found = java_item_beside("        Item Item = first;\n        System.out.println(Item);\n");
-    for entry in entries_on(&found, 6) {
-        assert_ne!(entry.outcome, Outcome::Declaration, "{found:#?}");
-    }
+    assert!(is_local(only(&found, 6)), "{found:#?}");
     assert_eq!(
         shape(entries_on(&found, 5)[1]),
         ("declaration", "local_site", None),
@@ -303,19 +301,26 @@ fn a_read_of_a_local_after_its_declaration_is_no_declaration() {
 }
 
 #[test]
-fn a_name_read_before_a_later_local_of_it_is_no_declaration() {
+fn a_name_read_before_a_later_local_of_it_is_a_read_of_the_class() {
     let found = java_item_beside("        System.out.println(Item);\n        Item Item = first;\n");
-    for entry in entries_on(&found, 5) {
-        assert_ne!(entry.outcome, Outcome::Declaration, "{found:#?}");
-    }
+    assert_eq!(only(&found, 5).outcome, Outcome::Ours, "{found:#?}");
 }
 
 #[test]
-fn a_qualified_type_beside_a_local_of_its_name_is_no_declaration() {
+fn a_qualified_type_beside_a_local_of_its_name_is_another_packages_type() {
     let found = java_item_beside("        outside.Item Item = first;\n");
     let line = entries_on(&found, 5);
     assert_eq!(line.len(), 2, "{found:#?}");
-    assert_ne!(line[0].outcome, Outcome::Declaration, "{found:#?}");
+    assert!(
+        matches!(
+            line[0].outcome,
+            Outcome::NotOurs {
+                witness: Witness::ExternalName(_),
+                ..
+            }
+        ),
+        "{found:#?}"
+    );
     assert_eq!(
         shape(line[1]),
         ("declaration", "local_site", None),
