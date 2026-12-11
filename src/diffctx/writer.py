@@ -235,7 +235,7 @@ def _get_fence_length(content: str) -> int:
     matches = _BACKTICK_RUN_PATTERN.findall(content)
     if not matches:
         return 3
-    return max(3, max(len(m) for m in matches) + 1)
+    return max(3, max(len(m) for m in matches))
 
 
 def _write_md_header(file: TextIO, display_name: str, depth: int, list_indent: str) -> None:
