@@ -284,7 +284,7 @@ fn chunked(
             pattern = format!(r"(?<!\w)(?:{pattern})(?!\w)");
         }
         let search = |pcre: bool| {
-            let mut args = vec!["grep", "-n", "-z", "-I", if pcre { "-P" } else { "-F" }];
+            let mut args = vec!["grep", "-n", "-z", "-I", if pcre { "-P" } else { "-G" }];
             args.extend(flags.iter().filter(|f| !pcre || **f != "-w"));
             let patterns: &[&str] = if pcre { &[pattern.as_str()] } else { words };
             args.extend(patterns.iter().flat_map(|p| ["-e", *p]));
