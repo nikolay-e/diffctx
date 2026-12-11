@@ -300,7 +300,7 @@ DEFAULT_IGNORE_PATTERNS = [
     # Go
     "**/vendor/",
     # Generic build/cache
-    "**/dist/",
+    "**/dist*",
     "**/build/",
     "**/out/",
     "**/.*_cache/",
