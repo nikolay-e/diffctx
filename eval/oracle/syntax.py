@@ -497,7 +497,7 @@ def _type_use(node: Node, kind: str, grammar: str) -> str | None:
     if kind in ("imports", "reexports"):
         return None
     if grammar == "python":
-        return "type_use" if _within(node, {"type"}) else None
+        return None
     if node.type == "type_identifier":
         return "type_use"
     current: Node | None = node
