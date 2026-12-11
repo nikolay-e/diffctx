@@ -547,6 +547,7 @@ impl<'a> Walker<'a> {
                 return;
             }
             "simple_expansion" | "expansion" => self.read(node, scope, function),
+            "command_substitution" => return,
             _ => {}
         }
         for child in syntax::children(node) {
