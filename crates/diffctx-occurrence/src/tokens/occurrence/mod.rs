@@ -111,7 +111,7 @@ pub struct AliasBound {
 impl AliasBound {
     /// The bound, when a closure of `hops` and `names` is past it.
     pub const fn exceeded(hops: usize, names: usize) -> Option<Self> {
-        if hops > MAX_ALIAS_HOPS || names > MAX_ALIAS_NAMES {
+        if hops >= MAX_ALIAS_HOPS || names >= MAX_ALIAS_NAMES {
             Some(Self { hops, names })
         } else {
             None
