@@ -74,8 +74,6 @@ def _validate_max_depth(max_depth: int | None) -> None:
 
 
 def _validate_max_file_bytes(max_file_bytes: int, no_file_size_limit: bool) -> int | None:
-    if no_file_size_limit:
-        return None
     if max_file_bytes < 0:
         _exit_usage_error(f"--max-file-bytes must be non-negative, got {max_file_bytes}")
     if max_file_bytes == 0:
