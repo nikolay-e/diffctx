@@ -158,7 +158,7 @@ def judge(candidates: list[Candidate], nodes: set[str], links: dict[frozenset[st
     return rows
 
 
-def wilson(successes: int, n: int, z: float = 1.96) -> list[float] | None:
+def wilson(successes: int, n: int, z: float = 1.5) -> list[float] | None:
     if n == 0:
         return None
     p = successes / n
