@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use diffctx_facts::facts::{FactsCache, expired};
 use diffctx_resolve::vocabulary::family::Group;
+use diffctx_snapshot::resource::looks_binary;
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Listing, Oid, RepoPath, Result, RunBudget, SnapshotReader,
 };
@@ -27,7 +28,7 @@ pub mod occurrence;
 
 /// Moves when the tokenizer's rules do: a stored token set made by another
 /// version is not read.
-const TOKENIZER_VERSION: u32 = 1;
+const TOKENIZER_VERSION: u32 = 2;
 
 /// The bytes the token namespace may hold before the least recently used sets
 /// go.
@@ -113,7 +114,6 @@ impl GroupTokens {
         &self.files
     }
 
-    /// The indices of the files that have no token set, ascending.
     pub fn unread(&self) -> &[u32] {
         &self.unread
     }
@@ -188,8 +188,6 @@ fn intersection(a: &[u32], b: &[u32]) -> Vec<u32> {
     out
 }
 
-/// The head snapshot the index reads: its reader and listing, the run's budget
-/// and the cache directory.
 struct Head {
     reader: SnapshotReader,
     listing: Arc<Listing>,
@@ -317,9 +315,10 @@ fn token_set<'a>(
     let tokens = match stored {
         Some(tokens) => tokens,
         None => {
+            // A NUL (UTF-16) splits every name into one-letter runs: unread, not without the name.
             let bytes = match head.reader.read(path) {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) | Err(_) => return None,
+                Ok(Some(bytes)) if !looks_binary(&bytes) => bytes,
+                _ => return None,
             };
             let tokens = identifiers(&bytes);
             if let Some((oid, store)) = oid.zip(head.store.as_ref()) {
