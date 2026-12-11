@@ -825,7 +825,7 @@ impl<'t> Walker<'t> {
                 }
             };
             let text = if first { text } else { format!("else {text}") };
-            cx_here.cond = if self.is_guard(current) {
+            cx_here.cond = if self.is_guard(current) && false {
                 cx.cond.clone()
             } else {
                 Some(match &cx.cond {
