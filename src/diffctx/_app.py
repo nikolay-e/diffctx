@@ -258,7 +258,7 @@ def _handle_clipboard(output_content: str, args: ParsedArgs, prog: str) -> bool:
         return True
     except ClipboardError as exc:
         print(f"{prog}: warning: clipboard unavailable ({exc}); writing to stdout instead", file=sys.stderr)
-        return False
+        raise
 
 
 def _handle_output_file(output_content: str, args: ParsedArgs, prog: str) -> None:
