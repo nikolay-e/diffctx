@@ -46,6 +46,28 @@ fn subject(def: &diffctx_resolve::resolve::Definition, reach: Reach) -> Subject 
 /// grammar or a CLI help text, a doctest, a tool description).
 const READS_DOCSTRINGS_AT_RUN_TIME: &[Language] = &[Language::Python];
 
+/// Whether `holder` names the type that `member` is declared in.
+fn holds(holder: &DefKey, member: &DefKey) -> bool {
+    let Some((name, outer)) = member.local.container.split_last() else {
+        return false;
+    };
+    holder.project == member.project
+        && holder.module == member.module
+        && holder.language == member.language
+        && holder.local.name == *name
+        && holder.local.container.as_slice() == outer
+}
+
+const DATA_MEMBERS: [DefKind; 3] = [DefKind::Field, DefKind::Variable, DefKind::Constant];
+
+/// A data member whose holder is built from it, and the kind of definition holding it.
+const HOLDERS: [(Family, DefKind, DefKind); 4] = [
+    (Family::Python, DefKind::Field, DefKind::Class),
+    (Family::Python, DefKind::Variable, DefKind::Class),
+    (Family::Python, DefKind::Constant, DefKind::Class),
+    (Family::Swift, DefKind::Property, DefKind::Struct),
+];
+
 /// Names a head file spells when it reads a docstring: `__doc__` itself, the
 /// `inspect` readers, a doctest runner, a CLI parser or a grammar library that
 /// takes its rule from one, a tool registered by its function.
@@ -82,10 +104,7 @@ impl Cell {
                 && matches!(&d.change, DefChange::Changed { origin: Origin::Moved { .. }, delta }
                     if !(delta.signature || delta.body || delta.visibility || delta.decorators))
                 && self.definition(&d.key).is_some_and(|def| {
-                    matches!(
-                        def.kind,
-                        DefKind::Field | DefKind::Variable | DefKind::Constant
-                    ) && !def.key.local.container.is_empty()
+                    DATA_MEMBERS.contains(&def.kind) && !def.key.local.container.is_empty()
                 })
         };
         // A file git renames byte for byte took its definitions along: their
@@ -145,34 +164,18 @@ impl Cell {
             }
         }
         let class_removed = |key: &DefKey| {
-            let Some((name, outer)) = key.local.container.split_last() else {
-                return false;
-            };
             python.iter().any(|c| {
-                c.head.is_none()
-                    && matches!(c.change, DefChange::Removed)
-                    && c.key.project == key.project
-                    && c.key.module == key.module
-                    && c.key.language == key.language
-                    && c.key.local.name == *name
-                    && c.key.local.container.as_slice() == outer
+                c.head.is_none() && matches!(c.change, DefChange::Removed) && holds(&c.key, key)
             })
         };
         // The members of a Rust type that moved (an enum's variants, a struct's
         // fields) went with it: they are no removals of their own.
         let family = self.family;
         let holder_moved = |key: &DefKey| {
-            let Some((name, outer)) = key.local.container.split_last() else {
-                return false;
-            };
             family == Family::Rust
                 && python.iter().any(|c| {
                     matches!(&c.change, DefChange::Changed { origin: Origin::Moved { from }, .. }
-                        if from.project == key.project
-                            && from.module == key.module
-                            && from.language == key.language
-                            && from.local.name == *name
-                            && from.local.container.as_slice() == outer)
+                        if holds(from, key))
                 })
         };
         let added: FxHashSet<&DefKey> = (python.iter())
@@ -198,9 +201,7 @@ impl Cell {
                         continue;
                     };
                     // The members of a class that left go with its line.
-                    if matches!(kind, DefKind::Field | DefKind::Variable | DefKind::Constant)
-                        && class_removed(&d.key)
-                    {
+                    if DATA_MEMBERS.contains(&kind) && class_removed(&d.key) {
                         continue;
                     }
                     if holder_moved(&d.key) || self.moved_within_type(&d.key, kind, None) {
@@ -229,7 +230,8 @@ impl Cell {
                         _ => None,
                     };
                     if let (Some(reach), Family::Python) = (rebuilt, self.family) {
-                        if let Some(class) = self.class_holding(&gone.file, &d.key) {
+                        if let Some(class) = self.class_holding(&gone.file, &d.key, DefKind::Class)
+                        {
                             let passing = (reach == Reach::Construction)
                                 .then(|| self.passed_to_reach(&gone.file, &d.key, class))
                                 .flatten();
@@ -867,10 +869,7 @@ impl Cell {
             let Some(declaration) = self.declared(side, file, &entry.key)? else {
                 continue;
             };
-            if matches!(
-                declaration.kind,
-                DefKind::Field | DefKind::Variable | DefKind::Constant
-            ) {
+            if DATA_MEMBERS.contains(&declaration.kind) {
                 into.push(Field { entry, declaration });
             }
         }
@@ -1025,10 +1024,11 @@ impl Cell {
         &self,
         file: &str,
         key: &DefKey,
+        holder: DefKind,
     ) -> Option<&diffctx_resolve::resolve::Definition> {
         let (name, outer) = key.local.container.split_last()?;
         self.defs_in(file).find(|d| {
-            d.kind == DefKind::Class
+            d.kind == holder
                 && d.key.local.container.as_slice() == outer
                 && &d.key.local.name == name
         })
@@ -1057,32 +1057,31 @@ impl Cell {
         };
         let edited = !matches!(how, How::Edited { layout_only: true });
         match def.kind {
-            DefKind::Constructor => match self.class_holding(def.file.as_str(), &def.key) {
-                Some(class) => {
-                    let mut changed = own(class, Reach::Constructor);
-                    changed.subjects.push(subject(def, Reach::Every));
-                    out.push(changed);
-                }
-                None => out.push(own(def, Reach::Every)),
-            },
-            DefKind::Variable | DefKind::Constant | DefKind::Field => {
-                // A Python name the range adds has no reader outside it: its
-                // holder, or the module, is what changed, not a definition of
-                // its own that something is expected to call.
-                if !(how == How::Added && self.family == Family::Python) {
-                    out.push(own(def, Reach::Every));
-                }
-                if edited && holder && self.family == Family::Python {
-                    if let Some(class) = self.class_holding(def.file.as_str(), &def.key) {
-                        let mut changed = own(class, Reach::Construction);
-                        changed.stale = Vec::new();
-                        changed.unpaired = false;
-                        changed.how = How::Edited { layout_only: false };
+            DefKind::Constructor => {
+                match self.class_holding(def.file.as_str(), &def.key, DefKind::Class) {
+                    Some(class) => {
+                        let mut changed = own(class, Reach::Constructor);
+                        changed.subjects.push(subject(def, Reach::Every));
                         out.push(changed);
                     }
+                    None => out.push(own(def, Reach::Every)),
                 }
             }
+            DefKind::Variable | DefKind::Constant | DefKind::Field
+                if how == How::Added && self.family == Family::Python => {}
             _ => out.push(own(def, Reach::Every)),
+        }
+        let rule = HOLDERS
+            .iter()
+            .find(|&&(f, m, _)| f == self.family && m == def.kind);
+        if let (true, true, Some(&(_, _, kind))) = (edited, holder, rule) {
+            if let Some(class) = self.class_holding(def.file.as_str(), &def.key, kind) {
+                let mut changed = own(class, Reach::Construction);
+                changed.stale = Vec::new();
+                changed.unpaired = false;
+                changed.how = How::Edited { layout_only: false };
+                out.push(changed);
+            }
         }
         out
     }
