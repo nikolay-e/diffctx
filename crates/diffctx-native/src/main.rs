@@ -419,7 +419,7 @@ fn real_main() -> Result<()> {
     if request.mode != Mode::Pack {
         refuse_raw_diff_without_source(&cli, mode);
     }
-    if request.mode != Mode::Impact && matches!(cli.format, OutputFormat::Md) {
+    if request.mode != Mode::Pack && matches!(cli.format, OutputFormat::Md) {
         eprintln!("error: --format md is only available with --mode impact");
         std::process::exit(EXIT_USAGE);
     }
