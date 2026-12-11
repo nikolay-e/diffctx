@@ -54,6 +54,10 @@ repo:
               if (other is Repo) return other.load() > 0
               return false
           }
+
+          fun viaLambdaParameter(items: List<Any>) {
+              items.forEach { if (it is Repo) it.load() }
+          }
       }
     src/test/kotlin/com/acme/app/UseTest.kt: |
       package com.acme.app
@@ -119,6 +123,11 @@ expect:
       kind: calls
       resolution: resolved
       site: 39
+    - from: "src/main/kotlin/com/acme/app/Use.kt::Use.viaLambdaParameter"
+      to: "src/main/kotlin/com/acme/lib/Repo.kt::Repo.load"
+      kind: calls
+      resolution: resolved
+      site: 44
     - from: "src/test/kotlin/com/acme/app/UseTest.kt::UseTest.t"
       to: "src/main/kotlin/com/acme/app/Use.kt::Use.viaIf"
       kind: tests_reach

@@ -3359,3 +3359,31 @@ fn a_kotlin_read_through_an_untyped_receiver_leaves_the_reads_undetermined_and_t
         ("src/main/kotlin/Checkout.kt", 3),
     );
 }
+
+/// `it` over a `List<Cart>` parameter is a `Cart`: its read is a resolved
+/// reference, where a sequence of an outside package leaves it untyped.
+#[test]
+fn a_kotlin_lambda_parameter_over_a_typed_list_reads_the_member_resolved() {
+    let tmp = repo(
+        &[
+            (
+                "src/main/kotlin/Cart.kt",
+                "class Cart {\n    val total: Int = 1\n}\n",
+            ),
+            (
+                "src/main/kotlin/Checkout.kt",
+                "fun checkout(carts: List<Cart>): List<Int> = carts.map { it.total }\n",
+            ),
+        ],
+        &[(
+            "src/main/kotlin/Cart.kt",
+            "class Cart {\n    val total: Int = 2\n}\n",
+        )],
+    );
+    let md = impact_markdown(tmp.path());
+    assert!(
+        md.contains("referenced from src/main/kotlin/Checkout.kt::checkout"),
+        "{md}"
+    );
+    assert!(!md.contains("callers not resolved"), "{md}");
+}
