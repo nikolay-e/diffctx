@@ -20,6 +20,6 @@ def print_token_summary(text: str) -> None:
         ratio = len(sample.encode("utf-8")) / len(sample)
         byte_size = int(text_len * ratio)
     else:
-        byte_size = len(text.encode("utf-8"))
+        byte_size = len(text)
     size = _format_size(byte_size)
     print(f"{count_tokens(text):,} tokens (o200k_base), {size}", file=sys.stderr)
