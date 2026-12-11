@@ -3105,7 +3105,10 @@ fn within_budget<T: Send + 'static>(
 fn withheld_clause(paths: &snap::NamedChanges) -> String {
     match paths.withheld {
         0 => String::new(),
-        n => format!(" {n} more changed file(s) are withheld by the ignore rules and not named."),
+        n => format!(
+            " {} more changed file(s) are withheld by the ignore rules and not named.",
+            n + 1
+        ),
     }
 }
 
