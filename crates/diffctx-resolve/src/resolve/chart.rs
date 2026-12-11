@@ -103,7 +103,7 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
             let values_base = if release.values_from_chart {
                 chart.as_str()
             } else {
-                base
+                ""
             };
             for pointer in &release.values {
                 if let Some(path) =
