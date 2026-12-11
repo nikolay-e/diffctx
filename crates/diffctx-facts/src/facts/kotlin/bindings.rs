@@ -21,7 +21,7 @@ const ELEMENT_STEPS: &str = "filter filterNot filterNotNull sorted sortedBy sort
     sortedByDescending reversed distinct distinctBy take drop takeWhile dropWhile onEach toList \
     toSet asSequence";
 
-fn listed(words: &str, word: &str) -> bool {
+pub(crate) fn listed(words: &str, word: &str) -> bool {
     words.split(' ').any(|w| w == word)
 }
 
@@ -50,7 +50,7 @@ fn method_call<'t>(call: Node<'t>, bytes: &'t [u8]) -> Option<(Node<'t>, &'t str
 
 /// What the sequence an expression walks is made of, when it is a typed name
 /// or a typed name through the methods that keep its elements.
-fn element_of(expression: Node, bytes: &[u8], facts: &KotlinFacts) -> Option<String> {
+pub(crate) fn element_of(expression: Node, bytes: &[u8], facts: &KotlinFacts) -> Option<String> {
     match expression.kind() {
         "simple_identifier" => {
             let name = name_text(expression, bytes)?;

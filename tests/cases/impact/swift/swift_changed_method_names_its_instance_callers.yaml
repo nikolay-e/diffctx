@@ -84,7 +84,7 @@ expect:
   - from: Sources/Loop.swift::loop
     to: Sources/Track.swift::Track.sourceLost
     kind: calls
-    resolution: candidate
+    resolution: resolved
     site: 3
   exact: true
   decoys:

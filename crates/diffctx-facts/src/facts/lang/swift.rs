@@ -13,7 +13,7 @@ use tree_sitter::Node;
 
 use crate::facts::kotlin::{
     Binding, Declaration, Import, InitCall, KotlinFacts, Receiver, Use, UseKind, Visibility, child,
-    line_of, name_text, push_use, squash, string_text, text, walk,
+    element_of, line_of, listed, name_text, push_use, squash, string_text, text, walk,
 };
 use crate::facts::lang::kotlin::{Dialect, blob_of};
 use crate::facts::{BlobFacts, Extractor, Language};
@@ -80,7 +80,7 @@ fn extract(root: Node<'_>, bytes: &[u8]) -> KotlinFacts {
                 facts.declarations.push(decl);
             }
         }
-        bindings_at(&node, bytes, &mut facts.bindings);
+        bindings_at(&node, bytes, facts);
         uses_at(&node, bytes, &mut facts.uses);
         Some(inner)
     })
@@ -267,6 +267,17 @@ fn type_name(node: Node, bytes: &[u8]) -> Option<String> {
     }
 }
 
+const SEQUENCES: &str = "Array ContiguousArray ArraySlice Set";
+
+fn element_type(node: Node, bytes: &[u8]) -> Option<String> {
+    let holder = match node.kind() {
+        "array_type" => Some(node),
+        "user_type" if listed(SEQUENCES, &type_name(node, bytes)?) => child(node, "type_arguments"),
+        _ => None,
+    }?;
+    type_name(holder.child_by_field_name("name")?, bytes)
+}
+
 /// `Make(…)`, `make(…)` or `repo.find(…)`: the call a value with no written
 /// type takes its type from.
 fn initializer_call(value: Node, bytes: &[u8]) -> Option<InitCall> {
@@ -368,7 +379,7 @@ fn pattern_names(pattern: Node, bytes: &[u8]) -> Vec<String> {
 
 /// Parameters, closure parameters, loop variables and the names an `if`,
 /// `guard`, `while`, `case` or `catch` binds.
-fn bindings_at(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
+fn bindings_at(node: &Node, bytes: &[u8], facts: &mut KotlinFacts) {
     match node.kind() {
         "parameter" | "lambda_parameter" => {
             let scope = std::iter::successors(node.parent(), Node::parent).find(|p| {
@@ -386,12 +397,16 @@ fn bindings_at(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
                 .filter(|n| n.kind() == "simple_identifier")
                 .and_then(|n| name_text(n, bytes));
             if let (Some(scope), Some(name)) = (scope, name) {
-                bindings.push(Binding::new(
-                    name.to_string(),
-                    written_after_colon(node, bytes),
-                    scope.start_byte(),
-                    scope.byte_range(),
-                ));
+                let written = written_after_colon(node);
+                facts.bindings.push(Binding {
+                    element: written.and_then(|t| element_type(t, bytes)),
+                    ..Binding::new(
+                        name.to_string(),
+                        written.and_then(|t| type_name(t, bytes)),
+                        scope.start_byte(),
+                        scope.byte_range(),
+                    )
+                });
             }
         }
         "for_statement" => {
@@ -403,17 +418,21 @@ fn bindings_at(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
                 .child_by_field_name("item")
                 .map(|p| pattern_names(p, bytes))
                 .unwrap_or_default();
+            let element = node
+                .child_by_field_name("collection")
+                .filter(|_| names.len() == 1)
+                .and_then(|c| element_of(c, bytes, facts));
             for name in names {
-                bindings.push(Binding::new(
+                facts.bindings.push(Binding::new(
                     name,
-                    None,
+                    element.clone(),
                     node.start_byte(),
                     node.byte_range(),
                 ));
             }
         }
         "if_statement" | "guard_statement" | "while_statement" => {
-            condition_bindings(node, bytes, bindings);
+            condition_bindings(node, bytes, &mut facts.bindings);
         }
         "switch_entry" | "catch_block" => {
             let mut cursor = node.walk();
@@ -427,7 +446,7 @@ fn bindings_at(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
                     .flatten()
                     .and_then(|t| type_name(t, bytes));
                 for name in pattern_names(p, bytes) {
-                    bindings.push(Binding::new(
+                    facts.bindings.push(Binding::new(
                         name,
                         caught.clone(),
                         node.start_byte(),
@@ -441,14 +460,11 @@ fn bindings_at(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
 }
 
 /// The type written after a parameter's `:`.
-fn written_after_colon(node: &Node, bytes: &[u8]) -> Option<String> {
+fn written_after_colon<'t>(node: &Node<'t>) -> Option<Node<'t>> {
     let mut cursor = node.walk();
     let children: Vec<Node> = node.children(&mut cursor).collect();
     let colon = children.iter().position(|c| c.kind() == ":")?;
-    children[colon + 1..]
-        .iter()
-        .find(|c| c.is_named())
-        .and_then(|t| type_name(*t, bytes))
+    children[colon + 1..].iter().find(|c| c.is_named()).copied()
 }
 
 /// `if let t = maybe`, `guard let t: Track = make()`, `if let maybe`: each

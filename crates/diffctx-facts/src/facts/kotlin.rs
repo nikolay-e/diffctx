@@ -21,6 +21,7 @@ use tree_sitter::{Node, Tree};
 use super::reflect::{ComputedCall, class_literal_in, computed, lookup_position, settle};
 
 mod bindings;
+pub(crate) use bindings::{element_of, listed};
 use bindings::{local_binding, narrowings, parameter_bindings};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

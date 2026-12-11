@@ -128,7 +128,7 @@ fn swift_calls_resolve_through_their_receiver_and_the_look_alikes_do_not() {
     assert_eq!(
         callers(&doc, "Sources/Track.swift", "sourceLost"),
         [
-            "Sources/Loop.swift::loop candidate",
+            "Sources/Loop.swift::loop resolved",
             "Sources/Track.swift::again resolved",
             "Sources/main.swift::check resolved",
             "Sources/main.swift::drainAll resolved",
@@ -142,10 +142,7 @@ fn swift_calls_resolve_through_their_receiver_and_the_look_alikes_do_not() {
     let doc = symbol(tmp.path(), "Sources/Other.swift:sourceLost");
     assert_eq!(
         callers(&doc, "Sources/Other.swift", "sourceLost"),
-        [
-            "Sources/Loop.swift::loop candidate",
-            "Sources/Other.swift::viaOther resolved",
-        ]
+        ["Sources/Other.swift::viaOther resolved"]
     );
 }
 
