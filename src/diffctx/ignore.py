@@ -44,7 +44,7 @@ def read_ignore_file(file_path: Path) -> list[str]:
         logger.info("Using ignore patterns from %s", file_path)
         logger.debug("Read ignore patterns from %s: %s", file_path, ignore_patterns)
     except PermissionError:
-        logger.warning("Could not read ignore file %s: Permission denied", file_path)
+        logger.debug("Could not read ignore file %s: Permission denied", file_path)
     except OSError as e:
         logger.warning("Could not read ignore file %s: %s", file_path, e)
     except UnicodeDecodeError as e:
