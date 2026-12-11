@@ -361,13 +361,7 @@ impl<'a> TestsReach<'a> {
     }
 
     pub(super) fn any(&self) -> bool {
-        self.undetermined()
-            || !self.test_fragments.is_empty()
-            || !self.named.is_empty()
-            || !self.runs.is_empty()
-            || !self.doctests.is_empty()
-            || !self.asserted.is_empty()
-            || self.repo_tests
+        self.undetermined() || self.repo_tests
     }
 
     /// A test file the size cap kept out that spells the caller's name, among the
