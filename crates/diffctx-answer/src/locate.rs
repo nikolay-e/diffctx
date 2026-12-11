@@ -189,7 +189,7 @@ impl LocateOutput {
     /// cut is recorded as a limit.
     pub fn fit_to(&mut self, budget: u32, list_overflow: bool) {
         self.lists_overflow = list_overflow;
-        if !list_overflow {
+        if list_overflow {
             self.overflow.items.clear();
         }
         if budget == 0 {
