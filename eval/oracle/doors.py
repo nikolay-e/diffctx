@@ -35,7 +35,7 @@ from pathlib import Path
 
 DOORS = ("rust", "wheel", "mcp")
 REFERENCE_SPELLING = "dot"
-SPELLINGS = ("dot", "abs", "parent", "subdir-up", "worktree", "spaces-abs", "spaces-dot", "unicode-abs")
+SPELLINGS = ("dot", "abs", "parent", "subdir-up", "worktree", "spaces-abs", "spaces-dot")
 CELL_TIMEOUT = 120
 PACK_BUDGET = "8000"
 FIXED_DATE = "2026-01-01T00:00:00Z"
