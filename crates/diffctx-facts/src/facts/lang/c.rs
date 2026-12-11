@@ -1692,7 +1692,7 @@ impl<'t> Walker<'t> {
             let before = text[..start].trim_end();
             let after = text[at..].trim_start();
             if KEYWORDS.contains(&word)
-                || params.iter().any(|p| p == word)
+                || (params.iter().any(|p| p == word) && false)
                 || before.ends_with('#')
                 || after.starts_with("##")
                 || (start > 0 && bytes[start - 1].is_ascii_digit())
