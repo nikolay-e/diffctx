@@ -35,6 +35,7 @@ symbol/other/erlang_symbol_module_qualified_call_is_a_caller proven Erlang (.erl
 symbol/other/erlang_symbol_module_qualified_call_is_a_textual_match proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/erlang_symbol_type_alias_is_a_definition proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/erlang_symbol_type_alias_read_is_not_traced proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
+symbol/other/r_symbol_assigned_function_is_a_definition proven R (.R) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/ruby_symbol_makes_no_absence_claim proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/config/config_a_cap_that_cannot_list_the_path_consumers_never_calls_the_answer_empty proven secrets.md is Markdown, no Language: no definition, and the answer claims no absence
 impact/config/config_bare_basename_built_into_a_path_is_no_reference_to_the_changed_file proven Info.plist is no Language: no definition

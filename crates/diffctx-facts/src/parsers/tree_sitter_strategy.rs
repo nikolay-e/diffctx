@@ -14,6 +14,7 @@ use super::{FragmentationStrategy, create_code_gap_fragments, create_snippet};
 
 mod lang_config;
 mod node_kind;
+mod r_assignment;
 use lang_config::{LANG_CONFIGS, LangConfig, find_lang_config, find_lang_config_for};
 pub(super) use node_kind::node_type_to_kind;
 
@@ -677,7 +678,7 @@ fn unwrap_declarator<'a>(mut name_node: Node<'a>) -> Node<'a> {
 }
 
 fn extract_symbol_name(node: &Node, parent: Option<Node>, source: &[u8]) -> Option<String> {
-    if let Some(name) = assigned_name(node, parent, source) {
+    if let Some(name) = r_assignment::assigned_name(node, parent, source) {
         return Some(name);
     }
     let unwrapped = unwrap_decorated(*node);
@@ -706,20 +707,6 @@ fn extract_symbol_name(node: &Node, parent: Option<Node>, source: &[u8]) -> Opti
         return Some(text.trim_matches(['"', '\'']).to_string());
     }
     None
-}
-
-/// `f <- function(x) …` in R: the grammar's own `name` of a function is its
-/// `function` keyword, so the function takes the name it is assigned to.
-fn assigned_name(node: &Node, parent: Option<Node>, source: &[u8]) -> Option<String> {
-    let assign = parent.filter(|p| p.kind() == "binary_operator")?;
-    let lhs = assign
-        .child_by_field_name("lhs")
-        .filter(|l| l.kind() == "identifier")?;
-    let operator = assign.child_by_field_name("operator")?.kind();
-    let bound = assign.child_by_field_name("rhs")?.id() == node.id()
-        && ["<-", "<<-", "=", ":="].contains(&operator);
-    let text = bound.then(|| &source[lhs.byte_range()])?;
-    std::str::from_utf8(text).ok().map(str::to_string)
 }
 
 fn find_body_node<'a>(node: &Node<'a>) -> Option<Node<'a>> {

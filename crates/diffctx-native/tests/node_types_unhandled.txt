@@ -1924,7 +1924,6 @@ python with_clause
 python with_item
 r argument
 r arguments
-r binary_operator
 r braced_expression
 r break
 r comma
