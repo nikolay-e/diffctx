@@ -1473,14 +1473,13 @@ impl<'a> Engine<'a> {
                     .filter(|id| {
                         let def = &self.ix.defs[*id].def;
                         def.local.name == *name
-                            && !(merged
-                                && matches!(
-                                    def.kind,
-                                    DefKind::Method
-                                        | DefKind::Property
-                                        | DefKind::Field
-                                        | DefKind::Constructor
-                                ))
+                            && !matches!(
+                                def.kind,
+                                DefKind::Method
+                                    | DefKind::Property
+                                    | DefKind::Field
+                                    | DefKind::Constructor
+                            )
                     })
                     .collect();
                 if let Some(id) = self.ix.primary(&named, want_type) {

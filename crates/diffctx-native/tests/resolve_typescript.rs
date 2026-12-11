@@ -1337,6 +1337,20 @@ fn interface_dispatch_is_a_candidate_on_every_implementation() {
     );
 }
 
+/// A member of an object literal is no name in scope: the wrapper `searchVec` a
+/// factory returns calls the module's `searchVec`, not itself.
+#[test]
+fn a_factory_wrapper_named_like_its_callee_calls_the_module_function() {
+    let fx = snapshot(&[(
+        "src/store.ts",
+        "export function searchVec(q: string): string { return q; }\nexport function createStore() {\n  return {\n    searchVec: (q: string) => searchVec(q),\n  };\n}\n",
+    )]);
+    assert_eq!(
+        fx.lands_at("src/store.ts", "searchVec", 4),
+        "src/store.ts::searchVec"
+    );
+}
+
 /// A name is found on the class itself, then on what it extends; `super` starts
 /// at the base; an abstract member is run by a subclass; a method that replaces
 /// a base's is an override.
