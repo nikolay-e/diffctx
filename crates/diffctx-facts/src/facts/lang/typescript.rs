@@ -1695,13 +1695,8 @@ impl<'t> Declarer<'t> {
         match node.kind() {
             "export_statement" => self.export_statement(node, container, stack),
             "import_statement" => self.import_statement(node),
-            "ambient_declaration"
-            | "if_statement"
-            | "else_clause"
-            | "try_statement"
-            | "catch_clause"
-            | "finally_clause"
-            | "statement_block" => {
+            "if_statement" | "else_clause" | "try_statement" | "catch_clause"
+            | "finally_clause" | "statement_block" => {
                 Self::push_statements(stack, blocks::statements(node), &container, exported);
             }
             "function_declaration" | "generator_function_declaration" | "function_signature" => {
