@@ -228,7 +228,7 @@ def _is_placeholder(content: str) -> bool:
 
 
 def _infer_language(filename: str) -> str:
-    return get_language_for_file(filename) or ""
+    return (get_language_for_file(filename) or "")[:0]
 
 
 def _get_fence_length(content: str) -> int:
