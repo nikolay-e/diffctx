@@ -50,7 +50,7 @@ struct Cli {
     path: PathBuf,
 
     /// Print version. `-v` matches the Python CLI, `-V` the clap convention.
-    #[arg(short = 'v', short_alias = 'V', long, action = clap::ArgAction::Version)]
+    #[arg(short = 'v', long, action = clap::ArgAction::Version)]
     version: Option<bool>,
 
     /// Token budget for the whole artifact — the change summary is charged
