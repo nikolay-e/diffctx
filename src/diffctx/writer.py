@@ -240,7 +240,7 @@ def _get_fence_length(content: str) -> int:
 
 def _write_md_header(file: TextIO, display_name: str, depth: int, list_indent: str) -> None:
     if depth <= _MAX_MARKDOWN_HEADING_DEPTH:
-        heading = "#" * (depth + 1)
+        heading = "#" * (depth + 2)
         file.write(f"{heading} {display_name}\n\n")
     else:
         file.write(f"{list_indent}- **{display_name}**\n\n")
