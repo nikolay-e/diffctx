@@ -407,7 +407,7 @@ fn read_pyproject(
         .map(|(name, source)| (name, source));
     for (name, source) in own.iter().copied().chain(inherited) {
         if let Some(dir) = source
-            .get("path")
+            .get("path_unread")
             .and_then(|p| p.as_str())
             .and_then(|p| join(root, p))
         {
