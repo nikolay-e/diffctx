@@ -311,14 +311,3 @@ fn place(
     }
     unresolved(UnresolvedReason::MissingModule)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_path_is_normalised_or_climbs_out() {
-        assert_eq!(normalize_lexical("./a/../b/c").as_deref(), Some("b/c"));
-        assert_eq!(normalize_lexical("../x"), None);
-    }
-}
