@@ -7,9 +7,17 @@ repo:
     a/Repo.kt: |
       package a
 
-      interface Repo { fun find(): Int }
+      interface Repo {
+          fun find(): Int
+      }
+    a/Sql.kt: |
+      package a
 
-      class Sql : Repo { override fun find(): Int = 1 }
+      class Sql : Repo {
+          override fun find(): Int = 1
+      }
+    a/Use.kt: |
+      package a
 
       fun viaInterface(r: Repo): Int = r.find()
     b/Index.kt: |
@@ -21,26 +29,26 @@ query:
 expect:
   definitions:
     - a/Repo.kt::Repo.find
-    - a/Repo.kt::Sql.find
+    - a/Sql.kt::Sql.find
     - b/Index.kt::Index.find
   relations:
-    - from: a/Repo.kt::viaInterface
+    - from: a/Use.kt::viaInterface
       to: a/Repo.kt::Repo.find
       kind: calls
       resolution: resolved
-      site: 7
-    - from: a/Repo.kt::Sql
+      site: 3
+    - from: a/Sql.kt::Sql.find
       to: a/Repo.kt::Repo.find
       kind: overrides
       resolution: resolved
-      site: 5
-    - from: a/Repo.kt::viaInterface
-      to: a/Repo.kt::Sql.find
+      site: 4
+    - from: a/Use.kt::viaInterface
+      to: a/Sql.kt::Sql.find
       kind: calls
       resolution: candidate
-      site: 7
+      site: 3
   # The call is typed `Repo`: Sql's override may run. `Index.find` belongs to a class
   # outside Repo's hierarchy, so the call is no use of it and it carries no hedge.
   partial:
-    a/Repo.kt::Sql.find:
+    a/Sql.kt::Sql.find:
       calls: [not_traced]

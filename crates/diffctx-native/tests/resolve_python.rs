@@ -888,6 +888,10 @@ const RED: &[(&str, &str)] = &[
         "the symbol answer names the definitions (`Connection.execute`); the resolver's are bare",
     ),
     (
+        "symbol/python/py_symbol_method_of_a_class_ahead_of_the_base_in_a_subclass_mro_is_possibly_called",
+        "the symbol answer names the definitions (`Base.find`, `Sub.find`, `Other.find`); the resolver's are bare",
+    ),
+    (
         "impact/python/py_class_attribute_read_through_a_bound_module_alias_names_the_innermost_definition",
         "a read in a module-level assignment belongs to the variable it binds in the answer (`pkg/use.py::DEFAULTS`); the resolver gives it to the module",
     ),

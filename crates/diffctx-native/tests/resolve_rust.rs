@@ -687,6 +687,11 @@ const RED: &[(&str, &str)] = &[
      resolver binds the base as the base is, `classify` calls it there, and which of the base's \
      callers still reach a definition at the head is the cell's stale-use rule (decide.rs)",
     ),
+    (
+        "symbol/rust/rust_symbol_method_of_an_unrelated_trait_is_complete_beside_a_dyn_call",
+        "the symbol answer names the impl methods only and lists no override of a trait \
+         declaration; the resolver also binds each impl method to the declaration it overrides",
+    ),
 ];
 
 #[test]

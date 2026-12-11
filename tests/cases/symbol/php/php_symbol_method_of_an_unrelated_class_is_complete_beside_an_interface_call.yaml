@@ -8,9 +8,19 @@ repo:
       <?php
       namespace A;
 
-      interface Repo { public function find(): int; }
+      interface Repo {
+          public function find(): int;
+      }
+    a/Sql.php: |
+      <?php
+      namespace A;
 
-      class Sql implements Repo { public function find(): int { return 1; } }
+      class Sql implements Repo {
+          public function find(): int { return 1; }
+      }
+    a/Use.php: |
+      <?php
+      namespace A;
 
       function viaIface(Repo $r): int { return $r->find(); }
     b/Index.php: |
@@ -23,26 +33,26 @@ query:
 expect:
   definitions:
     - a/Repo.php::Repo.find
-    - a/Repo.php::Sql.find
+    - a/Sql.php::Sql.find
     - b/Index.php::Index.find
   relations:
-    - from: a/Repo.php::viaIface
+    - from: a/Use.php::viaIface
       to: a/Repo.php::Repo.find
       kind: calls
       resolution: resolved
-      site: 8
-    - from: a/Repo.php::Sql
+      site: 4
+    - from: a/Sql.php::Sql.find
       to: a/Repo.php::Repo.find
       kind: overrides
       resolution: resolved
-      site: 6
-    - from: a/Repo.php::viaIface
-      to: a/Repo.php::Sql.find
+      site: 5
+    - from: a/Use.php::viaIface
+      to: a/Sql.php::Sql.find
       kind: calls
       resolution: candidate
-      site: 8
+      site: 4
   # The call is typed `Repo`: Sql's implementation may run. `Index.find` belongs to a
   # class outside Repo's hierarchy, so the call is no use of it and it carries no hedge.
   partial:
-    a/Repo.php::Sql.find:
+    a/Sql.php::Sql.find:
       calls: [not_traced]
