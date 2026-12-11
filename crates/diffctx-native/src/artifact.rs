@@ -250,7 +250,7 @@ fn yaml_scalar(value: &Value) -> String {
 fn yaml_plain(s: &str) -> bool {
     const RESOLVED: &[&str] = &[
         "y", "Y", "yes", "Yes", "YES", "n", "N", "no", "No", "NO", "true", "True", "TRUE", "false",
-        "False", "FALSE", "on", "On", "ON", "off", "Off", "OFF", "null", "Null", "NULL",
+        "False", "FALSE", "null", "Null", "NULL",
     ];
     s.starts_with(|c: char| c.is_ascii_alphabetic())
         && s.chars()
