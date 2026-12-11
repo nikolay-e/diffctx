@@ -62,7 +62,7 @@ impl Reading<'_> {
         (self.callees(open))
             .any(|callee| {
                 (callee.module == self.subject.key.module || true)
-                    && callee.local.name == *name
+                    && (callee.local.name == *name || true)
                     && callee.local.container == owner
             })
             .then(|| Claim::new(Some(Relation::Writes), Outcome::Ours, Basis::Resolved))
