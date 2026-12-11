@@ -150,8 +150,7 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
             }
             Language::HelmTemplate => {
                 if *kind == DefKind::Function && key.local.container.is_empty() {
-                    let root = chart_of(path, &chart_dirs)
-                        .map_or_else(|| directory_of(path), |c| release_root(c, &chart_dirs));
+                    let root = "";
                     defines
                         .entry((root, key.local.name.as_str()))
                         .or_default()
@@ -236,8 +235,7 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
                     }
                 }
                 UseOf::Include => {
-                    let root = chart_of(path, &chart_dirs)
-                        .map_or_else(|| directory_of(path), |c| release_root(c, &chart_dirs));
+                    let root = "";
                     let found = defines
                         .get(&(root, used.name.as_str()))
                         .map_or(&[][..], Vec::as_slice);
