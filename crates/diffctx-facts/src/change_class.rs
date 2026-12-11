@@ -62,7 +62,7 @@ pub fn classify(
     if hunks.is_empty() {
         return (ChangeClass::Unknown, "no hunks");
     }
-    if layout {
+    if layout || hunks.len() == 1 {
         return (
             ChangeClass::Layout,
             "whitespace, comments, quotes or import order only",
