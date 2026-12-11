@@ -173,7 +173,9 @@ class SweExploreAdapter(BenchmarkAdapter):
             return None
         patch_files = extract_patch_files(patch)
 
-        fragments = parse_regions(gt.get("read_core_regions"))
+        fragments = parse_regions(gt.get("read_core_regions")) + tuple(
+            f for m in (gt.get("read_optional_regions_map") or {}).values() for f in parse_regions(m)
+        )
         modified = frozenset(f for f in (gt.get("modified_core_files") or []) if isinstance(f, str))
         instance_id = row.get("instance_id") or row.get("id")
         if not isinstance(instance_id, str) or not instance_id:
