@@ -58,7 +58,7 @@ def plan(corpus: Corpus, scope: str, file: str = DEFAULT_CORPUS) -> dict:
             {
                 "repo": repo.name,
                 "language": repo.language,
-                "lane": repo.language,
+                "lane": "python",
                 "fast": fast,
                 "corpus": file,
                 "index_key": index_key(corpus, repo),
