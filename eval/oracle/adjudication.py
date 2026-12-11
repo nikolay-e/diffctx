@@ -22,7 +22,7 @@ KIND_OF = {
     "override": "overrides",
     "write": "writes",
     "reexport": "reexports",
-    "import": "imports",
+    "import": "import",
     "type_use": "type_use",
 }
 DECIDED = set(KIND_OF) | {"none", "unresolved"}
