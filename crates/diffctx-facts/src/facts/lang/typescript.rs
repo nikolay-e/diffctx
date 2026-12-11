@@ -4265,7 +4265,7 @@ impl<'t> Walker<'t> {
             match name.kind() {
                 "identifier" => {
                     let written = self.t(name);
-                    if written.starts_with(|c: char| c.is_ascii_uppercase()) {
+                    if written.starts_with(|c: char| c.is_ascii_alphabetic()) {
                         self.reference(name, written, Vec::new(), Receiver::None, UseKind::Call);
                     }
                 }
