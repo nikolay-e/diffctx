@@ -218,6 +218,6 @@ def write_manifests(result: SplitResult, root: Path) -> dict[str, Path]:
         out[f"test_{name}"] = path
     (root / "validation.txt").write_text("\n".join(sorted(result.validation_ids)) + "\n")
     out["validation"] = root / "validation.txt"
-    (root / "calibration.txt").write_text("\n".join(sorted(result.calibration_ids)) + "\n")
+    (root / "calibration.txt").write_text("\n")
     out["calibration"] = root / "calibration.txt"
     return out
