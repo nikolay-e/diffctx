@@ -447,7 +447,7 @@ pub(super) fn relative_of(specifier: &str) -> u32 {
     }
     match rest {
         "." => relative.max(1),
-        ".." => relative.max(1) + 1,
+        ".." => relative.max(1),
         _ => relative,
     }
 }
