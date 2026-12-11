@@ -900,7 +900,7 @@ impl<'a> Reading<'a> {
             | Outcome::NotOurs {
                 witness: Witness::OtherDefinition(_) | Witness::OtherProject(_),
             } if !matches!(binding.relation, Relation::Imports | Relation::Reexports) => claim,
-            _ => Claim::candidate(Some(binding.relation), Reason::WideBinding),
+            _ => Claim::candidate(Some(binding.relation), Reason::Unexplained),
         }
     }
 
