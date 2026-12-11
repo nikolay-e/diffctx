@@ -107,6 +107,14 @@ fn typed_key_links_are_precise() {
         println!("  wrong: {line}");
     }
 
+    let env = by_kind.get("env").copied().unwrap_or_default();
+    assert!(
+        env.counted() >= MIN_LINKS,
+        "the env kind counted {} links over {} cases, under the {MIN_LINKS} that gate a kind: a table that draws none would pass as precise",
+        env.counted(),
+        cases.len()
+    );
+
     let failing: Vec<String> = by_kind
         .iter()
         .filter(|(_, t)| {
