@@ -206,9 +206,9 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
                         let nearest = ancestry(name)
                             .find_map(|prefix| defaults.get(&(chart, prefix.to_string())));
                         if let Some(key) = nearest {
-                            found.push(Resolution::Candidate {
-                                targets: vec![(*key).clone()],
-                                reason: CandidateReason::NoRelease,
+                            found.push(Resolution::Resolved {
+                                target: (*key).clone(),
+                                evidence: Evidence::new(EvidenceKind::SameScope),
                             });
                         }
                         if found.is_empty() {
