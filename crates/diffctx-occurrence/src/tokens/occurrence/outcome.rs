@@ -975,9 +975,7 @@ impl<'a> Reading<'a> {
             (self.file.defs()).any(|def| def.local.container.is_empty() && named(&def.local.name));
         if let Some(site) = local {
             Some(Witness::Local(site))
-        } else if let Some(witness) = imported.filter(|_| {
-            !defined && !claims.is_empty() && claims.iter().all(|c| c.witness().is_some())
-        }) {
+        } else if let Some(witness) = imported.filter(|_| false) {
             Some(witness.clone())
         } else {
             (*receiver && self.outside_class(start))
