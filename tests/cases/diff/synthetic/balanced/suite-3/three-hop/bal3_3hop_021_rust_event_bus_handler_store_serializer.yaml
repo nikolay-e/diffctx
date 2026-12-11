@@ -155,7 +155,7 @@ fragments:
 - id: ser_ts_format
   selector:
     path: src/serializer/json_ser.rs
-    anchor: "\"ts\":\"now\""
+    anchor: '\"ts\":\"now\"'
 - id: store_append
   selector:
     path: src/event_store/store.rs

@@ -158,7 +158,6 @@ def test_no_entry_point_carries_a_tau_of_its_own():
     """
     import inspect
 
-    from diffctx import _diffctx
     from diffctx._native.pipeline import build_diff_context
 
     native_default = inspect.signature(build_diff_context).parameters["tau"].default
@@ -168,9 +167,6 @@ def test_no_entry_point_carries_a_tau_of_its_own():
         "unspecified threshold must reach the engine as None so the engine "
         "resolves it per scorer"
     )
-    # The engine's own constant is still the single source of the shipped
-    # value, and the CLI help and the corpus both quote it.
-    assert _shipped_tau() == pytest.approx(_diffctx.DEFAULT_TAU)
 
 
 def _tau_defaults_in(source_path):
@@ -234,6 +230,22 @@ def test_the_measurement_harnesses_score_the_shipped_tau():
         ), f"{rel} no longer passes an unspecified tau"
 
 
+def test_contextbench_hands_an_unspecified_tau_to_the_engine():
+    """`--tau` defaults to None. The harness once resolved it by reading the
+    pipeline signature's default, which is None too, so `float(None)` raised
+    on every run without an explicit --tau. The engine resolves it per scorer;
+    the harness never assigns a tau of its own."""
+    import ast
+
+    source = (Path(__file__).resolve().parent.parent / "eval/workflows/contextbench.py").read_text(encoding="utf-8")
+    assigned = [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "tau" for t in node.targets)
+    ]
+    assert not assigned, f"contextbench.py assigns its own tau at line(s) {assigned}; pass None through"
+
+
 def test_the_shipped_tau_keeps_the_changed_file(stopping_repo):
     """The stop must never cost the change itself. Whatever it prunes, the
     fragments carrying the diff are the one thing the output cannot omit."""
@@ -251,15 +263,10 @@ def test_the_shipped_defaults_have_exactly_one_source():
     of the default scoring mode reach some callers and not others — Python
     always passes `scoring_mode` explicitly, so a stale literal here silently
     overrides a changed engine default."""
+    import inspect
+
     from diffctx import _diffctx
     from diffctx._native.pipeline import build_diff_context
-    from diffctx.cli import _DEFAULT_ALPHA, _DEFAULT_SCORING, _DEFAULT_TAU
-
-    assert _DEFAULT_TAU == pytest.approx(_diffctx.DEFAULT_TAU)
-    assert _DEFAULT_ALPHA == pytest.approx(_diffctx.DEFAULT_ALPHA)
-    assert _DEFAULT_SCORING == _diffctx.DEFAULT_SCORING
-
-    import inspect
 
     params = inspect.signature(build_diff_context).parameters
     assert params["scoring_mode"].default == _diffctx.DEFAULT_SCORING

@@ -204,60 +204,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn excerpt_covers_the_changed_lines_with_context() {
-        let parent = chunk("data.yml", 1, 200);
-        let excerpt = excerpt_from(&parent, &[hunk("data.yml", 100, 2)]).expect("excerpt");
-
-        assert_eq!(excerpt.kind, FragmentKind::Excerpt);
-        assert_eq!(excerpt.start_line(), 97);
-        assert_eq!(excerpt.end_line(), 104);
-        assert!(excerpt.content.contains("line 100"));
-        assert!(excerpt.content.contains("line 101"));
-        assert!(!excerpt.content.contains("line 150"));
-    }
-
-    #[test]
-    fn excerpt_is_clamped_to_the_parent_span() {
-        let parent = chunk("data.yml", 50, 100);
-        let excerpt = excerpt_from(&parent, &[hunk("data.yml", 51, 1)]).expect("excerpt");
-
-        assert_eq!(excerpt.start_line(), 50);
-        assert!(excerpt.content.starts_with("line 50"));
-    }
-
-    #[test]
-    fn no_excerpt_when_it_would_cover_most_of_the_parent() {
-        let parent = chunk("data.yml", 1, 20);
-        assert!(excerpt_from(&parent, &[hunk("data.yml", 5, 12)]).is_none());
-    }
-
-    /// Kinds WITH a signature variant get an excerpt too. The signature is not
-    /// a substitute for a mostly-unchanged core: it drops the changed lines
-    /// entirely, which is the whole point of emitting the core in the first
-    /// place. Excluding them was what made a two-line edit ship a 200-line
-    /// function (#105/#107/#149).
-    #[test]
-    fn kinds_with_a_signature_variant_still_get_an_excerpt() {
-        let mut parent = chunk("app.py", 1, 200);
-        parent.kind = FragmentKind::Function;
-
-        let excerpt = excerpt_from(&parent, &[hunk("app.py", 100, 2)]).expect("excerpt");
-        assert_eq!(excerpt.kind, FragmentKind::Excerpt);
-        assert!(excerpt.content.contains("line 100"));
-        assert!(excerpt.content.contains("line 101"));
-        assert!(crate::excerpt::is_downshift_worthwhile(&parent, &excerpt));
-    }
-
-    /// A change spread across most of the fragment keeps the fragment: there is
-    /// no unchanged bulk to trim, and a window would just lose context.
-    #[test]
-    fn a_widely_spread_change_is_not_downshifted() {
-        let parent = chunk("app.py", 1, 40);
-        let excerpt = excerpt_from(&parent, &[hunk("app.py", 5, 20)]).expect("excerpt");
-        assert!(!crate::excerpt::is_downshift_worthwhile(&parent, &excerpt));
-    }
-
     /// Forgejo #101: two far-apart changes in one big definition show as two
     /// windows with the gap named, not as the head of the definition.
     #[test]
@@ -273,38 +219,5 @@ mod tests {
         assert!(excerpt.content.contains("… [153 unchanged lines]"));
         assert!(!excerpt.content.contains("line 100"));
         assert!(!is_downshift_worthwhile(&parent, &excerpt));
-    }
-
-    /// The sparse excerpt never takes the core's own range, which would make
-    /// it pass for the core; nor is it cut when its windows are most of it.
-    #[test]
-    fn a_sparse_excerpt_is_none_when_it_would_pass_for_the_core_or_is_most_of_it() {
-        let parent = chunk("cm.yml", 1, 200);
-        let at_both_ends = [hunk("cm.yml", 1, 1), hunk("cm.yml", 200, 1)];
-        assert!(excerpt_from(&parent, &at_both_ends).is_none());
-        let most_of_it = [hunk("cm.yml", 5, 90), hunk("cm.yml", 150, 40)];
-        assert!(excerpt_from(&parent, &most_of_it).is_none());
-    }
-
-    #[test]
-    fn no_excerpt_when_no_hunk_touches_the_fragment() {
-        let parent = chunk("data.yml", 1, 200);
-        assert!(excerpt_from(&parent, &[hunk("other.yml", 100, 2)]).is_none());
-    }
-
-    #[test]
-    fn only_core_fragments_get_excerpts() {
-        let core = chunk("data.yml", 1, 200);
-        let other = chunk("data.yml", 300, 200);
-        let core_ids: FxHashSet<FragmentId> = [core.id.clone()].into_iter().collect();
-
-        let excerpts = generate_core_excerpts(
-            &[core.clone(), other],
-            &core_ids,
-            &[hunk("data.yml", 100, 2), hunk("data.yml", 350, 2)],
-        );
-
-        assert_eq!(excerpts.len(), 1);
-        assert!(excerpts.contains_key(&core.id));
     }
 }

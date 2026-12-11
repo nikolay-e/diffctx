@@ -74,6 +74,9 @@ repo:
           return isbn.replace('-', '')
   commit_message: "refactor: simplify isbn10 validation loop"
 fragments:
+- id: changed_file
+  selector:
+    path: books/isbn.py
 - id: no_catalog
   selector:
     path: books/catalog.py
@@ -87,7 +90,8 @@ fragments:
   selector:
     anchor: SEARCH_LIMIT
 oracle:
-  required: []
+  required:
+  - changed_file
   allowed: []
   forbidden:
   - no_catalog

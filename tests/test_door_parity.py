@@ -20,7 +20,8 @@ KNOWN_DIFFERENCES, keyed by the test id and carrying its tracker reference
 
 The native binary is `DIFFCTX_NATIVE_BIN`, or `target/release/diffctx` when
 that exists; without one the native door is left out and the other two still
-compare. The MCP door is left out where the `mcp` extra is not installed.
+compare, unless DIFFCTX_REQUIRE_NATIVE=1 (the CI cell that builds it), where a missing binary fails.
+The MCP door is left out where the `mcp` extra is not installed.
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ BUDGETS = [2000, 150]
 PACK_BUDGETS = [8000, 700]
 SYMBOLS = ["total", "shop/pricing.py:total", "charge"]
 MISSING = "nosuchname"
+# The job that builds the binary sets this: there a missing binary fails the contract instead of skipping it.
+REQUIRE_NATIVE = os.environ.get("DIFFCTX_REQUIRE_NATIVE") == "1"
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +131,10 @@ def repo(tmp_path_factory) -> Path:
 def _native(repo: Path, *args: str, quiet: bool = True) -> subprocess.CompletedProcess[str]:
     binary = _native_bin()
     if binary is None:
-        pytest.skip("no native binary: set DIFFCTX_NATIVE_BIN")
+        message = "no native binary: set DIFFCTX_NATIVE_BIN"
+        if REQUIRE_NATIVE:
+            pytest.fail(message)
+        pytest.skip(message)
     return subprocess.run(
         [binary, ".", *args, *(["-q"] if quiet else [])], cwd=repo, capture_output=True, text=True, encoding="utf-8"
     )
@@ -394,6 +400,7 @@ def test_an_impact_with_nothing_analysed_exits_four_like_the_other_modes(quiet_r
     if _mcp_server() is not None:
         text, refusal = _mcp(quiet_repo, diff_ref="HEAD", mode="impact")
         assert text is not None, refusal
+        assert text.split("\n", 1)[0] == native.stderr.splitlines()[0], (text, native.stderr)
 
 
 @pytest.mark.parametrize(

@@ -166,9 +166,10 @@ fragments:
   selector:
     path: src/services/userService.ts
     anchor: export async function updateUser
-- id: no_global_0
+- id: no_unused_is_recent
   selector:
-    anchor: GARBAGE_REG_002_A
+    path: src/utils/dateUtils.ts
+    anchor: isRecent
 oracle:
   required:
   - userprofile
@@ -178,4 +179,4 @@ oracle:
   - userservice_1
   allowed: []
   forbidden:
-  - no_global_0
+  - no_unused_is_recent

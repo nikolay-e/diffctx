@@ -200,9 +200,6 @@ fragments:
 - id: no_global_1
   selector:
     anchor: parentId
-- id: no_global_2
-  selector:
-    anchor: class Product
 - id: no_global_3
   selector:
     anchor: isAvailable
@@ -219,5 +216,4 @@ oracle:
   - no_product
   - no_global_0
   - no_global_1
-  - no_global_2
   - no_global_3

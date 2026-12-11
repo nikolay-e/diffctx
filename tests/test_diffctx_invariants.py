@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -56,7 +57,7 @@ def _run(
     result = subprocess.run(
         cmd,
         cwd=cwd,
-        env={**dict(__import__("os").environ), **env},
+        env={**os.environ, **env},
         capture_output=True,
         text=True,
         check=True,
@@ -106,15 +107,10 @@ def test_extreme_core_budget_fraction_is_clamped(tmp_path):
     budget = 1024
     args = [".", "--diff", diff_range, "--budget", str(budget), "-f", "txt"]
 
-    out, err = _run(repo.path, args)
-    baseline_tokens = _extract_tokens(out + err)
-    out, err = _run(repo.path, args, {"DIFFCTX_OP_SELECTION_CORE_BUDGET_FRACTION": "42"})
-    extreme_tokens = _extract_tokens(out + err)
+    clamped_out, _ = _run(repo.path, args, {"DIFFCTX_OP_SELECTION_CORE_BUDGET_FRACTION": "1.0"})
+    extreme_out, _ = _run(repo.path, args, {"DIFFCTX_OP_SELECTION_CORE_BUDGET_FRACTION": "42"})
 
-    assert extreme_tokens < 4 * budget, (
-        f"core_budget_fraction=42 should clamp to 1.0, but produced {extreme_tokens} tokens "
-        f"(budget={budget}, baseline={baseline_tokens}). Underflow likely."
-    )
+    assert extreme_out == clamped_out, "core_budget_fraction=42 must clamp to exactly 1.0"
 
 
 @pytest.mark.parametrize(
@@ -138,30 +134,25 @@ def test_fraction_param_rejects_negative_falls_back_to_default(tmp_path, env_var
     ), f"{env_var}=-1.0 should be rejected and fall back to default, but stdout differs (clamp/reject path inconsistent)."
 
 
+def _run_failing(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PYTHONPATH": str(SRC_DIR)}
+    return subprocess.run([sys.executable, "-m", "diffctx", *args], cwd=cwd, env=env, capture_output=True, text=True, check=False)
+
+
 def test_unreachable_revision_raises_clear_error(tmp_path):
     repo, _ = _make_diff_repo(tmp_path)
-    args = [".", "--diff", "1111111111111111111111111111111111111111..HEAD", "--budget", "1024"]
-    cmd = [sys.executable, "-m", "diffctx", *args]
-    env = {**dict(__import__("os").environ), "PYTHONPATH": str(SRC_DIR)}
-    result = subprocess.run(cmd, cwd=repo.path, env=env, capture_output=True, text=True, check=False)
-    assert result.returncode != 0, (
-        f"Unreachable revision must raise a non-zero exit, not silently empty. "
-        f"stdout={result.stdout[:200]} stderr={result.stderr[:200]}"
-    )
+    result = _run_failing(repo.path, [".", "--diff", "1111111111111111111111111111111111111111..HEAD", "--budget", "1024"])
+    assert result.returncode != 0 and not result.stdout.strip(), result.stdout[:200]
+    assert "unknown git revision '1111111111111111111111111111111111111111'" in result.stderr, result.stderr[:300]
 
 
 def test_zero_commit_repo_raises_clear_error(tmp_path):
     empty_repo = tmp_path / "empty_repo"
     empty_repo.mkdir()
     Pygit2Repo(empty_repo)
-    args = [".", "--diff", "HEAD~1..HEAD", "--budget", "1024"]
-    cmd = [sys.executable, "-m", "diffctx", *args]
-    env = {**dict(__import__("os").environ), "PYTHONPATH": str(SRC_DIR)}
-    result = subprocess.run(cmd, cwd=empty_repo, env=env, capture_output=True, text=True, check=False)
-    assert result.returncode != 0, (
-        f"Zero-commit repo must raise a non-zero exit, not silently empty. "
-        f"stdout={result.stdout[:200]} stderr={result.stderr[:200]}"
-    )
+    result = _run_failing(empty_repo, [".", "--diff", "HEAD~1..HEAD", "--budget", "1024"])
+    assert result.returncode != 0 and not result.stdout.strip(), result.stdout[:200]
+    assert "--diff requires at least one commit" in result.stderr, result.stderr[:300]
 
 
 def test_max_fragments_zero_falls_back_to_default(tmp_path):
@@ -177,7 +168,7 @@ def test_max_fragments_zero_falls_back_to_default(tmp_path):
 def test_ppr_alpha_one_does_not_degenerate(tmp_path):
     repo, diff_range = _make_diff_repo(tmp_path)
     args = [".", "--diff", diff_range, "--budget", "1024", "-f", "txt"]
-    out, err = _run(repo.path, args, {"DIFFCTX_OP_PPR_ALPHA": "1.0", "DIFFCTX_SCORING": "ppr"})
+    out, err = _run(repo.path, [*args, "--scoring", "ppr"], {"DIFFCTX_OP_PPR_ALPHA": "1.0"})
     tokens = _extract_tokens(out + err)
     assert tokens > 0, (
         f"DIFFCTX_OP_PPR_ALPHA=1.0 produced empty output; PPR restart=0 must be clamped "

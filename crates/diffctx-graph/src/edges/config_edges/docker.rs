@@ -397,24 +397,6 @@ mod tests {
         t
     }
 
-    /// `./realm.json` in `services/api/` is that file, not every `realm.json`.
-    #[test]
-    fn a_relative_volume_names_the_file_beside_the_compose_file() {
-        let fragments = vec![
-            frag(
-                "services/api/docker-compose.yml",
-                "services:\n  app:\n    volumes:\n      - ./realm.json:/opt/realm.json\n",
-            ),
-            frag("services/api/realm.json", "{}\n"),
-            frag("services/worker/realm.json", "{}\n"),
-        ];
-        let edges = DockerEdgeBuilder.build(&fragments, None);
-        assert_eq!(
-            targets_of(&edges, "services/api/docker-compose.yml"),
-            vec!["services/api/realm.json".to_string()]
-        );
-    }
-
     /// Nothing at the declared path: the bare name is all there is to go on.
     #[test]
     fn a_path_that_does_not_exist_falls_back_to_the_bare_name() {

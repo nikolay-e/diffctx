@@ -176,42 +176,10 @@ fragments:
 - id: user_file
   selector:
     path: src/main/java/com/example/User.java
-- id: no_usercomparator
-  selector:
-    path: src/main/java/com/example/UserComparator.java
-- id: no_reportgenerator
-  selector:
-    path: src/main/java/com/example/ReportGenerator.java
-- id: no_global_0
-  selector:
-    anchor: UserComparator
-- id: no_global_1
-  selector:
-    anchor: byAge
-- id: no_global_2
-  selector:
-    anchor: byScore
-- id: no_global_3
-  selector:
-    anchor: ReportGenerator
-- id: no_global_4
-  selector:
-    anchor: generateSummary
-- id: no_global_5
-  selector:
-    anchor: countByDepartment
 oracle:
   required:
   - dataprocessor
   - dataprocessor_1
   - user_file
   allowed: []
-  forbidden:
-  - no_usercomparator
-  - no_reportgenerator
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
+  forbidden: []

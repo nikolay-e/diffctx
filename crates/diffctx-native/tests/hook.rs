@@ -216,20 +216,28 @@ fn a_change_one_session_was_shown_is_news_to_the_next() {
     assert!(!context.contains("shown earlier"), "{context}");
 }
 
+/// A manual impact run counts as the review, whether it names the working
+/// tree against `HEAD` or leaves the diff to the default.
 #[test]
-fn a_manual_impact_run_just_before_still_counts() {
-    let tmp = repo_with_pending_change();
-    let repo = tmp.path();
-    let cache = TempDir::new().unwrap();
-    let manual = diffctx()
-        .current_dir(repo)
-        .env("DIFFCTX_CACHE_DIR", cache.path())
-        .args(["--diff", "HEAD", "--mode", "impact", "-q"])
-        .output()
-        .expect("run diffctx");
-    assert!(manual.status.success());
-    let h = line_in("fresh", repo, cache.path(), &[], "git commit -am vat");
-    assert_reminder(&h);
+fn a_manual_impact_run_counts_as_the_review() {
+    for args in [
+        &["--diff", "HEAD", "--mode", "impact", "-q"][..],
+        &["--mode", "impact", "-q"][..],
+    ] {
+        let tmp = repo_with_pending_change();
+        let repo = tmp.path();
+        let cache = TempDir::new().unwrap();
+        let manual = diffctx()
+            .current_dir(repo)
+            .env("DIFFCTX_CACHE_DIR", cache.path())
+            .args(args)
+            .stdout(Stdio::null())
+            .status()
+            .expect("run diffctx");
+        assert!(manual.success(), "{args:?}");
+        let h = run_line(repo, cache.path(), "git commit -am 'vat'");
+        assert_reminder(&h);
+    }
 }
 
 /// A line that recorded a change whose impact the agent already read: one
@@ -454,23 +462,6 @@ fn a_plain_commit_reviews_the_index_not_the_working_tree() {
     // `-a` takes the working tree, and the inventory caller with it.
     let context = context_of(&run_line(repo, cache.path(), "git commit -am 'restock'"));
     assert!(context.contains("shop/shelf.py::refill"), "{context}");
-}
-
-#[test]
-fn a_manual_impact_run_counts_as_the_review() {
-    let tmp = repo_with_pending_change();
-    let cache = TempDir::new().unwrap();
-    let repo = tmp.path();
-    let status = diffctx()
-        .current_dir(repo)
-        .env("DIFFCTX_CACHE_DIR", cache.path())
-        .args(["--mode", "impact", "-q"])
-        .stdout(Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let h = run_line(repo, cache.path(), "git commit -am 'vat'");
-    assert_reminder(&h);
 }
 
 /// #454: a commit of code this build reads as text is not silence — the
@@ -1951,10 +1942,7 @@ fn a_partial_answer_is_retried_a_bounded_number_of_times() {
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
     let printed: Vec<String> = (0..4).map(|_| run()).collect();
-    let partial: Vec<bool> = printed
-        .iter()
-        .map(|p| p.contains("(partial:") || p.contains("partial"))
-        .collect();
+    let partial: Vec<bool> = printed.iter().map(|p| p.contains("partial")).collect();
     assert_eq!(
         partial,
         vec![true, true, true, false],
@@ -2156,8 +2144,7 @@ fn assert_withheld_counted_never_named(context: &str) {
     assert!(!context.contains("notes.md"), "{context}");
     assert!(!context.contains("private/"), "{context}");
     assert!(
-        context.contains("2 more changed file(s) are withheld by the ignore rules and not named")
-            || context.contains("withheld by the ignore rules and not named"),
+        context.contains("2 more changed file(s) are withheld by the ignore rules and not named."),
         "{context}"
     );
 }
@@ -2290,11 +2277,9 @@ fn a_commit_review_lists_no_untracked_file_of_a_large_checkout() {
         &env,
         &payload(repo, "git commit -m vat"),
     );
-    assert!(
-        context_of(&h).contains("shop/checkout.py::charge"),
-        "{}",
-        h.stdout
-    );
+    let context = context_of(&h);
+    assert!(context.contains("shop/checkout.py::charge"), "{context}");
+    assert!(!context.contains("bulk/"), "{context}");
     let calls = std::fs::read_to_string(&trace).expect("git wrote its trace");
     assert!(
         calls.contains("ls-tree"),

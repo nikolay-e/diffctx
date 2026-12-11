@@ -7,6 +7,7 @@ use serde::Deserialize;
 use diffctx_answer::render::{DiffContextOutput, FragmentEntry};
 
 #[derive(Debug, Deserialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct TestCase {
     #[serde(default)]
     #[allow(dead_code, reason = "read by the key suites only")]
@@ -31,6 +32,7 @@ pub(crate) struct TestCase {
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Repo {
     #[serde(default)]
     pub initial_files: BTreeMap<String, String>,
@@ -45,6 +47,7 @@ pub(crate) struct Repo {
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Fixtures {
     #[serde(default)]
     pub auto_garbage: bool,
@@ -53,6 +56,7 @@ pub(crate) struct Fixtures {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct DeclaredFragment {
     pub id: String,
     #[serde(default)]
@@ -60,6 +64,7 @@ pub(crate) struct DeclaredFragment {
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Selector {
     pub path: Option<String>,
     pub symbol: Option<String>,
@@ -69,14 +74,23 @@ pub(crate) struct Selector {
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Oracle {
     #[serde(default)]
     pub required: Vec<String>,
     #[serde(default)]
     pub forbidden: Vec<String>,
+    #[serde(default)]
+    #[allow(dead_code, reason = "informational only, see SCHEMA.md")]
+    pub allowed: Vec<String>,
+    /// A case that requires nothing scores 100 whatever the output holds, so
+    /// it must say what it expects instead: no fragment at all (an empty diff).
+    #[serde(default)]
+    pub expect_no_fragments: bool,
 }
 
 #[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Accept {
     #[serde(default = "default_symbol_match")]
     pub symbol_match: String,
@@ -94,6 +108,7 @@ impl Default for Accept {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct XFail {
     #[serde(default)]
     pub category: Option<String>,

@@ -580,10 +580,12 @@ fn a_test_that_runs_the_binary_reaches_main() {
 
 /// R1: a word match is listed as text, never counted or rendered as a caller.
 /// #681: a removed shell function whose name sits in another script's path and
-/// argument is no caller, and the shell facts read that script whole, so it is no
-/// textual row either: the cell found no use of the function in it. Forgejo #115: a Python constant named by a shell variable in a
-/// template. A C# method called from another file (the lexical tier: no binding
-/// model reads C#). A resolved Python caller beside them stays a caller.
+/// argument is no caller, and the shell facts read that script whole, so it is
+/// no textual row either: the cell found no use of the function in it.
+/// Forgejo #115: a Python constant named by a shell variable in a template is
+/// a textual row. A C# method called from another file is one too (the lexical
+/// tier: no binding model reads C#). A resolved Python caller beside them
+/// stays a caller.
 #[test]
 fn a_word_match_is_listed_as_text_never_as_a_caller() {
     let tmp = TempDir::new().unwrap();
@@ -1581,9 +1583,11 @@ fn a_name_nothing_defines_is_listed_where_files_spell_it() {
 
 /// #542: `--symbol` reads the files that name the symbol, so a module over
 /// the candidate size cap that subclasses it is a caller, and a test over
-/// it that calls it is a test link. A test over the cap that names only a
-/// caller is not read, and that caller says so instead of reading as
-/// untested. A comment and a string in an over-cap file stay no caller.
+/// it that calls it is a test link. The facts read a test over the cap
+/// whole, so one that calls only a caller links that caller and no hedge
+/// about an unread file is printed; one that spells a caller's name only in a
+/// comment or a string links nothing, and the caller reads untested. A comment
+/// and a string in an over-cap file stay no caller.
 #[test]
 fn a_file_over_the_size_cap_that_names_the_symbol_is_read() {
     let pad = |what: &str, n: usize| -> String {
@@ -2042,6 +2046,10 @@ fn a_removed_name_too_common_to_search_hedges_beside_a_sibling_that_hides_a_regi
         !doc["definitions"].to_string().contains("name_unsearched"),
         "{doc:#}"
     );
+    assert_eq!(
+        doc["definitions"][0]["coverage"]["calls"]["complete"], true,
+        "{doc:#}"
+    );
 
     let with_macro = repo(
         &[
@@ -2083,6 +2091,10 @@ fn a_removed_php_method_hides_in_no_php_sibling() {
         impact_json(beside("src/Other.php", "<?php\nfunction other() { return 3; }\n").path());
     assert!(
         !doc["definitions"].to_string().contains("name_unsearched"),
+        "{doc:#}"
+    );
+    assert_eq!(
+        doc["definitions"][0]["coverage"]["calls"]["complete"], true,
         "{doc:#}"
     );
 
@@ -2338,6 +2350,16 @@ fn assert_no_negative_claim(md: &str) {
     }
 }
 
+/// The changed test is named as entered by its runner: the absence of every hedge
+/// is then a finding about that test, not about an answer that listed nothing.
+fn assert_run_by_runner(md: &str, test: &str) {
+    assert!(
+        md.lines()
+            .any(|l| l.contains(test) && l.ends_with("test (run by the test runner)")),
+        "{test}: {md}"
+    );
+}
+
 /// #671, #401, #664: a test is run by its runner. `TestCase` methods and
 /// their helpers, pytest fixtures and parametrized tests, a Go `TestGreet`,
 /// a Kotlin JUnit `@Test`: none is hedged, none is a gap. A queried one names
@@ -2359,6 +2381,7 @@ fn a_test_is_run_by_its_runner() {
     );
     let md = impact_markdown(unittest.path());
     assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "test_tool.py::test_one");
     let queried = symbol_markdown(unittest.path(), "run_tool");
     assert!(
         queried.contains("test (run by the test runner)"),
@@ -2379,7 +2402,9 @@ fn a_test_is_run_by_its_runner() {
             "import pytest\nfrom app import f\n\n\n@pytest.fixture\ndef item():\n    return 2\n\n\n@pytest.mark.parametrize('v', [1, 2, 3])\ndef test_f(v, item):\n    assert f(v) == v\n",
         )],
     );
-    assert_no_negative_claim(&impact_markdown(pytest.path()));
+    let md = impact_markdown(pytest.path());
+    assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "tests/test_app.py::test_f");
 
     let go = repo(
         &[
@@ -2398,7 +2423,9 @@ fn a_test_is_run_by_its_runner() {
             "package ex\n\nimport \"testing\"\n\nfunc TestGreet(t *testing.T) {\n\tif Greet() != \"hi\" {\n\t\tt.Fatal(1)\n\t}\n}\n",
         )],
     );
-    assert_no_negative_claim(&impact_markdown(go.path()));
+    let md = impact_markdown(go.path());
+    assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "greet_test.go::TestGreet");
 
     // #664: a JUnit `@Test` whose body calls an inherited helper (the
     // released wheel read it as "callers not resolved: calls through
@@ -2427,7 +2454,9 @@ fn a_test_is_run_by_its_runner() {
             ),
         )],
     );
-    assert_no_negative_claim(&impact_markdown(kotlin.path()));
+    let md = impact_markdown(kotlin.path());
+    assert_no_negative_claim(&md);
+    assert_run_by_runner(&md, "CartTest.kt::the cart page answers");
 }
 
 /// Python has no block scope: a name bound in the main guard is a module-level
@@ -2817,6 +2846,15 @@ fn a_loop_variable_is_never_a_changed_definition() {
         &[("regression.mjs", &js(-30)), ("loops.py", &py("[1:]"))],
     );
     let md = impact_markdown(tmp.path());
+    // Both edits sit outside any tracked definition: disclosed, never silently lost.
+    assert!(
+        md.contains("2 with changed code outside any tracked definition"),
+        "{md}"
+    );
+    assert!(
+        md.contains("loops.py:2–2") && md.contains("regression.mjs:4–4"),
+        "{md}"
+    );
     for counter in [
         "regression.mjs::k (",
         "regression.mjs::f0 (",
@@ -3036,7 +3074,9 @@ fn a_stopped_run_names_the_definitions_it_did_not_finish_never_a_count_of_nothin
             );
         } else if out.status.success() {
             assert!(
-                md.contains("before the run stopped") || md.contains("callers not determined"),
+                md.lines()
+                    .next()
+                    .is_some_and(|header| header.contains("before the run stopped")),
                 "poll {n}: a stopped lookup says nothing of it:\n{md}"
             );
         } else {
@@ -3130,17 +3170,22 @@ fn a_nested_builder_naming_itself_in_nine_supertypes_is_answered_whole() {
 /// gh#713: a changed definition whose only caller sits in a file the run
 /// withholds is not one "nothing calls". The run read what it could, so it says
 /// that no caller was found in the analysed scope, and why that is all it says.
+/// `empty` says the change reaches nothing, which holds only when no file the
+/// run withheld could name it: the answer is not empty and counts the withheld
+/// file; the same change with nothing withheld is.
 #[test]
 fn a_definition_beside_a_withheld_file_is_never_one_nothing_calls() {
+    let base = [
+        (".diffctx/ignore", "app/tests/\n"),
+        ("app/__init__.py", ""),
+        ("app/conf.py", "def workers(cpu):\n    return cpu * 2\n"),
+        ("tests/test_other.py", "def test_x():\n    assert True\n"),
+    ];
+    let conf = ("app/conf.py", "def workers(cpu):\n    return cpu * 2 + 1\n");
     let tmp = repo(
+        &base,
         &[
-            (".diffctx/ignore", "app/tests/\n"),
-            ("app/__init__.py", ""),
-            ("app/conf.py", "def workers(cpu):\n    return cpu * 2\n"),
-            ("tests/test_other.py", "def test_x():\n    assert True\n"),
-        ],
-        &[
-            ("app/conf.py", "def workers(cpu):\n    return cpu * 2 + 1\n"),
+            conf,
             (
                 "app/tests/test_conf.py",
                 "from app.conf import workers\n\n\ndef test_workers():\n    assert workers(1) == 3\n",
@@ -3157,48 +3202,16 @@ fn a_definition_beside_a_withheld_file_is_never_one_nothing_calls() {
     );
     assert!(!md.contains("nothing calls them"), "{md}");
     assert!(!md.contains("0 caller(s)"), "{md}");
+    assert!(!md.contains("No resolved static callers"), "{md}");
     assert!(
         md.contains(
             "Changed, no caller found in the analysed scope (1 file(s) withheld by ignore rules), no static test link:\n  - app/conf.py::workers"
         ),
         "{md}"
     );
-}
-
-/// gh#713: `empty` says the change reaches nothing, which holds only when no
-/// file the run withheld could name it. A change whose only possible reader is
-/// withheld is not empty, and the answer counts the withheld file; the same
-/// change with nothing withheld is.
-#[test]
-fn a_change_only_a_withheld_file_could_read_is_not_empty() {
-    let base = [
-        (".diffctx/ignore", "app/tests/\n"),
-        ("app/__init__.py", ""),
-        ("app/conf.py", "def workers(cpu):\n    return cpu * 2\n"),
-    ];
-    let conf = ("app/conf.py", "def workers(cpu):\n    return cpu * 2 + 1\n");
-
-    let withheld = repo(
-        &base,
-        &[
-            conf,
-            (
-                "app/tests/test_conf.py",
-                "from app.conf import workers\n\n\ndef test_workers():\n    assert workers(1) == 3\n",
-            ),
-        ],
-    );
-    let json = impact_json(withheld.path());
+    let json = impact_json(tmp.path());
     assert_eq!(json["empty"], false, "{json}");
     assert_eq!(json["inventory"]["withheld"], 1, "{json}");
-    let md = impact_markdown(withheld.path());
-    assert!(
-        md.lines()
-            .next()
-            .is_some_and(|header| header.contains("1 file(s) withheld by ignore rules")),
-        "{md}"
-    );
-    assert!(!md.contains("No resolved static callers"), "{md}");
 
     let open = repo(&base, &[conf]);
     let json = impact_json(open.path());
@@ -3331,7 +3344,7 @@ fn a_kotlin_read_through_an_untyped_receiver_leaves_the_reads_undetermined_and_t
             ),
             (
                 "src/main/kotlin/Checkout.kt",
-                "fun checkout(carts: List<Cart>): List<Int> = carts.map { it.total }\n",
+                "fun checkout(): Int {\n    val cart = fetch()\n    return cart.total\n}\n",
             ),
         ],
         &[(
@@ -3343,6 +3356,6 @@ fn a_kotlin_read_through_an_untyped_receiver_leaves_the_reads_undetermined_and_t
         &impact_markdown(tmp.path()),
         &impact_json(tmp.path()),
         "total",
-        ("src/main/kotlin/Checkout.kt", 1),
+        ("src/main/kotlin/Checkout.kt", 3),
     );
 }

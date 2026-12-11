@@ -184,7 +184,7 @@ fragments:
 - id: login_calls_authenticate
   selector:
     path: internal/api/login_handler.go
-    anchor: "p.provider.Authenticate(email, password)"
+    anchor: "h.provider.Authenticate(email, password)"
 - id: admin_uses_provider
   selector:
     path: internal/api/admin_handler.go

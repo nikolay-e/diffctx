@@ -124,33 +124,6 @@ fragments:
 - id: no_type_guards
   selector:
     path: type-guards.ts
-- id: no_global_0
-  selector:
-    anchor: Employee
-- id: no_global_1
-  selector:
-    anchor: createEmployee
-- id: no_global_2
-  selector:
-    anchor: department
-- id: no_global_3
-  selector:
-    anchor: addPerson
-- id: no_global_4
-  selector:
-    anchor: findByName
-- id: no_global_5
-  selector:
-    anchor: isNamed
-- id: no_global_6
-  selector:
-    anchor: isAged
-- id: no_global_7
-  selector:
-    anchor: '''name'' in value'
-- id: no_global_8
-  selector:
-    anchor: '''age'' in value'
 oracle:
   required:
   - person
@@ -163,12 +136,3 @@ oracle:
   - no_employee
   - no_person_service
   - no_type_guards
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8

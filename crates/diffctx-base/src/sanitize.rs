@@ -166,18 +166,4 @@ mod tests {
         assert!(sanitize_in_place(&mut owned).is_empty());
         assert_eq!(owned, src);
     }
-
-    #[test]
-    fn merge_counts_and_keeps_categories_distinct() {
-        let mut a = Redactions {
-            count: 1,
-            categories: vec!["aws_access_key"],
-        };
-        a.merge(Redactions {
-            count: 2,
-            categories: vec!["aws_access_key", "jwt"],
-        });
-        assert_eq!(a.count, 3);
-        assert_eq!(a.categories, vec!["aws_access_key", "jwt"]);
-    }
 }

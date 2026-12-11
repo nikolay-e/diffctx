@@ -104,9 +104,7 @@ fn candidates(name: &str, uses: usize, sites: &[Site]) -> String {
 /// nothing types, a member of a trait) is theirs; any other gap is a limit of the
 /// search, said as one.
 pub fn gap_sentence(gap: &Gap) -> String {
-    let limit = |gap: &Gap| {
-        format!("callers not determined: {gap}, so finding none does not mean there are none")
-    };
+    let limit = |gap: &Gap| format!("{gap}, so finding none does not mean there are none");
     match gap {
         Gap::Unlanded { name, uses, .. } if *uses > MAX_REMOVED_NAME_HITS => {
             format!(
@@ -118,7 +116,7 @@ pub fn gap_sentence(gap: &Gap) -> String {
             "`{name}` has more than one counterpart on the other side of the range, so what changed in it is not determined and finding no callers does not mean there are none"
         ),
         Gap::Stopped { reasons } => format!(
-            "callers not determined: the run stopped ({}) before the search for this definition finished, so the callers listed are a lower bound and finding none does not mean there are none",
+            "the run stopped ({}) before the search for this definition finished, so the callers listed are a lower bound and finding none does not mean there are none",
             reason_names(reasons)
         ),
         Gap::Dispatched { via } => format!(

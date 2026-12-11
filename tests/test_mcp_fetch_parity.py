@@ -68,6 +68,14 @@ def test_fetch_refuses_exactly_what_the_engine_withholds(tmp_path):
     assert refused == {".netrc", "hidden.py"}
     assert set(withheld_paths(str(repo.path), all_paths)) == refused
 
+    # The same request through the MCP door: it refuses and serves the same files.
+    door = _call({"repo_path": str(repo.path), "diff_ref": "HEAD~1..HEAD", "fragment_ids": ranked + probes})
+    assert "LEAK_NETRC" not in door
+    assert "LEAK_HIDDEN" not in door
+    assert {p for p in all_paths if "Not available" in _section(door, p)} == refused
+    assert "GEN_OK" in door
+    assert "return 2" in door
+
 
 def test_a_unicode_or_spaced_path_round_trips_from_locate_to_fetch(tmp_path):
     # git C-quotes such paths in its diff output; an id built from the quoted
@@ -84,22 +92,6 @@ def test_a_unicode_or_spaced_path_round_trips_from_locate_to_fetch(tmp_path):
     for fragment_id in ids:
         assert "Not available" not in _section(bodies, fragment_id.rsplit(":", 1)[0]), fragment_id
         assert "Not found" not in _section(bodies, fragment_id.rsplit(":", 1)[0]), fragment_id
-
-
-def test_server_agrees_with_the_engine(tmp_path):
-    repo = _repo(tmp_path)
-    from diffctx.mcp.server import mcp
-
-    result = asyncio.run(
-        mcp.call_tool(
-            "diffctx_context",
-            {"repo_path": str(repo.path), "diff_ref": "HEAD~1..HEAD", "fragment_ids": [".netrc", "hidden.py", "app.py"]},
-        )
-    )
-    text = result.content[0].text
-    assert "LEAK_NETRC" not in text
-    assert "LEAK_HIDDEN" not in text
-    assert "return 2" in text
 
 
 def test_a_directory_the_repo_ignores_is_withheld(tmp_path):
@@ -170,7 +162,7 @@ def test_a_file_the_revision_lacks_is_reported_not_read_from_disk(tmp_path):
 
 
 @pytest.mark.parametrize("diff_ref", ["HEAD~1..", "HEAD~1..."])
-def test_a_three_dot_range_reads_bodies_from_its_right_side(tmp_path: Path, diff_ref: str) -> None:
+def test_a_range_with_no_right_side_reads_bodies_from_head(tmp_path: Path, diff_ref: str) -> None:
     import subprocess
 
     from diffctx._native import build_diff_context

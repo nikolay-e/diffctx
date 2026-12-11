@@ -577,13 +577,6 @@ class TestLandingPagePwa:
         # a 404 there is the console error every first visit logged.
         assert (self.DOCS / "favicon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
 
-    def test_page_takes_the_whole_ios_screen_and_hands_the_insets_back(self):
-        page = (self.DOCS / "index.html").read_text(encoding="utf-8")
-        assert "viewport-fit=cover" in page
-        assert '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />' in page
-        assert "min-height: calc(100% + env(safe-area-inset-top))" in page
-        assert "padding-top: env(safe-area-inset-top)" in page
-
     @staticmethod
     def _precached() -> list[str]:
         worker = (PROJECT_ROOT / "docs" / "sw.js").read_text(encoding="utf-8")

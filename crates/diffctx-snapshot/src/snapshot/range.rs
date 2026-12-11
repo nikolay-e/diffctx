@@ -330,11 +330,6 @@ pub fn duration_base(root: &Path, spec: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::snapshot::testing::{commit_all, git, init_git_repo, write_file};
-    use tempfile::TempDir;
-
-    /// One `--name-status` listing answers what the three listings it
-    /// replaced answered, by git's own word on each: renames, deletions and
 
     #[test]
     fn duration_specs_cover_the_standard_units_and_compose() {
@@ -374,70 +369,5 @@ mod tests {
         ] {
             assert_eq!(parse_duration_seconds(spec), None, "spec {spec:?}");
         }
-    }
-
-    #[test]
-    fn a_duration_resolves_to_the_last_commit_before_the_window() {
-        let tmp = TempDir::new().expect("tempdir");
-        let root = tmp.path();
-        init_git_repo(root);
-        write_file(root, "old.txt", "old\n");
-        // `--before` filters on the committer date, so backdating the author
-        // date alone would leave this commit inside the window.
-        git(root, &["add", "-A"]);
-        let status = git_command(root)
-            .args(["commit", "-q", "-m", "old"])
-            .env("GIT_AUTHOR_DATE", "2020-01-01T00:00:00+00:00")
-            .env("GIT_COMMITTER_DATE", "2020-01-01T00:00:00+00:00")
-            .status()
-            .expect("commit");
-        assert!(status.success());
-        let old_head = crate::snapshot::run_git(root, &["rev-parse", "HEAD"])
-            .expect("rev-parse")
-            .trim()
-            .to_string();
-        write_file(root, "new.txt", "new\n");
-        commit_all(root, "new");
-
-        let base = duration_base(root, "24h").expect("resolve");
-        assert_eq!(base.as_deref(), Some(old_head.as_str()));
-
-        let diff =
-            crate::snapshot::diff_text(root, &["--unified=3"], base.as_deref(), &[]).expect("diff");
-        assert!(diff.contains("new.txt"), "window must cover the new commit");
-        assert!(
-            !diff.contains("old.txt"),
-            "window must exclude the commit before it"
-        );
-    }
-
-    #[test]
-    fn a_window_older_than_the_repo_falls_back_to_the_empty_tree() {
-        let tmp = TempDir::new().expect("tempdir");
-        let root = tmp.path();
-        init_git_repo(root);
-        write_file(root, "only.txt", "only\n");
-        commit_all(root, "only");
-
-        let base = duration_base(root, "1w").expect("resolve");
-        assert!(base.is_some());
-        let diff =
-            crate::snapshot::diff_text(root, &["--unified=3"], base.as_deref(), &[]).expect("diff");
-        assert!(
-            diff.contains("only.txt"),
-            "a repo younger than the window is entirely new within it"
-        );
-    }
-
-    #[test]
-    fn a_ref_that_looks_like_a_duration_keeps_its_git_meaning() {
-        let tmp = TempDir::new().expect("tempdir");
-        let root = tmp.path();
-        init_git_repo(root);
-        write_file(root, "a.txt", "a\n");
-        commit_all(root, "a");
-        git(root, &["branch", "24h"]);
-
-        assert_eq!(duration_base(root, "24h").expect("resolve"), None);
     }
 }

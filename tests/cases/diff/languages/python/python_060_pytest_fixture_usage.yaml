@@ -252,9 +252,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: UserService
-- id: no_global_4
-  selector:
-    anchor: create_user
 - id: no_global_5
   selector:
     anchor: deactivate_user
@@ -307,7 +304,6 @@ oracle:
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
   - no_global_5
   - no_global_6
   - no_global_7

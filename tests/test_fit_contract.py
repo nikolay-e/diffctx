@@ -110,9 +110,10 @@ def _mcp(repo, **arguments) -> str:
 _JSON_FRAMING_FLOOR = 800
 
 
-def _json_leaves_room(fmt: str, budget: int, floor: int) -> None:
-    if fmt == "json" and budget < floor:
-        pytest.skip(f"a JSON document's own framing takes more than {budget} tokens here")
+def _runnable(formats: list[str], budgets: list[int], json_floor: int) -> list[tuple[str, int]]:
+    """The (format, budget) pairs a run can make: a JSON document's own framing takes more than a
+    budget below the floor, so the pair is no case."""
+    return [(fmt, budget) for fmt in formats for budget in budgets if fmt != "json" or budget >= json_floor]
 
 
 _MD_HEADER = re.compile(r"^## (`+) ?(.+?) ?\1(.*)$")
@@ -133,11 +134,9 @@ def _fragments(text: str, fmt: str) -> list[tuple[str, str, str | None]]:
     return found
 
 
-@pytest.mark.parametrize("fmt", ["md", "json", "yaml"])
-@pytest.mark.parametrize("budget", [700, 1100, 1500, 2600])
+@pytest.mark.parametrize(("fmt", "budget"), _runnable(["md", "json", "yaml"], [700, 1100, 1500, 2600], _JSON_FRAMING_FLOOR))
 @pytest.mark.parametrize("diff_range", [HELPERS, TIER, BOTH])
 def test_every_door_delivers_one_artifact_within_its_budget(repo, diff_range, budget, fmt):
-    _json_leaves_room(fmt, budget, _JSON_FRAMING_FLOOR)
     args = ("--diff", diff_range, "--budget", str(budget), "-f", fmt)
     doors = {"cli": _cli(repo, *args)}
     if fmt == "md":
@@ -174,10 +173,8 @@ def test_impact_is_fitted_once_to_the_budget_asked(repo, native_bin, budget, fmt
     assert all(text == doors["native"] for text in doors.values()), doors
 
 
-@pytest.mark.parametrize("fmt", ["md", "json", "yaml", "txt"])
-@pytest.mark.parametrize("budget", [600, 700, 900, 1100, 1300])
+@pytest.mark.parametrize(("fmt", "budget"), _runnable(["md", "json", "yaml", "txt"], [600, 700, 900, 1100, 1300], 700))
 def test_production_outlasts_its_tests_and_docs(repo, budget, fmt):
-    _json_leaves_room(fmt, budget, 700)
     shown = {path for path, _, _ in _fragments(_cli(repo, "--diff", TIER, "--budget", str(budget), "-f", fmt), fmt)}
     assert shown, "the fixture must leave something to cut"
     assert "zsrc/x.py" in shown, (fmt, shown)

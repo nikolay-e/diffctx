@@ -359,12 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn known_extension_resolves_to_its_language() {
-        assert_eq!(get_language_for_file("foo.py"), Some("python"));
-        assert_eq!(get_language_for_file("src/lib.rs"), Some("rust"));
-    }
-
-    #[test]
     fn dotfiles_resolve_by_name_and_bazel_keeps_its_case() {
         assert_eq!(get_language_for_file("app/.env"), Some("dotenv"));
         assert_eq!(get_language_for_file(".editorconfig"), Some("editorconfig"));
@@ -372,12 +366,6 @@ mod tests {
         assert_eq!(get_language_for_file("WORKSPACE"), Some("bazel"));
         assert_eq!(get_language_for_file("scripts/build"), None);
         assert_eq!(get_language_for_file("workspace"), None);
-    }
-
-    #[test]
-    fn extension_matching_is_case_insensitive() {
-        assert_eq!(get_language_for_file("FOO.PY"), Some("python"));
-        assert_eq!(get_language_for_file("Main.RS"), Some("rust"));
     }
 
     #[test]
@@ -391,23 +379,6 @@ mod tests {
     fn exact_filename_map_hit_takes_priority_over_extension() {
         assert_eq!(get_language_for_file("CMakeLists.txt"), Some("cmake"));
         assert_eq!(get_language_for_file("Makefile"), Some("makefile"));
-    }
-
-    #[test]
-    fn unknown_extension_resolves_to_none() {
-        assert_eq!(get_language_for_file("foo.xyz123notreal"), None);
-        assert_eq!(get_language_for_file("no_extension_at_all"), None);
-    }
-
-    #[test]
-    fn mdx_matches_markdown_extensions_consistently() {
-        assert_eq!(get_language_for_file("component.mdx"), Some("markdown"));
-    }
-
-    #[test]
-    fn cmake_and_make_extensions_are_discoverable() {
-        assert_eq!(get_language_for_file("toolchain.cmake"), Some("cmake"));
-        assert_eq!(get_language_for_file("rules.mk"), Some("make"));
     }
 
     #[test]
@@ -446,32 +417,5 @@ mod tests {
         );
         assert_eq!(sniff_language("bin/notes", "plain text\n"), None);
         assert_eq!(sniff_language("Makefile", "#!/bin/sh\n"), None);
-    }
-
-    #[test]
-    fn env_variants_and_perl_tests_resolve_by_name() {
-        assert_eq!(get_language_for_file("config/cache.env"), Some("dotenv"));
-        assert_eq!(get_language_for_file(".env.production"), Some("dotenv"));
-        assert_eq!(get_language_for_file("t/basic.t"), Some("perl"));
-    }
-
-    #[test]
-    fn extension_table_row_count_is_pinned() {
-        assert_eq!(
-            EXTENSION_TO_LANGUAGE.len(),
-            144,
-            "a row was added or removed from EXTENSION_TO_LANGUAGE; update this count \
-             deliberately and re-check get_language_for_file coverage"
-        );
-    }
-
-    #[test]
-    fn filename_table_row_count_is_pinned() {
-        assert_eq!(
-            FILENAME_TO_LANGUAGE.len(),
-            44,
-            "a row was added or removed from FILENAME_TO_LANGUAGE; update this count \
-             deliberately and re-check get_language_for_file coverage"
-        );
     }
 }

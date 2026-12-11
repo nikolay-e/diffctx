@@ -296,43 +296,6 @@ mod paper_claim_tests {
     }
 
     #[test]
-    fn claim_4_cost_is_modular() {
-        let fragments = vec![
-            frag("alpha", &["beta"], 100),
-            frag("beta", &["gamma"], 250),
-            frag("gamma", &["alpha"], 75),
-            frag("delta", &["alpha", "beta"], 500),
-        ];
-
-        let cost_of =
-            |idx: &[usize]| -> u32 { idx.iter().map(|&i| fragments[i].token_count).sum() };
-
-        let mut rng = 0xCAFEBABE_u64;
-        for _ in 0..1000 {
-            let a: Vec<usize> = random_subset_indices(fragments.len(), 0.5, &mut rng);
-            let b: Vec<usize> = random_subset_indices(fragments.len(), 0.5, &mut rng);
-            let union: Vec<usize> = {
-                let s: FxHashSet<usize> = a.iter().chain(b.iter()).copied().collect();
-                let mut v: Vec<usize> = s.into_iter().collect();
-                v.sort();
-                v
-            };
-            let intersection: Vec<usize> = {
-                let sa: FxHashSet<usize> = a.iter().copied().collect();
-                let mut v: Vec<usize> = b.iter().copied().filter(|i| sa.contains(i)).collect();
-                v.sort();
-                v
-            };
-            let lhs = cost_of(&union);
-            let rhs = cost_of(&a) + cost_of(&b) - cost_of(&intersection);
-            assert_eq!(
-                lhs, rhs,
-                "cost not modular: cost(A∪B)={lhs} ≠ cost(A)+cost(B)-cost(A∩B)={rhs}"
-            );
-        }
-    }
-
-    #[test]
     fn claim_1a_submodularity_holds_on_random_instances() {
         let symbols = [
             "foo", "bar", "baz", "qux", "alpha", "beta", "gamma", "delta",

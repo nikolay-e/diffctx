@@ -310,7 +310,9 @@ class TestMultiPathInput:
         output = temp_project / "single.yaml"
         assert run_mapper_yaml([str(file_path), "-o", str(output)])
         result = load_yaml(output)
-        assert result["type"] == "file" or any(c.get("name", "").endswith("main.py") for c in result.get("children", []))
+        assert result["type"] == "file"
+        assert result["name"] == "main.py"
+        assert result["content"] == "def main():\n    print('hello')\n"
 
     def test_multiple_files(self, temp_project, run_mapper_yaml):
         f1 = temp_project / "src" / "main.py"

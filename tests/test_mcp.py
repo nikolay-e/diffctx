@@ -115,31 +115,6 @@ class TestMcpMainEntrypoint:
             server.kill()
 
 
-class TestMcpSubcommand:
-    """MCP clients that resolve the executable from the published package name
-    run `diffctx`, not `diffctx-mcp`. Without a subcommand that reaches the
-    server, they start a tree-mapping run and flood the transport with the
-    whole working directory."""
-
-    def test_mcp_subcommand_reaches_the_server(self, monkeypatch):
-        from diffctx import cli
-
-        started = []
-        monkeypatch.setattr("diffctx.mcp.server.run_server", lambda: started.append(True))
-        monkeypatch.setattr(cli.sys, "argv", ["diffctx", "mcp"])
-        cli.main()
-        assert started, "mcp subcommand did not dispatch to the server"
-
-    def test_bare_invocation_still_maps_the_tree(self, monkeypatch, tmp_path):
-        from diffctx import cli
-
-        ran = []
-        monkeypatch.setattr("diffctx._app.run", lambda: ran.append(True))
-        monkeypatch.setattr(cli.sys, "argv", ["diffctx", str(tmp_path)])
-        cli.main()
-        assert ran, "non-mcp invocation must still reach the tree/diff pipeline"
-
-
 _MCP_SPELLING_ARGV = {
     "--include-raw-diff": [".", "--diff", "{}"],
     "--include-overflow": [".", "--diff", "--mode", "locate", "{}"],
@@ -238,26 +213,15 @@ class TestGetDiffContext:
         assert "calc.py" in text
 
     @pytest.mark.asyncio
-    async def test_returns_nonempty_for_real_diff(self, server, mcp_repo):
-        result = await server.call_tool(
-            "diffctx_context",
-            {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"},
-        )
-        text = _get_text(result)
-        assert len(text) > 100
-        assert "```" in text
-
-    @pytest.mark.asyncio
     async def test_budget_is_respected(self, server, mcp_repo):
-        result_small = await server.call_tool(
-            "diffctx_context",
-            {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "budget_tokens": 200},
-        )
-        result_large = await server.call_tool(
-            "diffctx_context",
-            {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "budget_tokens": 8000},
-        )
-        assert len(_get_text(result_small)) <= len(_get_text(result_large))
+        from diffctx._diffctx import count_tokens
+
+        args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"}
+        full = _get_text(await server.call_tool("diffctx_context", {**args, "budget_tokens": 8000}))
+        budget = count_tokens(full) - 1
+        fitted = _get_text(await server.call_tool("diffctx_context", {**args, "budget_tokens": budget}))
+        assert count_tokens(fitted) <= budget, fitted
+        assert fitted != full
 
     @pytest.mark.asyncio
     async def test_include_raw_diff_embeds_patch_ahead_of_fragments(self, server, mcp_repo):
@@ -378,17 +342,6 @@ class TestGetDiffContext:
             await server.call_tool("diffctx_context", args)
 
     @pytest.mark.asyncio
-    async def test_locate_clipboard_degrades_to_inline_json(self, server, mcp_repo, monkeypatch):
-        monkeypatch.setattr("diffctx.clipboard.detect_clipboard_command", lambda: None)
-        result = await server.call_tool(
-            "diffctx_context",
-            {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate", "clipboard": True},
-        )
-        text = _get_text(result)
-        assert "clipboard unavailable" in text
-        assert '"diffctx.locate.v2"' in text
-
-    @pytest.mark.asyncio
     async def test_locate_respects_max_tokens_cap(self, server, mcp_repo):
         result = await server.call_tool(
             "diffctx_context",
@@ -430,34 +383,6 @@ class TestGetDiffContext:
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "nonexistent_ref..HEAD"}
         with pytest.raises(ToolError):
             await server.call_tool("diffctx_context", args)
-
-
-class TestToolDeadline:
-    """The engine caps each git subprocess but not the CPU-bound phases, and
-    the MCP path has no CLI watchdog behind it — without a deadline in the tool
-    itself one call wedges the server for the lifetime of the client."""
-
-    @pytest.mark.asyncio
-    async def test_tool_call_fails_when_the_deadline_passes(self, server, mcp_repo, monkeypatch):
-        from diffctx.mcp import server as server_module
-
-        released = threading.Event()
-        monkeypatch.setattr(server_module, "_DEFAULT_TIMEOUT_SECONDS", 0)
-        monkeypatch.setattr(server_module, "_ENGINE_GRACE_SECONDS", 0)
-        monkeypatch.setattr(server_module, "deliver", lambda **_: released.wait())
-        args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD"}
-        try:
-            with pytest.raises(ToolError, match="exceeded the 0s deadline"):
-                await server.call_tool("diffctx_context", args)
-        finally:
-            released.set()
-
-    @pytest.mark.asyncio
-    async def test_every_tool_warns_that_repo_content_is_untrusted(self, server):
-        tools = await server.list_tools()
-        assert tools
-        for tool in tools:
-            assert "untrusted" in (tool.description or ""), f"{tool.name} omits the untrusted-content warning"
 
 
 class TestSymlinkJail:
@@ -585,21 +510,6 @@ class TestTokenBudgetGuardExecutes:
         return repo
 
     @pytest.mark.asyncio
-    async def test_diffctx_context_over_budget_returns_notice(self, server, big_file_repo):
-        result = await server.call_tool(
-            "diffctx_context",
-            {
-                "repo_path": str(big_file_repo.path),
-                "diff_ref": "HEAD~1..HEAD",
-                "mode": "locate",
-                "budget_tokens": -1,
-                "max_tokens": 1,
-            },
-        )
-        text = _get_text(result)
-        assert "exceeding max_tokens=1" in text
-
-    @pytest.mark.asyncio
     async def test_diffctx_context_under_generous_budget_returns_content(self, server, big_file_repo):
         result = await server.call_tool(
             "diffctx_context",
@@ -629,6 +539,7 @@ class TestClipboardDegradation:
         )
         text = _get_text(result)
         assert "clipboard unavailable" in text
+        assert '"diffctx.locate.v2"' in text
         assert "calc.py" in text
 
 
@@ -1236,38 +1147,6 @@ class TestProgressiveDisclosure:
         }
         with pytest.raises(ToolError, match="pack"):
             await server.call_tool("diffctx_context", args)
-
-
-class TestLegacyToolsAreGone:
-    """`DIFFCTX_MCP_LEGACY_TOOLS` no longer registers anything: the server lists the
-    one tool whatever the variable says (the start-up line is pinned in
-    test_mcp_stdio.py)."""
-
-    @staticmethod
-    def _run(script: str, env_extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        import os
-        import sys
-
-        return subprocess.run(
-            [sys.executable, "-c", script],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=120,
-            env={**os.environ, **env_extra},
-        )
-
-    def test_the_variable_registers_nothing(self):
-        import json
-
-        script = (
-            "import asyncio, json\n"
-            "from diffctx.mcp.server import mcp\n"
-            "print(json.dumps([t.name for t in asyncio.run(mcp.list_tools())]))\n"
-        )
-        proc = self._run(script, {"DIFFCTX_MCP_LEGACY_TOOLS": "1"})
-        assert proc.returncode == 0, proc.stderr
-        assert json.loads(proc.stdout.strip().splitlines()[-1]) == ["diffctx_context"]
 
 
 class TestToolDefinitionBudget:

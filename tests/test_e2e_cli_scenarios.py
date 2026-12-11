@@ -10,7 +10,6 @@ as a shell user would observe them.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -23,7 +22,7 @@ import yaml
 from tests.framework.pygit2_backend import Pygit2Repo
 from tests.garbage_data import GARBAGE_FILES
 
-from .conftest import SRC_DIR, run_diffctx_subprocess
+from .conftest import run_diffctx_subprocess
 
 EXIT_OK = 0
 EXIT_RUNTIME = 1
@@ -31,13 +30,6 @@ EXIT_USAGE = 2
 EXIT_ENVIRONMENT = 3
 EXIT_EMPTY_DIFF = 4
 EXIT_TIMEOUT = 124
-
-_STALLING_UNTRACKED_SCAN = """#!/bin/sh
-for a in "$@"; do
-  if [ "$a" = --others ]; then exec sleep 600; fi
-done
-exec "$REAL_GIT" "$@"
-"""
 
 
 @pytest.fixture
@@ -80,12 +72,6 @@ class TestTreeModeJourneys:
         assert result.returncode == EXIT_OK
         tree = json.loads(result.stdout)
         assert tree["type"] == "directory"
-
-    @pytest.mark.parametrize("fmt", ["yaml", "json", "txt", "md"])
-    def test_every_format_emits_nonempty_output(self, temp_project, fmt):
-        result = run_diffctx_subprocess([str(temp_project), "-f", fmt])
-        assert result.returncode == EXIT_OK
-        assert result.stdout.strip()
 
     def test_no_content_omits_file_bodies(self, temp_project):
         with_content = run_diffctx_subprocess([str(temp_project), "-f", "yaml"])
@@ -286,20 +272,15 @@ class TestDiffModeJourneys:
         assert doc["inventory"]["changed"]["items"], "an empty selection must still report the range's files"
         assert doc["range"]["messages"]
 
-    def test_full_includes_all_changed_fragments(self, diff_repo):
-        smart = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "-f", "yaml"], cwd=diff_repo.path)
-        full = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--full", "-f", "yaml"], cwd=diff_repo.path)
-        assert full.returncode == EXIT_OK
-        smart_doc = yaml.safe_load(smart.stdout)
-        full_doc = yaml.safe_load(full.stdout)
-        assert len(full_doc["fragments"]) >= len(smart_doc["fragments"])
-
-    def test_budget_bounds_output_size(self, diff_repo):
-        small = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--budget", "400"], cwd=diff_repo.path)
-        large = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--budget", "8000"], cwd=diff_repo.path)
-        assert small.returncode == EXIT_OK
-        assert large.returncode == EXIT_OK
-        assert len(small.stdout) <= len(large.stdout)
+    def test_full_is_every_fragment_of_the_changed_files_and_nothing_else(self, diff_repo):
+        """docs/product/cli.md: --full includes every fragment of the changed files
+        and no related-code context. The two files hold four functions between them."""
+        full = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "--full", "-f", "yaml", "-q"], cwd=diff_repo.path)
+        assert full.returncode == EXIT_OK, full.stderr
+        fragments = yaml.safe_load(full.stdout)["fragments"]
+        assert {f["path"] for f in fragments} == {"src/calc.py", "src/main.py"}
+        assert {f["symbol"] for f in fragments if "symbol" in f} == {"add", "subtract", "run", "run_sub"}
+        assert "garbage" not in full.stdout.lower()
 
     def test_a_budget_below_the_change_summary_is_refused_not_overrun(self, diff_repo):
         """The budget covers the artifact, and the change summary is charged
@@ -422,83 +403,40 @@ class TestDiffModeJourneys:
         assert result.returncode == EXIT_USAGE
         assert "--timeout must be >= 1" in result.stderr
 
-    def test_expired_deadline_aborts_with_exit_124(self):
-        """The wall-clock watchdog must hard-abort a pipeline that outlives
-        --timeout (#70): a runaway Rust computation cannot be cancelled from
-        Python, so the process exits 124 like the standalone binary. Exercised
-        in a real subprocess with a genuinely slow (sleeping) pipeline call."""
-        watchdog_script = (
-            "import time\n"
-            "from diffctx._app import _call_with_wall_clock_deadline\n"
-            "_call_with_wall_clock_deadline(lambda: time.sleep(60), 1, 'diffctx')\n"
-        )
-        env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC_DIR)
-        env["DIFFCTX_TEST_WATCHDOG_GRACE_SECS"] = "1"
-        result = subprocess.run(
-            [sys.executable, "-c", watchdog_script],
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=30,
-            check=False,
+    def test_a_pipeline_that_outlives_its_watchdog_aborts_with_exit_124(self, diff_repo):
+        """#70: a runaway native computation cannot be cancelled from Python, so
+        the watchdog hard-exits 124 like the standalone binary. The test variable
+        makes the whole wait zero: the worker has not answered when it is read."""
+        result = run_diffctx_subprocess(
+            [".", "--diff", "HEAD~1..HEAD", "-f", "yaml"], cwd=diff_repo.path, env={"DIFFCTX_TEST_WATCHDOG_GRACE_SECS": "0"}
         )
         assert result.returncode == EXIT_TIMEOUT
         assert "wall-clock deadline" in result.stderr
         assert "--timeout" in result.stderr
+        assert result.stdout == ""
 
     @pytest.mark.parametrize("value", ["²", "+5", "99999999999999999999", "18446744073709551615"])
-    def test_an_odd_watchdog_override_is_no_override_and_no_crash(self, value):
+    def test_an_odd_watchdog_override_is_no_override_and_no_crash(self, diff_repo, value):
         """#410: the override is ASCII digits within u64, as the binary reads
-        it; "²" raised from int(), a huge value overflowed thread.join."""
-        script = (
-            "from diffctx._app import _call_with_wall_clock_deadline\n"
-            "print(_call_with_wall_clock_deadline(lambda: 'ok', 1, 'diffctx'))\n"
+        it; "²" raised from int(), a huge value overflowed thread.join. None of
+        these is a zero wait, so the run answers instead of exiting 124."""
+        result = run_diffctx_subprocess(
+            [".", "--diff", "HEAD~1..HEAD", "-f", "yaml"], cwd=diff_repo.path, env={"DIFFCTX_TEST_WATCHDOG_GRACE_SECS": value}
         )
-        env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC_DIR)
-        env["DIFFCTX_TEST_WATCHDOG_GRACE_SECS"] = value
-        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=30, check=False)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "ok"
-
-    def test_a_pipeline_that_stops_at_its_deadline_still_answers(self):
-        """#382: the engine returns a partial answer at --timeout; a watchdog
-        firing at the same instant killed it and printed nothing at all."""
-        script = (
-            "import time\n"
-            "from diffctx._app import _call_with_wall_clock_deadline\n"
-            "print(_call_with_wall_clock_deadline(lambda: (time.sleep(1.5), 'partial')[1], 1, 'diffctx'))\n"
-        )
-        env = os.environ.copy()
-        env["PYTHONPATH"] = str(SRC_DIR)
-        env.pop("DIFFCTX_TEST_WATCHDOG_GRACE_SECS", None)
-        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=30, check=False)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "partial"
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="the stalling git is a POSIX shell script")
-    @pytest.mark.parametrize("mode", ["pack", "locate"])
-    def test_a_deadline_that_found_nothing_names_the_limit_not_a_clean_tree(self, tmp_path, mode):
-        """The one change is untracked and listing it outlives --timeout: the
-        run is partial, exit 0 with the limit named, never exit 4 with "the
-        working tree matches HEAD" (#408)."""
-        repo = Pygit2Repo(tmp_path / "repo")
-        repo.add_file("pricing.py", "def total(items):\n    return sum(items)\n")
-        repo.commit("initial")
-        repo.add_file("refund.py", "from pricing import total\n\n\ndef refund(cart):\n    return -total(cart)\n")
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        fake = bin_dir / "git"
-        fake.write_text(_STALLING_UNTRACKED_SCAN, encoding="utf-8")
-        fake.chmod(0o755)
-        env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "REAL_GIT": shutil.which("git") or "git"}
-        args = [".", "--diff", "--timeout", "3", "-f", "json", "-q", *(["--mode", "locate"] if mode == "locate" else [])]
-        result = run_diffctx_subprocess(args, cwd=repo.path, env=env, timeout=60)
         assert result.returncode == EXIT_OK, result.stderr
-        assert "deadline" in result.stderr
-        assert "no semantic context" not in result.stderr
-        assert "deadline" in json.loads(result.stdout)["coverage"]["limits"]
+        assert yaml.safe_load(result.stdout)["type"] == "diff_context"
+
+    def test_a_run_that_reaches_its_deadline_still_answers(self, diff_repo):
+        """#382: the engine returns a partial answer at --timeout, and the door
+        prints it with exit 0 instead of aborting. The deadline is spent before the
+        first poll, so no clock decides."""
+        result = run_diffctx_subprocess(
+            [".", "--diff", "HEAD~1..HEAD", "-f", "json", "-q"], cwd=diff_repo.path, env={"DIFFCTX_TEST_DEADLINE_EXPIRED": "1"}
+        )
+        assert result.returncode == EXIT_OK, result.stderr
+        coverage = json.loads(result.stdout)["coverage"]
+        assert coverage["status"] == "partial"
+        assert "deadline" in coverage["limits"]
 
     @pytest.mark.parametrize("spec", ["staged", "--cached"])
     def test_an_empty_staged_pack_names_a_command_git_accepts(self, diff_repo, spec):
@@ -509,12 +447,15 @@ class TestDiffModeJourneys:
         assert result.returncode == EXIT_EMPTY_DIFF, result.stderr
         assert "git diff --cached --stat" in result.stderr
 
-    def test_diff_to_clipboard_writes_file_too(self, diff_repo, tmp_path):
+    def test_diff_output_file_holds_the_artifact_and_stdout_stays_empty(self, diff_repo, tmp_path):
         out = tmp_path / "diff.yaml"
-        result = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD", "-f", "yaml", "-o", str(out)], cwd=diff_repo.path)
-        assert result.returncode == EXIT_OK
-        assert out.exists()
-        assert "diff_context" in out.read_text(encoding="utf-8")
+        args = [".", "--diff", "HEAD~1..HEAD", "-f", "yaml"]
+        result = run_diffctx_subprocess([*args, "-o", str(out)], cwd=diff_repo.path)
+        assert result.returncode == EXIT_OK, result.stderr
+        assert result.stdout == ""
+        expected = run_diffctx_subprocess(args, cwd=diff_repo.path)
+        assert out.read_text(encoding="utf-8") == expected.stdout
+        assert yaml.safe_load(expected.stdout)["type"] == "diff_context"
 
 
 class TestGraphModeJourneys:

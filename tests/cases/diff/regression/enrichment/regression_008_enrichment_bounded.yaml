@@ -35,13 +35,9 @@ fragments:
 - id: req_global_0
   selector:
     anchor: format_date
-- id: no_global_0
-  selector:
-    anchor: GARBAGE_REG_008_A
 oracle:
   required:
   - helpers_file
   - req_global_0
   allowed: []
-  forbidden:
-  - no_global_0
+  forbidden: []

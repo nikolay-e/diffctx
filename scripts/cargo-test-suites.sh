@@ -107,7 +107,7 @@ hook 108 154 210
 budget_contract 96 82 140
 gap_reasons 52 4 5
 native_cli 33 30 51
-fragment_snapshot 24 13 10
+fragment_invariants 24 13 10
 facts_cache 21 19 129
 resolve_python 20 52 87
 bindings 18 24 30

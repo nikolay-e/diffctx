@@ -8,6 +8,7 @@ tags:
 - difficulty:trivial
 xfail:
   category: rust-score-regression
+  reason: "src/display.rs is selected as an importer of Counter although it calls only get(), not the changed increment(); the case forbids it"
 repo:
   initial_files:
     src/counter.rs: |

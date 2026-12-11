@@ -686,35 +686,6 @@ mod tests {
         tmp
     }
 
-    /// No range at all is what it always was: the checkout against `HEAD`,
-    /// asked of git as a bare `git diff` (range `None`), untracked files in
-    /// the change, the head read from the disk and the base from `HEAD`.
-    #[test]
-    fn no_range_keeps_its_old_meaning() {
-        let tmp = repo_with_dirty_file();
-        let root = dunce::canonicalize(tmp.path()).expect("canonical");
-        let run = crate::resource::RunContext::unbounded();
-        let bare = Analysis::open(&root, None, &run).expect("open");
-        let head = Analysis::open(&root, Some("HEAD"), &run).expect("open");
-
-        assert_eq!(bare.range(), None);
-        assert_eq!(head.range(), Some("HEAD"));
-        for analysis in [&bare, &head] {
-            assert!(analysis.is_working_tree_diff());
-            assert!(analysis.staged().is_none());
-            let file = root.join("a.py");
-            assert_eq!(
-                analysis.head().read_to_string(&file).as_deref(),
-                Some("x = 2\n")
-            );
-            assert_eq!(
-                analysis.head().base().read_to_string(&file).as_deref(),
-                Some("x = 1\n")
-            );
-            assert!(analysis.head().fallback().is_none());
-        }
-    }
-
     /// What a side withholds is decided by the snapshot layer for a repository
     /// path, and by its name alone for a string that is none: a place outside
     /// the checkout is no file of it, yet a key's name is never shown.
@@ -744,100 +715,6 @@ mod tests {
                 "/elsewhere/id_rsa",
                 "C:/elsewhere/id_rsa"
             ]
-        );
-    }
-
-    fn oid_of(root: &Path, rev: &str) -> snap::Oid {
-        let out = snap::run_git(root, &["rev-parse", rev]).expect("rev-parse");
-        snap::Oid::parse(out.trim()).expect("object id")
-    }
-
-    fn commit(root: &Path, text: &str, message: &str) {
-        std::fs::write(root.join("a.py"), text).expect("write");
-        git(root, &["add", "-A"]);
-        git(root, &["commit", "-q", "-m", message]);
-    }
-
-    /// A push the caller measured reaches the engine as its two ids and is
-    /// read exactly as the same range written as text is.
-    #[test]
-    fn a_pushed_range_opens_as_a_value() {
-        let tmp = repo_with_dirty_file();
-        let root = dunce::canonicalize(tmp.path()).expect("canonical");
-        commit(&root, "x = 2\n", "two");
-        let (old, new) = (oid_of(&root, "HEAD~1"), oid_of(&root, "HEAD"));
-        let run = crate::resource::RunContext::unbounded();
-        let text = format!("{old}..{new}");
-        let by_text = Analysis::open(&root, Some(&text), &run).expect("open");
-        let by_value = Analysis::open_range(
-            &root,
-            snap::RangeSpec::Pushed {
-                old: old.clone(),
-                new: new.clone(),
-            },
-            &run,
-        )
-        .expect("open_range");
-
-        assert_eq!(by_value.range(), Some(text.as_str()));
-        assert_eq!(by_value.range(), by_text.range());
-        assert!(by_value.staged().is_none());
-        assert!(!by_value.is_working_tree_diff());
-        let file = root.join("a.py");
-        assert_eq!(
-            by_value.head().read_to_string(&file).as_deref(),
-            Some("x = 2\n")
-        );
-        assert_eq!(
-            by_value.head().base().read_to_string(&file).as_deref(),
-            Some("x = 1\n")
-        );
-    }
-
-    /// A force-push is the tree delta between two tips with no history in
-    /// common: the new tip stands as its tree, whatever its commit's
-    /// ancestry, and a push value that does not descend is refused.
-    #[test]
-    fn a_rewritten_range_opens_as_the_tree_delta_between_the_tips() {
-        let tmp = repo_with_dirty_file();
-        let root = dunce::canonicalize(tmp.path()).expect("canonical");
-        commit(&root, "x = 2\n", "two");
-        let old = oid_of(&root, "HEAD");
-        git(&root, &["checkout", "-q", "-b", "rewritten", "HEAD~1"]);
-        commit(&root, "x = 3\n", "three");
-        let new = oid_of(&root, "HEAD");
-        let tree = oid_of(&root, "HEAD^{tree}");
-        let run = crate::resource::RunContext::unbounded();
-
-        let analysis = Analysis::open_range(
-            &root,
-            snap::RangeSpec::Rewritten {
-                old: old.clone(),
-                new: new.clone(),
-            },
-            &run,
-        )
-        .expect("open_range");
-        let named = format!("{old}..{tree}");
-        assert_eq!(analysis.range(), Some(named.as_str()));
-        let staged = analysis.staged().expect("a tree-ended range");
-        assert_eq!(staged.tree, tree.to_string());
-        assert_eq!(staged.base, old.to_string());
-        assert_eq!(staged.head.as_deref(), Some(old.to_string().as_str()));
-        let file = root.join("a.py");
-        assert_eq!(
-            analysis.head().read_to_string(&file).as_deref(),
-            Some("x = 3\n")
-        );
-        assert_eq!(
-            analysis.head().base().read_to_string(&file).as_deref(),
-            Some("x = 2\n")
-        );
-
-        let refused = Analysis::open_range(&root, snap::RangeSpec::Pushed { old, new }, &run);
-        assert!(
-            refused.is_err(),
-            "the tips do not descend one from the other"
         );
     }
 

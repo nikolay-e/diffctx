@@ -205,7 +205,7 @@ fragments:
 - id: perm_ban
   selector:
     path: pkg/auth/rbac.go
-    anchor: "PermBan Permission"
+    anchor: "PermBan    Permission"
 - id: permissions_fn
   selector:
     path: pkg/auth/rbac.go

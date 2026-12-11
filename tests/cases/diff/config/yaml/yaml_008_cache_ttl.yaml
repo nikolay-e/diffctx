@@ -8,6 +8,7 @@ tags:
 - difficulty:medium
 xfail:
   category: r-cap-scoring-shift
+  reason: "only link from config/cache.yaml to src/caching.py is the token cache/cached; selection stops at the changed file, unlike yaml_007 where the key names the class"
 repo:
   initial_files:
     config/cache.yaml: |

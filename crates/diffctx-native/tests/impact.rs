@@ -555,28 +555,6 @@ fn ts_repo_with_panel() -> TempDir {
 }
 
 #[test]
-fn a_changed_arrow_function_const_has_its_importers_as_callers() {
-    // `export const clamp = (…) => …` was a `variable` fragment, not a
-    // definition, and the answer read "Nothing outside the diff" (#324).
-    let tmp = ts_repo_with_panel();
-    let repo = tmp.path();
-    write(
-        repo,
-        "src/engine/panel.ts",
-        "export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));\n\nexport function mono(x: number): number {\n  return x * 2;\n}\n",
-    );
-    commit_all(repo, "clamp");
-    let doc = impact(repo, "HEAD~1..HEAD");
-    let clamp = doc["definitions"]
-        .as_array()
-        .expect("changed")
-        .iter()
-        .find(|c| c["symbol"] == "clamp")
-        .unwrap_or_else(|| panic!("clamp is a changed symbol: {doc}"));
-    assert_eq!(clamp["rows"].as_array().expect("callers").len(), 3, "{doc}");
-}
-
-#[test]
 fn a_body_only_change_of_an_export_is_not_a_contract() {
     // A contract is the exported surface; a body edit is what the callers
     // list already says (#325). The signature edit right after it is one.
@@ -2797,48 +2775,6 @@ fn a_stale_reference_names_the_deleted_path_itself() {
     );
 }
 
-/// #367: a removed member of an exported interface is a contract, and an
-/// optional call to it outside the diff is its caller.
-#[test]
-fn a_removed_optional_member_names_its_remaining_call_site() {
-    let tmp = repo(
-        &[
-            (
-                "src/engine.ts",
-                "export interface Engine {\n  play(): void;\n  setGain?(db: number): void;\n}\n",
-            ),
-            (
-                "src/web.ts",
-                "import type { Engine } from './engine';\n\nexport class WebEngine implements Engine {\n  play(): void {}\n  setGain(db: number): void {}\n}\n",
-            ),
-            (
-                "src/store.ts",
-                "import type { Engine } from './engine';\n\nexport function apply(engine: Engine, db: number): void {\n  engine.setGain?.(db);\n}\n",
-            ),
-        ],
-        &[
-            (
-                "src/engine.ts",
-                "export interface Engine {\n  play(): void;\n}\n",
-            ),
-            (
-                "src/web.ts",
-                "import type { Engine } from './engine';\n\nexport class WebEngine implements Engine {\n  play(): void {}\n}\n",
-            ),
-        ],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
-    assert!(md.contains("setGain"), "{md}");
-    assert!(md.contains("src/store.ts::apply"), "{md}\n{doc}");
-    assert!(
-        contract_symbols(&doc)
-            .iter()
-            .any(|c| c.starts_with("removed_api") && c.ends_with("setGain")),
-        "{doc}"
-    );
-}
-
 fn change_class_of(repo: &Path, path: &str) -> String {
     let out = diffctx_unclocked()
         .current_dir(repo)
@@ -2949,7 +2885,9 @@ fn breaking_insertions_are_not_signature_compatible() {
             "export interface Props {\n  label: string;\n  onChange: (v: string) => void;\n}\n",
         )],
     );
-    assert!(!impact_markdown(callback.path(), "HEAD~1..HEAD").contains("signature-compatible"));
+    let md = impact_markdown(callback.path(), "HEAD~1..HEAD");
+    assert!(!md.contains("signature-compatible"), "{md}");
+    assert!(md.contains("referenced from c.ts::render"), "{md}");
     let required = repo(
         &[
             (
@@ -5401,42 +5339,6 @@ fn a_broken_parse_hedges_only_callers_of_its_own_runtime() {
     assert!(md.contains("broken.mjs"), "{md}");
 }
 
-/// #391: a local closure named like a changed function is called by its
-/// own fragment, not the function; a call that names the function still is.
-#[test]
-fn a_local_closure_named_like_a_definition_is_no_caller() {
-    let a = "pub fn read() -> u8 {\n    1\n}\n";
-    let tmp = repo(
-        &[
-            (
-                "Cargo.toml",
-                "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-            ),
-            ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
-            ("src/a.rs", a),
-            (
-                "src/b.rs",
-                "pub fn is_pub(x: u8) -> u8 {\n    let read = |p: u8| p + 1;\n    read(x)\n}\n",
-            ),
-            (
-                "src/c.rs",
-                "pub fn real() -> u8 {\n    crate::a::read()\n}\n",
-            ),
-        ],
-        &[("src/a.rs", &a.replace("    1\n", "    2\n"))],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let callers: Vec<String> = doc["definitions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c["symbol"] == "read")
-        .flat_map(|c| c["rows"].as_array().cloned().unwrap_or_default())
-        .map(|c| c["path"].as_str().unwrap().to_string())
-        .collect();
-    assert_eq!(callers, vec!["src/c.rs"], "{doc}");
-}
-
 /// Removing a Python function whose identifier still appears in docstrings,
 /// parameter names, or local bindings leaves zero callers for it, while a
 /// deleted sibling that is genuinely called still reports its live caller.
@@ -6685,38 +6587,11 @@ fn a_candidate_folds_under_the_untyped_receiver_and_stays_counted() {
     assert!(header(&md).contains("1 possible"), "{md}");
 }
 
-/// A type use of a function folds only where its types are written down.
+/// A type use of a function whose return type is inferred is listed: the body decides the type, so a
+/// body change can move it.
 #[test]
-fn a_type_use_folds_only_for_a_declared_type() {
-    let typed = repo(
-        &[
-            (
-                "src/f.ts",
-                "export function f(a: number): number {\n  return a;\n}\n",
-            ),
-            (
-                "src/r.ts",
-                "import { f } from \"./f\";\n\nexport type R = ReturnType<typeof f>;\n",
-            ),
-        ],
-        &[(
-            "src/f.ts",
-            "export function f(a: number): number {\n  return a + 1;\n}\n",
-        )],
-    );
-    let doc = impact(typed.path(), "HEAD~1..HEAD");
-    let kinds: Vec<&str> = row(&doc, "f")["folded"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|f| f["rule"].as_str())
-        .collect();
-    assert!(
-        !kinds.contains(&"declared-type") || callers_of(&doc, "f").is_empty(),
-        "{doc:#}"
-    );
-    // An inferred return type: the body decides it, so the use stays listed.
-    let inferred = repo(
+fn a_type_use_of_a_function_with_an_inferred_return_type_is_not_folded() {
+    let tmp = repo(
         &[
             (
                 "src/f.ts",
@@ -6732,8 +6607,9 @@ fn a_type_use_folds_only_for_a_declared_type() {
             "export function f(a: number) {\n  return String(a);\n}\n",
         )],
     );
-    let doc = impact(inferred.path(), "HEAD~1..HEAD");
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
     nothing_folds(&doc);
+    assert_eq!(callers_of(&doc, "f"), ["src/r.ts"], "{doc:#}");
 }
 
 /// The cases the table never folds: a removal, a rename, a narrowed visibility, a
@@ -7315,7 +7191,11 @@ fn a_definition_the_range_adds_is_named_with_the_changed_definitions_that_use_it
         "{doc:#}"
     );
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
-    assert!(md.contains("helper"), "{md}");
+    assert!(
+        md.contains("- changed, used only by definitions changed in this range: app.py::helper (")
+            && md.contains("(used by app.py::run ("),
+        "{md}"
+    );
 }
 
 /// A removed definition a line still names at the head is a broken reference
@@ -8295,100 +8175,46 @@ fn a_terraform_file_the_cell_reads_whole_is_not_listed_as_untraced() {
     );
 }
 
-/// A default export that changed its form is renamed, with the body a change of it: the importers
-/// are not told "no code changed".
+/// A default export that gains a name, or moves to a named declaration, keeps the importers it had:
+/// they are not told "no code changed". The arrow function made a named function is one export
+/// renamed, whose body is the arrow's and the function's: the body changed and the signature did not.
 #[test]
 fn a_default_export_that_changed_its_form_keeps_the_importers_it_had() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default (x: number, y: number): number => x * y;\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
-}
-
-/// The export changed its form and nothing it says: the pair is a rename of one export whose
-/// body is the arrow function's and the function's, so the answer says the body changed and the
-/// signature did not.
-#[test]
-fn a_default_export_that_changed_its_form_is_a_body_change_of_the_renamed_export() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default (x: number, y: number): number => x * y;\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let change = &row(&doc, "mono")["change"];
-    assert_eq!(change["origin"], "renamed", "{doc:#}");
-    assert_eq!(change["delta"]["body"], true, "{doc:#}");
-    assert_eq!(change["delta"]["signature"], false, "{doc:#}");
-}
-
-#[test]
-fn a_default_export_only_named_keeps_the_importers_it_had() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default function (x: number, y: number): number {\n  return x * y;\n}\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
-}
-
-#[test]
-fn a_default_export_moved_to_a_named_declaration_keeps_the_importers_it_had() {
-    let tmp = repo(
-        &[
-            (
-                "src/rate.ts",
-                "export default function (x: number, y: number): number {\n  return x * y;\n}\n",
-            ),
-            (
-                "src/use.ts",
-                "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
-            ),
-        ],
-        &[(
-            "src/rate.ts",
-            "function mono(x: number, y: number): number {\n  return x * y;\n}\n\nexport default mono;\n",
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{doc:#}");
+    let arrow = "export default (x: number, y: number): number => x * y;\n";
+    let anonymous =
+        "export default function (x: number, y: number): number {\n  return x * y;\n}\n";
+    let named =
+        "export default function mono(x: number, y: number): number {\n  return x * y;\n}\n";
+    let moved = "function mono(x: number, y: number): number {\n  return x * y;\n}\n\nexport default mono;\n";
+    for (why, before, after, renamed) in [
+        ("arrow made a named function", arrow, named, true),
+        ("anonymous function gains a name", anonymous, named, false),
+        (
+            "anonymous function moves to a named declaration",
+            anonymous,
+            moved,
+            false,
+        ),
+    ] {
+        let tmp = repo(
+            &[
+                ("src/rate.ts", before),
+                (
+                    "src/use.ts",
+                    "import rate from \"./rate\";\n\nexport function run(): number {\n  return rate(1, 2);\n}\n",
+                ),
+            ],
+            &[("src/rate.ts", after)],
+        );
+        let doc = impact(tmp.path(), "HEAD~1..HEAD");
+        assert_eq!(callers_of(&doc, "mono"), ["src/use.ts"], "{why}: {doc:#}");
+        if renamed {
+            let change = &row(&doc, "mono")["change"];
+            assert_eq!(change["origin"], "renamed", "{why}: {doc:#}");
+            assert_eq!(change["delta"]["body"], true, "{why}: {doc:#}");
+            assert_eq!(change["delta"]["signature"], false, "{why}: {doc:#}");
+        }
+    }
 }
 
 /// A body and a docstring changing together is an edit of code: the override of it is folded, the
@@ -8455,25 +8281,34 @@ fn a_stage_name_joined_to_a_variable_or_a_flag_in_a_shell_line_stays_a_hedge_not
     }
 }
 
+/// A word that spells a stage name where no instruction reads it as one is no use of the stage and
+/// no hedge: a plain word of a shell line, a continued line, an `ARG` of the same name, and a word on
+/// the first line of the file, where there is nothing before it to look at.
 #[test]
-fn a_stage_name_as_a_plain_word_of_a_shell_line_is_no_reference_and_no_hedge() {
-    for line in ["RUN echo tools now", "RUN apk add go && \\\ntools ./..."] {
-        let tmp = stage_repo(line);
+fn a_stage_name_spelled_as_a_plain_word_is_no_reference_and_no_hedge() {
+    for (why, before, after) in [
+        (
+            "plain word",
+            "",
+            "\nFROM alpine:3.20 AS final\nRUN echo tools now\nCMD [\"true\"]\n",
+        ),
+        (
+            "continued line",
+            "",
+            "\nFROM alpine:3.20 AS final\nRUN apk add go && \\\ntools ./...\nCMD [\"true\"]\n",
+        ),
+        ("ARG of the same name", "ARG tools=x\n", ""),
+        ("first line of the file", "RUN echo tools\n", ""),
+    ] {
+        let file = |n: u8| format!("{before}FROM alpine:3.20 AS tools\nRUN echo {n}\n{after}");
+        let tmp = repo(&[("Dockerfile", &file(1))], &[("Dockerfile", &file(2))]);
         let doc = impact(tmp.path(), "HEAD~1..HEAD");
-        assert_eq!(doc["definitions"], serde_json::json!([]), "{line}: {doc:#}");
+        assert_eq!(doc["definitions"], serde_json::json!([]), "{why}: {doc:#}");
         assert_eq!(
             doc["unlisted"]["no_caller"]["items"][0]["symbol"], "tools",
-            "{line}: {doc:#}"
+            "{why}: {doc:#}"
         );
     }
-}
-
-#[test]
-fn a_stage_name_an_arg_of_the_first_line_spells_is_no_reference_and_no_hedge() {
-    let file = |n: u8| format!("ARG tools=x\nFROM alpine:3.20 AS tools\nRUN echo {n}\n");
-    let tmp = repo(&[("Dockerfile", &file(1))], &[("Dockerfile", &file(2))]);
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(doc["definitions"], serde_json::json!([]), "{doc:#}");
 }
 
 #[test]
@@ -8573,14 +8408,6 @@ fn a_file_whose_blob_cannot_be_read_stops_the_answer_instead_of_calling_it_compl
     assert!(names_the_file, "no gap names the unreadable file: {doc:#}");
 }
 
-#[test]
-fn a_stage_name_on_the_first_line_of_the_file_is_read_without_looking_before_it() {
-    let file = |n: u8| format!("RUN echo tools\nFROM alpine:3.20 AS tools\nRUN echo {n}\n");
-    let tmp = repo(&[("Dockerfile", &file(1))], &[("Dockerfile", &file(2))]);
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    assert_eq!(doc["definitions"], serde_json::json!([]), "{doc:#}");
-}
-
 /// A use inside an object-literal arrow of a changed method is listed under `also_changed`
 /// by the method the resolver scopes it to, never by the arrow (`set`) the fragmenter cuts:
 /// the arrow has no changed line and the method has.
@@ -8654,7 +8481,7 @@ fn a_lost_file_limits_the_search_more_than_a_candidate_or_a_file_of_another_lang
     let md = impact_markdown_under(tmp.path(), &[("DIFFCTX_TEST_LOSS", "read_failed:0")]);
     assert!(
         md.contains(
-            "callers not resolved: callers not determined: 1 file(s) of its interaction group not read: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
+            "callers not resolved: 1 file(s) of its interaction group not read: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
         ),
         "{md}"
     );

@@ -1,10 +1,11 @@
 import shutil
+import stat
 import subprocess
 import sys
 
 import pytest
 
-from diffctx.clipboard import ClipboardError, copy_to_clipboard, detect_clipboard_command
+from diffctx.clipboard import detect_clipboard_command
 from diffctx.tokens import _format_size
 from tests.conftest import run_diffctx_subprocess
 
@@ -16,20 +17,29 @@ def temp_project(tmp_path):
     (project / "file.txt").write_text("hello", encoding="utf-8")
     (project / "src").mkdir()
     (project / "src" / "main.py").write_text("def main():\n    print('hello')\n", encoding="utf-8")
+    (project / "src" / "unicode.txt").write_text("\u65e5\u672c\u8a9e\u30c6\u30b9\u30c8\n", encoding="utf-8")
     return project
 
 
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="fake clipboard tools are shell scripts")
+
+
+def _clipboard_env(tmp_path, tool_script):
+    """A PATH holding only a fake clipboard tool (or nothing), so detection runs for real."""
+    bin_dir = tmp_path / "fake_bin"
+    bin_dir.mkdir()
+    if tool_script is not None:
+        tool = bin_dir / ("pbcopy" if sys.platform == "darwin" else "xclip")
+        tool.write_text(f"#!/bin/sh\n{tool_script}\n", encoding="utf-8")
+        tool.chmod(tool.stat().st_mode | stat.S_IEXEC)
+    env = {"PATH": str(bin_dir)}
+    if sys.platform != "darwin":
+        env["DISPLAY"] = ":0" if tool_script is not None else ""
+        env["WAYLAND_DISPLAY"] = ""
+    return env
+
+
 class TestDetectClipboardCommand:
-    def test_returns_list_or_none(self):
-        result = detect_clipboard_command()
-        assert result is None or isinstance(result, list)
-
-    def test_result_contains_executable(self):
-        result = detect_clipboard_command()
-        if result is not None:
-            assert len(result) >= 1
-            assert isinstance(result[0], str)
-
     @pytest.mark.skipif(sys.platform != "darwin", reason="macOS only")
     def test_macos_detects_pbcopy(self):
         result = detect_clipboard_command()
@@ -43,66 +53,73 @@ class TestDetectClipboardCommand:
         assert result[0] == "clip"
 
 
-class TestCopyToClipboard:
-    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available")
-    def test_copies_to_clipboard(self):
-        copy_to_clipboard("integration test")
-
-    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available")
-    def test_empty_string(self):
-        copy_to_clipboard("")
-
-    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available")
-    def test_unicode_content(self):
-        copy_to_clipboard("\u65e5\u672c\u8a9e\u30c6\u30b9\u30c8")
-
-    def test_raises_when_no_clipboard_command(self, monkeypatch):
-        monkeypatch.setattr("diffctx.clipboard.detect_clipboard_command", lambda: None)
-        with pytest.raises(ClipboardError, match="No clipboard tool found"):
-            copy_to_clipboard("test")
+@pytest.mark.parametrize(
+    ("byte_size", "shown"),
+    [(0, "0 B"), (1023, "1023 B"), (1024, "1.0 KB"), (1536, "1.5 KB"), (1024 * 1024, "1.0 MB"), (1536 * 1024, "1.5 MB")],
+)
+def test_the_summary_size_picks_the_unit_at_1024(byte_size, shown):
+    """The `N tokens, SIZE` line on stderr: a unit is used from its first whole byte count."""
+    assert _format_size(byte_size) == shown
 
 
-class TestFormatSize:
-    def test_bytes_under_1kb(self):
-        assert _format_size(0) == "0 B"
-        assert _format_size(512) == "512 B"
-        assert _format_size(1023) == "1023 B"
+@posix_only
+def test_the_stderr_summary_states_the_output_byte_count(temp_project):
+    result = run_diffctx_subprocess([".", "-f", "txt", "-o", "-"], cwd=temp_project)
 
-    def test_kilobytes(self):
-        assert _format_size(1024) == "1.0 KB"
-        assert _format_size(2048) == "2.0 KB"
-        assert _format_size(1536) == "1.5 KB"
-        assert _format_size(1024 * 1024 - 1) == "1024.0 KB"
-
-    def test_megabytes(self):
-        assert _format_size(1024 * 1024) == "1.0 MB"
-        assert _format_size(2 * 1024 * 1024) == "2.0 MB"
-        assert _format_size(1536 * 1024) == "1.5 MB"
-        assert _format_size(100 * 1024 * 1024) == "100.0 MB"
-        assert _format_size(1024 * 1024 * 1024) == "1024.0 MB"
+    assert result.returncode == 0, result.stderr
+    assert f"tokens (o200k_base), {len(result.stdout.encode())} B\n" in result.stderr
 
 
 class TestCliCopyFlags:
     def test_help_shows_copy_options(self, temp_project):
         result = run_diffctx_subprocess(["--help"], cwd=temp_project)
-        assert "-c" in result.stdout
         assert "--copy" in result.stdout
 
-    def test_copy_flag_accepted(self, temp_project):
-        result = run_diffctx_subprocess([".", "-c"], cwd=temp_project)
-        assert result.returncode == 0
+    @posix_only
+    def test_copy_hands_the_exact_output_to_the_clipboard_tool(self, temp_project, tmp_path):
+        captured = tmp_path / "captured.txt"
+        env = _clipboard_env(tmp_path, f'/bin/cat > "{captured}"')
+        expected = run_diffctx_subprocess(["src", "-f", "txt", "-o", "-"], cwd=temp_project).stdout
 
-    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available (no display or clipboard tool)")
-    def test_copy_suppresses_stdout(self, temp_project):
-        result = run_diffctx_subprocess([".", "-c"], cwd=temp_project)
-        assert result.returncode == 0
-        assert result.stdout == ""
+        result = run_diffctx_subprocess(["src", "-c", "-f", "txt"], cwd=temp_project, env=env)
 
-    def test_copy_with_file_still_writes_file(self, temp_project):
-        result = run_diffctx_subprocess([".", "-c", "-o", "out.yaml"], cwd=temp_project)
-        assert result.returncode == 0
+        assert result.returncode == 0, result.stderr
         assert result.stdout == ""
-        assert (temp_project / "out.yaml").exists()
+        assert "Copied to clipboard" in result.stderr
+        assert captured.read_text(encoding="utf-8") == expected
+        assert "\u65e5\u672c\u8a9e\u30c6\u30b9\u30c8" in expected
+
+    @posix_only
+    def test_copy_with_a_file_writes_both_with_the_same_content(self, temp_project, tmp_path):
+        captured = tmp_path / "captured.txt"
+        env = _clipboard_env(tmp_path, f'/bin/cat > "{captured}"')
+
+        result = run_diffctx_subprocess([".", "-c", "-o", "out.yaml"], cwd=temp_project, env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == ""
+        assert (temp_project / "out.yaml").read_text(encoding="utf-8") == captured.read_text(encoding="utf-8")
+
+    @posix_only
+    def test_a_clipboard_tool_that_fails_falls_back_to_stdout(self, temp_project, tmp_path):
+        env = _clipboard_env(tmp_path, "echo no display >&2; exit 1")
+
+        result = run_diffctx_subprocess([".", "-c", "-f", "txt"], cwd=temp_project, env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert "clipboard unavailable (no display); writing to stdout instead" in result.stderr
+        assert "file.txt" in result.stdout
+
+    @posix_only
+    def test_no_clipboard_tool_warns_and_writes_to_stdout(self, temp_project, tmp_path):
+        env = _clipboard_env(tmp_path, None)
+
+        result = run_diffctx_subprocess([".", "-c", "-f", "txt"], cwd=temp_project, env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert "clipboard unavailable (No clipboard tool found." in result.stderr
+        assert "writing to stdout instead" in result.stderr
+        assert "file.txt" in result.stdout
 
 
 def _read_clipboard():
@@ -145,35 +162,9 @@ class TestCopyRoundTrip:
         assert pasted.replace("\r\n", "\n").rstrip("\n") == expected.rstrip("\n")
 
 
-class TestClipboardWarnings:
-    def test_no_clipboard_prints_warning(self, temp_project, capsys, monkeypatch):
-        monkeypatch.setattr("diffctx.clipboard.detect_clipboard_command", lambda: None)
-        monkeypatch.chdir(temp_project)
-        monkeypatch.setattr("sys.argv", ["diffctx", ".", "-c"])
-        from diffctx.cli import main
+@pytest.mark.parametrize("extra", [["-c", "-o", "-"], ["-o", "-"]])
+def test_explicit_stdout_prints_even_when_copying(temp_project, extra):
+    result = run_diffctx_subprocess([".", *extra], cwd=temp_project)
 
-        main()
-        captured = capsys.readouterr()
-        assert "clipboard unavailable" in captured.err
-        assert "writing to stdout instead" in captured.err
-        assert captured.out.strip() != ""
-
-
-class TestForceStdout:
-    def test_explicit_stdout_with_copy_flag(self, temp_project):
-        result = run_diffctx_subprocess([".", "-c", "-o", "-"], cwd=temp_project)
-        assert result.returncode == 0
-        assert result.stdout != ""
-        assert "file.txt" in result.stdout
-
-    def test_explicit_stdout_without_copy(self, temp_project):
-        result = run_diffctx_subprocess([".", "-o", "-"], cwd=temp_project)
-        assert result.returncode == 0
-        assert result.stdout != ""
-        assert "file.txt" in result.stdout
-
-    @pytest.mark.skipif(detect_clipboard_command() is None, reason="Clipboard not available (no display or clipboard tool)")
-    def test_copy_without_explicit_stdout_suppresses_output(self, temp_project):
-        result = run_diffctx_subprocess([".", "-c"], cwd=temp_project)
-        assert result.returncode == 0
-        assert result.stdout == ""
+    assert result.returncode == 0, result.stderr
+    assert "file.txt" in result.stdout

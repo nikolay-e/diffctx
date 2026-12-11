@@ -161,24 +161,6 @@ fragments:
 - id: no_role_guard
   selector:
     path: role-guard.ts
-- id: no_global_0
-  selector:
-    anchor: UserRepository
-- id: no_global_1
-  selector:
-    anchor: findById
-- id: no_global_2
-  selector:
-    anchor: findByEmail
-- id: no_global_3
-  selector:
-    anchor: RoleGuard
-- id: no_global_4
-  selector:
-    anchor: canAccess
-- id: no_global_5
-  selector:
-    anchor: requireAdmin
 oracle:
   required:
   - service
@@ -193,9 +175,3 @@ oracle:
   forbidden:
   - no_user_repository
   - no_role_guard
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5

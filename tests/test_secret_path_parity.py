@@ -24,6 +24,17 @@ SECRETS = {
     "backup.asc": "LEAK_ASC",
     "server.pem": "LEAK_PEM",
     "id_rsa": "LEAK_RSA",
+    "id_dsa": "LEAK_DSA",
+    "id_ecdsa": "LEAK_ECDSA",
+    "id_ed25519": "LEAK_ED25519",
+    "id_ecdsa_sk": "LEAK_ECDSA_SK",
+    "ca.crt": "LEAK_CRT",
+    "chain.cer": "LEAK_CER",
+    "server.key": "LEAK_KEY",
+    "bundle.pfx": "LEAK_PFX",
+    "store.p12": "LEAK_P12",
+    "app.keystore": "LEAK_KEYSTORE",
+    "release.jks": "LEAK_JKS",
 }
 # The same policy matches ASCII case-insensitively: `ID_RSA` is a key on every filesystem. Own repo,
 # because on a case-insensitive filesystem these names would collide with SECRETS' lowercase ones.

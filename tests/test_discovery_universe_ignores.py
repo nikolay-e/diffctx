@@ -58,30 +58,22 @@ def test_diff_context_includes_neighbour_file_without_ignore_rule(tmp_path):
     assert "NEIGHBOR_MARKER_INITIAL" in rendered
 
 
-def test_diff_context_never_leaks_unchanged_private_key_neighbour(tmp_path):
-    """Parity check for is_secret_path in the discovery universe: an unchanged
-    id_rsa file must never render, no matter why app.py changed. In the current
-    tree this is double-guarded - candidate_files::is_candidate_file already
-    excludes id_rsa because get_language_for_file("id_rsa") has no registered
-    extension/filename mapping (verified: EXTENSION_TO_LANGUAGE and
-    FILENAME_TO_LANGUAGE in languages.rs contain no pem/key/pfx/p12/keystore/jks/
-    id_rsa entry), so id_rsa never becomes a discovery candidate at all - and the
-    is_secret_path check added to collect_candidate_files (mirroring the
-    changed_files filter) is a second, independent guard for the day a language
-    grammar starts recognising one of those extensions. Because of the first
-    guard, this assertion does not flip if the second guard is reverted; it is
-    regression coverage for the invariant, not a repro of a live leak."""
+def test_diff_context_never_leaks_an_unchanged_secret_that_has_a_language(tmp_path):
+    """`.npmrc` is a registered language file (ini), so only the secret-path
+    admission keeps it out of the discovery universe: without it the file app.py
+    names would render as neighbour context. A name with no language (id_rsa)
+    would be excluded by the language lookup alone and prove nothing."""
     repo = Pygit2Repo(tmp_path / "repo")
-    repo.add_file("id_rsa", "PRIVATE_KEY_LEAK_MARKER\n")  # pragma: allowlist secret
-    repo.add_file("app.py", "import os\n\nKEY_PATH = 'id_rsa'\n")
+    repo.add_file(".npmrc", "NPMRC_LEAK_MARKER\n")  # pragma: allowlist secret
+    repo.add_file("app.py", "import os\n\nRC_PATH = '.npmrc'\n")
     repo.commit("initial")
 
-    repo.add_file("app.py", "import os\n\nKEY_PATH = 'id_rsa'\nTOKEN = os.environ['T']\n")
+    repo.add_file("app.py", "import os\n\nRC_PATH = '.npmrc'\nTOKEN = os.environ['T']\n")
     repo.commit("change app only")
 
     rendered = diffctx.to_yaml(diffctx.build_diff_context(root_dir=repo.path, diff_range="HEAD~1"))
-    assert "PRIVATE_KEY_LEAK_MARKER" not in rendered
     assert "app.py" in rendered
+    assert "NPMRC_LEAK_MARKER" not in rendered
 
 
 @pytest.mark.parametrize("full", [False, True])

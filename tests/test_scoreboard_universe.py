@@ -7,6 +7,7 @@ temporary repository.
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,13 +50,15 @@ def repo(tmp_path: Path) -> tuple[Path, str, str]:
 
 
 def guard(checkout: Path, rev: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["python3", "-I", str(GUARD), str(checkout), rev], capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-I", str(GUARD), str(checkout), rev], capture_output=True, text=True)
 
 
 def cell_fixture(
     repo: Path, out: Path, fixture_sha: str, args: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
     script = f'. "{SCOREBOARD}/cells.sh"; FIXTURE_SHA={fixture_sha}; cell_fixture "{repo}" "{out}" "{args}"'
+    # cells.sh calls `python3`; a pod running the venv's pytest unactivated has none on PATH.
+    env = {**(env or os.environ), "PATH": f"{Path(sys.executable).parent}{os.pathsep}{(env or os.environ)['PATH']}"}
     return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
 
 

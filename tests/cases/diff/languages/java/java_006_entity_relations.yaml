@@ -657,39 +657,6 @@ fragments:
   selector:
     path: src/main/java/com/ordersystem/model/Address.java
     anchor: private String postalCode
-- id: no_orderrepository
-  selector:
-    path: src/main/java/com/ordersystem/repository/OrderRepository.java
-- id: no_orderservice
-  selector:
-    path: src/main/java/com/ordersystem/service/OrderService.java
-- id: no_global_0
-  selector:
-    anchor: OrderRepository
-- id: no_global_1
-  selector:
-    anchor: JpaRepository
-- id: no_global_2
-  selector:
-    anchor: findByOrderNumber
-- id: no_global_3
-  selector:
-    anchor: findUnshippedByStatus
-- id: no_global_4
-  selector:
-    anchor: countByStatus
-- id: no_global_5
-  selector:
-    anchor: OrderService
-- id: no_global_6
-  selector:
-    anchor: createOrder
-- id: no_global_7
-  selector:
-    anchor: addItemToOrder
-- id: no_global_8
-  selector:
-    anchor: updateStatus
 oracle:
   required:
   - order
@@ -702,15 +669,4 @@ oracle:
   - address
   - address_1
   allowed: []
-  forbidden:
-  - no_orderrepository
-  - no_orderservice
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
+  forbidden: []

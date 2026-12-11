@@ -121,6 +121,11 @@ Let `O` = output fragments, `M(O)` = set of fragment IDs matched in `O`:
 2. Every `forbidden` ID must NOT be in `M(O)`
 3. `allowed` IDs may be present or absent — no effect on pass/fail
 
+A case with no `required` ID scores 100 whatever the output holds, so the
+runner refuses it unless it sets `expect_no_fragments: true` (an empty diff:
+the run must emit no fragment); that flag with a non-empty `required` is
+refused too.
+
 Score = `required_recall × (1 - forbidden_rate) × 100`
 
 where:
@@ -136,14 +141,12 @@ Controls how selectors are matched against output fragments.
 accept:
   symbol_match: exact       # exact | prefix | substring
   kind_must_match: false    # enforce kind field equality
-  span_relation: exact_or_enclosing  # informational
 ```
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `symbol_match` | string | `exact` | How to compare `selector.symbol` with `fragment.symbol` |
 | `kind_must_match` | bool | `false` | Whether `selector.kind` must equal `fragment.kind` |
-| `span_relation` | string | `exact_or_enclosing` | Informational: expected relationship between output span and gold span |
 
 ## xfail
 
@@ -151,7 +154,6 @@ accept:
 xfail:
   category: parser            # null | parser | ranking | language_support | known_bug
   reason: "tree-sitter lacks Julia support"
-  issue: null                 # issue URL or number
 ```
 
 All fields default to `null`. If `reason` or `category` is set, the test is
@@ -247,40 +249,26 @@ oracle:
 accept:
   symbol_match: exact
   kind_must_match: true
-  span_relation: exact_or_enclosing
 
 xfail:
   category: null
   reason: null
-  issue: null
 ```
 
-## Runner support matrix
+## Runner
 
-Two runners execute these YAML cases.
-
-| Feature | `cargo test --test yaml_cases` | `cargo run --example diffctx-test` |
-|---------|-------------------------------|--------------------------------|
-| `oracle.required` | enforced | enforced |
-| `oracle.forbidden` | enforced | enforced |
-| `oracle.allowed` | informational only | informational only |
-| `fixtures.distractors` | yes | yes |
-| `fixtures.auto_garbage` | yes | yes |
-| `xfail` (active) | skipped | tracked separately |
-| `min_score` (per-case) | overrides env default | ignored |
-| Pipeline | real git repo via `tempfile` | in-memory `MemoryRepo` |
-| Parallelism | `libtest-mimic` threads | `rayon` |
-| Use case | CI regression gate | bulk benchmarking, JSON reports |
-
-Both runners share schema parsing, oracle evaluation and budget calculation
-via `crates/diffctx-native/tests/common/mod.rs`. Per-case `min_score` is
-supported in the YAML schema:
+`cargo test --test yaml_cases` runs every case in a real git repository
+(`tempfile`), with schema parsing, oracle evaluation and budget calculation in
+`crates/diffctx-native/tests/common/mod.rs`. Unknown keys anywhere in a case
+are a parse error. `fixtures.distractors` and `fixtures.auto_garbage` inject
+files; an active `xfail` runs the case and fails when it passes. Per-case
+`min_score` is supported:
 
 ```yaml
 min_score: 50.0
 ```
 
-If `min_score` is omitted, runners fall back to `DIFFCTX_YAML_MIN_SCORE`
+If `min_score` is omitted, the runner falls back to the `DIFFCTX_YAML_MIN_SCORE`
 environment variable, then to the built-in default (10.0).
 
 ## Known-failure baseline (the actual CI gate)

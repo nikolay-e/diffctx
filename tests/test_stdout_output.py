@@ -107,15 +107,13 @@ def test_stdout_output_large_tree(temp_project):
 
     tree_data = yaml.safe_load(result.stdout)
     assert tree_data["type"] == "directory"
-    assert len(tree_data.get("children", [])) >= 3
 
     def count_nodes(node):
-        count = 1
-        for child in node.get("children", []):
-            count += count_nodes(child)
-        return count
+        return 1 + sum(count_nodes(child) for child in node.get("children", []))
 
-    assert count_nodes(tree_data) > 30
+    # Each dir_i holds itself, 3 files, 3 nested dirs and 3 deep files.
+    sizes = {child["name"]: count_nodes(child) for child in tree_data["children"] if child["name"].startswith("dir_")}
+    assert sizes == {"dir_0": 10, "dir_1": 10, "dir_2": 10}
 
 
 def test_stdout_vs_file_output_consistency(temp_project):

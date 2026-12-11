@@ -1397,7 +1397,7 @@ fn resolve_symbol_change_set(
 /// Where the run looks: the repository root, and the pathspecs that narrow
 /// it. Explicit `paths` are the scope as given; with none, a `root_dir`
 /// below the repository root narrows the run to that subtree.
-fn resolve_scope(root_dir: &Path, paths: &[String]) -> Result<(PathBuf, Vec<String>)> {
+pub(crate) fn resolve_scope(root_dir: &Path, paths: &[String]) -> Result<(PathBuf, Vec<String>)> {
     let requested = dunce::canonicalize(root_dir).unwrap_or_else(|_| root_dir.to_path_buf());
     let repo_root = resolve_repo_root(&requested)?;
     if !paths.is_empty() {

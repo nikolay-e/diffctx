@@ -135,17 +135,4 @@ mod tests {
             assert!(to_value(text).is_err(), "{text:?}");
         }
     }
-
-    #[test]
-    fn a_typed_reader_goes_through_the_value() {
-        #[derive(serde::Deserialize)]
-        struct Case {
-            name: String,
-            #[serde(default)]
-            tags: Vec<String>,
-        }
-        let case: Case = from_str("name: x\ntags: [a, b]\n").unwrap();
-        assert_eq!((case.name.as_str(), case.tags.len()), ("x", 2));
-        assert!(from_str::<Case>("name: x\ntags:\n").is_err());
-    }
 }

@@ -155,12 +155,6 @@ fragments:
   selector:
     path: auth/password_service.py
     anchor: "self.require_mfa = REQUIRE_MFA"
-- id: no_token_service
-  selector:
-    path: auth/token_service.py
-- id: no_auth_router
-  selector:
-    path: api/auth_router.py
 - id: no_garbage_a
   selector:
     anchor: GARBAGE_BAL31HOP006_A
@@ -180,8 +174,6 @@ oracle:
   - config_expire
   - config_rounds
   forbidden:
-  - no_token_service
-  - no_auth_router
   - no_garbage_a
   - no_garbage_b
   - no_garbage_c

@@ -186,14 +186,6 @@ class TestCoverageAndOverflow:
             # Charged like every other byte: within the budget, or declared too small.
             assert count_tokens(result.stdout) <= int(budget) or doc["fit"].get("least"), budget
 
-    def test_overflow_is_capped_but_the_total_is_not(self, tmp_path):
-        """A capped list with no true total would understate the gap in exactly
-        the runs where the gap is largest."""
-        repo, diff_range = self._crowded_repo(tmp_path)
-        args = [".", "--diff", diff_range, "--mode", "locate", "--overflow", "--budget", "1200", "-q"]
-        doc = json.loads(_run(repo.path, args).stdout)
-        assert len(doc["overflow"].get("items", [])) <= 50
-
     def test_overflow_is_refused_outside_locate(self, locate_repo):
         repo, diff_range = locate_repo
         result = _run(repo.path, [".", "--diff", diff_range, "--overflow"])
@@ -247,9 +239,9 @@ class TestCoverageAndOverflow:
         doc = json.loads(_run(repo.path, [".", "--diff", f"{base}..{head}", "--mode", "locate", "-q"]).stdout)
         assert "README.md" not in doc.get("coverage", {}).get("selection", {}).get("unparsed_files", [])
 
-    def test_pack_output_is_unchanged_by_the_coverage_fields(self, locate_repo):
-        """The coverage block is a locate-mode disclosure. If it moved a single
-        byte of pack output it would be a Q-class change to the shipped default."""
+    def test_pack_output_is_repeatable_and_carries_no_locate_disclosures(self, locate_repo):
+        """The coverage and overflow blocks are locate-mode disclosures: a pack
+        reply that grows them is a Q-class change to the shipped default."""
         repo, diff_range = locate_repo
         first = _run(repo.path, [".", "--diff", diff_range, "-q", "--budget", "4000"])
         second = _run(repo.path, [".", "--diff", diff_range, "-q", "--budget", "4000"])

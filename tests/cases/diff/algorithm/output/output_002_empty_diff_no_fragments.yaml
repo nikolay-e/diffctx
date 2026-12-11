@@ -122,6 +122,7 @@ fragments:
     anchor: auth_provider.py
 oracle:
   required: []
+  expect_no_fragments: true
   allowed: []
   forbidden:
   - no_session_store

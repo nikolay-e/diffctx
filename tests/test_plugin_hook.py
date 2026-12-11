@@ -596,21 +596,6 @@ def test_agy_grep_search_delivers_callers_even_from_workspace_parent(tmp_path, p
 
 
 def test_agy_workspace_parent_resolves_repo_and_linked_worktree(tmp_path, pending_change):
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("diffctx_hook_bridge", BRIDGE_SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    sys.modules[spec.name] = mod
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        del sys.modules[spec.name]
-    assert mod._matched_paths(mod._GIT_C_RE, r'git -C "C:\Users\runner\repo" status && git -C D:/work/wt diff') == [
-        r"C:\Users\runner\repo",
-        "D:/work/wt",
-    ]
-
     workspace = tmp_path / "home-workspace"
     workspace.mkdir()
     wt = tmp_path / "wt-feature"
@@ -619,11 +604,14 @@ def test_agy_workspace_parent_resolves_repo_and_linked_worktree(tmp_path, pendin
         check=True,
         capture_output=True,
     )
-    cmd = f'git -C "{pending_change}" status --short && git -C "{wt}" status --short'
+    # The worktree is spelled unquoted, with forward slashes: on Windows the `D:/work/wt` drive form.
+    cmd = f'git -C "{pending_change}" commit -qam vat; git -C {wt.as_posix()} status --short'
     assert _bridge_run(tmp_path, _agy_cmd_payload("PreToolUse", workspace, cmd, conv="c-wt")) == {"decision": "allow"}
+    _run(pending_change, cmd)
     assert _bridge_run(tmp_path, _agy_cmd_payload("PostToolUse", workspace, cmd, conv="c-wt")) == {}
     inv = _bridge_run(tmp_path, {"conversationId": "c-wt", "hookEventName": "PostInvocation"})
-    delivered = inv.get("injectSteps", [{}])[0].get("systemMessage", {}).get("systemMessage", "")
+    delivered = inv["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert "shop/checkout.py::charge" in delivered
     assert "did not analyse this command in the repository it names" not in delivered
 
 

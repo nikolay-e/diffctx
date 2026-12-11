@@ -158,7 +158,7 @@ fn the_schema_names_the_artifact_and_its_required_keys() {
     }
 }
 
-// ---- diffctx.impact.v2 (not wired into the doors yet: built from v1 by `from_v1`)
+// ---- diffctx.impact.v2 (built from the v1 answer by `from_v1` in deliver.rs)
 
 fn defs<'a>(schema: &'a serde_json::Value, prefix: &str) -> &'a serde_json::Value {
     let all = schema["$defs"].as_object().expect("$defs");

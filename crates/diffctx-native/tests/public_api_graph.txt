@@ -74,7 +74,6 @@ graph::Graph.cap_stats field EdgeCapStats
 graph::Graph::categorized_edge_count fn (&self) -> usize
 graph::Graph::edge_category fn (&self, src: &FragmentId, dst: &FragmentId) -> Option<EdgeCategory>
 graph::Graph::edge_count fn (&self) -> usize
-graph::Graph::ego_graph fn ( &self, seeds: &FxHashSet<FragmentId>, radius: usize, ) -> FxHashMap<FragmentId, f64>
 graph::Graph::ego_graph_weighted fn ( &self, seeds: &FxHashMap<FragmentId, f64>, radius: usize, ) -> FxHashMap<FragmentId, f64>
 graph::Graph::for_each_categorized_edge fn <F: FnMut(&FragmentId, &FragmentId, EdgeCategory)>( &self, f: F, )
 graph::Graph::for_each_forward_neighbor fn <F: FnMut(&FragmentId, f64)>( &self, node: &FragmentId, mut f: F, )

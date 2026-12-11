@@ -140,47 +140,24 @@ def test_yaml_roundtrip_nested_tree(tree):
         assert roundtripped["content"] == original["content"]
 
 
-@given(
-    st.fixed_dictionaries(
-        {
-            "name": filename_chars_with_nel,
-            "type": st.sampled_from(["file", "directory"]),
-        }
-    )
-)
-@settings(max_examples=100)
-def test_json_roundtrip_preserves_structure(node):
-    import json
-
-    from diffctx import to_json
-
-    json_str = to_json(node)
-    parsed = json.loads(json_str)
-    assert parsed["name"] == node["name"]
-    assert parsed["type"] == node["type"]
-
-
-@given(st.integers(min_value=1, max_value=10000))
+@given(size=st.integers(min_value=1, max_value=3000), limit=st.integers(min_value=1, max_value=3000))
 @settings(max_examples=50, deadline=None)
-def test_max_file_bytes_respected(max_bytes):
+def test_max_file_bytes_is_the_exact_line_between_content_and_placeholder(size, limit):
     with tempfile.TemporaryDirectory() as tmp_dir:
-        f = Path(tmp_dir) / "large.txt"
-        content = "x" * (max_bytes + 100)
+        f = Path(tmp_dir) / "sized.txt"
+        content = "x" * size
         f.write_text(content, encoding="utf-8")
-        result = _read_file_content(f, max_file_bytes=max_bytes)
-        assert "<file too large:" in result or len(result) <= max_bytes + 1
+        result = _read_file_content(f, max_file_bytes=limit)
+        if size > limit:
+            assert "<file too large:" in result
+            assert content not in result
+        else:
+            assert "<file too large:" not in result
+            assert content in result
 
 
-def test_yaml_roundtrip_trailing_newlines():
-    for content in ("line", "line\n", "line\n\n", "a\n\nb\n\n\n"):
+def test_yaml_roundtrip_keeps_trailing_newlines_and_nel():
+    for content in ("line", "line\n", "line\n\n", "a\n\nb\n\n\n", "line1\x85line2\nline3"):
         tree = {"name": "root", "type": "directory", "children": [{"name": "f.txt", "type": "file", "content": content}]}
         parsed = yaml.safe_load(to_yaml(tree))
         assert parsed["children"][0]["content"] == content
-
-
-def test_yaml_roundtrip_multiline_with_nel():
-    file_node = {"name": "test.txt", "type": "file", "content": "line1\x85line2\nline3"}
-    tree = {"name": "root", "type": "directory", "children": [file_node]}
-    yaml_str = to_yaml(tree)
-    parsed = yaml.safe_load(yaml_str)
-    assert parsed["children"][0]["content"] == file_node["content"]

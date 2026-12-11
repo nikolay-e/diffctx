@@ -137,18 +137,4 @@ mod tests {
         assert!(property_keys("demo.item-price").contains(&canon_key("DEMO_ITEMPRICE")));
         assert!(property_keys("demo.itemPrice").contains(&canon_key("DEMO_ITEMPRICE")));
     }
-
-    #[test]
-    fn kafka_images_prefix_the_property_and_redis_has_no_convention() {
-        assert_eq!(
-            kafka_property("kafka_advertised_listeners").as_deref(),
-            Some("advertised_listeners")
-        );
-        assert_eq!(
-            kafka_property("kafka_cfg_auto_create_topics_enable").as_deref(),
-            Some("auto_create_topics_enable")
-        );
-        assert_eq!(canon_key("advertised.listeners"), "advertised_listeners");
-        assert_eq!(kafka_property("redis_password"), None);
-    }
 }

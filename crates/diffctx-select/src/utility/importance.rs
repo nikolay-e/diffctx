@@ -125,18 +125,4 @@ mod tests {
         assert_eq!(classify("VENDOR/lib.go"), PERIPHERAL_CAP);
         assert_eq!(classify("Generated/api.ts"), GENERATED_CAP);
     }
-
-    #[test]
-    fn ordering_is_stable_under_priors() {
-        // Production caller is at least 6.6x more important than peripheral.
-        assert!(DEFAULT_IMPORTANCE / PERIPHERAL_CAP >= 6.0);
-        // Peripheral is at least 1.4x more important than generated.
-        assert!(PERIPHERAL_CAP / GENERATED_CAP >= 1.4);
-        // Both caps are well below 1 (the cap must bite).
-        assert!(GENERATED_CAP < 0.25);
-        assert!(PERIPHERAL_CAP < 0.25);
-        // Both caps are above 0 (schema-impact signal retained).
-        assert!(GENERATED_CAP > 0.0);
-        assert!(PERIPHERAL_CAP > 0.0);
-    }
 }

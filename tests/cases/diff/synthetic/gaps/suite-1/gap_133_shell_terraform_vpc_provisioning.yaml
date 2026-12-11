@@ -160,7 +160,7 @@ fragments:
 - id: private_subnet
   selector:
     path: infra/modules/vpc/main.tf
-    anchor: aws_subnet.private
+    anchor: resource "aws_subnet" "private"
 - id: nat_gateway
   selector:
     path: infra/modules/vpc/main.tf

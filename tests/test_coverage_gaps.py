@@ -3,20 +3,9 @@ import sys
 
 import pytest
 
-from diffctx import __version__, map_directory, to_text, to_yaml
+from diffctx import map_directory, to_text, to_yaml
 
 from .utils import find_node_by_path, get_all_files_in_tree
-
-
-def test_version_exported_and_semver():
-    from diffctx.version import __version__ as version_str
-
-    assert isinstance(version_str, str)
-    assert version_str == __version__
-    parts = __version__.split(".")
-    assert len(parts) >= 2
-    assert parts[0].isdigit()
-    assert parts[1].isdigit()
 
 
 def test_map_directory_with_ignore_file_param(tmp_path):
@@ -207,9 +196,12 @@ def test_question_mark_wildcard_in_pattern(tmp_path):
     assert "other.txt" in names
 
 
-def test_deep_nesting_text_format(tmp_path):
+def test_text_format_lists_every_entry_of_a_deep_and_wide_tree(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
+    (project / "sibling_dir").mkdir()
+    (project / "sibling_dir" / "sibling_file.txt").write_text("content")
+    (project / "root_file.txt").write_text("root content")
 
     depth = 10
     current = project
@@ -225,28 +217,11 @@ def test_deep_nesting_text_format(tmp_path):
         assert f"level{i}" in text_output
         assert f"file{i}.txt" in text_output
 
+    assert "sibling_dir" in text_output
+    assert "sibling_file.txt" in text_output
+    assert "root_file.txt" in text_output
     lines = text_output.strip().split("\n")
     assert len(lines) > depth * 2
-
-
-def test_text_format_includes_all_entries(tmp_path):
-    project = tmp_path / "project"
-    project.mkdir()
-
-    (project / "dir_a").mkdir()
-    (project / "dir_a" / "file1.txt").write_text("content1")
-    (project / "dir_b").mkdir()
-    (project / "dir_b" / "file2.txt").write_text("content2")
-    (project / "root_file.txt").write_text("root content")
-
-    tree = map_directory(project)
-    text_output = to_text(tree)
-
-    assert "dir_a" in text_output
-    assert "dir_b" in text_output
-    assert "file1.txt" in text_output
-    assert "file2.txt" in text_output
-    assert "root_file.txt" in text_output
 
 
 def test_yaml_with_special_unicode_nel(tmp_path):
@@ -259,12 +234,12 @@ def test_yaml_with_special_unicode_nel(tmp_path):
     tree = map_directory(project)
     yaml_output = to_yaml(tree)
 
-    assert "nel_file.txt" in yaml_output
-
     import yaml
 
     parsed = yaml.safe_load(yaml_output)
-    assert parsed is not None
+    (child,) = parsed["children"]
+    assert child["name"] == "nel_file.txt"
+    assert child["content"].rstrip("\n") == f"line1{nel_char}line2"
 
 
 def test_yaml_with_unicode_line_separators(tmp_path):
@@ -402,13 +377,3 @@ def test_middle_slash_pattern_is_anchored(tmp_path):
 
     assert direct_node is None
     assert nested_node is not None
-
-
-class TestTokenCountAlwaysDisplayed:
-    def test_token_count_displayed_to_stderr(self, temp_project):
-        from .conftest import run_diffctx_subprocess
-
-        (temp_project / "test.txt").write_text("hello world")
-        result = run_diffctx_subprocess([str(temp_project)])
-        assert result.returncode == 0
-        assert "tokens" in result.stderr

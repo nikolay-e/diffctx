@@ -388,22 +388,25 @@ fn typed(family: Family) -> Option<Repo> {
 }
 
 fn proof(family: Family, typed_receiver: bool) {
-    let repo = if typed_receiver {
-        typed(family)
-    } else {
-        Some(families::with_caller(family, &Shape::default()))
-    };
-    let Some(repo) = repo else { return };
-    let caller = repo.caller.clone().expect("a seed has a caller");
-    // A Dockerfile is its own consumer.
-    if caller == repo.definition {
-        return;
-    }
     let shape = if typed_receiver {
         "typed receiver"
     } else {
         "free call"
     };
+    let test = format!("B/{}/{shape}", family.label());
+    let repo = if typed_receiver {
+        typed(family)
+    } else {
+        Some(families::with_caller(family, &Shape::default()))
+    };
+    let Some(repo) = repo else {
+        return conclude(&test, 0, &[]);
+    };
+    let caller = repo.caller.clone().expect("a seed has a caller");
+    // A Dockerfile is its own consumer.
+    if caller == repo.definition {
+        return conclude(&test, 0, &[]);
+    }
     let queries = if typed_receiver {
         vec![Query::Impact]
     } else {
@@ -473,7 +476,7 @@ fn proof(family: Family, typed_receiver: bool) {
             }
         }
     }
-    conclude(&format!("B/{}/{shape}", family.label()), checked, &findings);
+    conclude(&test, checked, &findings);
 }
 
 macro_rules! per_family {

@@ -50,26 +50,9 @@ def is_nontrivial(gold: list[dict], patch: str) -> bool:
     return bool(gold_files(gold) - patch_files(patch))
 
 
-def shipped_tau() -> float:
-    """The stopping threshold every entry point actually ships.
-
-    Read from the pipeline signature rather than restated here: this harness
-    defaulted to 0.08 against a shipped 0.12, so a run without an explicit
-    --tau scored an operating point no user gets (#175, same defect as the
-    yaml corpus and the in-memory harness).
-    """
-    import inspect
-
-    from diffctx._native.pipeline import build_diff_context
-
-    return float(inspect.signature(build_diff_context).parameters["tau"].default)
-
-
 def run_diffctx(repo_dir: Path, budget: int = 8000, scoring_mode: str = "ego", tau: float | None = None) -> dict | None:
     from diffctx._native.pipeline import build_diff_context
 
-    if tau is None:
-        tau = shipped_tau()
     try:
         return build_diff_context(repo_dir, _DEFAULT_DIFF_RANGE, budget_tokens=budget, scoring_mode=scoring_mode, tau=tau)
     except Exception as e:
@@ -298,9 +281,6 @@ def evaluate_instance(
             timeout=30,
         )
         return {"id": iid, "status": "apply_fail"}
-
-    if tau is None:
-        tau = shipped_tau()
 
     try:
         t0 = time.time()

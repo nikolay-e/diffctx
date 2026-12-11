@@ -62,6 +62,9 @@ repo:
           return 'a' <= square[0] <= 'h' and '1' <= square[1] <= '8'
   commit_message: "refactor: simplify notation formatting"
 fragments:
+- id: changed_file
+  selector:
+    path: chess/notation.py
 - id: no_engine
   selector:
     path: chess/engine.py
@@ -75,7 +78,8 @@ fragments:
   selector:
     anchor: DEFAULT_TIME_SEC
 oracle:
-  required: []
+  required:
+  - changed_file
   allowed: []
   forbidden:
   - no_engine

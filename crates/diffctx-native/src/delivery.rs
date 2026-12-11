@@ -28,6 +28,7 @@ use diffctx_answer::render::DiffContextOutput;
 use diffctx_base::tokenizer::count_tokens;
 use diffctx_config::mode::ScoringMode;
 use diffctx_snapshot::resource::{CoverageReport, CoverageStatus, LimitReason, ResourceUsage};
+use diffctx_snapshot::snapshot::{SnapshotError, duration_base, is_staged_keyword, run_git};
 
 /// A diff that yields no semantic context is an actionable result, not a
 /// success: the status a script keys on.
@@ -225,7 +226,7 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
     let exit = judge(
         request.symbol.is_none() && request.profile == Profile::Cli && unanalysed,
         &output.limits,
-        || range_changes_nothing(request),
+        || nothing_changed(request),
         || empty_diff_hint(request, &output.changed_files),
         &mut notes,
     );
@@ -292,7 +293,7 @@ fn locate_delivery(request: &Request) -> Result<Delivery> {
     let exit = judge(
         output.carries_nothing(),
         &output.coverage.limits,
-        || range_changes_nothing(request),
+        || nothing_changed(request),
         || empty_diff_hint(request, &output.inventory.changed.items),
         &mut notes,
     );
@@ -359,7 +360,7 @@ fn pack_delivery(request: &Request, started: Instant) -> Result<Delivery> {
     let exit = judge(
         pack.carries_nothing(),
         limits,
-        || range_changes_nothing(request),
+        || nothing_changed(request),
         || empty_diff_hint(request, &pack.inventory.changed.items),
         &mut notes,
     );
@@ -408,17 +409,21 @@ fn lower_cap(pack: &mut DiffContextOutput, cap: u32, asked: Option<i64>) {
 fn judge(
     nothing_found: bool,
     limits: &[LimitReason],
-    range_changes_nothing: impl FnOnce() -> bool,
+    nothing_changed: impl FnOnce() -> Result<Option<String>>,
     hint: impl FnOnce() -> String,
     notes: &mut Vec<Note>,
 ) -> i32 {
     if !nothing_found {
         return 0;
     }
-    if range_changes_nothing() {
-        notes.push(Note::Warning(
-            "the range changes nothing: both ends hold the same files".to_string(),
-        ));
+    let why = nothing_changed().unwrap_or_else(|e| {
+        notes.push(Note::Warning(format!(
+            "git refused a read ({e:#}), so whether the range changed nothing is unknown"
+        )));
+        None
+    });
+    if let Some(why) = why {
+        notes.push(Note::Warning(why));
         return EXIT_EMPTY_DIFF;
     }
     let stopped: Vec<String> = limits
@@ -448,16 +453,33 @@ fn redactions_note(count: Option<usize>) -> Option<Note> {
         .map(|n| Note::Detail(format!("{n} credential-shaped string(s) redacted")))
 }
 
-/// Whether the request names a range (`A..B`, `A...B`) and git sees no file differ between the fork
-/// point and its head: the same tree, or no commit between the ends. Exit 4 stays (a published
-/// contract), but the message does not blame a clean tree, binary files or the size cap.
-fn range_changes_nothing(request: &Request) -> bool {
-    request.range.as_deref().is_some_and(|range| {
-        let fork = fork_point_form(range);
-        let args = ["diff", "--name-only", fork.as_str(), "--"];
-        range.contains("..")
-            && diffctx_snapshot::snapshot::run_git(&request.root, &args)
-                .is_ok_and(|names| names.trim().is_empty())
+/// Why an empty run is right, by git's own count of files that differ: none in a range (the same
+/// tree), or none under the directory the run was narrowed to while others elsewhere differ. Exit 4
+/// stays (a published contract), but the message does not blame a clean tree, binary files or the
+/// size cap.
+fn nothing_changed(request: &Request) -> Result<Option<String>> {
+    let range = request.range.as_deref();
+    let rev = fork_point_form(range.unwrap_or("HEAD"));
+    let (top, scope) = pipeline::resolve_scope(&request.root, &request.paths)?;
+    let count = |pathspec: &[String]| -> Result<usize> {
+        let mut args = vec!["diff", "--name-only", rev.as_str(), "--"];
+        args.extend(pathspec.iter().map(String::as_str));
+        let names = run_git(&top, &args)?;
+        Ok(names.lines().count())
+    };
+    Ok(match count(&[])? {
+        0 => range
+            .is_some_and(|r| r.contains(".."))
+            .then(|| "the range changes nothing: both ends hold the same files".to_string()),
+        elsewhere => (!scope.is_empty() && count(&scope)? == 0).then(|| {
+            format!(
+                "diff produced no semantic context: no file under {} changed in {}, while \
+                 {elsewhere} file(s) elsewhere in the repository did; analyse the repository root \
+                 or a path that holds the change",
+                scope.join(", "),
+                range.unwrap_or("the working tree")
+            )
+        }),
     })
 }
 
@@ -487,7 +509,7 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
             Ok(false) => range_hint(diff_ref),
             Err(_) => "git refused to read the working tree's status, so whether it matches HEAD is unknown; check with: git status".to_string(),
         },
-        _ if diffctx_snapshot::snapshot::is_staged_keyword(diff_ref) => {
+        _ if is_staged_keyword(diff_ref) => {
             "check the staged changes with: git diff --cached --stat".to_string()
         }
         _ => match is_duration_window(root, diff_ref) {
@@ -518,23 +540,16 @@ fn fork_point_form(diff_ref: &str) -> String {
     }
 }
 
-fn working_tree_is_clean(root: &Path) -> Result<bool, diffctx_snapshot::snapshot::SnapshotError> {
-    Ok(
-        diffctx_snapshot::snapshot::run_git(root, &["status", "--porcelain"])?
-            .trim()
-            .is_empty(),
-    )
+fn working_tree_is_clean(root: &Path) -> Result<bool, SnapshotError> {
+    Ok(run_git(root, &["status", "--porcelain"])?.trim().is_empty())
 }
 
 /// Whether `diff_ref` is a time window (`24h`); a spelling that only looks like
 /// one is no window, and a read git refused is an error.
-fn is_duration_window(
-    root: &Path,
-    diff_ref: &str,
-) -> Result<bool, diffctx_snapshot::snapshot::SnapshotError> {
-    match diffctx_snapshot::snapshot::duration_base(root, diff_ref) {
+fn is_duration_window(root: &Path, diff_ref: &str) -> Result<bool, SnapshotError> {
+    match duration_base(root, diff_ref) {
         Ok(base) => Ok(base.is_some()),
-        Err(diffctx_snapshot::snapshot::SnapshotError::InvalidDuration(_)) => Ok(false),
+        Err(SnapshotError::InvalidDuration(_)) => Ok(false),
         Err(e) => Err(e),
     }
 }

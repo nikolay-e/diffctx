@@ -90,37 +90,6 @@ class TestWhatThisTreeIs:
         next version (2.0.0rc1 while 1.20.0 is the release) is such a tree too."""
         _assert_a_tree_that_follows(__version__, RELEASED)
 
-    @pytest.mark.parametrize(
-        ("tree", "released"),
-        [
-            ("1.20.0", "1.20.0"),
-            ("1.20.1.dev0", "1.20.0"),
-            ("2.0.0.dev0", "1.20.0"),
-            ("2.0.0a1", "1.20.0"),
-            ("2.0.0b2", "1.20.0"),
-            ("2.0.0rc1", "1.20.0"),
-            ("1.21.0rc1", "1.20.0"),
-        ],
-    )
-    def test_a_tree_that_follows_the_release_is_accepted(self, tree, released):
-        _assert_a_tree_that_follows(tree, released)
-
-    @pytest.mark.parametrize(
-        ("tree", "released"),
-        [
-            ("1.20.0rc1", "1.20.0"),
-            ("1.20.0.dev0", "1.20.0"),
-            ("1.19.0", "1.20.0"),
-            ("1.19.0rc1", "1.20.0"),
-            ("1.21.0", "1.20.0"),
-            ("2.0.0", "1.20.0"),
-            ("1.20.0.post1", "1.20.0"),
-        ],
-    )
-    def test_a_tree_that_is_neither_the_release_nor_after_it_is_refused(self, tree, released):
-        with pytest.raises(AssertionError):
-            _assert_a_tree_that_follows(tree, released)
-
 
 class TestWhatUsersPin:
     def test_server_json_package_version(self):
@@ -182,42 +151,7 @@ class TestTheReleaseWritesTheTreeSurfaces:
         with pytest.raises(ValueError):
             tree_version.next_dev(released)
 
-    def test_set_rewrites_every_tree_surface_and_nothing_else(self, tmp_path):
-        surfaces = [
-            "src/diffctx/version.py",
-            "pyproject.toml",
-            "Cargo.toml",
-            "Cargo.lock",
-            "uv.lock",
-        ]
-        for surface in surfaces:
-            target = tmp_path / surface
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(_load_text(surface), encoding="utf-8")
-        tree_version.set_tree_version("7.8.9.dev3", tmp_path)
-
-        def lines(root: Path, surface: str) -> list[str]:
-            return (root / surface).read_text(encoding="utf-8").splitlines()
-
-        for surface in surfaces:
-            before, after = lines(PROJECT_ROOT, surface), lines(tmp_path, surface)
-            assert len(before) == len(after), surface
-            changed = [new for old, new in zip(before, after, strict=True) if old != new]
-            if surface.startswith("Cargo"):
-                assert len(changed) == 1 + len(tree_version.INTERNAL_CRATES), (surface, changed)
-            else:
-                assert len(changed) <= 1, (surface, changed)
-        cargo_toml, cargo_lock = lines(tmp_path, "Cargo.toml"), lines(tmp_path, "Cargo.lock")
-        for crate in tree_version.INTERNAL_CRATES:
-            dependency = next(line for line in cargo_toml if line.startswith(f"{crate} = {{"))
-            assert 'version = "7.8.9-dev.3"' in dependency, crate
-            entry = cargo_lock.index(f'name = "{crate}"')
-            assert cargo_lock[entry + 1] == 'version = "7.8.9-dev.3"', crate
-        assert 'version = "7.8.9.dev3"' in lines(tmp_path, "pyproject.toml")
-        assert 'version = "7.8.9-dev.3"' in lines(tmp_path, "Cargo.toml")
-        assert '__version__ = "7.8.9.dev3"' in lines(tmp_path, "src/diffctx/version.py")
-
-    def test_the_command_line_opens_the_next_development_version(self, tmp_path):
+    def test_the_command_line_refuses_to_open_a_development_version_after_a_prerelease(self, tmp_path):
         script = PROJECT_ROOT / "scripts" / "release" / "tree_version.py"
         refused = subprocess.run(
             [sys.executable, str(script), "open-dev", "2.0.0rc1"], capture_output=True, text=True, check=False

@@ -1,50 +1,34 @@
 # tests/test_options.py
+import json
+
+import pytest
+
 from diffctx import map_directory
+from diffctx.cli import DEFAULT_MAX_FILE_BYTES
 
 from .conftest import run_diffctx_subprocess
-from .utils import load_yaml
+from .utils import get_all_files_in_tree, load_yaml
+
+
+def _child(node, name):
+    return next((c for c in node.get("children", []) if c.get("name") == name), None)
 
 
 def test_max_depth_option(run_mapper_yaml, temp_project):
-    (temp_project / "level1").mkdir()
-    (temp_project / "level1" / "level2").mkdir()
-    (temp_project / "level1" / "level2" / "level3").mkdir()
+    (temp_project / "level1" / "level2" / "level3").mkdir(parents=True)
     (temp_project / "level1" / "level2" / "level3" / "deep.txt").write_text("deep")
 
     output_file = temp_project / "output.yaml"
 
     assert run_mapper_yaml([str(temp_project), "-o", str(output_file), "--max-depth", "2"])
 
-    tree = load_yaml(output_file)
-
-    level1 = None
-    for child in tree.get("children", []):
-        if child["name"] == "level1":
-            level1 = child
-            break
-
-    assert level1 is not None
-    assert "children" in level1
-
-    level2 = None
-    for child in level1.get("children", []):
-        if child["name"] == "level2":
-            level2 = child
-            break
-
-    assert level2 is not None
-
-    if "children" in level2:
-        level3_names = [c["name"] for c in level2["children"]]
-        assert "level3" not in level3_names
-
     api_tree = map_directory(temp_project, max_depth=2)
-    api_level1 = next((c for c in api_tree.get("children", []) if c["name"] == "level1"), None)
-    assert api_level1 is not None
-    api_level2 = next((c for c in api_level1.get("children", []) if c["name"] == "level2"), None)
-    assert api_level2 is not None
-    if "children" in api_level2:
-        assert "level3" not in [c["name"] for c in api_level2["children"]]
+
+    for tree in (load_yaml(output_file), api_tree):
+        level2 = _child(_child(tree, "level1"), "level2")
+        assert level2 is not None, "a directory at the depth limit is listed"
+        assert "children" not in level2, "its contents are not"
+        assert not {"level3", "deep.txt"} & get_all_files_in_tree(tree)
 
 
 def test_no_content_option(run_mapper_yaml, temp_project):
@@ -138,58 +122,33 @@ def test_no_content_with_binary_files(run_mapper_yaml, temp_project):
 
 
 def test_combined_options(run_mapper_yaml, temp_project):
-    (temp_project / "level1").mkdir()
+    (temp_project / "level1" / "level2").mkdir(parents=True)
     (temp_project / "level1" / "file1.txt").write_text("x" * 500)
-    (temp_project / "level1" / "level2").mkdir()
     (temp_project / "level1" / "level2" / "file2.txt").write_text("content")
 
-    output_file = temp_project / "output.yaml"
+    output_file = temp_project / "output.json"
 
     assert run_mapper_yaml(
-        [
-            str(temp_project),
-            "-o",
-            str(output_file),
-            "--max-depth",
-            "2",
-            "--max-file-bytes",
-            "100",
-            "--format",
-            "json",
-        ]
+        [str(temp_project), "-o", str(output_file), "--max-depth", "2", "--max-file-bytes", "100", "--format", "json"]
     )
 
-    assert output_file.exists()
-
-    import json
-
-    with open(output_file, encoding="utf-8") as f:
-        tree = json.load(f)
-
-    assert tree["name"] == temp_project.name
+    tree = json.loads(output_file.read_text(encoding="utf-8"))
+    level1 = _child(tree, "level1")
+    assert "<file too large:" in _child(level1, "file1.txt")["content"]
+    assert "children" not in _child(level1, "level2")
+    assert "file2.txt" not in get_all_files_in_tree(tree)
 
 
-def test_log_level_with_max_file_bytes(temp_project):
-    large_file = temp_project / "large.txt"
-    large_file.write_text("x" * 1000, encoding="utf-8")
+def test_skipped_large_file_is_logged_at_info_level(temp_project):
+    (temp_project / "large.txt").write_text("x" * 1000, encoding="utf-8")
+    args = [str(temp_project), "-o", str(temp_project / "output.yaml"), "--max-file-bytes", "100"]
 
-    output_file = temp_project / "output.yaml"
+    info = run_diffctx_subprocess([*args, "--log-level", "info"])
+    quiet = run_diffctx_subprocess(args)
 
-    result = run_diffctx_subprocess(
-        [
-            str(temp_project),
-            "-o",
-            str(output_file),
-            "--max-file-bytes",
-            "100",
-            "--log-level",
-            "info",
-        ]
-    )
-
-    assert result.returncode == 0
-
-    assert "large" in result.stderr.lower() or "large" in result.stdout.lower()
+    assert info.returncode == 0
+    assert "Skipping large file large.txt: 1000 bytes > 100 bytes" in info.stderr
+    assert "Skipping large file" not in quiet.stderr
 
 
 def test_max_file_bytes_zero_is_error(temp_project):
@@ -200,28 +159,30 @@ def test_max_file_bytes_zero_is_error(temp_project):
 
 
 def test_no_file_size_limit_includes_all(run_mapper_yaml, temp_project):
-    large_file = temp_project / "large.txt"
-    large_content = "x" * 10000
-    large_file.write_text(large_content, encoding="utf-8")
+    over_default_cap = "x" * (DEFAULT_MAX_FILE_BYTES + 1)
+    (temp_project / "large.txt").write_text(over_default_cap, encoding="utf-8")
 
     output_file = temp_project / "output.yaml"
 
     assert run_mapper_yaml([str(temp_project), "-o", str(output_file), "--no-file-size-limit"])
 
-    tree = load_yaml(output_file)
-
-    for child in tree.get("children", []):
-        if child.get("name") == "large.txt":
-            content = child.get("content", "")
-            assert "<file too large:" not in content
-            assert large_content in content
-            break
+    content = _child(load_yaml(output_file), "large.txt")["content"]
+    assert "<file too large:" not in content
+    assert over_default_cap in content
 
 
-def test_default_max_file_bytes_limit(temp_project):
-    from diffctx.cli import DEFAULT_MAX_FILE_BYTES
+def test_default_cap_is_256_kib_inclusive(temp_project):
+    """docs/product/cli.md: files larger than 256 KB are omitted; exactly 256 KB is kept."""
+    (temp_project / "at_cap.txt").write_text("x" * DEFAULT_MAX_FILE_BYTES, encoding="utf-8")
+    (temp_project / "over_cap.txt").write_text("x" * (DEFAULT_MAX_FILE_BYTES + 1), encoding="utf-8")
+    output_file = temp_project.parent / "output.json"
 
-    assert DEFAULT_MAX_FILE_BYTES == 256 * 1024
+    result = run_diffctx_subprocess([str(temp_project), "-f", "json", "-o", str(output_file)])
+
+    assert result.returncode == 0, result.stderr
+    tree = json.loads(output_file.read_text(encoding="utf-8"))
+    assert "<file too large:" not in _child(tree, "at_cap.txt")["content"]
+    assert _child(tree, "over_cap.txt")["content"] == f"<file too large: {DEFAULT_MAX_FILE_BYTES + 1} bytes>\n"
 
 
 def test_known_binary_extension_detected(run_mapper_yaml, temp_project):
@@ -249,8 +210,6 @@ def test_known_binary_extension_detected(run_mapper_yaml, temp_project):
 def test_output_file_without_argument_respects_format(run_mapper_yaml, temp_project):
     (temp_project / "test.txt").write_text("content", encoding="utf-8")
 
-    import json
-
     for fmt, ext in [("json", "tree.json"), ("txt", "tree.txt"), ("md", "tree.md"), ("yaml", "tree.yaml")]:
         expected_file = temp_project / ext
         if expected_file.exists():
@@ -270,63 +229,26 @@ def test_output_file_without_argument_respects_format(run_mapper_yaml, temp_proj
         expected_file.unlink()
 
 
-def test_max_safe_file_size_constant():
-    from diffctx.tree import MAX_SAFE_FILE_SIZE
-
-    assert MAX_SAFE_FILE_SIZE == 100 * 1024 * 1024
-
-
 def test_max_depth_zero_warning(temp_project):
     (temp_project / "test.txt").write_text("content", encoding="utf-8")
 
     result = run_diffctx_subprocess([str(temp_project), "--max-depth", "0"])
 
     assert result.returncode == 0
-    assert "max-depth 0" in result.stderr.lower() or "empty tree" in result.stderr.lower()
+    assert "--max-depth 0 produces empty tree" in result.stderr
 
 
-def test_max_file_bytes_boundary_exact_limit(run_mapper_yaml, temp_project):
-    exact_file = temp_project / "exact.txt"
-    exact_file.write_text("x" * 100, encoding="utf-8")
-
-    one_over_file = temp_project / "one_over.txt"
-    one_over_file.write_text("x" * 101, encoding="utf-8")
-
+@pytest.mark.parametrize("limit", [1, 100])
+def test_max_file_bytes_keeps_exactly_the_limit_and_omits_one_byte_more(run_mapper_yaml, temp_project, limit):
+    (temp_project / "exact.txt").write_text("x" * limit, encoding="utf-8")
+    (temp_project / "one_over.txt").write_text("x" * (limit + 1), encoding="utf-8")
     output_file = temp_project / "output.yaml"
 
-    assert run_mapper_yaml([str(temp_project), "-o", str(output_file), "--max-file-bytes", "100"])
+    assert run_mapper_yaml([str(temp_project), "-o", str(output_file), "--max-file-bytes", str(limit)])
 
     tree = load_yaml(output_file)
-
-    exact_node = next((c for c in tree.get("children", []) if c.get("name") == "exact.txt"), None)
-    assert exact_node is not None
-    assert "<file too large:" not in exact_node.get("content", "")
-
-    over_node = next((c for c in tree.get("children", []) if c.get("name") == "one_over.txt"), None)
-    assert over_node is not None
-    assert "<file too large:" in over_node.get("content", "")
-
-
-def test_max_file_bytes_one_byte_limit(run_mapper_yaml, temp_project):
-    one_byte = temp_project / "one.txt"
-    one_byte.write_text("a", encoding="utf-8")
-
-    two_bytes = temp_project / "two.txt"
-    two_bytes.write_text("ab", encoding="utf-8")
-
-    output_file = temp_project / "output.yaml"
-
-    assert run_mapper_yaml([str(temp_project), "-o", str(output_file), "--max-file-bytes", "1"])
-
-    tree = load_yaml(output_file)
-
-    one_node = next((c for c in tree.get("children", []) if c.get("name") == "one.txt"), None)
-    assert one_node is not None
-    assert "<file too large:" not in one_node.get("content", "")
-
-    two_node = next((c for c in tree.get("children", []) if c.get("name") == "two.txt"), None)
-    assert two_node is not None
-    assert "<file too large:" in two_node.get("content", "")
+    assert "<file too large:" not in _child(tree, "exact.txt")["content"]
+    assert "<file too large:" in _child(tree, "one_over.txt")["content"]
 
 
 def test_no_content_with_max_file_bytes_combined(run_mapper_yaml, temp_project):
@@ -372,8 +294,6 @@ def test_max_depth_large_value_acts_as_unlimited(run_mapper_yaml, temp_project):
     assert run_mapper_yaml([str(temp_project), "-o", str(output_file), "--max-depth", "999"])
 
     tree = load_yaml(output_file)
-
-    from .utils import get_all_files_in_tree
 
     all_names = get_all_files_in_tree(tree)
     assert "deep.txt" in all_names

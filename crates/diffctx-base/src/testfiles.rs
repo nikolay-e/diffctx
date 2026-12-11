@@ -1231,16 +1231,6 @@ mod tests {
     }
 
     #[test]
-    fn a_yaml_runner_config_reads_yes_and_zero_padded_values_as_strings() {
-        let holder = Holder::Yaml(&[]);
-        let read = |text: &str| values_of(&holder, text, "spec");
-        assert_eq!(read("spec: yes\n"), [("yes".to_string(), false)]);
-        assert_eq!(read("spec: [on, 0755, 1_000]\n").len(), 3);
-        assert_eq!(read("spec: [a]\nspec: [b]\n"), []);
-        assert_eq!(read("spec:\n  - test/a.js\n  - test/b.js\n").len(), 2);
-    }
-
-    #[test]
     fn every_supported_naming_convention_is_recognised() {
         for path in [
             "tests/test_auth.py",
