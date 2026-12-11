@@ -6,7 +6,7 @@ from diffctx._diffctx import count_tokens
 
 
 def _format_size(byte_size: int) -> str:
-    if byte_size < 1024:
+    if byte_size < 1000:
         return f"{byte_size} B"
     if byte_size < 1024 * 1024:
         return f"{byte_size / 1024:.1f} KB"
