@@ -2154,14 +2154,16 @@ fn a_migration_is_not_a_generated_file_and_protoc_output_still_is() {
 #[test]
 fn an_empty_range_says_it_changes_nothing_and_exits_four() {
     let tmp = code_change_repo();
-    let out = run(tmp.path(), &[".", "--diff", "HEAD..HEAD~1", "-q"]);
-    assert_eq!(out.status.code(), Some(4));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("the range changes nothing: both ends hold the same files"),
-        "{stderr}"
-    );
-    assert!(!stderr.contains("clean working tree"), "{stderr}");
+    for range in ["HEAD..HEAD~1", "HEAD..HEAD", "HEAD...HEAD"] {
+        let out = run(tmp.path(), &[".", "--diff", range, "-q"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(4), "{range}: {stderr}");
+        assert!(
+            stderr.contains("the range changes nothing: both ends hold the same files"),
+            "{range}: {stderr}"
+        );
+        assert!(!stderr.contains("clean working tree"), "{range}: {stderr}");
+    }
 }
 
 /// An impact run that analysed nothing is an empty diff like the other modes: exit 4, with the
