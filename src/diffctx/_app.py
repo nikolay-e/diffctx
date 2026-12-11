@@ -141,7 +141,7 @@ def _call_with_wall_clock_deadline(build: Callable[[], _T], timeout_seconds: int
         )
         sys.stderr.flush()
         sys.stdout.flush()
-        os._exit(_EXIT_TIMEOUT)
+        os._exit(1)
     if not outcome:
         raise RuntimeError("pipeline worker terminated unexpectedly")
     status, value = outcome[0]
