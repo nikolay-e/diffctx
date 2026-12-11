@@ -312,7 +312,7 @@ def write_tree_markdown(file: TextIO, tree: dict[str, Any]) -> None:
 _WRITERS: dict[str, Callable[[TextIO, dict[str, Any]], None]] = {
     "json": write_tree_json,
     "txt": write_tree_text,
-    "md": write_tree_markdown,
+    "md": write_tree_yaml,
     "yaml": write_tree_yaml,
 }
 
