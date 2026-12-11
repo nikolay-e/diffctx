@@ -15,12 +15,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rustc_hash::FxHashMap;
+
 #[allow(dead_code)]
 mod common;
 mod key_cases;
 mod support;
 use key_cases::{Label, Tally, far_end};
-use support::memory::typed_key_links;
+use support::memory::{MemoryRepo, typed_key_links};
 
 const MIN_PRECISION: f64 = 0.85;
 /// Below this many counted links a kind is reported, not gated.
@@ -116,5 +118,76 @@ fn typed_key_links_are_precise() {
         failing.is_empty(),
         "typed key links below {MIN_PRECISION} precision:\n{}",
         failing.join("\n")
+    );
+}
+
+fn repo(initial: &[(&str, &str)], changed: &[(&str, &str)]) -> MemoryRepo {
+    let files = |pairs: &[(&str, &str)]| -> FxHashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(path, text)| (path.to_string(), text.to_string()))
+            .collect()
+    };
+    MemoryRepo {
+        name: "key_links".to_string(),
+        initial_files: files(initial),
+        changed_files: files(changed),
+    }
+}
+
+/// The files the typed key table links `path` to.
+fn partners(repo: &MemoryRepo, path: &str) -> BTreeSet<String> {
+    typed_key_links(repo)
+        .into_iter()
+        .filter_map(|l| {
+            if l.a == path {
+                Some(l.b)
+            } else if l.b == path {
+                Some(l.a)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn names(paths: &[&str]) -> BTreeSet<String> {
+    paths.iter().map(|p| p.to_string()).collect()
+}
+
+/// One name defined in two units is not a link between them: the units meet
+/// only where a file reads the name, and then only the unit the change is in.
+#[test]
+fn two_definitions_in_two_units_link_only_through_a_reader() {
+    let units = [
+        ("svc/api/Dockerfile", "FROM python:3.12\n"),
+        ("svc/api/.env.example", "SINK_URL=a\n"),
+        ("svc/worker/Dockerfile", "FROM python:3.12\n"),
+        ("svc/worker/.env.example", "SINK_URL=b\n"),
+    ];
+    let change = [("svc/api/.env.example", "SINK_URL=c\n")];
+
+    let bare = repo(&units, &change);
+    assert_eq!(
+        partners(&bare, "svc/api/.env.example"),
+        names(&[]),
+        "the other unit's definition of the name is no reader of it"
+    );
+
+    let mut with_reader = units.to_vec();
+    with_reader.push((
+        "svc/api/app.py",
+        "import os\nSINK = os.environ[\"SINK_URL\"]\n",
+    ));
+    let with_reader = repo(&with_reader, &change);
+    assert_eq!(
+        partners(&with_reader, "svc/api/.env.example"),
+        names(&["svc/api/app.py"])
+    );
+    assert!(
+        typed_key_links(&with_reader)
+            .iter()
+            .all(|l| !l.a.starts_with("svc/worker/") && !l.b.starts_with("svc/worker/")),
+        "the worker unit holds no reader and takes no link"
     );
 }
