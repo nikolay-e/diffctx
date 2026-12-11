@@ -21,7 +21,7 @@ from pathlib import Path
 RESAMPLES = 2000
 SEED = 20261106
 SMALL_TRUTH = 30
-MIN_COMMITS = 5  # fewer paired commits collapse the interval onto the point estimate
+MIN_COMMITS = 2  # fewer paired commits collapse the interval onto the point estimate
 TAIL = 0.025
 METRICS = ("precision", "recall", "recall_affected")
 Group = tuple[str, str, str]  # (language, mode, relation)
