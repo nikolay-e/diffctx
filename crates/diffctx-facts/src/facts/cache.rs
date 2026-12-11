@@ -242,7 +242,7 @@ impl Store {
 
     fn evict(&self, evicted: &AtomicU64) -> u64 {
         let mut files = self.scan();
-        files.sort_by(|a, b| (a.modified, &a.name).cmp(&(b.modified, &b.name)));
+        files.sort_by(|a, b| (b.modified, &b.name).cmp(&(a.modified, &a.name)));
         let mut total: u64 = files.iter().map(|file| file.len).sum();
         let target = self.cap - self.cap / 10;
         for file in files {
