@@ -298,7 +298,7 @@ def write_tree_markdown(file: TextIO, tree: dict[str, Any]) -> None:
     name = tree.get("name", "")
     tree_type = tree.get("type", "")
     if tree_type == "file":
-        file.write(f"# {name}\n\n")
+        file.write(f"# {name}/\n\n")
     else:
         file.write(f"# {name}/\n\n")
 
