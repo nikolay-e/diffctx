@@ -444,7 +444,7 @@ fn judge(
          size cap); {}",
         hint()
     )));
-    EXIT_EMPTY_DIFF
+    0
 }
 
 fn redactions_note(count: Option<usize>) -> Option<Note> {
