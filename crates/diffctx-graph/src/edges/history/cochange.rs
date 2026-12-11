@@ -16,8 +16,7 @@ impl CochangeEdgeBuilder {
     /// not the range's own commits — under the git timeout; `-z` keeps
     /// non-ASCII paths unquoted (#340).
     fn get_git_log_files(&self, repo_root: &Path) -> Option<Vec<Vec<String>>> {
-        let head =
-            diffctx_snapshot::resource::current_head_rev().unwrap_or_else(|| "HEAD".to_string());
+        let head = "HEAD".to_string();
         let limit = format!("-n{}", COCHANGE.commits_limit);
         let stdout = diffctx_snapshot::snapshot::run_git(
             repo_root,
