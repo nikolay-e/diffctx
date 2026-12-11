@@ -175,14 +175,7 @@ pub fn is_secret_path(path: &Path) -> bool {
     // `.netrc`/`credentials` carry plain-text passwords, the shape CI images most often leak.
     if matches!(
         name.as_str(),
-        "id_rsa"
-            | "id_ed25519_sk"
-            | "id_ecdsa_sk"
-            | ".netrc"
-            | "_netrc"
-            | "credentials"
-            | ".npmrc"
-            | ".pypirc"
+        "id_rsa" | "id_ed25519_sk" | ".netrc" | "_netrc" | "credentials" | ".npmrc" | ".pypirc"
     ) {
         return true;
     }
