@@ -163,17 +163,18 @@ pub(crate) fn floor(path: &RepoPath) -> Option<WithholdReason> {
 ///
 /// Private-key, keystore and
 /// credential files never reach LLM-bound output: not as diff context, not in
-/// a tree map, not through an MCP fetch. Matches by file name only, so public
-/// keys (`*.pub`) stay visible. `.env` is intentionally NOT here.
+/// a tree map, not through an MCP fetch. Matches by file name only, ignoring
+/// ASCII case (`ID_RSA` is a key on every filesystem), so public keys (`*.pub`)
+/// stay visible. `.env` is intentionally NOT here.
 pub fn is_secret_path(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    // Whole-name matches. `_sk` is the sealed-secret half of an SSH key pair
-    // written by `ssh-keygen -O`; `.netrc`/`credentials` carry passwords in
-    // plain text and are the shapes CI images most often leak.
+    let name = name.to_ascii_lowercase();
+    // Whole-name matches. `_sk` is the sealed half of an SSH key pair (`ssh-keygen -O`);
+    // `.netrc`/`credentials` carry plain-text passwords, the shape CI images most often leak.
     if matches!(
-        name,
+        name.as_str(),
         "id_rsa"
             | "id_dsa"
             | "id_ecdsa"
@@ -189,11 +190,10 @@ pub fn is_secret_path(path: &Path) -> bool {
         return true;
     }
     matches!(
-        path.extension().and_then(|e| e.to_str()),
-        // `.ppk` is PuTTY's private key, `.p8` Apple's signing key, `.asc` an
-        // armoured PGP export: private-key containers the first list happened
-        // not to name. `.crt` and `.cer` bundles are withheld like `.pem`: the
-        // same bytes travel under either name.
+        Path::new(&name).extension().and_then(|e| e.to_str()),
+        // `.ppk` is PuTTY's private key, `.p8` Apple's signing key, `.asc` an armoured PGP
+        // export; `.crt` and `.cer` bundles are withheld like `.pem`: the same bytes travel
+        // under either name.
         Some(
             "pem"
                 | "crt"
