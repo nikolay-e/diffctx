@@ -1380,7 +1380,7 @@ fn in_force(parameter: bool, between: &[u8]) -> bool {
         match byte {
             b'{' => depth += 1,
             b'}' => depth -= 1,
-            b';' if depth == 0 => ended = true,
+            b';' => ended = true,
             _ => {}
         }
         if depth < -9 {
