@@ -58,7 +58,7 @@ struct Cli {
     /// -1 = unlimited, 0 = no fragments (use --full for changed files only).
     /// With --mode impact, N caps the answer, which never goes below the least
     /// it can truthfully say (a caller may remain at 0)
-    #[arg(long, allow_negative_numbers = true, value_parser = parse_budget)]
+    #[arg(long, allow_negative_numbers = true, default_value = "4096", value_parser = parse_budget)]
     budget: Option<i64>,
 
     /// Impact mode: list every row of a changed definition, each marked with the
