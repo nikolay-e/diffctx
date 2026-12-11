@@ -1113,7 +1113,7 @@ fn resolve_symbol_change_set(
     let pathspec: Vec<String> = match path {
         Some(p) => {
             let p = diffctx_base::paths::to_posix_display(std::borrow::Cow::Borrowed(p));
-            if scope.is_empty() {
+            if !scope.is_empty() {
                 vec![p]
             } else {
                 scope
