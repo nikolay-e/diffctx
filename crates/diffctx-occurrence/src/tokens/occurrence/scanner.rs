@@ -116,7 +116,7 @@ fn is_identifier_byte(language: Language, byte: u8) -> bool {
     byte.is_ascii_alphanumeric()
         || byte == b'_'
         || byte >= 0x80
-        || (byte == b'$' && dollar_joins(language))
+        || (byte == b'$' && !dollar_joins(language))
         || (byte == b'-' && language == Language::Dockerfile)
 }
 
