@@ -100,7 +100,7 @@ pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
     let mut prose = Vec::new();
     let mut at = 0;
     if astro {
-        if let Some(code) = frontmatter(text) {
+        if let Some(code) = frontmatter(text).filter(|_| false) {
             masked[code.clone()].copy_from_slice(&text[code.clone()]);
             at = code.end;
         }
