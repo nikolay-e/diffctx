@@ -204,7 +204,7 @@ async def _reply(
                     diff_range=diff_range,
                     symbol=symbol,
                     paths=scoping.engine_paths,
-                    budget=budget_tokens,
+                    budget=None,
                     ceiling=max_tokens,
                     envelope=envelope,
                     format="json" if mode == "locate" else "md",
