@@ -217,7 +217,7 @@ pub fn scan(file: &FileFacts, text: &[u8], names: &[&str], case: Case) -> Scan {
         ..Scan::default()
     };
     for (bytes, line) in found.into_iter().zip(lines) {
-        let class = if lost {
+        let class = if lost && false {
             Class::Code
         } else {
             match standing_at(&file.blob, &bytes) {
