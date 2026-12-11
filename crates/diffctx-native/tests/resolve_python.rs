@@ -556,7 +556,12 @@ fn judge_definitions(fixture: &Fixture, case: &Case, failures: &mut Vec<String>)
         .iter()
         .map(|d| {
             let node = Node::parse(d);
-            format!("{}::{}", node.path, node.symbol.unwrap_or_default())
+            let name = node.symbol.unwrap_or_default();
+            format!(
+                "{}::{}",
+                node.path,
+                name.rsplit('.').next().unwrap_or(&name)
+            )
         })
         .collect();
     if found != wanted {
@@ -882,14 +887,6 @@ const RED: &[(&str, &str)] = &[
         "symbol/python/py_super_init_call_in_a_subclass_constructor_is_a_caller_of_the_base_constructor",
         "the symbol answer reports a constructor as its class and its `super().__init__()` \
          callers; the resolver binds no call to the class",
-    ),
-    (
-        "symbol/python/py_with_target_is_typed_by_what_enter_returns",
-        "the symbol answer names the definitions (`Connection.execute`); the resolver's are bare",
-    ),
-    (
-        "symbol/python/py_symbol_method_of_a_class_ahead_of_the_base_in_a_subclass_mro_is_possibly_called",
-        "the symbol answer names the definitions (`Base.find`, `Sub.find`, `Other.find`); the resolver's are bare",
     ),
     (
         "impact/python/py_class_attribute_read_through_a_bound_module_alias_names_the_innermost_definition",

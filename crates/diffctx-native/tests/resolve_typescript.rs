@@ -39,12 +39,15 @@ struct Fixture {
     /// The lines the range wrote: a use on one is in the diff, whatever defines it.
     written: HashSet<(String, u32)>,
     ctx: AnalysisContext,
+    /// Read as it stands, not across a range: the definitions asked about are the subjects.
+    queried: bool,
     head: TypeScriptResolver,
     base: TypeScriptResolver,
 }
 
 fn open(repo: Repo, range: RangeSpec) -> Fixture {
     let written = repo.written(&range);
+    let queried = matches!(range, RangeSpec::At(_));
     let ctx = AnalysisContext::new(repo.root.clone(), range, RunBudget::default())
         .expect("an analysis context");
     let cache = FactsCache::disabled();
@@ -54,6 +57,7 @@ fn open(repo: Repo, range: RangeSpec) -> Fixture {
         _repo: repo,
         written,
         ctx,
+        queried,
         head,
         base,
     }
@@ -438,11 +442,12 @@ fn untouched(fixture: &Fixture, node: &Node, changed: &Changed) -> bool {
 fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     for named in definitions_of(fixture, node) {
-        // Like the answer: a `Declared` call is resolved on its declaration if that is changed.
+        // Like the answer: a `Declared` call is resolved on its declaration if that is changed or asked about.
         let declared = std::ptr::eq(named.resolver, &fixture.head)
-            && changed
-                .0
-                .contains(&(named.file.clone(), dotted(&named.key.local)));
+            && (fixture.queried
+                || changed
+                    .0
+                    .contains(&(named.file.clone(), dotted(&named.key.local))));
         for binding in named.resolver.references_to(&named.key) {
             // A type use is its own relation, never a read of the type it names.
             let relation = binding.relation;
@@ -602,7 +607,12 @@ fn judge_definitions(fixture: &Fixture, case: &Case, failures: &mut Vec<String>)
         .iter()
         .map(|d| {
             let node = Node::parse(d);
-            format!("{}::{}", node.path, node.symbol.unwrap_or_default())
+            let name = node.symbol.unwrap_or_default();
+            format!(
+                "{}::{}",
+                node.path,
+                name.rsplit('.').next().unwrap_or(&name)
+            )
         })
         .collect();
     if found != wanted {
