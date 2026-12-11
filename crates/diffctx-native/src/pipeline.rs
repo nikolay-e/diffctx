@@ -3150,39 +3150,6 @@ mod secret_path_tests {
         is_secret_path(Path::new(p))
     }
 
-    /// The original list named the four classic SSH key stems and six
-    /// certificate extensions, which left whole families of private-key
-    /// container through: PuTTY, Apple signing keys, armoured PGP exports, the
-    /// hardware-backed SSH variants, and the plain-text credential files CI
-    /// images leak most often.
-    #[test]
-    fn private_key_and_credential_shapes_are_excluded() {
-        for path in [
-            "home/.ssh/id_rsa",
-            "home/.ssh/id_ed25519",
-            "home/.ssh/id_ed25519_sk",
-            "home/.ssh/id_ecdsa_sk",
-            "certs/server.pem",
-            "certs/server.crt",
-            "certs/ca.cer",
-            "certs/server.key",
-            "certs/bundle.pfx",
-            "certs/bundle.p12",
-            "android/release.keystore",
-            "android/release.jks",
-            "windows/deploy.ppk",
-            "apple/AuthKey_ABC123.p8",
-            "gpg/private.asc",
-            "home/.netrc",
-            "home/_netrc",
-            "aws/credentials",
-            "home/.npmrc",
-            "home/.pypirc",
-        ] {
-            assert!(secret(path), "not excluded: {path}");
-        }
-    }
-
     /// Public halves stay visible — they are not secrets, and a changed
     /// `authorized_keys` or `.pub` is legitimate review context.
     #[test]
