@@ -52,7 +52,7 @@ class RunParams:
         return env
 
     def label(self) -> str:
-        return f"tau={self.tau:.4f}_cbf={self.core_budget_fraction:.4f}_b={self.budget}_s={self.scoring}"
+        return f"tau={self.tau:.4f}_b={self.budget}_s={self.scoring}"
 
 
 def read_manifest(path: Path) -> frozenset[str]:
