@@ -40,7 +40,11 @@ fn impact_markdown(repo: &Path, range: &str) -> String {
         .args(["--diff", range, "--mode", "impact", "-q", "-f", "md"])
         .output()
         .expect("run diffctx");
-    assert!(out.status.success());
+    assert!(
+        out.status.success(),
+        "impact failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).expect("utf8")
 }
 
