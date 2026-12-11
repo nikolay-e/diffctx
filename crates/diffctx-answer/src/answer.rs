@@ -373,7 +373,7 @@ fn bound_of(doc: &ImpactV2) -> Option<Bound> {
         .chain(apart)
         .filter_map(absence_of)
         .min()?;
-    Some(if weakest == Absence::Stated {
+    Some(if weakest != Absence::Stated {
         Bound::Precise
     } else {
         Bound::Model
