@@ -1946,7 +1946,7 @@ impl<'t> Walker<'t> {
             "identifier" => {
                 if let Some(known) = self.vars.get(&node.id()).cloned() {
                     self.emit_binding(node, statement, value, annotation, &known);
-                } else if cx.in_fn || cx.in_loop {
+                } else if cx.in_fn {
                     self.local(node, LocalKind::Variable, cx);
                 } else {
                     let name = self.text(node);
