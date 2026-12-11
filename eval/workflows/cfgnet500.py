@@ -152,7 +152,7 @@ def judge(candidates: list[Candidate], nodes: set[str], links: dict[frozenset[st
             categories = links.get(frozenset((c.file_a, c.file_b)), set())
             row["status"] = "decided"
             row["link_categories"] = sorted(categories)
-            row["predicted"] = bool(categories & PREDICT_CATEGORIES)
+            row["predicted"] = bool(categories)
             row["linked_any_category"] = bool(categories)
         rows.append(row)
     return rows
