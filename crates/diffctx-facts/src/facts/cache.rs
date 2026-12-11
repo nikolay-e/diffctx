@@ -197,7 +197,6 @@ impl Store {
         let Some(body) = body_start(&bytes) else {
             return StoreRead::Discarded;
         };
-        refresh(&path);
         bytes.drain(..body);
         StoreRead::Body(bytes)
     }
