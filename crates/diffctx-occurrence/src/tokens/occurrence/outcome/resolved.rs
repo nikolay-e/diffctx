@@ -10,7 +10,7 @@ use diffctx_resolve::resolve::{Binding, Relation};
 impl Reading<'_> {
     pub(super) fn resolved(&self, target: &DefKey, binding: &Binding) -> Claim {
         let relation = Some(binding.relation);
-        if *target == self.subject.key || self.paired(target) || self.redefined(target) {
+        if *target == self.subject.key || self.paired(target) {
             Claim::new(relation, Outcome::Ours, Basis::Resolved)
         } else if binding.relation != Relation::Overrides
             && (self.family.contains(target) || self.view.stranded_at(binding))
