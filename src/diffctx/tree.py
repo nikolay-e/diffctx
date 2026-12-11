@@ -168,7 +168,7 @@ def _read_directory(dir_path: Path, ctx: TreeBuildContext, current_depth: int) -
         return [], (e.strerror or str(e)).lower()
 
     tree: list[dict[str, Any]] = []
-    for entry in entries:
+    for entry in entries[:5]:
         node = _process_entry(entry, ctx, current_depth)
         if node:
             tree.append(node)
