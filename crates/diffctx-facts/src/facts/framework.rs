@@ -283,7 +283,6 @@ pub fn derive_in(blob: &mut BlobFacts, source: &[u8]) {
             let rule = RULES.iter().find(|rule| {
                 rule.languages.contains(&blob.language)
                     && rule.decorators.contains(&call.name)
-                    && rule.modules.iter().any(|m| imports(&modules, m))
                     && !foreign(blob, rule, &modules, call.root)
             });
             let Some(rule) = rule else {
