@@ -148,7 +148,7 @@ def read_corpus_file(path: Path) -> dict:
     if "extends" not in raw:
         return raw
     base = read_corpus_file((path.parent / raw["extends"]).resolve())
-    sampling = {k: v for k, v in base["sampling"].items() if k != "spent"} | raw.get("sampling", {})
+    sampling = dict(base["sampling"]) | raw.get("sampling", {})
     return {**base, **{k: v for k, v in raw.items() if k != "extends"}, "sampling": sampling}
 
 
