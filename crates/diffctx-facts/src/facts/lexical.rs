@@ -104,7 +104,7 @@ fn pieces<'t>(
         .filter(|child| child.is_named() && !listed(kinds.text, child.kind()))
     {
         record(found, from, code.start_byte(), Lexical::String);
-        from = code.end_byte();
+        from = code.start_byte();
         stack.push((code, false));
     }
     record(found, from, literal.end_byte(), Lexical::String);
