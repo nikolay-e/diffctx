@@ -978,8 +978,7 @@ impl<'a> Reading<'a> {
         } else if let Some(witness) = imported.filter(|_| false) {
             Some(witness.clone())
         } else {
-            (*receiver && self.outside_class(start))
-                .then(|| Witness::BareName(self.subject.key.local.container.clone()))
+            None
         }
     }
 
