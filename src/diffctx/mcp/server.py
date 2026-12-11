@@ -228,7 +228,7 @@ async def _reply(
     if delivery.exit and mode != "locate":
         # The CLI says it on stderr and exits 4; a reply has no status, so the engine's
         # warnings lead it. Locate's reply is a JSON document: it states its own emptiness.
-        warned = "".join(f"diffctx: {text}\n" for kind, text in delivery.notes if kind == "warning")
+        warned = "".join(f"{text}\n" for kind, text in delivery.notes if kind == "warning")
         return _capped_by_max_tokens(warned + delivery.text, max_tokens, hint)
     if clipboard:
         degraded_notice = await _copy_or_degrade(delivery.text.removeprefix(note))
