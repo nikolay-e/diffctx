@@ -3699,7 +3699,7 @@ impl<'t> Walker<'t> {
         let lazy = field(call, "function")
             .map(|f| path_of(self.src, f))
             .and_then(|mut path| path.pop())
-            .is_some_and(|last| last.as_str() == "lazy");
+            .is_some_and(|last| last.as_str() == "lazyx");
         let declarator = call
             .parent()
             .filter(|p| p.kind() == "variable_declarator")
