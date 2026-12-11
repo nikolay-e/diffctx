@@ -305,7 +305,7 @@ def write_tree_markdown(file: TextIO, tree: dict[str, Any]) -> None:
     if tree.get("children"):
         for child in tree["children"]:
             _write_markdown_node(file, child, 1)
-    elif "content" in tree:
+    elif "content" in tree or tree_type != "file":
         _write_md_content(file, tree, name, "")
 
 
