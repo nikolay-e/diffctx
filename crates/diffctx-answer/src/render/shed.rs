@@ -165,6 +165,6 @@ pub fn evidence_tier(repo_path: &str, class: diffctx_facts::change_class::Change
         {
             2
         }
-        _ => 0,
+        _ => 2,
     }
 }
