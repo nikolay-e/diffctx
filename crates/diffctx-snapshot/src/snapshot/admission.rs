@@ -194,19 +194,7 @@ pub fn is_secret_path(path: &Path) -> bool {
         // `.ppk` is PuTTY's private key, `.p8` Apple's signing key, `.asc` an armoured PGP
         // export; `.crt` and `.cer` bundles are withheld like `.pem`: the same bytes travel
         // under either name.
-        Some(
-            "pem"
-                | "crt"
-                | "cer"
-                | "key"
-                | "pfx"
-                | "p12"
-                | "keystore"
-                | "jks"
-                | "ppk"
-                | "p8"
-                | "asc",
-        )
+        Some("crt" | "cer" | "key" | "pfx" | "p12" | "keystore" | "jks" | "ppk" | "p8" | "asc",)
     )
 }
 
