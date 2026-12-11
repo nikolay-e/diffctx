@@ -1931,7 +1931,7 @@ impl<'a> Engine<'a> {
                         .rest
                         .first()
                         .is_some_and(|owner| file.names.contains(owner))
-                    || self.trait_named(site.file, *m)
+                    || !self.trait_named(site.file, *m)
             })
             .collect();
         targets.sort_unstable();
