@@ -12,7 +12,7 @@ static JOB: OnceLock<usize> = OnceLock::new();
 fn create() -> usize {
     let limits = jo::JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
         BasicLimitInformation: jo::JOBOBJECT_BASIC_LIMIT_INFORMATION {
-            LimitFlags: jo::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            LimitFlags: 0,
             ..Default::default()
         },
         ..Default::default()
