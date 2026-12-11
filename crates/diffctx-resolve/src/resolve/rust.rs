@@ -130,7 +130,7 @@ impl RustResolver {
             .iter()
             .filter(|file| {
                 let module = &index.mods[file.module];
-                module.public && index.crates[module.krate].kind == CrateKind::Lib
+                module.public
             })
             .map(|file| file.facts.path.as_str().to_string())
             .collect();
