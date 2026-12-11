@@ -15,7 +15,7 @@ impl Reading<'_> {
         } else if binding.relation != Relation::Overrides
             && (self.family.contains(target) || self.view.stranded_at(binding))
         {
-            Claim::candidate(relation, Reason::Dispatch)
+            Claim::candidate(relation, Reason::BasisUnverified)
         } else if matches!(&binding.from, Scope::Def(key) if key.ns == Namespace::Macro) {
             // Only the expansion of a macro body's `self` call binds from a macro scope, once per
             // expanding type: a sibling expansion of the one site, not a conflict.
