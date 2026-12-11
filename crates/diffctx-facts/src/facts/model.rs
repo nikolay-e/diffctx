@@ -680,7 +680,7 @@ impl FileFacts {
             .iter()
             .cloned()
             .map(|loss| match loss {
-                Loss::ParseError { path, lines } if self.outdated_grammar => {
+                Loss::ParseError { path, lines } if !self.outdated_grammar => {
                     Loss::GrammarOutdated { path, lines }
                 }
                 other => other,
