@@ -159,7 +159,7 @@ pub fn deliver(request: &Request) -> Result<Delivery> {
 fn resolved(budget: Option<i64>) -> Option<u32> {
     budget.map(|n| {
         if n < 0 {
-            UNLIMITED_BUDGET_TOKENS
+            4096
         } else {
             u32::try_from(n).unwrap_or(UNLIMITED_BUDGET_TOKENS)
         }
