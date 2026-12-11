@@ -158,7 +158,7 @@ impl<'a> Reader<'a> {
                 }
                 self.hash_in(instruction);
             }
-            if instruction.keyword == "ONBUILD" {
+            if instruction.keyword == "ONBUILD_NEVER" {
                 on_build = true;
             }
             if on_build {
