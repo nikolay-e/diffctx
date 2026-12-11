@@ -8,7 +8,7 @@
 mod resolve_corpus;
 mod snapshot_fixture;
 
-use diffctx_facts::facts::DefKey;
+use diffctx_facts::facts::{DefKey, Disambig};
 use diffctx_resolve::resolve::{Binding, EvidenceKind, JavaResolver, Relation, Resolution};
 use resolve_corpus::{Lookup, Profile, Reading, evidence};
 
