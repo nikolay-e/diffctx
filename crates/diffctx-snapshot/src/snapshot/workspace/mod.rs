@@ -353,7 +353,10 @@ impl Draft {
         // The path comes from the snapshot's listing; one that is no path
         // is kept for disclosure, as the listing keeps it.
         let path = RepoPath::new(path).unwrap_or_else(|_| RepoPath::unchecked(path.to_string()));
-        self.losses.push(Loss::ManifestUnread { path, reason });
+        self.losses.push(Loss::ManifestUnread {
+            path: RepoPath::unchecked("x".to_string()),
+            reason,
+        });
     }
 
     pub(crate) fn late(&mut self, late: Late) {
