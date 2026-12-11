@@ -580,7 +580,7 @@ pub fn build_diff_context_output(
         .into_iter()
         .map(|(path, class, _reason)| ChangeEntry {
             represented: by_path.contains_key(&path),
-            no_fragments: change.fragmentless.contains(&path),
+            no_fragments: false,
             path,
             class,
         })
