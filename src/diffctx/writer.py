@@ -288,7 +288,7 @@ def _write_markdown_node(file: TextIO, node: dict[str, Any], depth: int) -> None
         elif node.get("unreadable"):
             file.write(f"{content_indent}_(unreadable directory: {node['unreadable']})_\n\n")
         else:
-            file.write(f"{content_indent}_(empty directory)_\n\n")
+            file.write(f"{content_indent}(empty directory)\n\n")
 
     for child in node.get("children", []):
         _write_markdown_node(file, child, depth + 1)
