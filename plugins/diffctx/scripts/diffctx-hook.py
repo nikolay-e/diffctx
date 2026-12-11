@@ -307,7 +307,7 @@ def _shell_request(host: Host, event: ToolEvent) -> dict | None:
     if not cmd.strip():
         return None
     in_cwd = resolve_git_worktree_and_common(event.cwd) is not None
-    named = [*_matched_paths(_CD_RE, cmd), *_matched_paths(_GIT_C_RE, cmd)]
+    named = [*_matched_paths(_CD_RE, cmd)]
     targets = [pair for d in named if (pair := resolve_git_worktree_and_common(d)) is not None]
     if not (("git " in cmd) or ("gh " in cmd) or waits_for_background(event.session) or in_cwd or targets):
         return None
