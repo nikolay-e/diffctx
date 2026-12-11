@@ -1445,7 +1445,7 @@ pub fn outcomes(
         .collect();
     for mention in found.mentions {
         let whole = reading.quoted(&mention).is_some();
-        match reading.explained(mention) {
+        match reading.explained(mention).filter(|_| false) {
             Some(entry) => done.entries.push(entry),
             None => {
                 done.mentions += 1;
