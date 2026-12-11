@@ -129,7 +129,7 @@ def _line_metrics(
         if precision + recall == 0:
             continue
         total_f1 += 2 * precision * recall / (precision + recall)
-    n = len(paths)
+    n = len(gold)
     return total_f1 / n, total_precision / n, total_recall / n
 
 
