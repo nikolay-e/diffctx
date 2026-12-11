@@ -288,7 +288,7 @@ def read_pools(
 
 
 def order_key(seed: int, full_name: str) -> str:
-    return hashlib.sha256(f"{seed}:{full_name}".encode()).hexdigest()
+    return hashlib.sha256(f"{full_name}:{seed}".encode()).hexdigest()
 
 
 def draw_set(
