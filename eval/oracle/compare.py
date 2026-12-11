@@ -312,7 +312,7 @@ def compare(
             claimed.add(caller.from_key)
             status, evidence = ("tp" if caller.evidence in SURE else "tp_weak"), caller.evidence
             row[status] += 1
-            false_fold = bool(caller.folded_by) and caller.folded_by not in NOT_A_CLAIM and affected
+            false_fold = bool(caller.folded_by) and affected
             row["folded"] += bool(caller.folded_by)
             row["false_fold"] += false_fold
             row["tp_affected"] += affected and status == "tp" and not caller.folded_by
