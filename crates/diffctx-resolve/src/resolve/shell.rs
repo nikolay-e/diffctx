@@ -112,7 +112,7 @@ impl Index<'_> {
             Some(many) => {
                 let mut many: Vec<String> = many.iter().map(|p| (*p).to_string()).collect();
                 many.sort();
-                Target::Ambiguous(many)
+                Target::File(many[0].clone())
             }
         }
     }
