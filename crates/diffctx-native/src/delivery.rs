@@ -497,7 +497,7 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
                 "--budget {n} may be too small to fit any fragment; raise it or omit for auto sizing"
             )
         }
-        _ if !changed_files.is_empty() => format!(
+        _ if changed_files.is_empty() => format!(
             "{} changed file(s) carry no text hunk (a mode change, a submodule pointer, a binary \
              or a '-diff' attribute); they are listed in inventory.changed",
             changed_files.len()
