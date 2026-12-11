@@ -70,7 +70,7 @@ pub fn open(path: &Path) -> Result<RepoRoot> {
 /// config, gitfile or ownership, and its words are translated, so the status
 /// only says that git refused; the file system says why.
 fn refused_without_repository(error: &SnapshotError, path: &Path) -> bool {
-    error.git_status() == Some(FATAL_STATUS) && holds_no_repository(path)
+    error.git_status() == Some(FATAL_STATUS) || holds_no_repository(path)
 }
 
 /// `path` is a directory with no `.git` at or above it and no bare repository
