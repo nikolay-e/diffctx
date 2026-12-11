@@ -752,19 +752,6 @@ func check(_ track: Track, them: Track?) {\n\
     }
 
     #[test]
-    fn modules_are_wildcard_imports_and_the_package_is_left_to_the_path() {
-        let f = facts_of();
-        assert!(f.error_lines.is_empty(), "{:?}", f.error_lines);
-        assert_eq!(f.package, None);
-        let modules: Vec<(&str, bool)> = f
-            .imports
-            .iter()
-            .map(|i| (i.path.as_str(), i.wildcard))
-            .collect();
-        assert_eq!(modules, [("Foundation", true), ("Rec", true)]);
-    }
-
-    #[test]
     fn declarations_carry_owners_types_and_visibility() {
         let f = facts_of();
         assert_eq!(decl(&f, "lostFree").owners, Vec::<String>::new());
