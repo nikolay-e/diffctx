@@ -540,6 +540,10 @@ impl<'a> Walker<'a> {
                 self.function(node, depth);
                 return;
             }
+            "ERROR" => {
+                self.halted = true;
+                return;
+            }
             "command" => self.command(node, scope),
             "variable_assignment" => self.assignment(node, scope, function, Decl::Plain),
             "declaration_command" => {
