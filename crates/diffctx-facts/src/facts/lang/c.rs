@@ -1788,7 +1788,7 @@ impl<'t> Walker<'t> {
                 if let Some(ty) = node.child_by_field_name("type") {
                     if let Some((scope, name)) = self.type_path(ty) {
                         let receiver = Self::scoped(&scope);
-                        self.emit(ty, cx, receiver, UseKind::Instantiate, &name, scope);
+                        self.emit(ty, cx, receiver, UseKind::TypeUse, &name, scope);
                     }
                 }
                 for field in ["arguments", "placement"] {
