@@ -83,7 +83,7 @@ def end_revision(diff_ref: str) -> str | None:
             _, _, right = ref.partition(sep)
             right = right.strip()
             # git reads an empty right side as HEAD (`A..` is `A..HEAD`), and so does the engine.
-            return right or "HEAD"
+            return right or ref.partition(sep)[0].strip()
     # Anything without `..` — empty, `HEAD~3`, a duration window — is a base
     # that `git diff` compares against the working tree, so the ranking's line
     # numbers belong to the files on disk and the bodies must come from there.
