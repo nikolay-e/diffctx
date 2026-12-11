@@ -593,7 +593,7 @@ fn every_cap_is_a_row() {
 // What a `fault` row of the table is forced by: a run that injects one fault into the
 // engine's reads and holds the answer to one rule, never a smaller answer that looks
 // complete. `-` is a site no run forces yet. The runs live in `faults` (unix: the git shim).
-const FAULT_SCENARIOS: [&str; 6] = [
+const FAULT_SCENARIOS: [&str; 8] = [
     // every blob read struck in turn, on a repository whose files all spell the name
     "reads:lib",
     // every blob read struck in turn, on a change that removes a definition and a script
@@ -605,6 +605,11 @@ const FAULT_SCENARIOS: [&str; 6] = [
     // a caller file that is not UTF-8, asked as impact and as symbol
     "decode",
     "decode:symbol",
+    // `--symbol` on a bare name whose second `git grep`, the search for the locals other
+    // definitions give it, is the one call that fails
+    "siblings:symbol",
+    // `--symbol` on a parameter name, every blob read struck in turn
+    "parameter:symbol",
 ];
 
 #[cfg(unix)]
@@ -634,6 +639,8 @@ mod faults {
     enum Query {
         Impact,
         Symbol,
+        Locals,
+        Parameter,
     }
 
     impl Query {
@@ -650,6 +657,8 @@ mod faults {
                     "-q",
                 ],
                 Self::Symbol => &[".", "--symbol", "f", "-f", "json", "-q"],
+                Self::Locals => &[".", "--symbol", "helper", "-f", "json", "-q"],
+                Self::Parameter => &[".", "--symbol", "amount", "-f", "json", "-q"],
             }
         }
     }
@@ -767,6 +776,36 @@ mod faults {
             );
             std::fs::remove_file(repo.join("scripts/rotate.sh")).unwrap();
             commit_all(repo, "drop legacy and the script");
+        })
+    }
+
+    // `lib.py` defines `helper`; `outer.py` gives the name to a local the answer owes.
+    fn locals_repo() -> Rig {
+        rig(|repo| {
+            put(
+                repo,
+                "lib.py",
+                b"def helper():\n    return 1\n\n\ndef run():\n    return helper()\n",
+            );
+            put(
+                repo,
+                "outer.py",
+                b"def outer():\n    def helper():\n        return 2\n    return helper()\n",
+            );
+            commit_all(repo, "base");
+        })
+    }
+
+    // `charge` takes `amount`; the one call that names the parameter is in `app.py`.
+    fn parameter_repo() -> Rig {
+        rig(|repo| {
+            put(repo, "lib.py", b"def charge(amount):\n    return amount\n");
+            put(
+                repo,
+                "app.py",
+                b"from lib import charge\n\n\ndef main():\n    return charge(amount=5)\n",
+            );
+            commit_all(repo, "base");
         })
     }
 
@@ -901,12 +940,12 @@ mod faults {
         (!findings.is_empty()).then(|| findings.join("\n"))
     }
 
-    fn reads(rig: &Rig, check: Check) -> Option<String> {
-        let truth = match truth(rig, Query::Impact) {
+    fn reads(rig: &Rig, query: Query, check: Check) -> Option<String> {
+        let truth = match truth(rig, query) {
             Ok(truth) => truth,
             Err(why) => return Some(why),
         };
-        let (findings, struck) = strikes(rig, Query::Impact, &truth, &[], |n| n.to_string(), check);
+        let (findings, struck) = strikes(rig, query, &truth, &[], |n| n.to_string(), check);
         settled(findings, struck)
     }
 
@@ -962,6 +1001,55 @@ mod faults {
         judge(&truth, &rig.run(Query::Symbol, &GREP_FAILS), Check::Plain).err()
     }
 
+    // A run with its git calls numbered, the call numbered `fail` failed (`none`: none),
+    // and the calls it made in order.
+    fn numbered(rig: &Rig, name: &str, fail: &str) -> (Output, Vec<String>) {
+        let slots = rig.tmp.path().join(name);
+        std::fs::create_dir_all(&slots).unwrap();
+        std::fs::write(slots.join("next"), "0\n").unwrap();
+        let slots_env = slots.to_str().expect("utf-8 path");
+        let out = rig.run(
+            Query::Locals,
+            &[("FAKE_GIT_SLOTS", slots_env), ("FAKE_GIT_FAIL_INDEX", fail)],
+        );
+        let log = std::fs::read_to_string(slots.join("calls")).unwrap_or_default();
+        (out, log.lines().map(str::to_string).collect())
+    }
+
+    // The search for the whole-word files of `helper` runs twice, once to find its
+    // definitions and once for the locals others give the name: the second is failed alone.
+    fn sibling_search() -> Option<String> {
+        let rig = locals_repo();
+        let truth = match truth(&rig, Query::Locals) {
+            Ok(truth) => truth,
+            Err(why) => return Some(why),
+        };
+        let (_, calls) = numbered(&rig, "clean", "none");
+        let word_search =
+            |call: &String| call.contains(" grep ") && call.ends_with(" -w -F -e helper");
+        let searches: Vec<usize> = (0..calls.len())
+            .filter(|&i| word_search(&calls[i]))
+            .collect();
+        let Some(&second) = searches.get(1) else {
+            return Some(
+                "the run made one search for `helper`, so no second is forced".to_string(),
+            );
+        };
+        let (out, struck) = numbered(&rig, "struck", &second.to_string());
+        if !struck.get(second).is_some_and(word_search) {
+            return Some(format!(
+                "call {second} was no search for `helper`: {struck:?}"
+            ));
+        }
+        if !out.status.success() {
+            return Some(format!(
+                "the failed search ended the run, so it was not the second: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ));
+        }
+        judge(&truth, &out, Check::Plain).err()
+    }
+
     fn decode(query: Query) -> Option<String> {
         let truth = match truth(&lib_repo(CALLER), query) {
             Ok(truth) => truth,
@@ -976,12 +1064,14 @@ mod faults {
     pub(super) fn run(forced: &str) -> Option<String> {
         match forced {
             "-" => Some("no run forces this site".to_string()),
-            "reads:lib" => reads(&lib_repo(CALLER), Check::NoCompleteOnLoss),
-            "reads:removed" => reads(&removed_repo(), Check::Plain),
+            "reads:lib" => reads(&lib_repo(CALLER), Query::Impact, Check::NoCompleteOnLoss),
+            "reads:removed" => reads(&removed_repo(), Query::Impact, Check::Plain),
             "loss-account" => loss_account(),
             "grep:symbol" => grep_symbol(),
             "decode" => decode(Query::Impact),
             "decode:symbol" => decode(Query::Symbol),
+            "siblings:symbol" => sibling_search(),
+            "parameter:symbol" => reads(&parameter_repo(), Query::Parameter, Check::Plain),
             other => panic!("`{other}` is no fault run"),
         }
     }
