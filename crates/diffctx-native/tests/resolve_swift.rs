@@ -175,8 +175,24 @@ fn a_receiver_of_the_other_type_lands_on_its_own_method() {
 }
 
 #[test]
-fn a_loop_variable_over_a_collection_is_a_candidate_of_every_namesake() {
+fn a_loop_variable_over_a_typed_array_calls_its_element_type() {
     let fx = receivers();
+    assert_eq!(
+        fx.lands("Sources/Loop.swift", "sourceLost", 3),
+        "Sources/Track.swift::Track.sourceLost"
+    );
+}
+
+#[test]
+fn a_loop_variable_over_an_untyped_collection_is_a_candidate_of_every_namesake() {
+    let fx = snapshot(&[
+        ("Sources/Track.swift", TRACK),
+        ("Sources/Other.swift", OTHER),
+        (
+            "Sources/Loop.swift",
+            "func loop() {\n    for t in vendorTracks() {\n        t.sourceLost(why: \"l\", nowNs: 7)\n    }\n}\n",
+        ),
+    ]);
     assert_eq!(
         fx.lands("Sources/Loop.swift", "sourceLost", 3),
         "candidate(UntypedReceiver) Sources/Other.swift::Other.sourceLost, Sources/Track.swift::Track.sourceLost"
