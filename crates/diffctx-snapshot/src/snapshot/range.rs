@@ -6,6 +6,9 @@
 
 use std::path::Path;
 
+#[allow(unused_imports)]
+use crate::resource;
+
 use crate::snapshot::error::{Result, SnapshotError};
 use crate::snapshot::git::{Exec, git_command};
 use crate::snapshot::reader::Side;
