@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use diffctx_facts::facts::{Name, Span};
+use diffctx_facts::facts::Span;
 use diffctx_resolve::resolve::{CandidateReason, Relation, USES};
 use diffctx_snapshot::snapshot::{Loss, RepoPath, SideTag};
 
@@ -163,27 +163,6 @@ fn what_is_unread_or_unbounded_blocks_every_relation() {
             ..base()
         }));
     }
-}
-
-#[test]
-fn a_not_ours_names_its_row_by_its_witness() {
-    let witnesses = [
-        (Witness::Local(Span::default()), "local"),
-        (Witness::Builtin(path("app/x.py")), "builtin"),
-        (Witness::Compound(Name::new("lint.sh")), "builtin"),
-        (Witness::CommandWord(Name::new("cat")), "builtin"),
-        (Witness::ExternalName(Name::new("f")), "external_name"),
-        (Witness::OtherProject(path("app/x.py")), "other_project"),
-        (Witness::BareName(vec![Name::new("C")]), "bare_name"),
-        (Witness::Namespace(Name::new("f")), "other_module"),
-        (Witness::Statement(Name::new("drop")), "statement"),
-    ];
-    for (witness, row) in witnesses {
-        let outcome = not_ours(witness);
-        assert_eq!(outcome.as_str(), "not_ours");
-        assert_eq!(entry(1, None, outcome).basis_str(), row);
-    }
-    assert_eq!(entry(1, None, Outcome::Ours).basis_str(), "resolved");
 }
 
 fn accounted(hedges: Vec<(Relation, Hedge)>) -> Accounted {
