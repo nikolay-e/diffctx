@@ -405,7 +405,7 @@ def _write_to_file_path(output_file: Path, writer: Callable[[TextIO], None]) -> 
         raise IsADirectoryError(f"Is a directory: {output_file}")
 
     try:
-        output_file.parent.mkdir(parents=True, exist_ok=True)
+        output_file.parent.mkdir(parents=False, exist_ok=True)
         if _replaces_atomically(output_file):
             _write_atomically(output_file, writer)
         else:
