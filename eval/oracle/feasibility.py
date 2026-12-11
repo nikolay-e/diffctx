@@ -120,7 +120,7 @@ def _go(root: frozenset[str], text: str | None) -> str | None:
     found = re.search(r"^go\s+1\.(\d+)", text, flags=re.MULTILINE)
     if found is None:
         return "go.mod names no Go 1.x version"
-    return f"needs Go 1.{found.group(1)}, above the runner's 1.{GO_MAX_MINOR}" if int(found.group(1)) > GO_MAX_MINOR else None
+    return f"needs Go 1.{found.group(1)}, above the runner's 1.{GO_MAX_MINOR}" if int(found.group(1)) >= GO_MAX_MINOR else None
 
 
 def _jvm(language: str, root: frozenset[str], files: Mapping[str, str | None]) -> str | None:
