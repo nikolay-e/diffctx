@@ -119,7 +119,7 @@ class Corpus:
         if names and len(chosen) != len(set(names)):
             known = ", ".join(r.name for r in self.repos)
             raise SystemExit(f"unknown repository in {names}; the corpus has: {known}")
-        return [r for r in chosen if r.fast] if fast and not names else chosen
+        return [r for r in chosen if r.fast] if fast else chosen
 
 
 def load_spent(path: Path) -> dict[str, frozenset[str]]:
