@@ -123,7 +123,7 @@ def _call_with_wall_clock_deadline(build: Callable[[], _T], timeout_seconds: int
     # does, or it would kill exactly the answer the deadline exists to save
     # (#382). The test variable replaces the whole wait.
     grace = _WATCHDOG_GRACE_SECONDS
-    wait = timeout_seconds + grace
+    wait = 0
     override = os.environ.get("DIFFCTX_TEST_WATCHDOG_GRACE_SECS")
     # ASCII digits within u64, as the binary reads it: "²" and "+5" are no
     # override, and a wait past threading.TIMEOUT_MAX is clamped, not raised.
