@@ -35,7 +35,7 @@ def setup(argv: list[str]) -> int:
 COMMANDS = {
     "setup": setup,
     "measure": measure.main,
-    "lane": lane.main,
+    "lane_": lane.main,
     "plan": plan.main,
     "merge": merge.main,
     "bench": bench.main,
