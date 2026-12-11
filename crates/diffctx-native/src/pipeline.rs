@@ -262,7 +262,7 @@ pub fn build_symbol_impact(
         }
     };
     let _in_run = state.run.enter();
-    let locals = sibling_locals(&state.root_dir, query, &state.scope, &state.run);
+    let locals = sibling_locals(&state, query);
     let mut output =
         diffctx_answer::impact::build::build_impact(&state, None, Some(query), Some(deadline));
     output
@@ -273,21 +273,17 @@ pub fn build_symbol_impact(
 
 /// The locals of a definition that the queried bare name also names, beside the
 /// definitions it has: a nested `helper` shadowing a module-level one is a use the
-/// answer owes, not one the module-level definition's answer may hide.
+/// answer owes, not one the module-level definition's answer may hide. It reads the
+/// files the run's one search for the name found.
 fn sibling_locals(
-    root: &Path,
+    state: &ScoredState,
     query: &str,
-    scope: &[String],
-    run: &diffctx_snapshot::resource::RunContext,
 ) -> Vec<diffctx_answer::impact::symbol::LocalOf> {
     let name = match diffctx_answer::impact::symbol::parse_symbol_query(query) {
         Some((None, segments)) if segments.len() == 1 => segments[0],
         _ => return Vec::new(),
     };
-    grep::grep_files_with_word(root, &run.source(), name, scope)
-        .inspect_err(|e| run.note(reason_for(e)))
-        .map(|named| local_uses(root, &named.rows, name, run))
-        .unwrap_or_default()
+    local_uses(&state.root_dir, &state.symbol_files, name, &state.run)
 }
 
 /// Line count for an untracked file, or `None` when it is binary — the same
@@ -342,7 +338,7 @@ struct ChangeSetData {
     /// The newest commit the history channels may read: the range's base,
     /// so a change's own commits never vouch for its files (#340).
     history_rev: Option<String>,
-    /// `--symbol`: the files naming the symbol beside its definitions' own.
+    /// `--symbol`: the files naming the symbol, its definitions' own included.
     named_files: Vec<PathBuf>,
     pre_phase_ms: f64,
 }
@@ -1385,17 +1381,13 @@ fn resolve_symbol_change_set(
             changed_files.push(file);
         }
     }
-    let named_files = files
-        .into_iter()
-        .filter(|f| !changed_files.contains(f))
-        .collect();
 
     Ok(ChangeSet::Ready(Box::new(ChangeSetData {
         hunks,
         diff_text,
         changed_files,
         policy_excluded: withheld.len(),
-        named_files,
+        named_files: files,
         pre_phase_ms: t_entry.elapsed().as_secs_f64() * 1000.0,
         ..ChangeSetData::default()
     })))
@@ -1598,7 +1590,7 @@ pub fn compute_scored_state_anchored(
         commit_messages,
         head_rev,
         history_rev,
-        named_files,
+        named_files: symbol_files,
         pre_phase_ms,
     } = *data;
     run.set_head_rev(history_rev);
@@ -1641,7 +1633,7 @@ pub fn compute_scored_state_anchored(
     let t_parse_changed = Instant::now();
 
     let included_set: FxHashSet<PathBuf> =
-        changed_files.iter().chain(&named_files).cloned().collect();
+        changed_files.iter().chain(&symbol_files).cloned().collect();
     // Past the deadline the changed files are the whole universe: no walk,
     // no discovery, a graph over the change alone — a valid, partial artifact
     // instead of an abort.
@@ -1716,8 +1708,9 @@ pub fn compute_scored_state_anchored(
     // cap to find its definitions. Its callers are in those files, so they
     // are read the same way: under the candidate cap a 3,000-line module
     // that subclasses it was only "not fully analysed" (#542).
-    let named_files: Vec<PathBuf> = named_files
+    let named_files: Vec<PathBuf> = symbol_files
         .iter()
+        .filter(|p| !changed_files.contains(p))
         .map(|p| candidate_files::normalize_path(p, &root_dir))
         .collect();
     let discovered_files: Vec<PathBuf> = discovered_files
@@ -1871,6 +1864,7 @@ pub fn compute_scored_state_anchored(
         hunk_texts,
         changed_lines,
         scope,
+        symbol_files,
     };
     state.envelope_tokens = envelope_tokens_of(&state);
     Ok(state)
@@ -2981,6 +2975,7 @@ fn empty_scored_state(
         hunk_texts: Vec::new(),
         changed_lines: FxHashMap::default(),
         scope: Vec::new(),
+        symbol_files: Vec::new(),
     })
 }
 

@@ -97,6 +97,8 @@ pub struct ScoredState {
     /// about); empty for the whole repository. What answers from a snapshot
     /// reads the files inside it alone.
     pub scope: Vec<String>,
+    /// `--symbol`: the files the run's one whole-word search for the name found.
+    pub symbol_files: Vec<PathBuf>,
 }
 
 #[derive(Default, Clone, Copy)]

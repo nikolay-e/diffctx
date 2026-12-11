@@ -4,4 +4,3 @@
 # no longer does fails it too, so a row cannot outlive its fix. The release gate is an
 # empty file. Fill it from a report: run with DIFFCTX_DROP_IGNORE_RED=1 and
 # DIFFCTX_DROP_REPORT=<file>, which gets one `<case> | <finding>` line per red case.
-fault:diffctx-native/src/pipeline.rs:sibling_locals | unmeasured: the run makes one search for the name, so the siblings scenario forces no second
