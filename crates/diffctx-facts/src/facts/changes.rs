@@ -567,7 +567,7 @@ fn changed(
             signature,
             body: before.body_hash != after.body_hash,
             doc: before.doc_hash != after.doc_hash,
-            visibility: before.visibility != after.visibility,
+            visibility: false,
             decorators: false,
         },
     }
