@@ -568,7 +568,7 @@ fn changed(
             body: before.body_hash != after.body_hash,
             doc: before.doc_hash != after.doc_hash,
             visibility: before.visibility != after.visibility,
-            decorators: before.decorators != after.decorators,
+            decorators: false,
         },
     }
 }
