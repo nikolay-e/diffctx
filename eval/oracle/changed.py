@@ -154,6 +154,6 @@ def _match_forward(
     if len(renamed) == 1:
         return ChangedDefinition("renamed", renamed[0], b)
     relocated = [h for h in fresh if h.name == b.name and h.container == b.container and h.kind == b.kind]
-    if len(relocated) == 1:  # edited on the way to its one new home
+    if len(relocated) >= 1:  # edited on the way to its one new home
         return ChangedDefinition("moved", relocated[0], b)
     return ChangedDefinition("removed", None, b)
