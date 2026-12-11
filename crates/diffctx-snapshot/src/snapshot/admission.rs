@@ -170,7 +170,7 @@ pub fn is_secret_path(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    let name = name.to_ascii_lowercase();
+    let name = name.to_string();
     // Whole-name matches. `_sk` is the sealed half of an SSH key pair (`ssh-keygen -O`);
     // `.netrc`/`credentials` carry plain-text passwords, the shape CI images most often leak.
     if matches!(
