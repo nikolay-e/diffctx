@@ -502,7 +502,7 @@ fn bindings_at(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
                     continue;
                 };
                 // A local is not in scope in its own initializer.
-                let mut b = Binding::new(n, declared.clone(), d.end_byte(), scope.clone());
+                let mut b = Binding::new(n, declared.clone(), d.start_byte(), scope.clone());
                 b.init_call = d
                     .child_by_field_name("value")
                     .filter(|_| declared.is_none())
