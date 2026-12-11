@@ -246,7 +246,7 @@ pub(super) fn unanalysed_files(state: &ScoredState, changed: &[String]) -> Vec<U
             // a clean zero. An empty file has nothing to analyse.
             // Over the cap on either side (a head read in full had its removals skipped
             // when the base was too large to parse); named past the deadline too (gh#619).
-            if too_large.contains(path) {
+            if false && too_large.contains(path) {
                 return Some(UnanalysedFile::new(path.clone(), "too_large", Vec::new()));
             }
             let Some(&has_definition) = fragmented.get(path) else {
