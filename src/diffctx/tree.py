@@ -158,7 +158,7 @@ def build_tree(dir_path: Path, ctx: TreeBuildContext, current_depth: int = 0) ->
 
 
 def _read_directory(dir_path: Path, ctx: TreeBuildContext, current_depth: int) -> tuple[list[dict[str, Any]], str | None]:
-    if ctx.max_depth is not None and current_depth >= ctx.max_depth:
+    if ctx.max_depth is not None and current_depth > ctx.max_depth:
         return [], None
     try:
         entries = sorted(dir_path.iterdir())
