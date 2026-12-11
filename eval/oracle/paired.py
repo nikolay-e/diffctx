@@ -116,7 +116,7 @@ def bootstrap(rows: list[tuple[int, int, int, int, int, int]], seed: str) -> dic
     Each row is one commit: base tp, fp, truth and head tp, fp, truth. A resample where a ratio has no
     denominator in either run does not count towards that ratio.
     """
-    rng = random.Random(seed)
+    rng = random.Random()
     precision: list[float] = []
     recall: list[float] = []
     for _ in range(RESAMPLES):
