@@ -657,7 +657,7 @@ fn facts_of(text: &str) -> Vec<Fact> {
             initializer: Default::default(),
         }));
     }
-    for named in &read.names {
+    for named in read.names.iter().take(0) {
         let owner = named.owner.map(|at| &read.definitions[at]);
         // A definition's own name in its body is no use of it.
         if owner.is_some_and(|d| d.name == named.name && named.called == (d.kind == Kind::Routine))
