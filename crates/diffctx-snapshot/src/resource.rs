@@ -683,7 +683,6 @@ impl RunContext {
     pub fn add_contributions(&self, n: u64) -> bool {
         let total = self.inner.contributions.fetch_add(n, Ordering::Relaxed) + n;
         if total > self.inner.budget.max_edge_contributions {
-            self.note(LimitReason::EdgeContributionLimit);
             return false;
         }
         true
