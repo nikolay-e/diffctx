@@ -288,10 +288,13 @@ the hedge, unless its entry names no case.
 - **The graph summary mixes node levels** (gh#412): `graph --summary` prints fragment-level Nodes and
   Edges beside a directory-level cycle; `--level file` drops the most-referenced list. The level is named
   on the "Module metrics" line only. No case pins it.
-- **A range of 2,000+ changed files can end at the watchdog with no answer** (r3speed): some phase of a very
-  wide range does not poll the engine deadline, so the run reaches the CLI watchdog (exit 124, 30 s past the
-  deadline) and prints nothing, where a narrower range ends at the deadline with a partial answer naming
-  what it did not reach. Narrow the range or scope the question to a path. No case pins it.
+- **A range of 2,000+ changed files can still end at the watchdog with no answer** (r3speed): the search for
+  the container of each changed definition now stops at the deadline
+  (`a_wide_range_stops_the_container_search_of_its_changed_definitions_at_the_deadline`), but the loop of the
+  test reach that reads each file a runner configuration loads without naming it a test polls nothing, so a
+  very wide range can still reach the CLI watchdog (exit 124, 30 s past the deadline) and print nothing,
+  where a narrower range ends at the deadline with a partial answer naming what it did not reach. Narrow
+  the range or scope the question to a path. No case pins the remainder.
 
 ## Hook
 

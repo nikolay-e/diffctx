@@ -41,14 +41,21 @@ pub(super) fn named_cores<'a>(
     by_id: &FxHashMap<&FragmentId, &'a Fragment>,
     symbol_mode: bool,
 ) -> Vec<&'a Fragment> {
+    // One search of every fragment per core: past the deadline a core stands as seeded.
+    let mut searched = 0u64;
     let mut cores: Vec<&Fragment> = state
         .core_ids
         .iter()
         .filter_map(|id| by_id.get(id).copied())
         .filter_map(|f| {
+            if !state.run.check() {
+                return Some(f);
+            }
+            searched += 1;
             named_container_of(f, &state.all_fragments).or_else(|| symbol_mode.then_some(f))
         })
         .collect();
+    diffctx_base::profile::count("impact.cores_searched", searched);
     cores.sort_by(|a, b| a.id.cmp(&b.id));
     cores.dedup_by(|a, b| a.id == b.id);
     cores

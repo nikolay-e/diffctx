@@ -80,6 +80,83 @@ fn the_layout_pass_polls_the_deadline_for_each_run_of_a_file() {
     );
 }
 
+/// `files` modules of one function each, the function changed in every one: a
+/// wide range whose changed definitions are all cores of the impact run.
+fn wide_range(files: usize) -> TempDir {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    let module = |i: usize, k: usize| format!("def f_{i}(x):\n    return x + {k}\n");
+    for i in 0..files {
+        write(repo, &format!("pkg/m_{i:03}.py"), &module(i, 1));
+    }
+    commit_all(repo, "base");
+    for i in 0..files {
+        write(repo, &format!("pkg/m_{i:03}.py"), &module(i, 2));
+    }
+    commit_all(repo, "change every module");
+    tmp
+}
+
+/// The impact answer of a run stopped at poll `polls`, and how many changed
+/// definitions the run searched a container for (`impact.cores_searched`).
+fn impact_stopped_at(repo: &Path, polls: u64) -> (serde_json::Value, u64) {
+    let dir = TempDir::new().expect("profile dir");
+    let profile = dir.path().join("run.jsonl");
+    let out = diffctx_unclocked()
+        .current_dir(repo)
+        .env("DIFFCTX_TEST_DEADLINE_AFTER_POLLS", polls.to_string())
+        .env("DIFFCTX_PROFILE", &profile)
+        .args(["--diff", "HEAD~1..HEAD", "--mode", "impact", "-q"])
+        .output()
+        .expect("run diffctx");
+    assert!(
+        out.status.success(),
+        "poll {polls}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc = serde_json::from_slice(&out.stdout).expect("impact JSON");
+    let line = std::fs::read_to_string(&profile).expect("a profile line");
+    let searched = serde_json::from_str::<serde_json::Value>(line.lines().next().expect("a line"))
+        .expect("profile JSON")["counts"]["impact.cores_searched"]
+        .as_u64()
+        .unwrap_or(0);
+    (doc, searched)
+}
+
+/// r3speed-F1: a range of thousands of changed files ended at the CLI watchdog
+/// with no answer because the search for the named container of each changed
+/// definition read every fragment of the run once per core and polled nothing.
+/// One more poll lets one more core be searched, so a deadline that falls inside
+/// the phase stops it there and the answer says it is partial.
+#[test]
+fn a_wide_range_stops_the_container_search_of_its_changed_definitions_at_the_deadline() {
+    const FILES: usize = 40;
+    let tmp = wide_range(FILES);
+    let sweep = sweep_polls(
+        |n| impact_stopped_at(tmp.path(), n),
+        |(doc, _)| !stopped(doc),
+    );
+    let (_, whole) = &sweep.last().expect("a finished run").1;
+    assert!(
+        *whole >= FILES as u64,
+        "the whole run searched {whole} cores of {FILES} changed files"
+    );
+    let reads: Vec<u64> = sweep.iter().map(|(_, (_, read))| *read).collect();
+    assert!(
+        reads.windows(2).all(|w| w[0] <= w[1] && w[1] <= w[0] + 1),
+        "a poll let more than one core be searched: {reads:?}"
+    );
+    let inside = sweep
+        .iter()
+        .filter(|(_, (doc, read))| stopped(doc) && 0 < *read && read < whole)
+        .count();
+    assert!(
+        inside as u64 >= whole - 1,
+        "{inside} stop points fell inside the search of {whole} cores: {reads:?}"
+    );
+}
+
 #[cfg(unix)]
 mod stalled_reads {
     use std::os::unix::fs::PermissionsExt as _;
