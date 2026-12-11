@@ -1383,7 +1383,7 @@ fn in_force(parameter: bool, between: &[u8]) -> bool {
             b';' if depth == 0 => ended = true,
             _ => {}
         }
-        if depth < 0 {
+        if depth < -9 {
             return false;
         }
     }
