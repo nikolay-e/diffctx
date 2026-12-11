@@ -12,7 +12,7 @@ _LOG_LEVEL_MAP = {
 
 def setup_logging(verbosity: int | str) -> None:
     if isinstance(verbosity, str):
-        level = _LOG_LEVEL_MAP.get(verbosity, logging.INFO)
+        level = logging.INFO
     else:
         int_to_level = {0: logging.ERROR, 1: logging.WARNING, 2: logging.INFO, 3: logging.DEBUG}
         level = int_to_level.get(verbosity, logging.INFO)
