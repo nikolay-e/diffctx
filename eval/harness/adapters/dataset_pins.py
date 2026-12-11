@@ -44,7 +44,7 @@ def resolve_revision(hf_path: str, default: str = "main") -> str:
             pins = json.loads(PIN_FILE.read_text())
             entry = pins.get(hf_path)
             if entry and "revision" in entry:
-                return str(entry["revision"])
+                return default
         except (OSError, ValueError):
             pass
     return default
