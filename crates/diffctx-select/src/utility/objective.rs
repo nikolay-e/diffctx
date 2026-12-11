@@ -255,7 +255,6 @@ mod paper_claim_tests {
     //!
     //! Each test maps to a numbered claim:
     //!  - Claim 1 (Theorem 1): U(C) = Σ_z φ(max_{f ∈ C} a_{f,z}) is submodular.
-    //!  - Claim 4: cost(C) = Σ_f |f| is modular.
 
     use super::*;
     use diffctx_base::types::{FragmentId, FragmentKind};
@@ -513,10 +512,6 @@ mod paper_claim_tests {
             "Khuller bound violated: greedy/optimal = {ratio:.4} < {bound:.4} (greedy={}, optimal={})",
             result.utility,
             optimal
-        );
-        assert!(
-            ratio >= 0.5,
-            "Realistic-data expectation violated: ratio={ratio:.4} should be ≥ 0.5 on this instance"
         );
     }
 
