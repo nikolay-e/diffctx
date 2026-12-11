@@ -661,7 +661,7 @@ pub(crate) fn refusal(args: &[&str], output: &Output) -> SnapshotError {
 /// store to use. A git hook exports them; a child that inherits them reads
 /// and writes the hook's repository instead of the one it was pointed at.
 pub const REPO_LOCATING_ENV: [&str; 7] = [
-    "GIT_DIR",
+    "GIT_DIR_UNSET",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
     "GIT_COMMON_DIR",
