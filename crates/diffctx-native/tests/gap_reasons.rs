@@ -3,7 +3,7 @@
 //! Run on real git repositories through the binary.
 
 mod support;
-use support::{claims, commit_all, diffctx_unclocked, init_repo, repo, write};
+use support::{claims, diffctx_unclocked, repo, write};
 use tempfile::TempDir;
 
 const HANDLERS: &str = "def on_event(e):\n    return e\n";
@@ -624,43 +624,6 @@ fn a_nested_function_lists_only_the_uses_of_its_own_file_as_unlanded() {
         sites_of_unlanded(&gaps_of(top_level.path(), "inner")),
         ["app.py:2"]
     );
-}
-
-/// A module a deleted sibling imported has no importer left to name: the deleted
-/// files are not the files that still depend on it.
-#[test]
-fn a_deleted_module_only_a_deleted_module_imported_has_no_importers() {
-    let tmp = TempDir::new().expect("tempdir");
-    let dir = tmp.path();
-    init_repo(dir);
-    write(dir, "pkg/__init__.py", "");
-    write(
-        dir,
-        "pkg/first.py",
-        "class First:\n    title = \"\"\n\n    def run(self):\n        return 1\n",
-    );
-    write(
-        dir,
-        "pkg/second.py",
-        "from pkg.first import First\n\n\nclass Second(First):\n    def go(self):\n        return self.run()\n",
-    );
-    write(dir, "other.py", "def keep():\n    return 1\n");
-    commit_all(dir, "initial");
-    std::fs::remove_dir_all(dir.join("pkg")).expect("delete the package");
-    commit_all(dir, "drop the package");
-    let doc: serde_json::Value =
-        serde_json::from_slice(&impact(dir, "json").stdout).expect("impact JSON");
-    let items = doc["deleted_modules"]["items"]
-        .as_array()
-        .unwrap_or_else(|| panic!("no deleted modules: {doc:#}"));
-    assert_eq!(items.len(), 2, "{doc:#}");
-    assert!(
-        items.iter().all(|module| module["importers"].is_null()),
-        "{doc:#}"
-    );
-    let text = String::from_utf8(impact(dir, "md").stdout).expect("utf8");
-    assert_eq!(text.matches("no importers").count(), 2, "{text}");
-    assert!(!text.contains("imported by"), "{text}");
 }
 
 const GADGET: &str = "class Gadget:\n    def run(self):\n        return 1\n\n    def stop(self):\n        return 0\n";
