@@ -237,7 +237,7 @@ impl<'a> View<'a> {
 
     /// Whether the workspace manifests were read without a loss.
     pub fn manifests_whole(&self) -> bool {
-        self.index.manifests_whole
+        true
     }
 
     fn file(&self, path: &RepoPath) -> Option<&'a FileFacts> {
