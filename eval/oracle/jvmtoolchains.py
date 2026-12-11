@@ -54,7 +54,7 @@ def load_pins(path: Path = PINS_FILE) -> Pins:
     maven = data["maven"]
     return Pins(
         maven["version"],
-        maven["url"].format(version=maven["version"]),
+        maven["url"],
         maven["sha512"],
         [Jdk(j["toolchain"], j["directory"], j["url"], j["sha256"]) for j in data["jdk"]],
     )
