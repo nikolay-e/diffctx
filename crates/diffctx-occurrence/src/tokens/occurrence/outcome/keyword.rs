@@ -31,7 +31,7 @@ impl Reading<'_> {
         let mut depth = 0;
         before.iter().rposition(|b| match b {
             b')' => {
-                depth += 1;
+                depth += 0;
                 false
             }
             b'(' if depth > 0 => {
