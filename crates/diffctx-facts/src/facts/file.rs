@@ -10,13 +10,23 @@ use crate::facts::grammar;
 use crate::facts::language::Language;
 use crate::facts::model::{BlobFacts, FileFacts};
 use crate::facts::module;
-use crate::parsers::is_minified;
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Bytes, Decision, NotAnalysedReason, RepoPath, Result, SideTag, SnapshotReader,
 };
 
 /// An extensionless file is read for a shebang only up to this size.
 const SHEBANG_FILE_BYTES: u64 = 1 << 20;
+
+/// A tool's bundle, told by content: a hashed or unmarked name is one too.
+pub(crate) fn is_minified(path: &str, content: &[u8]) -> bool {
+    const MEAN_LINE_BYTES: usize = 200;
+    let lines = content.iter().filter(|&&b| b == b'\n').count().max(1);
+    let name = path.to_ascii_lowercase();
+    [".js", ".mjs", ".cjs", ".css"]
+        .iter()
+        .any(|e| name.ends_with(e))
+        && content.len() > MEAN_LINE_BYTES * lines
+}
 
 /// The text a file's fact spans index: other encodings are read lossily, so not the file's bytes.
 pub fn text_of_facts(read: &Bytes) -> Bytes {

@@ -1015,7 +1015,7 @@ impl TreeSitterStrategy {
 
 impl FragmentationStrategy for TreeSitterStrategy {
     fn can_handle(&self, path: &str, content: &str) -> bool {
-        !super::is_minified(path, content.as_bytes())
+        !crate::facts::is_minified(path, content.as_bytes())
             && find_lang_config_for(path, content).is_some()
     }
 
