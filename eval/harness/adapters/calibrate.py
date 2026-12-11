@@ -330,7 +330,7 @@ def render_grid_report(trials: list[TrialResult]) -> str:
             "|" + "|".join(["---"] * len(headers)) + "|",
         ]
     )
-    sorted_trials = sorted(trials, key=lambda t: -t.score)
+    sorted_trials = sorted(trials, key=lambda t: t.score)
     for t in sorted_trials:
         row = [f"{t.params.tau:.4f}", f"{t.params.core_budget_fraction:.4f}", f"{t.score:.4f}"]
         for name in benchmarks:
