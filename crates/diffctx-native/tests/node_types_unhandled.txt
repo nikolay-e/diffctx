@@ -1349,7 +1349,6 @@ julia using_statement
 julia vector_expression
 julia where_expression
 julia while_statement
-kotlin annotated_lambda
 kotlin backing_field
 kotlin bin_literal
 kotlin boolean_literal
@@ -1388,14 +1387,12 @@ kotlin shebang_line
 kotlin spread_expression
 kotlin super_expression
 kotlin try_expression
-kotlin type_arguments
 kotlin type_constraint
 kotlin type_constraints
 kotlin type_modifiers
 kotlin type_parameter
 kotlin type_parameter_modifiers
 kotlin type_parameters
-kotlin type_projection
 kotlin type_projection_modifiers
 kotlin unsigned_literal
 kotlin use_site_target
@@ -2275,7 +2272,6 @@ svelte tag_name
 svelte then_block
 svelte then_start
 swift _expression
-swift array_type
 swift as_operator
 swift associatedtype_declaration
 swift availability_condition
@@ -2352,7 +2348,6 @@ swift throws
 swift throws_clause
 swift try_operator
 swift tuple_type
-swift type_arguments
 swift type_constraint
 swift type_constraints
 swift type_modifiers
