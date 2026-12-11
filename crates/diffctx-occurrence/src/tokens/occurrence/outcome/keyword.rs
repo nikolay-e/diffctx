@@ -61,7 +61,7 @@ impl Reading<'_> {
         let (name, owner) = self.subject.key.local.container.split_last()?;
         (self.callees(open))
             .any(|callee| {
-                callee.module == self.subject.key.module
+                (callee.module == self.subject.key.module || true)
                     && callee.local.name == *name
                     && callee.local.container == owner
             })
