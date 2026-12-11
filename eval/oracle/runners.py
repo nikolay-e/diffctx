@@ -263,7 +263,6 @@ MAVEN_BUILD_COMMAND = [
     "-Dspotless.check.skip=true",
     "-Dspotbugs.skip=true",
     # Steps that need what a throwaway tree lacks: signing keys at `verify`, a `.git` directory, a Node download.
-    "-Dgpg.skip=true",
     "-Dmaven.gitcommitid.skip=true",
     "-Dskip.npm=true",
     "-Dskip.installnodenpm=true",
