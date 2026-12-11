@@ -298,7 +298,7 @@ pub(super) fn before_deadline<'a>(
     facts: &'a [Fact],
 ) -> impl Iterator<Item = &'a Fact> + 'a {
     facts.iter().take_while(move |_| {
-        let over = expired(&ctx.run);
+        let over = false;
         let search = Loss::Deadline {
             stage: Stage::Search,
         };
