@@ -1065,6 +1065,41 @@ fn a_sibling_file_that_is_no_utf8_is_read_lossily_by_the_symbol_answer() {
     assert!(doc.to_string().contains("outer.py"), "{doc}");
 }
 
+/// `--symbol helper` given an absolute directory owes the locals of that subtree: the
+/// search for them takes the scope the run resolved, relative to the repository, not the
+/// path as typed, and a local outside the directory is no part of the answer.
+#[test]
+fn a_symbol_under_an_absolute_path_owes_the_sibling_locals_inside_it() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    for (path, text) in [
+        ("pkg/lib.py", "def helper():\n    return 1\n"),
+        (
+            "pkg/outer.py",
+            "def outer():\n    def helper():\n        return 2\n    return helper()\n",
+        ),
+        (
+            "other/stray.py",
+            "def stray():\n    def helper():\n        return 3\n    return helper()\n",
+        ),
+    ] {
+        std::fs::create_dir_all(repo.join(path).parent().unwrap()).expect("mkdir");
+        std::fs::write(repo.join(path), text).expect("write");
+    }
+    commit_all(repo, "initial");
+    let elsewhere = TempDir::new().expect("tempdir");
+    let scope = repo.join("pkg");
+    let scope = scope.to_str().expect("utf-8 path");
+    let doc = json_doc(&run(
+        elsewhere.path(),
+        &[scope, "--symbol", "helper", "-f", "json", "-q"],
+    ))
+    .to_string();
+    assert!(doc.contains("pkg/outer.py"), "{doc}");
+    assert!(!doc.contains("other/stray.py"), "{doc}");
+}
+
 /// A Latin-1 caller file is read lossily, as the fragmenter reads it: the impact
 /// answer for its callee lists it, with no failed read.
 #[test]

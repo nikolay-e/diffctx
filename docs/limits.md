@@ -76,6 +76,13 @@ the hedge, unless its entry names no case.
   caller(s) omitted to stay under 120 tokens; a larger budget (--budget, budget_tokens) lists them"; run
   `--symbol NAME` for the full list, one name per call
   (`py_symbol_under_a_small_budget_counts_the_callers_it_omits`).
+- **A module moved with an edit under 50% similarity is a removal plus an addition**: git reads a delete
+  and a create, and no body pairs the old definition with the edited new one, so the answer says the
+  old definition is removed (`removed_api`) and the new one is changed, never that they are the same.
+  The deleted module's line, "imported by X", reads the importers from the base, so it can name a file
+  the same diff rewrote to import the new module; the claim is true of the base and stale at the head.
+  A move at 50% or more, or with identical bodies, is paired
+  (`py_module_moved_below_half_similarity_with_an_edit_is_a_removal_and_an_addition`, gh#1125).
 
 ## Java
 
@@ -143,6 +150,17 @@ the hedge, unless its entry names no case.
   (`js_edit_inside_a_top_level_iife_is_changed_code_outside_any_definition`). A Helm `_helpers.tpl`
   `define` is a definition and its `include` callers resolve
   (`config_helm_edited_named_template_is_called_by_the_includes_of_its_own_chart`).
+- **A `declare module "core"` augmentation whose specifier is one bare word is not joined to the
+  interface it augments**: it reads as a namespace, so its members are not listed beside the changed
+  interface; `declare module "./core"` and a path or scoped specifier are joined
+  (`resolver_ts_module_augmentation_of_a_changed_interface_is_listed`, G2.8).
+
+- **A minified, content-hashed build output is parsed as source** (gh#1120): a bundle committed under
+  `site/assets/` and rebuilt under a new hashed name lists every function in it as a changed
+  definition, so a large bundle makes the run slow and the answer long. The impact path recognises no
+  generated or minified file among the changed ones; the context path's generated-file rule is not
+  applied here (`ts_content_hashed_minified_bundle_rebuilt_under_a_new_name_is_not_parsed_as_source`
+  stays red).
 
 ## SQL
 
@@ -215,6 +233,11 @@ the hedge, unless its entry names no case.
 - **A scheduler unit is named by the script's basename**; the subcommand it runs and prose that mentions
   the command are not linked: the module's calls stay `not_traced` and the README is not named
   (`config_scheduler_unit_running_a_changed_script_by_its_installed_basename_is_named`, gh#709).
+- **A file named by path may be a same-named file elsewhere: a path match is textual**: the row says
+  "named by path", never that the file is the one the diff changed; a relative or suffix spelling that
+  resolves to another file is dropped (`stray_suffix_of_a_subproject_path_is_not_the_root_files_path`),
+  and consumers past the cap are counted, not listed
+  (`named_by_path_rows_past_the_cap_are_counted_not_dropped`, LG-P1).
 
 ## Value grammar of config
 
@@ -265,9 +288,19 @@ the hedge, unless its entry names no case.
 - **The graph summary mixes node levels** (gh#412): `graph --summary` prints fragment-level Nodes and
   Edges beside a directory-level cycle; `--level file` drops the most-referenced list. The level is named
   on the "Module metrics" line only. No case pins it.
+- **A range of 2,000+ changed files can end at the watchdog with no answer** (r3speed): some phase of a very
+  wide range does not poll the engine deadline, so the run reaches the CLI watchdog (exit 124, 30 s past the
+  deadline) and prints nothing, where a narrower range ends at the deadline with a partial answer naming
+  what it did not reach. Narrow the range or scope the question to a path. No case pins it.
 
 ## Hook
 
 - **The block after a search can repeat the definition the search printed** (gh#714): after
   `grep -rn "def X" .` the hook block names the definition `X` beside its callers though the grep printed
   it. It is an extra line, never a missing one. No case pins it.
+- **The commit review arrives after the commit** (fj#181): the `PreToolUse` hook records the refs and says
+  nothing before `git commit` runs; the review of what the commit recorded is the `PostToolUse` answer. Only
+  the opt-in strict gate (`hook pretooluse --gate`) reviews the index first, denying the commit once with
+  the impact attached
+  (`the_strict_gate_denies_once_with_the_impact_attached`,
+  `without_the_gate_the_commit_is_reviewed_only_after_it_ran`).
