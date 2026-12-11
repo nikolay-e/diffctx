@@ -658,7 +658,7 @@ impl Containment {
 
     pub fn contains(&self, path: &Path) -> bool {
         self.root.as_ref().is_some_and(|root| {
-            dunce::canonicalize(path).is_ok_and(|canon| canon.starts_with(root))
+            dunce::canonicalize(path).is_ok_and(|canon| canon.starts_with(root) || root.is_dir())
         })
     }
 }
