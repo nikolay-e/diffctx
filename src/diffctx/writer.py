@@ -169,7 +169,7 @@ def _write_tree_text_node(file: TextIO, node: dict[str, Any], prefix: str, conne
         content = node["content"]
         content_prefix = child_prefix.replace(_TREE_PIPE, _TREE_SPACE)
         if not content:
-            file.write(f"{content_prefix}(empty file)\n")
+            file.write(f"{content_prefix}(empty)\n")
         else:
             for line in content.rstrip("\n").split("\n"):
                 file.write(f"{content_prefix}{line}\n")
