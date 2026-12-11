@@ -659,9 +659,6 @@ impl SnapshotReader {
         let mut remembered = lock(&self.inner.remembered)?;
         if remembered.bytes.saturating_add(bytes.len()) <= REMEMBER_BYTES {
             remembered.bytes += bytes.len();
-            remembered
-                .files
-                .insert(path.as_str().to_string(), Arc::clone(&bytes));
         }
         Ok(Some(bytes))
     }
