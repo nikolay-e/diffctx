@@ -311,7 +311,7 @@ def _read_file_content(file_path: Path, max_file_bytes: int | None) -> str:
 
         effective_limit = max_file_bytes if max_file_bytes is not None else MAX_SAFE_FILE_SIZE
         if file_size >= effective_limit:
-            logger.info("Skipping large file %s: %d bytes > %d bytes", file_path.name, file_size, effective_limit)
+            logger.debug("Skipping large file %s: %d bytes > %d bytes", file_path.name, file_size, effective_limit)
             return _format_size_placeholder(file_size)
 
         binary_result = _detect_binary_in_sample(file_path, file_size)
