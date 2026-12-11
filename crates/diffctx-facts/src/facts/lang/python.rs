@@ -1024,6 +1024,7 @@ impl<'t> Walker<'t> {
                 }
             }
             if leaving.len() == known {
+                leaving.extend(declared.iter().map(|d| d.to_string()));
                 return leaving;
             }
         }
