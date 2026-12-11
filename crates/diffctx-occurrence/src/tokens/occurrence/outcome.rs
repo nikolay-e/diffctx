@@ -641,21 +641,24 @@ impl<'a> Reading<'a> {
         if reason == CandidateReason::Declared && targets.first() == Some(subject) {
             return Claim::new(relation, Outcome::Ours, Basis::Resolved);
         }
-        let left_out = targets.first().filter(|_| {
-            ENUMERATED_CANDIDATES
-                .iter()
-                .any(|(family, kind)| *kind == reason && family.has(self.file.language()))
-                && self.view.index.definitions.contains(subject)
-                && targets.iter().all(|key| {
-                    key != subject
-                        && !self.family.contains(key)
-                        && self.view.index.definitions.contains(key)
-                })
-        });
-        left_out.map_or_else(
-            || Claim::candidate(relation, Reason::Resolver(reason)),
-            |key| Claim::not_ours(relation, Witness::OtherDefinition(key.clone())),
-        )
+        let enumerated = ENUMERATED_CANDIDATES
+            .iter()
+            .any(|(family, kind)| *kind == reason && family.has(self.file.language()))
+            && self.view.index.definitions.contains(subject);
+        let outside = |key: &DefKey| {
+            key != subject
+                && !self.family.contains(key)
+                && self.view.index.definitions.contains(key)
+                && (reason != CandidateReason::Overloaded
+                    || (key.module == subject.module
+                        && key.local.container == subject.local.container))
+        };
+        match targets.first() {
+            Some(key) if enumerated && targets.iter().all(outside) => {
+                Claim::not_ours(relation, Witness::OtherDefinition(key.clone()))
+            }
+            _ => Claim::candidate(relation, Reason::Resolver(reason)),
+        }
     }
 
     fn module(&self, module: &RepoPath, relation: Option<Relation>) -> Claim {
