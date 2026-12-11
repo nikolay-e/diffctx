@@ -1248,7 +1248,7 @@ fn escaping_names(src: &str, body: Node<'_>) -> FxHashSet<String> {
                     ""
                 };
                 let root = target_root(src, callee);
-                if (member && RUNS_CALLBACK.contains(&last))
+                if (member && !RUNS_CALLBACK.contains(&last))
                     || root.is_some_and(|root| {
                         TEST_ROOTS.contains(&root)
                             || (ROUTE_ROOTS.contains(&root) && ROUTE_VERBS.contains(&last))
