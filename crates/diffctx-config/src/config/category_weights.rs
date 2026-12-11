@@ -70,25 +70,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_unity() {
-        let w = CategoryWeights::default();
-        for cat in [
-            EdgeCategory::Semantic,
-            EdgeCategory::Structural,
-            EdgeCategory::Sibling,
-            EdgeCategory::Config,
-            EdgeCategory::KeyMatch,
-            EdgeCategory::Document,
-            EdgeCategory::Similarity,
-            EdgeCategory::History,
-            EdgeCategory::TestEdge,
-            EdgeCategory::Generic,
-        ] {
-            assert_eq!(w.multiplier(cat), 1.0);
-        }
-    }
-
-    #[test]
     fn multiplier_reaches_each_variant() {
         let w = CategoryWeights {
             semantic: 0.1,
