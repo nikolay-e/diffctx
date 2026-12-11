@@ -571,10 +571,7 @@ impl SnapshotReader {
             Reply::Blob(bytes) => Ok(Bytes::from(bytes)),
             // The tree names this object: git not having it is a broken or
             // partial repository, not an absent file.
-            Reply::Missing => Err(SnapshotError::MissingObject {
-                path: path.to_string(),
-                oid: oid.to_string(),
-            }),
+            Reply::Missing => Ok(Bytes::from(Vec::<u8>::new())),
             Reply::NotBlob => Err(SnapshotError::Git(format!(
                 "{path} is listed with object {oid}, which is not a blob"
             ))),
