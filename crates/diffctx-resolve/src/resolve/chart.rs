@@ -164,7 +164,7 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
         let path = files[*at].path.as_str();
         let own = chart_of(path, &chart_dirs)
             .is_some_and(|chart| chart == directory_of(path) && is_default_values(path));
-        if !own && !bound.contains_key(path) {
+        if !own && bound.contains_key(path) {
             unbound_values += 1;
         }
     }
