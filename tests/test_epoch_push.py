@@ -7,23 +7,29 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/epoch-push.sh"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
-@pytest.mark.parametrize("contribution", ["body", "author", "coauthor"])
-def test_epoch_preserves_commit_evidence_and_contributors(tmp_path, contribution):
+def _work_repo(tmp_path):
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    work = tmp_path / "work"
 
     def git(*args, **kwargs):
-        return subprocess.check_output(["git", *args], cwd=tmp_path, env=env, text=True, **kwargs).strip()
+        cwd = work if work.exists() else tmp_path
+        return subprocess.check_output(["git", *args], cwd=cwd, env=env, text=True, **kwargs).strip()
 
     git("init", "--bare", "remote.git")
     git("init", "-b", "main", "work")
-    tmp_path = tmp_path / "work"
     git("remote", "add", "origin", "../remote.git")
     git("config", "user.name", "Maintainer")
     git("config", "user.email", "maintainer@example.com")
     git("commit", "--allow-empty", "-m", "initial")
     git("push", "origin", "main")
     git("switch", "-c", "next")
+    return git, work, env
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+@pytest.mark.parametrize("contribution", ["body", "author", "coauthor"])
+def test_epoch_preserves_commit_evidence_and_contributors(tmp_path, contribution):
+    git, work, env = _work_repo(tmp_path)
     git("commit", "--allow-empty", "-m", "fix: first")
     message = "fix: second\n\nPreserve the measured gate and its reason.\n\nRefs #123"
     args = ["commit", "--allow-empty", "-m", message]
@@ -33,7 +39,7 @@ def test_epoch_preserves_commit_evidence_and_contributors(tmp_path, contribution
         args += ["--author=Contributor <contributor@example.com>"]
     git(*args)
     before = git("rev-parse", "HEAD")
-    result = subprocess.run(["bash", str(SCRIPT)], cwd=tmp_path, env=env, text=True, capture_output=True)
+    result = subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, text=True, capture_output=True)
     if contribution == "body":
         assert result.returncode == 0, result.stderr
         assert message in git("log", "-1", "--format=%B")
@@ -43,3 +49,20 @@ def test_epoch_preserves_commit_evidence_and_contributors(tmp_path, contribution
         assert result.returncode != 0, result.stdout
         assert git("rev-parse", "HEAD") == before
         assert not git("branch", "-r", "--list", "origin/next")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+@pytest.mark.parametrize("preflight_exit", [0, 1])
+def test_a_failing_pins_preflight_stops_the_push(tmp_path, preflight_exit):
+    git, work, env = _work_repo(tmp_path)
+    (work / "scripts").mkdir()
+    preflight = work / "scripts" / "pins-preflight.sh"
+    preflight.write_text(f'#!/usr/bin/env bash\necho "$1" > preflight-base\nexit {preflight_exit}\n')
+    preflight.chmod(0o755)
+    git("add", "scripts/pins-preflight.sh")
+    git("commit", "-m", "fix: change")
+    result = subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, text=True, capture_output=True)
+    assert (work / "preflight-base").read_text().strip() == "origin/main"
+    pushed = bool(git("branch", "-r", "--list", "origin/next"))
+    assert (result.returncode == 0) == (preflight_exit == 0), result.stderr
+    assert pushed == (preflight_exit == 0)

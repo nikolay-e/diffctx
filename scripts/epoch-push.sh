@@ -29,6 +29,15 @@ gh_repo=$(git remote -v | sed -nE 's#.*github\.com[:/]([^ ]+/[^ ]+) \(push\)$#\1
 [[ -n "$gh_repo" ]] && command -v gh >/dev/null || gh_repo=''
 epoch_pr() { gh pr list -R "$gh_repo" --head next --base main --state open --json number -q '.[0].number // empty'; }
 
+# The tree about to leave is checked against the pins that need no build, so a stale pin
+# fails here and not a CI cycle later. A repository without the script has none to check.
+preflight() {
+  local script
+  script="$(git rev-parse --show-toplevel)/scripts/pins-preflight.sh"
+  [[ -x "$script" ]] || return 0
+  "$script" "$src/main" || die "a pin or baseline is stale (scripts/pins-preflight.sh); nothing was pushed"
+}
+
 fold() {
   # Check before rebase: a contributor's identity must survive even a refused fold.
   local me foreign
@@ -50,6 +59,7 @@ $foreign"
     echo "epoch-push: nothing above main"
     return
   }
+  preflight
   msg=$(mktemp)
   trap 'rm -f "$msg"' RETURN
   git log --reverse --format=%B "$src/main..HEAD" | git stripspace >"$msg"
@@ -73,6 +83,7 @@ $foreign"
 land() {
   [[ "$(git rev-parse HEAD)" = "$(git rev-parse "$src/next")" ]] || die "local next differs from $src/next; fold first"
   [[ "$(git rev-list --count "$src/main..$src/next")" = 1 ]] || die "$src/next is not one commit above $src/main; fold first"
+  preflight
   if [[ -n "$gh_repo" ]]; then
     pr=$(epoch_pr)
     [[ -z "$pr" ]] || gh pr checks -R "$gh_repo" "$pr" >/dev/null || die "the epoch PR #$pr is not green yet"

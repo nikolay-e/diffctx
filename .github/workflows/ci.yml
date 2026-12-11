@@ -636,7 +636,9 @@ jobs:
       needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
       && !startsWith(github.head_ref || '', 'ci/')
     runs-on: macos-latest
-    timeout-minutes: 60
+    # The hang guard, as on Windows: a class-corpus part takes 39-45 minutes
+    # and a slow runner doubles it.
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:

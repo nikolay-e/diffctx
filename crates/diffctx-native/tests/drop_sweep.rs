@@ -10,9 +10,11 @@
 // holds both to one rule: a false claim is never a known quantity.
 //
 // no_case_leaves_a_false_claim   the witnesses of drop_sites.txt pass the oracle with no
-//                                failure, and a case a known list parks fails no check
-//                                that says something false (a shortfall of recall is
-//                                what the lists are for)
+//                                failure, and a case `identity_without_account.txt` calls a
+//                                blocker fails no check that says something false (a
+//                                shortfall of recall is what the lists are for). A case
+//                                `known_below_threshold.txt` parks is skipped: that ledger
+//                                already judges its run, in both directions, in yaml_cases
 // a_cap_is_never_silent          each case of the corpus, asked under three budgets, is
 //                                never `empty` where the unbudgeted answer is not, and
 //                                loses no caller row without a count, limit or gap
@@ -24,8 +26,8 @@
 //                                a disclosed loss or the clean answer, never a smaller one that
 //                                looks complete (unix: the run drives a `git` shim)
 //
-// What stays red is listed in drop_sweep_known_red.txt with its reason, held in both
-// directions. Knobs:
+// What stays red on the cap and fault axes is listed in drop_sweep_known_red.txt with its
+// reason, held in both directions; a case's own run has no row there. Knobs:
 //   DIFFCTX_DROP_EVERY       the cap sweep runs every n-th case of the corpus (default 12)
 //                            and always the witnesses and the parked cases
 //   DIFFCTX_DROP_REPORT      append one `<case> | <finding>` line per red case
@@ -135,6 +137,16 @@ struct Judged {
     witness: bool,
 }
 
+// The cases `known_below_threshold.txt` parks: red in yaml_cases, which holds the list in
+// both directions.
+fn parked() -> BTreeSet<String> {
+    lines_of("known_below_threshold.txt")
+        .iter()
+        .filter_map(|line| line.split_whitespace().next())
+        .map(str::to_string)
+        .collect()
+}
+
 // The witnesses of the table, the oracle cases `known_below_threshold.txt` parks and the
 // cases `identity_without_account.txt` calls a blocker.
 fn judged_cases() -> Vec<Judged> {
@@ -142,10 +154,8 @@ fn judged_cases() -> Vec<Judged> {
     for row in rows(TABLE).iter().filter(|row| row[0] == "witness") {
         seen.insert(row[2].clone(), true);
     }
-    for line in lines_of("known_below_threshold.txt") {
-        if let Some(name) = line.split_whitespace().next() {
-            seen.entry(name.to_string()).or_insert(false);
-        }
+    for name in parked() {
+        seen.entry(name).or_insert(false);
     }
     for line in lines_of("identity_without_account.txt") {
         let mut words = line.split_whitespace();
@@ -297,7 +307,7 @@ fn settle(what: &str, found: &BTreeMap<String, String>, known: &BTreeMap<String,
         .collect();
     assert!(
         new.is_empty(),
-        "{what}: {} case(s) leave a false claim and are not in {KNOWN_RED}\n\n{}",
+        "{what}: {} case(s) leave a false claim; {KNOWN_RED} holds `cap:` and `fault:` rows only, a case's own run is judged against known_below_threshold.txt\n\n{}",
         new.len(),
         new.join("\n\n")
     );
@@ -313,18 +323,18 @@ fn settle(what: &str, found: &BTreeMap<String, String>, known: &BTreeMap<String,
 
 #[test]
 fn no_case_leaves_a_false_claim() {
-    let cases = judged_cases();
+    let parked = parked();
+    let cases: Vec<Judged> = judged_cases()
+        .into_iter()
+        .filter(|case| !parked.contains(&case.named.name))
+        .collect();
     assert!(!cases.is_empty(), "no case to judge");
     let found: BTreeMap<String, String> =
         in_parallel(&cases, |case| (case.named.name.clone(), judge_case(case)))
             .into_iter()
             .filter_map(|(name, finding)| finding.map(|finding| (name, finding)))
             .collect();
-    let known: BTreeMap<String, String> = known_red()
-        .into_iter()
-        .filter(|(name, _)| !name.starts_with("cap:") && !name.starts_with("fault:"))
-        .collect();
-    settle("no_case_leaves_a_false_claim", &found, &known);
+    settle("no_case_leaves_a_false_claim", &found, &BTreeMap::new());
 }
 
 // ---- the cap axis ----
