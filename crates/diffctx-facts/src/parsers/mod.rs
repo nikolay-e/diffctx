@@ -9,13 +9,50 @@ pub mod rust_tests;
 pub mod scala;
 mod tree_sitter_strategy;
 
-use std::sync::Arc;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use once_cell::sync::Lazy;
+use rustc_hash::{FxHashMap, FxHasher};
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::parsers::PARSERS;
 use diffctx_config::config::tokenization::TOKENIZATION;
+
+/// What was read of a blob's bytes, kept for whoever asks next: keyed by their
+/// hash and length, emptied whole at `LIMIT` entries. A poisoned lock still
+/// guards a whole map, so it is read as it stands.
+pub(crate) struct ContentCache<V>(Mutex<FxHashMap<(u64, usize), V>>);
+
+impl<V: Clone> ContentCache<V> {
+    const LIMIT: usize = 8192;
+
+    pub(crate) fn new() -> Self {
+        Self(Mutex::new(FxHashMap::default()))
+    }
+
+    pub(crate) fn get(&self, content: &str) -> Option<V> {
+        self.lock().get(&Self::key(content)).cloned()
+    }
+
+    pub(crate) fn put(&self, content: &str, value: V) {
+        let mut map = self.lock();
+        if map.len() >= Self::LIMIT {
+            map.clear();
+        }
+        map.insert(Self::key(content), value);
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FxHashMap<(u64, usize), V>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn key(content: &str) -> (u64, usize) {
+        let mut h = FxHasher::default();
+        content.hash(&mut h);
+        (h.finish(), content.len())
+    }
+}
 
 trait FragmentationStrategy: Send + Sync {
     fn can_handle(&self, path: &str, content: &str) -> bool;

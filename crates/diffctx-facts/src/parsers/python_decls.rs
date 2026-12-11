@@ -3,13 +3,13 @@
 //! cut. Walked off the tree the fragmenter already parsed when there is one, so
 //! the overlay never parses the same Python blob twice.
 
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
 use once_cell::sync::Lazy;
-use rustc_hash::{FxHashMap, FxHasher};
 use tree_sitter::{Node, Tree};
+
+use super::ContentCache;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PyDeclKind {
@@ -27,51 +27,24 @@ pub(crate) struct PyDeclaration {
     pub(crate) scope: Option<(u32, u32)>,
 }
 
-const CACHE_LIMIT: usize = 8192;
-type Key = (u64, usize);
-
-static CACHE: Lazy<Mutex<FxHashMap<Key, Arc<[PyDeclaration]>>>> =
-    Lazy::new(|| Mutex::new(FxHashMap::default()));
-
-fn key(content: &str) -> Key {
-    let mut h = FxHasher::default();
-    content.hash(&mut h);
-    (h.finish(), content.len())
-}
-
-fn lock_cache() -> MutexGuard<'static, FxHashMap<Key, Arc<[PyDeclaration]>>> {
-    CACHE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn remember(key: Key, found: Arc<[PyDeclaration]>) {
-    let mut cache = lock_cache();
-    if cache.len() >= CACHE_LIMIT {
-        cache.clear();
-    }
-    cache.insert(key, found);
-}
+static CACHE: Lazy<ContentCache<Arc<[PyDeclaration]>>> = Lazy::new(ContentCache::new);
 
 pub(crate) fn record(tree: &Tree, content: &str) {
-    let key = key(content);
-    let known = lock_cache().contains_key(&key);
-    if known {
-        return;
+    if CACHE.get(content).is_none() {
+        CACHE.put(
+            content,
+            extract(tree.root_node(), content.as_bytes()).into(),
+        );
     }
-    let found: Arc<[PyDeclaration]> = extract(tree.root_node(), content.as_bytes()).into();
-    remember(key, found);
 }
 
 pub(crate) fn facts(content: &str) -> Option<Arc<[PyDeclaration]>> {
-    let key = key(content);
-    let hit = lock_cache().get(&key).cloned();
-    if hit.is_some() {
-        return hit;
+    if let Some(hit) = CACHE.get(content) {
+        return Some(hit);
     }
     let tree = super::parse_tree("python", content)?;
     let found: Arc<[PyDeclaration]> = extract(tree.root_node(), content.as_bytes()).into();
-    remember(key, Arc::clone(&found));
+    CACHE.put(content, Arc::clone(&found));
     Some(found)
 }
 

@@ -12,11 +12,12 @@
 //! `UI.DP` and `ui.dp` are different names in Kotlin.
 
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use once_cell::sync::Lazy;
-use rustc_hash::FxHashMap;
 use tree_sitter::{Node, Tree};
+
+use crate::parsers::ContentCache;
 
 use super::reflect::{ComputedCall, class_literal_in, computed, lookup_position, settle};
 
@@ -278,40 +279,13 @@ impl KotlinFacts {
     }
 }
 
-const CACHE_LIMIT: usize = 8192;
-
-static CACHE: Lazy<Mutex<FxHashMap<u64, Arc<KotlinFacts>>>> =
-    Lazy::new(|| Mutex::new(FxHashMap::default()));
-
-fn key(content: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = rustc_hash::FxHasher::default();
-    content.hash(&mut h);
-    h.finish()
-}
-
-fn remember(content: &str, facts: Arc<KotlinFacts>) {
-    if let Ok(mut cache) = CACHE.lock() {
-        if cache.len() >= CACHE_LIMIT {
-            cache.clear();
-        }
-        cache.insert(key(content), facts);
-    }
-}
+static CACHE: Lazy<ContentCache<Arc<KotlinFacts>>> = Lazy::new(ContentCache::new);
 
 /// The facts of one blob: from the parse the fragmenter already made of the
 /// same bytes when there was one, else from a parse of their own. `None`
 /// when the grammar is not compiled in or the parse timed out.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a poisoned cache lock is a miss: the blob is parsed again"
-)]
 pub fn facts(content: &str) -> Option<Arc<KotlinFacts>> {
-    if let Some(hit) = CACHE
-        .lock()
-        .ok()
-        .and_then(|c| c.get(&key(content)).cloned())
-    {
+    if let Some(hit) = CACHE.get(content) {
         return Some(hit);
     }
     let tree = crate::parsers::parse_tree("kotlin", content)?;
@@ -322,7 +296,7 @@ pub fn facts(content: &str) -> Option<Arc<KotlinFacts>> {
 /// of the same bytes.
 pub fn record(tree: &Tree, content: &str) -> Arc<KotlinFacts> {
     let facts = Arc::new(extract(tree.root_node(), content.as_bytes()));
-    remember(content, Arc::clone(&facts));
+    CACHE.put(content, Arc::clone(&facts));
     facts
 }
 
