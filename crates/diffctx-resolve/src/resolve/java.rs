@@ -1262,7 +1262,7 @@ impl<'w> Engine<'w> {
                 };
                 fits(*id)
                     && owner != class
-                    && self.is_subtype(owner, class, 0)
+                    && !self.is_subtype(owner, class, 0)
                     && holder.is_none_or(|h| h != owner)
             })
             .collect();
