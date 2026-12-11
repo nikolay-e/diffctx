@@ -464,7 +464,7 @@ def _emit(
 ) -> None:
     clipboard_ok = _handle_clipboard(output_content, args, prog)
     _handle_output_file(output_content, args, prog)
-    should_write_stdout = args.force_stdout or not args.copy or not clipboard_ok
+    should_write_stdout = not args.copy or not clipboard_ok
     if not args.output_file and should_write_stdout:
         write_stdout(output_content)
 
