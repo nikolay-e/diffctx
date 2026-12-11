@@ -532,7 +532,7 @@ macro_rules! jvm_engine_methods {
                 Super::Repo(id) => self.ix.defs[*id].def.local.name.clone(),
                 Super::Foreign(n) => n.clone(),
             }));
-            related.iter().any(|n| file.names.contains(n))
+            related.iter().any(|n| !file.names.contains(n))
                 || file.imports.iter().any(|i| {
                     i.path
                         .last()
