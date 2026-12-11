@@ -28,7 +28,7 @@ use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-use diffctx_facts::facts::{DefKey, FactsCache, LocalKey, Name, Scope, semantic_changes};
+use diffctx_facts::facts::{DefKey, Disambig, FactsCache, LocalKey, Name, Scope, semantic_changes};
 use diffctx_resolve::resolve::{
     Binding, CandidateReason, EvidenceKind, Relation, Resolution, Solved,
 };
@@ -48,6 +48,9 @@ pub(crate) enum Lookup {
     /// `PATH:NAME`, the name whole; an expected definition is read by its last
     /// segment, split at `.` or `:`.
     Path,
+    /// `PATH:NAME`, the name whole; an expected definition is read by its last
+    /// segment, split at `.` alone.
+    Dotted,
     /// `PATH:NAME` or `PATH:Owner.NAME`, the owner being the innermost container
     /// and a name or an owner written in backticks; the JVM allows none of `:`
     /// and `.` in a name, so the separators split it whole.
@@ -60,6 +63,8 @@ pub(crate) struct Reading {
     /// A `Declared` candidate whose one target is a changed declaration of the
     /// head is resolved, as the answer reads it.
     pub(crate) declared: bool,
+    /// Overloads share a name: of them, the ones the range changed are the target.
+    pub(crate) overloads: bool,
     pub(crate) lookup: Lookup,
 }
 
@@ -417,19 +422,29 @@ struct Group {
     by_glob: bool,
 }
 
-/// The definitions the range changed, by file and dotted name.
-struct Changed(HashSet<(String, String)>);
+/// The definitions the range changed by file and dotted name, and by file and key
+/// (an overload carries its `#n`).
+struct Changed(HashSet<(String, String)>, HashSet<(String, String)>);
+
+fn twin_key(local: &LocalKey) -> String {
+    match &local.disambig {
+        Some(Disambig::Overload(n)) => format!("{}#{n}", dotted(local)),
+        _ => dotted(local),
+    }
+}
 
 fn changed_in<R>(fixture: &Fixture<R>) -> Changed {
     let cache = FactsCache::disabled();
     let set = semantic_changes(&fixture.ctx, &cache).expect("semantic changes");
     let mut changed = HashSet::new();
+    let mut keyed = HashSet::new();
     for def in set.defs {
         for path in [def.base.as_ref(), def.head.as_ref()].into_iter().flatten() {
             changed.insert((path.as_str().to_string(), dotted(&def.key.local)));
+            keyed.insert((path.as_str().to_string(), twin_key(&def.key.local)));
         }
     }
-    Changed(changed)
+    Changed(changed, keyed)
 }
 
 fn owner(scope: &Scope) -> Option<&LocalKey> {
@@ -444,6 +459,8 @@ fn owner(scope: &Scope) -> Option<&LocalKey> {
 /// that holds it.
 struct Named<'f, R> {
     resolver: &'f R,
+    /// The resolver is the head's.
+    from_head: bool,
     key: DefKey,
     file: String,
 }
@@ -457,7 +474,7 @@ fn definitions_of<'f, R: Deref<Target = Solved>>(
     node: &Node,
     changed: &Changed,
 ) -> Vec<Named<'f, R>> {
-    let named = |resolver: &'f R| -> Vec<Named<'f, R>> {
+    let named = |resolver: &'f R, from_head: bool| -> Vec<Named<'f, R>> {
         resolver
             .definitions()
             .iter()
@@ -476,15 +493,16 @@ fn definitions_of<'f, R: Deref<Target = Solved>>(
             })
             .map(|d| Named {
                 resolver,
+                from_head,
                 key: d.key.clone(),
                 file: d.file.to_string(),
             })
             .collect()
     };
-    let in_head = named(&fixture.head);
+    let in_head = named(&fixture.head, true);
     let head_keys: Vec<DefKey> = in_head.iter().map(|n| n.key.clone()).collect();
     let mut found = in_head;
-    for only_base in named(&fixture.base) {
+    for only_base in named(&fixture.base, false) {
         if !head_keys.contains(&only_base.key) {
             found.push(only_base);
         }
@@ -512,11 +530,21 @@ fn groups<R: Deref<Target = Solved>>(
 ) -> Vec<Group> {
     let reading = fixture.reading;
     let mut groups: Vec<Group> = Vec::new();
-    for named in definitions_of(fixture, node, changed) {
+    let defined = definitions_of(fixture, node, changed);
+    let changed_twin = |n: &Named<'_, R>| {
+        changed
+            .1
+            .contains(&(n.file.clone(), twin_key(&n.key.local)))
+    };
+    let touched = defined.iter().filter(|&n| changed_twin(n)).count();
+    for named in defined {
+        if reading.overloads && touched > 0 && !changed_twin(&named) {
+            continue;
+        }
         // Like the answer: a `Declared` call is resolved on its declaration if that is
         // changed or asked about.
         let declared = reading.declared
-            && std::ptr::eq(named.resolver, &fixture.head)
+            && named.from_head
             && (fixture.queried
                 || changed
                     .0
@@ -691,7 +719,7 @@ fn judge_definitions<R: Deref<Target = Solved>>(
         None => (None, symbol.as_str()),
     };
     let (owner, asked) = match lookup {
-        Lookup::Path => (None, rest),
+        Lookup::Path | Lookup::Dotted => (None, rest),
         Lookup::Owner => {
             let (owner, name) = match rest.rsplit_once('.') {
                 Some((owner, name)) => (Some(owner.trim_matches('`')), name),
@@ -720,7 +748,7 @@ fn judge_definitions<R: Deref<Target = Solved>>(
     let last = |text: &str| {
         match lookup {
             Lookup::Path => text.rsplit(['.', ':']).next(),
-            Lookup::Owner => text.rsplit('.').next(),
+            Lookup::Dotted | Lookup::Owner => text.rsplit('.').next(),
         }
         .unwrap_or(text)
         .to_string()

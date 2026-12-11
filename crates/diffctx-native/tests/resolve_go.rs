@@ -23,6 +23,7 @@ const PROFILE: Profile<GoResolver> = Profile {
     reading: Reading {
         typed: false,
         declared: false,
+        overloads: false,
         lookup: Lookup::Path,
     },
 };

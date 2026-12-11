@@ -23,6 +23,7 @@ const PROFILE: Profile<RustResolver> = Profile {
     reading: Reading {
         typed: false,
         declared: false,
+        overloads: false,
         lookup: Lookup::Path,
     },
 };

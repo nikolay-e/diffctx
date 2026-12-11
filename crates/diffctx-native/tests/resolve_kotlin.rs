@@ -23,6 +23,7 @@ const PROFILE: Profile<KotlinResolver> = Profile {
     reading: Reading {
         typed: true,
         declared: true,
+        overloads: false,
         lookup: Lookup::Owner,
     },
 };
