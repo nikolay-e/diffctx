@@ -3497,7 +3497,7 @@ impl<'t> Walker<'t> {
             .find(|c| c.is_named() && c.kind() != "comment");
         let Some(module) = first.and_then(|n| string_value(self.src, n)) else {
             // A specifier the code computes loads a module no text names.
-            if let Some(argument) = first {
+            if let Some(argument) = first.filter(|a| a.kind() != "identifier") {
                 self.facts.push(Fact::ComputedImport(ComputedImport {
                     site: span(argument),
                     enclosing: self.written_scope(call),
