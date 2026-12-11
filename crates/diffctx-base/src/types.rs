@@ -372,7 +372,7 @@ impl DiffHunk {
 
     pub fn core_selection_range(&self) -> (u32, u32) {
         if self.is_deletion() {
-            let anchor = self.new_start.max(1);
+            let anchor = self.new_start;
             (anchor, anchor)
         } else {
             (self.new_start, self.end_line())
