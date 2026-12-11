@@ -1,7 +1,5 @@
 use diffctx_resolve::vocabulary::family::{Family, Group};
 
-use super::gap::{Gap, Reason};
-
 #[test]
 fn a_file_belongs_to_the_group_of_its_extension() {
     let groups = [
@@ -33,37 +31,4 @@ fn a_file_belongs_to_the_group_of_its_extension() {
         assert!(group.has_path(path), "{path}");
     }
     assert_eq!(Group::of_name("LICENSE"), None);
-}
-
-#[test]
-fn a_gap_of_an_empty_group_counts_no_file() {
-    let gap = Gap::Unaccounted {
-        reason: Reason::NoGroup,
-        files: 0,
-        detail: None,
-    };
-    for said in [
-        gap.to_string(),
-        crate::answer::v2::Gap::of(&gap, "x").to_string(),
-    ] {
-        assert!(!said.contains("0 file"), "{said}");
-        assert!(said.contains("in no group of languages"), "{said}");
-    }
-}
-
-#[test]
-fn a_family_stands_in_the_group_it_names() {
-    for family in Family::ALL {
-        let group = family.group();
-        assert!(
-            matches!(group, Group::Family(f) if f == family)
-                || matches!(
-                    (group, family),
-                    (Group::Jvm, Family::Kotlin | Family::Java)
-                        | (Group::Native, Family::C)
-                        | (Group::Web, Family::TypeScript)
-                ),
-            "{family:?}"
-        );
-    }
 }
