@@ -255,7 +255,7 @@ fn write_inside_only(out: &mut String, a: &Answer) {
         .iter()
         .map(|d| {
             let both: Vec<String> = [
-                users(&d.also_changed, "used by"),
+                users(&d.also_changed, "used in"),
                 users(&d.possibly_also_changed, "possibly used by"),
             ]
             .into_iter()
