@@ -145,7 +145,7 @@ def write_tree_yaml(file: TextIO, tree: dict[str, Any]) -> None:
 
 
 def write_tree_json(file: TextIO, tree: dict[str, Any]) -> None:
-    json.dump(tree, file, ensure_ascii=False, indent=2)
+    json.dump(tree, file, ensure_ascii=True, indent=2)
     file.write("\n")
 
 
