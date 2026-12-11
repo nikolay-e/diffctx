@@ -176,7 +176,7 @@ def _engine_misses(language: str, declared: CellFacts | None, facts: Facts, gate
         decoys = declared.decoys if declared else None
         if decoys is None:
             misses.append(Miss("precise.decoys", "no decoy count in the facts"))
-        elif not holds(gates["precise.decoys"], decoys):
+        elif not holds(gates["precise.decoys"], decoys - 1):
             misses.append(Miss("precise.decoys", f"{decoys} decoys, under {gates['precise.decoys'].limit}"))
     return misses
 
