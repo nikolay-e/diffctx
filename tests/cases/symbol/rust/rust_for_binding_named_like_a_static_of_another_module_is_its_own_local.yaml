@@ -1,4 +1,4 @@
-name: rust_for_binding_named_like_a_static_is_not_a_read_of_it
+name: rust_for_binding_named_like_a_static_of_another_module_is_its_own_local
 mode: symbol
 source: synthetic
 tags: [rust, shadowing, loop-binding, false-hedge, coverage]
@@ -10,7 +10,7 @@ repo:
       version = "0.1.0"
       edition = "2021"
     src/lib.rs: |
-      pub static count: u32 = 0;
+      mod util;
 
       pub fn prepare(x: u32) -> u32 {
           x
@@ -21,6 +21,8 @@ repo:
               prepare(count);
           }
       }
+    src/util.rs: |
+      pub static count: u32 = 0;
 
       pub fn peek() -> u32 {
           count
@@ -30,13 +32,14 @@ query:
   symbol: count
 expect:
   exact: true
-  definitions: [src/lib.rs::count]
+  definitions: [src/util.rs::count]
   relations:
-    - from: src/lib.rs::peek
-      to: src/lib.rs::count
+    - from: src/util.rs::peek
+      to: src/util.rs::count
       kind: reads
       resolution: resolved
-      site: 14
-  # The `for` binding is a new local: `prepare(count)` reads it, not the static.
+      site: 4
+  # Another module's static is not imported here (rustc E0530 refuses a binding that
+  # shadows one in scope): the `for` binding is a new local, `prepare(count)` reads it.
   coverage:
-    src/lib.rs::count: {reads: complete}
+    src/util.rs::count: {reads: complete}

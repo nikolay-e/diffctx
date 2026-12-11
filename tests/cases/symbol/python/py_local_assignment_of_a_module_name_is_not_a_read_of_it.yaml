@@ -1,7 +1,7 @@
 name: py_local_assignment_of_a_module_name_is_not_a_read_of_it
 mode: symbol
 source: synthetic
-tags: [python, shadowing, local-of-definition, false-hedge, coverage]
+tags: [python, shadowing, false-hedge, coverage]
 repo:
   initial_files:
     mod.py: |

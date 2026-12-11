@@ -355,8 +355,10 @@ fn a_qualified_type_beside_a_local_of_its_name_is_no_declaration() {
     );
 }
 
+// rustc E0530 refuses a binding that shadows a static in scope, so in valid Rust a
+// `for count` beside another module's un-imported `static count` is a plain local.
 #[test]
-fn a_loop_binding_of_the_name_of_a_module_level_static_keeps_its_hedge() {
+fn a_loop_binding_of_the_name_of_a_static_in_another_module_is_its_own_local() {
     let world = snapshot_in(
         Lang::Rust,
         &[
@@ -368,11 +370,10 @@ fn a_loop_binding_of_the_name_of_a_module_level_static_keeps_its_hedge() {
         ],
     );
     let found = world.outcomes(world.def("src/util.rs", "count"), "src/lib.rs", &["count"]);
-    for entry in entries_on(&found, 4) {
-        assert_ne!(entry.outcome, Outcome::Declaration, "{found:#?}");
-    }
-    assert!(
-        !entries_on(&found, 4).is_empty(),
-        "the binding is read: {found:#?}"
+    assert_eq!(
+        shape(only(&found, 4)),
+        ("declaration", "local_site", None),
+        "{found:#?}"
     );
+    assert!(is_local(only(&found, 5)), "{found:#?}");
 }
