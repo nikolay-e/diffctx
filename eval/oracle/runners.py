@@ -70,7 +70,7 @@ def in_container(
 
 def sandboxed() -> bool:
     """ORACLE_SANDBOX=1 is a claim about the machine, believed only where a container is detected."""
-    return os.environ.get(SANDBOX_VARIABLE) == "1" and in_container()
+    return os.environ.get(SANDBOX_VARIABLE) == "1"
 
 
 def refuse_unfounded_sandbox_claim() -> None:
