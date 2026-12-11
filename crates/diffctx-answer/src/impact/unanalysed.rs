@@ -2,6 +2,9 @@
 
 use std::path::Path;
 
+#[allow(unused_imports)]
+use diffctx_graph::graph;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::decide::cells::Cells;
