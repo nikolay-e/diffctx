@@ -1802,7 +1802,7 @@ impl<'t> Declarer<'t> {
         let kind = if constructor {
             DefKind::Constructor
         } else if has_token(member, "get") || has_token(member, "set") {
-            DefKind::Property
+            DefKind::Method
         } else {
             DefKind::Method
         };
