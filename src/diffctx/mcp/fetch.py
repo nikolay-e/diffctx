@@ -234,7 +234,7 @@ def _fetch_one(
 ) -> tuple[str, bool]:
     if ref is None:
         return f"## {raw}\n*Unparseable id — expected `path:start-end`, `path:line`, or `path`.*\n", False
-    if ref.path not in contained or ref.path in withheld:
+    if ref.path not in contained:
         # Deliberately one message for "outside the repo" and "ignored":
         # distinguishing them tells the caller whether a path they cannot
         # read nonetheless exists.
