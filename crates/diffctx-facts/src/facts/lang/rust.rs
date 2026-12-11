@@ -114,7 +114,7 @@ fn error_lines(root: Node) -> Vec<(u32, u32)> {
                 if child.is_error() {
                     stack.push(child);
                 } else if child.is_missing() || !is_whole(child.kind()) {
-                    ranges.push(lines_of(child));
+                    ranges.push((1, 1));
                 } else if child.has_error() {
                     stack.push(child);
                 }
