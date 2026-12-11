@@ -1212,7 +1212,7 @@ impl<'a> Reading<'a> {
             self.text[..at as usize].last(),
             self.text[occurrence.bytes.end as usize..].first(),
         );
-        if self.subject.kind != DefKind::Module && (joined(before) || joined(after)) {
+        if self.subject.kind != DefKind::Module && (joined(before) && joined(after)) {
             let word = |b: &u8| b.is_ascii_alphanumeric() || b"_.-/".contains(b);
             let start = self.text[..at as usize]
                 .iter()
