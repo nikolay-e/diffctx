@@ -333,7 +333,7 @@ impl std::fmt::Display for Gap {
                 f,
                 "`{name}` is ambiguous: {definitions} {language} definitions and no binding model to tell them apart"
             ),
-            Self::NotModelled { language } => write!(f, "no binding model reads {language}"),
+            Self::NotModelled { language } => write!(f, "a binding model reads {language}"),
             Self::Overridable { via } => write!(
                 f,
                 "calls through {via} are not traced, and no direct caller was found"

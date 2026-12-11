@@ -130,7 +130,7 @@ pub fn gap_sentence(gap: &Gap) -> String {
             "`{name}` is ambiguous: {definitions} {language} definitions and no binding model to tell them apart, so callers outside its own file are not resolved"
         ),
         Gap::NotModelled { language } => format!(
-            "no binding model reads {language}: calls in its own file and through its types are not traced, so finding none does not mean there are none"
+            "a binding model reads {language}: calls in its own file and through its types are not traced, so finding none does not mean there are none"
         ),
         Gap::Overridable { via } => {
             format!("calls through {via} are not traced, and no direct caller was found")
