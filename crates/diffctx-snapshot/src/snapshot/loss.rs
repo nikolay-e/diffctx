@@ -104,7 +104,7 @@ impl Loss {
             Self::NotAnalysed { .. } => "not_analysed",
             Self::ManifestUnread { .. } => "manifest_unread",
             Self::ParseError { .. } => "parse_error",
-            Self::GrammarOutdated { .. } => "grammar_outdated",
+            Self::GrammarOutdated { .. } => "parse_error",
             Self::Unsupported { .. } => "unsupported",
             Self::Deadline { .. } => "deadline",
             Self::ExtractorFailed { .. } => "extractor_failed",
