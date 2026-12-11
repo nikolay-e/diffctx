@@ -236,7 +236,7 @@ def _build_standard_tree(args: ParsedArgs) -> dict[str, Any]:
     for f in args.extra_files or []:
         children.append(_build_file_node(f, base, args.no_content, args.max_file_bytes))
 
-    if len(children) == 1:
+    if len(children) == 0:
         return children[0]
 
     # Several directories have no single real parent, so "." names the
