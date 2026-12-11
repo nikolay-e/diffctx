@@ -1,0 +1,32 @@
+name: py_local_assignment_of_a_module_name_is_not_a_read_of_it
+mode: symbol
+source: synthetic
+tags: [python, shadowing, local-of-definition, false-hedge, coverage]
+repo:
+  initial_files:
+    mod.py: |
+      counter = 0
+
+
+      def reset():
+          counter = 5
+          return counter
+
+
+      def peek():
+          return counter
+  commit_message: Add counter
+query:
+  symbol: counter
+expect:
+  exact: true
+  definitions: [mod.py::counter]
+  relations:
+    - from: mod.py::peek
+      to: mod.py::counter
+      kind: reads
+      resolution: resolved
+      site: 10
+  # `reset` assigns `counter` without a `global` statement: its own local, never the module's.
+  coverage:
+    mod.py::counter: {reads: complete}

@@ -386,12 +386,6 @@ fn writable(subject: &Definition) -> bool {
     admitted(subject.kind).contains(&Relation::Writes)
 }
 
-/// Whether a bare name may reach the subject to write it: a module-level value a `global`
-/// states; a member is reached through its owner only.
-fn reached_bare(subject: &Definition) -> bool {
-    writable(subject) && subject.key.local.container.is_empty()
-}
-
 /// Whether the entry stands in the way of `relation`: its binding's own relation,
 /// else every relation the kind admits.
 pub fn counts_against(entry: &Entry, kind: DefKind, relation: Relation) -> bool {
@@ -569,13 +563,12 @@ impl<'a> Reading<'a> {
                 }
                 Fact::LocalBinding(local) => {
                     // A parameter's span is surely no use, and a declarator's where its
-                    // language's row says so. A module-level value a name may be written
-                    // through (`global`) keeps its hedge at a local of its own name.
+                    // language's row says so.
                     let declares = local.kind == LocalKind::Parameter
-                        || (!reached_bare(subject)
-                            && (DECLARING_LOCALS.iter().any(|(family, kind)| {
-                                *kind == local.kind && family.has(file.language())
-                            }) || (local.kind == LocalKind::Variable && named)))
+                        || DECLARING_LOCALS.iter().any(|(family, kind)| {
+                            *kind == local.kind && family.has(file.language())
+                        })
+                        || (local.kind == LocalKind::Variable && named)
                         || DECLARING_KEYWORDS.iter().any(|(family, kind, keyword)| {
                             *kind == local.kind
                                 && family.has(file.language())
@@ -1048,10 +1041,6 @@ impl<'a> Reading<'a> {
     fn shadowed(&self, start: u32, spelled: &[u8], until: u32) -> Option<Span> {
         let scope = self.scope_at(start);
         let joins = dollar_joins(self.file.language());
-        // A module-level name may be written through a `global`; a member is never reached bare.
-        if reached_bare(self.subject) {
-            return None;
-        }
         self.locals
             .iter()
             .find(|local| {

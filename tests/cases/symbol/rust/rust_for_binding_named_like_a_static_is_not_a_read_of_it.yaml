@@ -1,0 +1,42 @@
+name: rust_for_binding_named_like_a_static_is_not_a_read_of_it
+mode: symbol
+source: synthetic
+tags: [rust, shadowing, loop-binding, false-hedge, coverage]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "tally"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub static count: u32 = 0;
+
+      pub fn prepare(x: u32) -> u32 {
+          x
+      }
+
+      pub fn run(items: Vec<u32>) {
+          for count in items {
+              prepare(count);
+          }
+      }
+
+      pub fn peek() -> u32 {
+          count
+      }
+  commit_message: Add tally
+query:
+  symbol: count
+expect:
+  exact: true
+  definitions: [src/lib.rs::count]
+  relations:
+    - from: src/lib.rs::peek
+      to: src/lib.rs::count
+      kind: reads
+      resolution: resolved
+      site: 14
+  # The `for` binding is a new local: `prepare(count)` reads it, not the static.
+  coverage:
+    src/lib.rs::count: {reads: complete}
