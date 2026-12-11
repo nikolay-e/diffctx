@@ -21,7 +21,7 @@ use super::{
 };
 use diffctx_facts::facts::{
     Def, DefKey, DefKind, Export, Fact, FileFacts, Import, Language, Local, LocalKind, Name,
-    ProjectId, Scope, Span, Star, UseKind,
+    ProjectId, Scope, Span, Star, UseKind, Visibility,
 };
 use diffctx_resolve::resolve::{
     Binding, CandidateReason, DYNAMIC, Definition, Relation, Resolution, UnresolvedReason,
@@ -47,6 +47,8 @@ pub struct Index {
     members: HashMap<String, usize>,
     /// The definitions that state a function without its body.
     prototypes: HashSet<DefKey>,
+    /// The definitions with a body whose reach is their file (`static`): never a prototype's pair.
+    private: HashSet<DefKey>,
     /// The names a prototype or definition of a paired family gives to another language
     /// (`extern "C"`, an `__asm__` label), by project, container and name: the definition
     /// that pairs with it is called from there.
@@ -88,6 +90,14 @@ impl Index {
                 .flat_map(|file| {
                     file.defs()
                         .filter(|def| def.body_hash == 0)
+                        .map(|def| file.key(&def.local))
+                })
+                .collect(),
+            private: (files.iter())
+                .filter(|file| PAIRED_PROTOTYPES.iter().any(|f| f.has(file.language())))
+                .flat_map(|file| {
+                    (file.defs())
+                        .filter(|def| def.visibility == Visibility::Private && def.body_hash != 0)
                         .map(|def| file.key(&def.local))
                 })
                 .collect(),

@@ -1,0 +1,38 @@
+name: c_static_definition_beside_a_header_prototype_is_called_only_from_its_file
+mode: symbol
+source: synthetic
+tags: [c, static, prototype, false-hedge, coverage]
+repo:
+  initial_files:
+    util.h: |
+      int add(int a, int b);
+    util.c: |
+      #include "util.h"
+
+      int add(int a, int b) { return a + b; }
+    other.c: |
+      static int add(int a, int b) { return a * b; }
+
+      int twice(int x) { return add(x, x); }
+    main.c: |
+      #include "util.h"
+
+      int main(void) {
+        return add(1, 2);
+      }
+  commit_message: Add a static add beside the extern one
+query:
+  symbol: other.c:add
+expect:
+  exact: true
+  definitions: [other.c::add]
+  relations:
+    - from: other.c::twice
+      to: other.c::add
+      kind: calls
+      resolution: resolved
+      site: 3
+  # `main.c` includes `util.h`: its `add(1, 2)` is the extern one, which a static in
+  # another file never pairs with.
+  coverage:
+    other.c::add: {calls: complete}

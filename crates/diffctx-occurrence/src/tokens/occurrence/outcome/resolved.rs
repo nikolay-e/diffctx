@@ -42,13 +42,16 @@ impl Reading<'_> {
             && target.local == subject.local
     }
 
-    /// Whether `target` and the subject are a prototype and its definition.
+    /// Whether `target` and the subject are a prototype and its definition: a `static` one has
+    /// internal linkage, so it is the definition of no prototype of another file.
     fn paired(&self, target: &DefKey) -> bool {
-        let (subject, prototypes) = (&self.subject.key, &self.view.index.prototypes);
+        let (subject, index) = (&self.subject.key, &self.view.index);
+        let (prototypes, private) = (&index.prototypes, &index.private);
         PAIRED_PROTOTYPES.iter().any(|f| {
             f.has(self.file.language()) && f.has(target.language) && f.has(subject.language)
         }) && target.project == subject.project
             && target.local == subject.local
             && (prototypes.contains(target) || prototypes.contains(subject))
+            && !(private.contains(target) || private.contains(subject))
     }
 }
