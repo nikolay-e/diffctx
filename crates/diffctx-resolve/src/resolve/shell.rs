@@ -244,7 +244,7 @@ fn resolutions(
             Reach::Ambiguous => ambiguous.push(def.key.clone()),
             Reach::Shadowed => {}
             other => {
-                let through = sourcers.get_or_insert_with(|| index.sourcers(from));
+                let through = sourcers.get_or_insert_with(Vec::new);
                 if through
                     .iter()
                     .any(|r| index.reach(r, def.path, named, name) == Reach::Bound)
