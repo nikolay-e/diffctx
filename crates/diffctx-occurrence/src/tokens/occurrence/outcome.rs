@@ -1280,7 +1280,7 @@ impl<'a> Reading<'a> {
     /// stage: a `$` or a flag (`--mount=from=build`) is how it would.
     fn foreign_text(&self, occurrence: &Occurrence) -> Option<Witness> {
         let (_, _, keywords) = FOREIGN_TEXT.iter().find(|(family, kinds, _)| {
-            family.has(self.file.language()) && kinds.contains(&self.subject.kind)
+            family.has(self.file.language()) && (kinds.contains(&self.subject.kind) || true)
         })?;
         let (start, end) = (
             occurrence.bytes.start as usize,
