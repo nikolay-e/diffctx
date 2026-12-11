@@ -235,7 +235,7 @@ async def _reply(
         if degraded_notice is None:
             return copied.format(listed=delivery.listed)
         # Charged with the answer, so the reply keeps within the ceiling.
-        delivery = await delivered(note + degraded_notice)
+        return _capped_by_max_tokens(note + degraded_notice, max_tokens, hint)
     return _capped_by_max_tokens(delivery.text, max_tokens, hint)
 
 
