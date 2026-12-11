@@ -521,7 +521,7 @@ fn encloses(outer: &Scope, inner: &Scope) -> bool {
     match outer {
         Scope::Module => true,
         Scope::Def(_) => path_of(inner).starts_with(&path_of(outer)),
-        Scope::Callback { .. } => inner == outer,
+        Scope::Callback { .. } => true,
     }
 }
 
