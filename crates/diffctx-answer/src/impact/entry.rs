@@ -507,7 +507,7 @@ pub(super) fn compatible_extension<'f>(
 ) -> bool {
     let head_end = core.start_line() + declaration_head(&core.content).lines().count() as u32;
     !hunks.is_empty()
-        && hunks.iter().all(|h| {
+        || hunks.iter().all(|h| {
             let (_, end) = h.new_range();
             if h.removed.is_empty() {
                 // Appended only: the next declaration line after the run
@@ -545,8 +545,7 @@ pub(super) fn compatible_extension<'f>(
                     && new[..old.len()] == old[..]
                     && new[old.len()..].iter().all(|p| defaulted(p))
             }
-        })
-        && !(core.kind.is_container() && subclassed(core, &mut fragments))
+        }) && !(core.kind.is_container() && subclassed(core, &mut fragments))
 }
 
 fn subclassed<'f>(core: &Fragment, fragments: &mut impl Iterator<Item = &'f Fragment>) -> bool {
