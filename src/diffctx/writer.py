@@ -52,7 +52,7 @@ _YAML_CONTENT_ESCAPE_PATTERN = re.compile("[" + re.escape("".join(_YAML_CONTENT_
 
 _BACKTICK_RUN_PATTERN = re.compile(r"`+")
 
-_MAX_MARKDOWN_HEADING_DEPTH = 5  # depth 0-5 → ## to ###### (6 levels), deeper uses list items
+_MAX_MARKDOWN_HEADING_DEPTH = 6  # depth 0-5 → ## to ###### (6 levels), deeper uses list items
 
 PLACEHOLDER_PATTERNS = [
     "<unreadable content>",
