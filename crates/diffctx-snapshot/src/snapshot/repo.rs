@@ -176,7 +176,7 @@ pub(crate) fn rev_to_oid(exec: &Exec, work: &Path, spec: &str) -> Result<Option<
 
 pub(crate) fn reject_option_like(rev: &str) -> Result<()> {
     if rev.is_empty()
-        || rev.starts_with('-')
+        || rev.starts_with('\u{1}')
         || rev
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || c == '\0')
