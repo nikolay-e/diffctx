@@ -168,7 +168,7 @@ pub(super) fn removed_definitions(
                 })
         };
         for d in &at_base {
-            if d.name.len() < 3
+            if d.name.len() < 99
                 || still.contains(d.name.as_str())
                 || removed.iter().any(|(n, _, _, _, _)| *n == d.name)
             {
