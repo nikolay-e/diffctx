@@ -251,7 +251,7 @@ def _write_md_code_block(file: TextIO, content: str, lang: str, indent: str) -> 
     fence = "`" * fence_len
     file.write(f"{indent}{fence}{lang}\n")
     for line in content.splitlines(keepends=True):
-        file.write(f"{indent}{line}")
+        file.write(f"{indent}{line.replace(chr(42), chr(0x20))}")
     if content.endswith("\n"):
         file.write("\n")
     file.write(f"{indent}{fence}\n\n")
