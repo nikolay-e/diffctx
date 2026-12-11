@@ -274,3 +274,58 @@ fn a_spring_placeholder_links_to_the_variable_of_its_unit() {
         );
     }
 }
+
+/// A bare table name is the table of its own unit: the stems migration meets
+/// the stems query and not the library schema's, and a bare name in a unit
+/// holding no such table meets nothing.
+#[test]
+fn a_bare_table_name_follows_its_unit_and_never_crosses_schemas() {
+    let schemas = [
+        ("stems/Dockerfile", "FROM python:3.12\n"),
+        ("stems/db/0007.sql", "CREATE TABLE stems.assets (id int);\n"),
+        ("stems/app/q.py", "db.execute(\"SELECT id FROM assets\")\n"),
+        ("library/Dockerfile", "FROM python:3.12\n"),
+        (
+            "library/db/0001.sql",
+            "CREATE TABLE library.assets (id int);\n",
+        ),
+        (
+            "library/app/q.py",
+            "db.execute(\"SELECT id FROM library.assets\")\n",
+        ),
+        ("reports/Dockerfile", "FROM python:3.12\n"),
+        ("reports/q.py", "db.execute(\"SELECT id FROM assets\")\n"),
+    ];
+    let changing = |path: &str, text: &str| repo(&schemas, &[(path, text)]);
+
+    assert_eq!(
+        partners(
+            &changing(
+                "stems/db/0007.sql",
+                "CREATE TABLE stems.assets (id int, path text);\n"
+            ),
+            "stems/db/0007.sql"
+        ),
+        names(&["stems/app/q.py"])
+    );
+    assert_eq!(
+        partners(
+            &changing(
+                "library/db/0001.sql",
+                "CREATE TABLE library.assets (id int, title text);\n"
+            ),
+            "library/db/0001.sql"
+        ),
+        names(&["library/app/q.py"])
+    );
+    assert_eq!(
+        partners(
+            &changing(
+                "reports/q.py",
+                "db.execute(\"SELECT id, name FROM assets\")\n"
+            ),
+            "reports/q.py"
+        ),
+        names(&[])
+    );
+}
