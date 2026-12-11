@@ -188,7 +188,7 @@ impl Extractor for ShellExtractor {
         };
         let root = tree.root_node();
         if root.has_error() {
-            blob.parse_error(syntax::error_lines(root));
+            blob.parse_error(vec![(1, u32::MAX)]);
         }
         let mut walker = Walker::new(source, budget);
         walker.prepare(root);
