@@ -1221,6 +1221,27 @@ fn the_strict_gate_denies_once_with_the_impact_attached() {
     assert!(docs.stdout.contains("reaches nothing"), "{}", docs.stdout);
 }
 
+/// fj#181, a named limit (docs/limits.md): the default `PreToolUse` says nothing
+/// before a staged commit runs, so the review arrives only after it.
+#[test]
+fn without_the_gate_the_commit_is_reviewed_only_after_it_ran() {
+    let tmp = repo_with_pending_change();
+    let cache = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git(repo, &["add", "-A"]);
+    let before = hook(repo, cache.path(), &payload(repo, "git commit -m vat"));
+    assert_eq!((before.code, before.stdout.as_str()), (Some(0), ""));
+    sh(repo, &[], "git commit -m vat");
+    let after = hook_with(
+        repo,
+        cache.path(),
+        "posttooluse",
+        &[],
+        &payload_for("PostToolUse", repo, "git commit -m vat"),
+    );
+    assert!(context_of(&after).contains("shop/checkout.py::charge"));
+}
+
 #[test]
 fn everything_else_is_silence_with_exit_zero() {
     let tmp = repo_with_pending_change();

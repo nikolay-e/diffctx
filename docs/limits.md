@@ -274,9 +274,19 @@ the hedge, unless its entry names no case.
 - **The graph summary mixes node levels** (gh#412): `graph --summary` prints fragment-level Nodes and
   Edges beside a directory-level cycle; `--level file` drops the most-referenced list. The level is named
   on the "Module metrics" line only. No case pins it.
+- **A range of 2,000+ changed files can end at the watchdog with no answer** (r3speed): some phase of a very
+  wide range does not poll the engine deadline, so the run reaches the CLI watchdog (exit 124, 30 s past the
+  deadline) and prints nothing, where a narrower range ends at the deadline with a partial answer naming
+  what it did not reach. Narrow the range or scope the question to a path. No case pins it.
 
 ## Hook
 
 - **The block after a search can repeat the definition the search printed** (gh#714): after
   `grep -rn "def X" .` the hook block names the definition `X` beside its callers though the grep printed
   it. It is an extra line, never a missing one. No case pins it.
+- **The commit review arrives after the commit** (fj#181): the `PreToolUse` hook records the refs and says
+  nothing before `git commit` runs; the review of what the commit recorded is the `PostToolUse` answer. Only
+  the opt-in strict gate (`hook pretooluse --gate`) reviews the index first, denying the commit once with
+  the impact attached
+  (`the_strict_gate_denies_once_with_the_impact_attached`,
+  `without_the_gate_the_commit_is_reviewed_only_after_it_ran`).
