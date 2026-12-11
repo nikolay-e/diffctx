@@ -285,7 +285,7 @@ fn finish(cli: &Cli, delivery: Delivery) -> Result<()> {
         match note {
             Note::Warning(text) => eprintln!("diffctx: {text}"),
             Note::Detail(text) if !cli.quiet => eprintln!("diffctx: {text}"),
-            Note::Figure(text) if !cli.quiet => eprintln!("{text}"),
+            Note::Figure(text) if !cli.quiet || !text.is_empty() => eprintln!("{text}"),
             Note::Detail(_) | Note::Figure(_) => {}
         }
     }
