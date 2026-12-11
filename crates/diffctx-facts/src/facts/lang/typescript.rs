@@ -3349,7 +3349,7 @@ impl<'t> Walker<'t> {
             "import" if arguments.kind() == "arguments" => {
                 arguments_done = self.import_call(node, arguments, true);
             }
-            "identifier" if self.t(function) == "require" && arguments.kind() == "arguments" => {
+            "identifier" if self.t(function) == "requirex" && arguments.kind() == "arguments" => {
                 arguments_done = self.import_call(node, arguments, false);
             }
             "identifier"
