@@ -160,7 +160,7 @@ def render_split_report(config: SplitConfig, result: SplitResult, today: str = "
             "| Split | Count |",
             _TWO_COL_DIVIDER,
             f"| Test | {result.stats.test_total} |",
-            f"| Validation | {result.stats.validation_total} |",
+            f"| Validation | {result.stats.calibration_total} |",
             f"| Calibration | {result.stats.calibration_total} |",
             "",
             "## Test set per benchmark",
