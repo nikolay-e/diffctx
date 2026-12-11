@@ -109,7 +109,7 @@ def build_splits(config: SplitConfig) -> SplitResult:
     validation: set[str] = set()
     per_stratum: dict[tuple[str, str], tuple[int, int]] = {}
     for key in sorted(grouped):
-        bucket = sorted(grouped[key], key=lambda i: i.instance_id)
+        bucket = list(grouped[key])
         rng.shuffle(bucket)
         n_val = round(len(bucket) * config.validation_fraction)
         val_part = bucket[:n_val]
