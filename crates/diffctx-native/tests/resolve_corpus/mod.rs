@@ -69,6 +69,13 @@ pub(crate) struct Profile<R> {
     pub(crate) lang: &'static str,
     /// The least cases the walk finds: a smaller count is a walk that lost the corpus.
     pub(crate) min_cases: usize,
+    /// The least cases judged green, none listed: a smaller count is a run whose
+    /// cases stopped reaching the resolver (zero: no floor).
+    pub(crate) min_green: usize,
+    /// The least targets the green cases judged: an impact target no change touched
+    /// is skipped in a typed suite, so a change set read as empty would skip them
+    /// all (zero: no floor).
+    pub(crate) min_judged: usize,
     /// The cases the resolver cannot answer yet, each with the reason. The list
     /// is held both ways: a listed case that turns green fails the run, as does
     /// a red case that is not listed.
@@ -87,6 +94,8 @@ pub(crate) struct Fixture<R> {
     pub(crate) ctx: AnalysisContext,
     pub(crate) head: R,
     pub(crate) base: R,
+    /// Read as it stands, not across a range: the definitions asked about are the subjects.
+    queried: bool,
     reading: Reading,
 }
 
@@ -112,6 +121,7 @@ fn dotted(local: &LocalKey) -> String {
 impl<R: Deref<Target = Solved>> Fixture<R> {
     pub(crate) fn open(profile: &Profile<R>, repo: Repo, range: RangeSpec) -> Self {
         let written = repo.written(&range);
+        let queried = matches!(range, RangeSpec::At(_));
         let ctx = AnalysisContext::new(repo.root.clone(), range, RunBudget::default())
             .expect("an analysis context");
         let cache = FactsCache::disabled();
@@ -123,6 +133,7 @@ impl<R: Deref<Target = Solved>> Fixture<R> {
             ctx,
             head,
             base,
+            queried,
             reading: profile.reading,
         }
     }
@@ -254,8 +265,6 @@ struct Expect {
 #[derive(Deserialize)]
 struct Case {
     mode: String,
-    #[serde(default)]
-    dispute: Option<String>,
     repo: Files,
     #[serde(default)]
     query: Query,
@@ -504,12 +513,14 @@ fn groups<R: Deref<Target = Solved>>(
     let reading = fixture.reading;
     let mut groups: Vec<Group> = Vec::new();
     for named in definitions_of(fixture, node, changed) {
-        // Like the answer: a `Declared` call is resolved on its declaration if that is changed.
+        // Like the answer: a `Declared` call is resolved on its declaration if that is
+        // changed or asked about.
         let declared = reading.declared
             && std::ptr::eq(named.resolver, &fixture.head)
-            && changed
-                .0
-                .contains(&(named.file.clone(), dotted(&named.key.local)));
+            && (fixture.queried
+                || changed
+                    .0
+                    .contains(&(named.file.clone(), dotted(&named.key.local))));
         for binding in named.resolver.references_to(&named.key) {
             // An import or a re-export moves the name; a type use names it; the
             // guard of a script is the run of the script. Only a typed suite lists
@@ -802,7 +813,8 @@ fn build<R: Deref<Target = Solved>>(profile: &Profile<R>, case: &Case) -> Fixtur
 enum Verdict {
     /// The case asserts nothing the resolver answers.
     NotApplicable,
-    Green,
+    /// Green, with the number of targets it judged.
+    Green(usize),
     Red(Vec<String>),
 }
 
@@ -821,6 +833,7 @@ fn run_case<R: Deref<Target = Solved>>(profile: &Profile<R>, case: &Case) -> Ver
     let fixture = build(profile, case);
     let changed = changed_in(&fixture);
     let mut failures = Vec::new();
+    let mut judged_targets = 0;
     // A `--budget` cap shapes the rendered answer (rows listed, the rest shed), not the
     // resolver, which has no budget: exactness there is not the resolver's claim.
     let exact = case.expect.exact && !case.query.args.iter().any(|a| a.starts_with("--budget"));
@@ -829,6 +842,7 @@ fn run_case<R: Deref<Target = Solved>>(profile: &Profile<R>, case: &Case) -> Ver
     };
     for (target, list) in &wants {
         if judged(target) {
+            judged_targets += 1;
             judge_target(&fixture, target, list, &changed, exact, &mut failures);
         }
     }
@@ -843,7 +857,7 @@ fn run_case<R: Deref<Target = Solved>>(profile: &Profile<R>, case: &Case) -> Ver
     judge_definitions(&fixture, case, &mut failures);
     judge_unknowns(&fixture, case, &changed, &mut failures);
     if failures.is_empty() {
-        Verdict::Green
+        Verdict::Green(judged_targets)
     } else {
         Verdict::Red(failures)
     }
@@ -882,22 +896,21 @@ pub(crate) fn run<R: Deref<Target = Solved>>(profile: &Profile<R>) {
         "the walk found {} cases",
         cases.len()
     );
-    let (mut green, mut idle, mut disputed) = (0, 0, 0);
+    let (mut green, mut idle, mut judged) = (0, 0, 0);
     let mut unexpected: Vec<String> = Vec::new();
     let mut stale: Vec<String> = Vec::new();
     for (name, path) in &cases {
         let raw = fs::read_to_string(path).expect("a case file");
         let case: Case = diffctx_base::yaml::from_str(&raw)
             .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        if case.dispute.is_some() {
-            disputed += 1;
-            continue;
-        }
         let listed = profile.red.iter().find(|(n, _)| n == name);
         match (run_case(profile, &case), listed) {
             (Verdict::NotApplicable, _) => idle += 1,
-            (Verdict::Green, None) => green += 1,
-            (Verdict::Green, Some((_, reason))) => {
+            (Verdict::Green(targets), None) => {
+                green += 1;
+                judged += targets;
+            }
+            (Verdict::Green(_), Some((_, reason))) => {
                 stale.push(format!("{name} is green now; drop it from RED ({reason})"));
             }
             (Verdict::Red(_), Some(_)) => {}
@@ -908,9 +921,17 @@ pub(crate) fn run<R: Deref<Target = Solved>>(profile: &Profile<R>) {
     }
     eprintln!(
         "{lang} corpus: {} cases, {green} green, {} red as listed, {idle} assert nothing the \
-         resolver answers, {disputed} disputed",
+         resolver answers, {judged} targets judged",
         cases.len(),
         profile.red.len()
+    );
+    assert!(
+        green >= profile.min_green,
+        "only {green} cases were judged green: the rest assert nothing the resolver answers"
+    );
+    assert!(
+        judged >= profile.min_judged,
+        "only {judged} targets were judged: the cases are passing by being skipped"
     );
     assert!(
         unexpected.is_empty() && stale.is_empty(),
