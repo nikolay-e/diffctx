@@ -213,6 +213,36 @@ fn a_wide_range_stops_reading_the_files_a_runner_configuration_loads_at_the_dead
     );
 }
 
+/// r3speed-F1, the remainder: the discovery of related files asked every edge
+/// builder to scan the candidates and polled nothing between them, so a very wide
+/// range ran past the deadline there. One more poll lets one more builder be
+/// asked, so a deadline inside the loop stops it there and the answer says it is
+/// partial. Strategies run side by side and each takes polls, so the stop points
+/// are counted, not stepped one by one.
+#[test]
+fn a_wide_range_stops_the_discovery_of_related_files_at_the_deadline() {
+    const FILES: usize = 8;
+    let tmp = wide_range(FILES);
+    let sweep = sweep_polls(
+        |n| impact_stopped_at(tmp.path(), n, "discovery.builders"),
+        |(doc, _)| !stopped(doc),
+    );
+    let (_, whole) = &sweep.last().expect("a finished run").1;
+    assert!(
+        *whole >= 52,
+        "the whole run asked {whole} of the 52 builders of edges/*/mod.rs to discover related files"
+    );
+    let asked: Vec<u64> = sweep.iter().map(|(_, (_, asked))| *asked).collect();
+    let inside = sweep
+        .iter()
+        .filter(|(_, (doc, asked))| stopped(doc) && 0 < *asked && asked < whole)
+        .count();
+    assert!(
+        inside as u64 >= whole / 2,
+        "{inside} stop points fell inside the discovery of {whole} builders: {asked:?}"
+    );
+}
+
 #[cfg(unix)]
 mod stalled_reads {
     use std::os::unix::fs::PermissionsExt as _;

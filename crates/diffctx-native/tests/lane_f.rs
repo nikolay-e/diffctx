@@ -215,11 +215,6 @@ const NOT_OVER_THE_REPOSITORY: &[(&str, &str, &str)] = &[
     ),
     (
         "../diffctx-graph/src/discovery.rs",
-        "for path in &ctx.changed_files",
-        "the changed files",
-    ),
-    (
-        "../diffctx-graph/src/discovery.rs",
         "for f in &ctx.changed_files",
         "the changed files",
     ),
@@ -270,7 +265,7 @@ const NOT_OVER_THE_REPOSITORY: &[(&str, &str, &str)] = &[
     ),
     (
         "../diffctx-graph/src/discovery.rs",
-        ".strategies .par_iter()",
+        ".collect::<Vec<_>>() .into_par_iter()",
         "the strategies",
     ),
     (

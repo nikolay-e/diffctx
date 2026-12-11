@@ -144,12 +144,14 @@ pub fn count(name: &'static str, n: u64) {
     }
 }
 
-/// `work`, part of the active run on the thread spawned to do it.
+/// `work`, part of the active run on the thread that does it; a pool worker goes back to its own.
 pub fn carry<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
     let run = active();
     move || {
-        ACTIVE.with(|a| *a.borrow_mut() = run);
-        work()
+        let served = ACTIVE.with(|a| a.replace(run));
+        let done = work();
+        ACTIVE.with(|a| *a.borrow_mut() = served);
+        done
     }
 }
 

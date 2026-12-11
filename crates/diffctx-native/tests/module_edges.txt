@@ -64,6 +64,7 @@ discovery -> edges
 discovery -> languages
 discovery -> overlay
 discovery -> paths
+discovery -> profile
 discovery -> resource
 discovery -> source
 discovery -> testfiles
@@ -79,6 +80,7 @@ edges -> keytable
 edges -> languages
 edges -> parsers
 edges -> paths
+edges -> profile
 edges -> resource
 edges -> snapshot
 edges -> source

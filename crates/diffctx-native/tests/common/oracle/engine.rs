@@ -22,6 +22,12 @@ pub(crate) struct Answer {
     /// folded for its untyped receiver is no such row: the text says "possible",
     /// and it stays a relation.
     pub folded: Vec<(Relation, String)>,
+    /// The users the range changes too (`also_changed`, `possibly_also_changed`):
+    /// the answer states them as definitions of the diff, not as rows. Each is a
+    /// relation of no stated kind, at the lines of the user's whole definition (the
+    /// answer names no site). They only meet an expectation: a case silent about
+    /// one is not red for it, as it never was.
+    pub also_changed: Vec<Relation>,
     /// Definitions under `changed[]`: for `--symbol`, the ones it resolved.
     pub definitions: Vec<Node>,
     /// Every changed definition the answer names anywhere, listed or not.
@@ -458,6 +464,15 @@ fn numbers(value: &Value, key: &str) -> Vec<u32> {
         .collect()
 }
 
+/// The lines of a `first-last` (or single `line`) range.
+fn span_of(range: &str) -> Vec<u32> {
+    let (first, last) = range.split_once('-').unwrap_or((range, range));
+    match (first.parse::<u32>(), last.parse::<u32>()) {
+        (Ok(first), Ok(last)) => (first..=last).collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn path_relation(from: &Value, target: &str, resolution: Resolution) -> Relation {
     Relation {
         from: Node::new(text(from, "path").unwrap_or(""), None),
@@ -545,6 +560,22 @@ pub(crate) fn extract(doc: &Value) -> Result<Answer, String> {
             .filter(|fold| text(fold, "rule") != Some("untyped-receiver"))
             .map(|fold| count(&fold["count"], "n"))
             .sum::<u64>();
+        for (key, resolution) in [
+            ("also_changed", Resolution::Resolved),
+            ("possibly_also_changed", Resolution::Candidate),
+        ] {
+            for user in items(definition_doc, key) {
+                answer.also_changed.push(Relation {
+                    from: node_of(user),
+                    to: definition.clone(),
+                    kind: Kind::Calls,
+                    resolution,
+                    sites: span_of(text(user, "lines").unwrap_or("")),
+                    loose_kind: false,
+                    kind_stated: false,
+                });
+            }
+        }
         for row in items(definition_doc, "rows") {
             let standing = text(row, "standing").unwrap_or("");
             let class = text(row, "class").unwrap_or("call");

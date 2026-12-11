@@ -82,6 +82,7 @@ impl DiscoveryStrategy for DefaultDiscovery {
                     &ctx.all_candidates,
                     Some(ctx.root_dir.as_path()),
                     Some(&ctx.file_cache),
+                    &ctx.run,
                 )
             });
         discovered.retain(|p| !changed_set.contains(p.as_path()));
@@ -187,7 +188,7 @@ impl DiscoveryStrategy for ReverseReferenceDiscovery {
         // however common the name; one that carries the name alone counts
         // only while the name is rare enough to mean this definition.
         let mut per_file: Vec<(Option<String>, FxHashSet<String>)> = Vec::new();
-        for path in &ctx.changed_files {
+        for path in ctx.run.bounded(&ctx.changed_files) {
             let stem = path
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -403,16 +404,7 @@ impl DiscoveryStrategy for BM25Discovery {
         let query_set: FxHashSet<String> = query_tokens.into_iter().collect();
 
         let pairs = &ctx.shared_corpus().docs;
-
-        if pairs.is_empty() {
-            return Vec::new();
-        }
         let n_docs = pairs.len();
-        if n_docs > 5000 {
-            tracing::warn!(
-                "BM25Discovery: large candidate corpus ({n_docs} docs) — using inverted-index fast path"
-            );
-        }
 
         // Single pass: compute df globally + inverted-index posting lists
         // for query terms only (skip indexing terms not in the query — they
@@ -516,12 +508,16 @@ impl DiscoveryStrategy for EnsembleDiscovery {
         ctx.shared_corpus();
         let per_strategy: Vec<(&'static str, Vec<PathBuf>)> = self
             .strategies
-            .par_iter()
+            .iter()
             .map(|strategy| {
-                let found =
-                    diffctx_snapshot::resource::with_source(&ctx.source, || strategy.discover(ctx));
-                (strategy.name(), found)
+                let discover = diffctx_base::profile::carry(|| {
+                    diffctx_snapshot::resource::with_source(&ctx.source, || strategy.discover(ctx))
+                });
+                (strategy, discover)
             })
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .map(|(strategy, discover)| (strategy.name(), discover()))
             .collect();
 
         let mut seen: FxHashSet<PathBuf> = FxHashSet::default();

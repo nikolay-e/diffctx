@@ -60,6 +60,7 @@ fn pairs(expected: &Relation, actual: &Relation) -> bool {
     // A test link names the test file, and the test function where the engine
     // resolved it: an expectation naming only the file is met by either.
     let from_agrees = expected.from.covers(&actual.from)
+        || (expected.kind == Kind::TypeUse && expected.from.is_member_of(&actual.from))
         || (actual.kind == Kind::ReferencesPath
             && actual.from.symbol.is_none()
             && expected.from.path == actual.from.path);
@@ -126,6 +127,15 @@ fn compare_relations(
                 }
             }
             if hits == 0 && answer.folded.iter().any(|f| folded_stands_for(want, f)) {
+                hits = 1;
+                counts.entry(want.kind.name()).or_default().tp += 1;
+            }
+            // A user the range changes too is stated as a definition of the diff,
+            // not as a row: it still is the use the expectation names.
+            if hits == 0
+                && (answer.also_changed.iter())
+                    .any(|a| target.covers(&a.to) && a.kind.class() == *class && pairs(want, a))
+            {
                 hits = 1;
                 counts.entry(want.kind.name()).or_default().tp += 1;
             }

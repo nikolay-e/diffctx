@@ -446,6 +446,125 @@ fn a7_a_folded_row_is_no_caller() -> Result<(), Failed> {
     ])
 }
 
+/// A user the range changes too is stated as a definition of the diff
+/// (`also_changed`), not as a row, and still is the use an expectation names; a
+/// field's use is the class's row, which the field's `from` reads as.
+fn an_also_changed_user_and_a_lifted_field_are_the_use_they_state() -> Result<(), Failed> {
+    let changed_too = |key: &str, symbol: &str, lines: &str| {
+        let mut doc = answer(&json!([]));
+        doc["definitions"][0][key] =
+            json!([{"path": "shop/report.py", "symbol": symbol, "lines": lines}]);
+        doc
+    };
+    const REPORT_CALLS_TOTAL: &str = r"
+mode: impact
+source: synthetic
+repo:
+  changed_files: {shop/pricing.py: x}
+expect:
+  relations:
+    - {from: 'shop/report.py::build', to: 'shop/pricing.py::total', kind: calls, site: 5}
+";
+    const REPORT_MAY_CALL_TOTAL: &str = r"
+mode: impact
+source: synthetic
+repo:
+  changed_files: {shop/pricing.py: x}
+expect:
+  relations:
+    - {from: 'shop/report.py::build', to: 'shop/pricing.py::total', kind: calls, resolution: candidate, site: 5}
+";
+    const REPORT_FIELD_USES_TOTAL: &str = r"
+mode: impact
+source: synthetic
+repo:
+  changed_files: {shop/pricing.py: x}
+expect:
+  relations:
+    - {from: 'shop/report.py::Report.rows', to: 'shop/pricing.py::total', kind: type_use, site: 5}
+";
+    const REPORT_METHOD_CALLS_TOTAL: &str = r"
+mode: impact
+source: synthetic
+repo:
+  changed_files: {shop/pricing.py: x}
+expect:
+  relations:
+    - {from: 'shop/report.py::Report.build', to: 'shop/pricing.py::total', kind: calls, site: 5}
+";
+    let class_row = |path: &str, symbol: &str| {
+        answer(&json!([{
+            "path": path, "symbol": symbol, "lines": "3-9", "standing": "resolved",
+            "class": "reference", "sites": [5],
+        }]))
+    };
+    run(vec![
+        Probe {
+            what: "the user changed too is the expected use, at a line of its definition",
+            case: REPORT_CALLS_TOTAL,
+            answer: changed_too("also_changed", "build", "4-6"),
+            verdict: Verdict::Passes,
+        },
+        Probe {
+            what: "the user changed too is no use at a line outside its definition",
+            case: REPORT_CALLS_TOTAL,
+            answer: changed_too("also_changed", "build", "7-9"),
+            verdict: Verdict::Fails("missing shop/report.py::build -calls->"),
+        },
+        Probe {
+            what: "another user changed too is no such use",
+            case: REPORT_CALLS_TOTAL,
+            answer: changed_too("also_changed", "render", "4-6"),
+            verdict: Verdict::Fails("missing shop/report.py::build -calls->"),
+        },
+        Probe {
+            what: "a user whose binding is unresolved is no resolved use",
+            case: REPORT_CALLS_TOTAL,
+            answer: changed_too("possibly_also_changed", "build", "4-6"),
+            verdict: Verdict::Fails("missing shop/report.py::build -calls->"),
+        },
+        Probe {
+            what: "a user whose binding is unresolved is the expected candidate",
+            case: REPORT_MAY_CALL_TOTAL,
+            answer: changed_too("possibly_also_changed", "build", "4-6"),
+            verdict: Verdict::Passes,
+        },
+        Probe {
+            what: "the class holding a field is the row of the use from the field",
+            case: REPORT_FIELD_USES_TOTAL,
+            answer: class_row("shop/report.py", "Report"),
+            verdict: Verdict::Passes,
+        },
+        Probe {
+            what: "the class holding a field, changed too, is the use from the field",
+            case: REPORT_FIELD_USES_TOTAL,
+            answer: changed_too("also_changed", "Report", "3-9"),
+            verdict: Verdict::Passes,
+        },
+        Probe {
+            what: "another class is not the row of the use from the field",
+            case: REPORT_FIELD_USES_TOTAL,
+            answer: class_row("shop/report.py", "Ledger"),
+            verdict: Verdict::Fails("missing shop/report.py::Report.rows -type_use->"),
+        },
+        Probe {
+            what: "a call from a method is not met by a call row of its class",
+            case: REPORT_METHOD_CALLS_TOTAL,
+            answer: answer(&json!([{
+                "path": "shop/report.py", "symbol": "Report", "lines": "3-9",
+                "standing": "resolved", "class": "call", "sites": [5],
+            }])),
+            verdict: Verdict::Fails("missing shop/report.py::Report.build -calls->"),
+        },
+        Probe {
+            what: "a class of another file is not the row of the use from the field",
+            case: REPORT_FIELD_USES_TOTAL,
+            answer: class_row("shop/ledger.py", "Report"),
+            verdict: Verdict::Fails("missing shop/report.py::Report.rows -type_use->"),
+        },
+    ])
+}
+
 /// A6: a row that states its kind (a precise cell's) is compared on it, and on
 /// its site; one that states none is not.
 fn a6_a_stated_kind_is_compared() -> Result<(), Failed> {
@@ -723,7 +842,7 @@ fn a_site_has_one_standing() -> Result<(), Failed> {
 }
 
 pub(crate) fn trials() -> Vec<Trial> {
-    let rules: [(&str, fn() -> Result<(), Failed>); 16] = [
+    let rules: [(&str, fn() -> Result<(), Failed>); 17] = [
         (
             "a1_a_named_test_function_needs_the_answer_to_name_it",
             a1_a_named_test_function_needs_the_answer_to_name_it,
@@ -767,6 +886,10 @@ pub(crate) fn trials() -> Vec<Trial> {
             a_zero_beside_not_determined_is_a_claim,
         ),
         ("a7_a_folded_row_is_no_caller", a7_a_folded_row_is_no_caller),
+        (
+            "an_also_changed_user_and_a_lifted_field_are_the_use_they_state",
+            an_also_changed_user_and_a_lifted_field_are_the_use_they_state,
+        ),
         ("a_site_has_one_standing", a_site_has_one_standing),
         (
             "a_partial_of_a_missing_definition_is_a_failure",

@@ -485,15 +485,19 @@ pub(crate) fn discover_all_related_files(
     all_candidates: &[PathBuf],
     repo_root: Option<&Path>,
     file_cache: Option<&FxHashMap<PathBuf, String>>,
+    run: &diffctx_snapshot::resource::RunContext,
 ) -> Vec<PathBuf> {
     let mut discovered: FxHashMap<PathBuf, ()> = FxHashMap::default();
-    for builder in get_all_builders() {
+    let mut asked = 0u64;
+    for builder in run.bounded(get_all_builders()) {
+        asked += 1;
         for f in
             builder.discover_related_files(changed_files, all_candidates, repo_root, file_cache)
         {
             discovered.entry(f).or_insert(());
         }
     }
+    diffctx_base::profile::count("discovery.builders", asked);
     let mut result: Vec<PathBuf> = discovered.into_keys().collect();
     result.sort();
     result

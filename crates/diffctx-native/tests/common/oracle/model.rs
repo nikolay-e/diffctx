@@ -187,6 +187,26 @@ impl Node {
     }
 }
 
+impl Node {
+    /// Whether `self` names a member (`Container.member`) of the container `found`
+    /// is: the answer lifts a field's use to the class holding it
+    /// (`lifted_caller`), so a use `from` a field is the class's row. The judge
+    /// cannot tell a field from a method, so the caller confines the rule to
+    /// `type_use`, a field's declared type; a method's call stays its own row.
+    pub(crate) fn is_member_of(&self, found: &Self) -> bool {
+        let (Some(member), Some(container)) = (&self.symbol, &found.symbol) else {
+            return false;
+        };
+        let Some(split) = member.rfind(['.', ':']) else {
+            return false;
+        };
+        let owner = member[..split].trim_end_matches(':');
+        !self.path.is_empty()
+            && self.path == found.path
+            && (owner == container || last_segment(owner) == container)
+    }
+}
+
 fn last_segment(symbol: &str) -> &str {
     symbol.rsplit(['.', ':']).next().unwrap_or(symbol)
 }

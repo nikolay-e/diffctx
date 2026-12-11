@@ -291,9 +291,11 @@ the hedge, unless its entry names no case.
   Edges beside a directory-level cycle; `--level file` drops the most-referenced list. The level is named
   on the "Module metrics" line only. No case pins it.
 - **A range of 2,000+ changed files may still end at the watchdog with no answer** (r3speed): the container
-  search and the reading of what a runner configuration loads stop at the deadline (`deadline_answer.rs`),
-  but the tail of the graph build and the resolvers' file opens are not shown to; a run that reaches the CLI
-  watchdog (exit 124) prints nothing. Narrow the range or scope the question to a path.
+  search, the reading of what a runner configuration loads and the discovery of related files (one edge
+  builder at a time) stop at the deadline (`deadline_answer.rs`), and the resolvers' file opens already
+  did; what is left is the work inside one builder once started (its edge loop and its scan of the
+  candidates) and the steps bound by the edge count. A run that reaches the CLI watchdog (exit 124)
+  prints nothing. Narrow the range or scope the question to a path.
 
 ## Hook
 
