@@ -191,3 +191,47 @@ fn two_definitions_in_two_units_link_only_through_a_reader() {
         "the worker unit holds no reader and takes no link"
     );
 }
+
+/// A changed manifest keeps its untouched variables out of the change: the
+/// reader of `LEDGER_URL` in the other unit is not brought by a line that adds
+/// `RETRY_LIMIT`.
+#[test]
+fn only_the_keys_on_changed_lines_drive_manifest_links() {
+    let manifest = |extra: &str| {
+        format!(
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  template:\n    spec:\n      containers:\n        - name: api\n          image: registry.example.com/team/api:1\n          env:\n            - name: LEDGER_URL\n              value: http://ledger.internal\n{extra}"
+        )
+    };
+    let before = manifest("");
+    let after = manifest("            - name: RETRY_LIMIT\n              value: \"3\"\n");
+    let unchanged = [
+        ("services/api/Dockerfile", "FROM golang:1.23\nCOPY . /src\n"),
+        (
+            "services/api/main.go",
+            "package main\n\nimport \"os\"\n\nfunc retries() string { return os.Getenv(\"RETRY_LIMIT\") }\n\nfunc main() { _ = retries() }\n",
+        ),
+        (
+            "services/audit/Dockerfile",
+            "FROM golang:1.23\nCOPY . /src\n",
+        ),
+        (
+            "services/audit/main.go",
+            "package main\n\nimport \"os\"\n\nfunc ledger() string { return os.Getenv(\"LEDGER_URL\") }\n\nfunc main() { _ = ledger() }\n",
+        ),
+    ];
+    let mut initial = unchanged.to_vec();
+    initial.push(("services/api/deploy.yaml", before.as_str()));
+    let repo = repo(&initial, &[("services/api/deploy.yaml", after.as_str())]);
+
+    let linked = partners(&repo, "services/api/deploy.yaml");
+    assert!(
+        linked.contains("services/api/main.go"),
+        "the added RETRY_LIMIT reaches its reader: {linked:?}"
+    );
+    assert!(
+        typed_key_links(&repo)
+            .iter()
+            .all(|l| !l.a.starts_with("services/audit/") && !l.b.starts_with("services/audit/")),
+        "the untouched LEDGER_URL brings the other unit's reader"
+    );
+}
