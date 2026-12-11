@@ -124,8 +124,7 @@ fault | diffctx-answer/src/decide/cell/changes.rs:framework_entries_in | reads:l
 fault | diffctx-answer/src/decide/cell/changes.rs:removed_entries_at | reads:removed
 fault | diffctx-answer/src/decide/cell/search.rs:overridden_via | reads:lib
 fault | diffctx-native/src/pipeline.rs:resolve_symbol_change_set | grep:symbol
-fault | diffctx-native/src/pipeline.rs:sibling_locals | -
 fault | diffctx-native/src/pipeline.rs:shadowed_definitions | decode:symbol
 fault | diffctx-native/src/pipeline.rs:is_local_fragment | decode:symbol
 fault | diffctx-native/src/pipeline.rs:local_uses | decode:symbol
-fault | diffctx-native/src/pipeline/keyword_binding.rs:parameter_owners | -
+fault | diffctx-native/src/pipeline/keyword_binding.rs:parameter_owners | parameter:symbol

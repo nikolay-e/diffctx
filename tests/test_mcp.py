@@ -320,6 +320,16 @@ class TestGetDiffContext:
         assert "HEAD~1..HEAD" in (tool.description or "")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["pack", "impact"])
+    async def test_an_empty_diff_says_what_the_cli_says_on_stderr(self, server, mcp_repo, mode):
+        """The CLI refuses an empty diff (exit 4, a warning on stderr); the reply has no
+        status, so the same warning leads it instead of an empty pack passing for an answer."""
+        args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD", "mode": mode}
+        text = _get_text(await server.call_tool("diffctx_context", args))
+        assert text.startswith("diffctx: diff produced no semantic context")
+        assert "the working tree matches HEAD" in text.split("\n", 1)[0]
+
+    @pytest.mark.asyncio
     async def test_a_single_commit_clean_tree_defaults_to_the_working_tree(self, server, tmp_path):
         # The clean-tree default is HEAD~1..HEAD, which a first commit cannot
         # resolve; the answer is the (empty) working tree, not an error that

@@ -153,7 +153,7 @@ crates/diffctx-native/src/pybridge.rs	py_to_json	if-let-ok-no-else	if let Ok(dic
 crates/diffctx-native/src/pybridge.rs	py_to_json	if-let-ok-no-else	if let Ok(f) = value.cast::<PyFloat>() {
 crates/diffctx-occurrence/src/tokens.rs	bind	let-discard	let _ = self.head.set(Head {
 crates/diffctx-occurrence/src/tokens.rs	save	let-discard	let _ = std::fs::remove_file(&temp);
-crates/diffctx-occurrence/src/tokens.rs	token_set	err-arm-empty	Ok(None) | Err(_) => return None,
+crates/diffctx-occurrence/src/tokens.rs	token_set	err-arm-empty	Ok(_) | Err(_) => return None,
 crates/diffctx-occurrence/src/tokens/occurrence/debug.rs	unread	err-arm-empty	Err(_) => None,
 crates/diffctx-resolve/src/resolve/c.rs	include_binding	err-arm-empty	Err(_) => return,
 crates/diffctx-resolve/src/resolve/dockerfile.rs	stage_named	if-let-ok-no-else	if let Ok(index) = name.parse::<usize>() {

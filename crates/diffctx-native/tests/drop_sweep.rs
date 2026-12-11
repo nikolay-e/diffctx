@@ -593,7 +593,7 @@ fn every_cap_is_a_row() {
 // What a `fault` row of the table is forced by: a run that injects one fault into the
 // engine's reads and holds the answer to one rule, never a smaller answer that looks
 // complete. `-` is a site no run forces yet. The runs live in `faults` (unix: the git shim).
-const FAULT_SCENARIOS: [&str; 6] = [
+const FAULT_SCENARIOS: [&str; 7] = [
     // every blob read struck in turn, on a repository whose files all spell the name
     "reads:lib",
     // every blob read struck in turn, on a change that removes a definition and a script
@@ -605,6 +605,8 @@ const FAULT_SCENARIOS: [&str; 6] = [
     // a caller file that is not UTF-8, asked as impact and as symbol
     "decode",
     "decode:symbol",
+    // `--symbol` on a parameter name, every blob read struck in turn
+    "parameter:symbol",
 ];
 
 #[cfg(unix)]
@@ -634,6 +636,7 @@ mod faults {
     enum Query {
         Impact,
         Symbol,
+        Parameter,
     }
 
     impl Query {
@@ -650,6 +653,7 @@ mod faults {
                     "-q",
                 ],
                 Self::Symbol => &[".", "--symbol", "f", "-f", "json", "-q"],
+                Self::Parameter => &[".", "--symbol", "amount", "-f", "json", "-q"],
             }
         }
     }
@@ -767,6 +771,19 @@ mod faults {
             );
             std::fs::remove_file(repo.join("scripts/rotate.sh")).unwrap();
             commit_all(repo, "drop legacy and the script");
+        })
+    }
+
+    // `charge` takes `amount`; the one call that names the parameter is in `app.py`.
+    fn parameter_repo() -> Rig {
+        rig(|repo| {
+            put(repo, "lib.py", b"def charge(amount):\n    return amount\n");
+            put(
+                repo,
+                "app.py",
+                b"from lib import charge\n\n\ndef main():\n    return charge(amount=5)\n",
+            );
+            commit_all(repo, "base");
         })
     }
 
@@ -901,12 +918,12 @@ mod faults {
         (!findings.is_empty()).then(|| findings.join("\n"))
     }
 
-    fn reads(rig: &Rig, check: Check) -> Option<String> {
-        let truth = match truth(rig, Query::Impact) {
+    fn reads(rig: &Rig, query: Query, check: Check) -> Option<String> {
+        let truth = match truth(rig, query) {
             Ok(truth) => truth,
             Err(why) => return Some(why),
         };
-        let (findings, struck) = strikes(rig, Query::Impact, &truth, &[], |n| n.to_string(), check);
+        let (findings, struck) = strikes(rig, query, &truth, &[], |n| n.to_string(), check);
         settled(findings, struck)
     }
 
@@ -976,12 +993,13 @@ mod faults {
     pub(super) fn run(forced: &str) -> Option<String> {
         match forced {
             "-" => Some("no run forces this site".to_string()),
-            "reads:lib" => reads(&lib_repo(CALLER), Check::NoCompleteOnLoss),
-            "reads:removed" => reads(&removed_repo(), Check::Plain),
+            "reads:lib" => reads(&lib_repo(CALLER), Query::Impact, Check::NoCompleteOnLoss),
+            "reads:removed" => reads(&removed_repo(), Query::Impact, Check::Plain),
             "loss-account" => loss_account(),
             "grep:symbol" => grep_symbol(),
             "decode" => decode(Query::Impact),
             "decode:symbol" => decode(Query::Symbol),
+            "parameter:symbol" => reads(&parameter_repo(), Query::Parameter, Check::Plain),
             other => panic!("`{other}` is no fault run"),
         }
     }
