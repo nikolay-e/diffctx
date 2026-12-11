@@ -128,10 +128,12 @@ fn repo(initial: &[(&str, &str)], changed: &[(&str, &str)]) -> MemoryRepo {
             .map(|(path, text)| (path.to_string(), text.to_string()))
             .collect()
     };
+    let mut changed_files = files(initial);
+    changed_files.extend(files(changed));
     MemoryRepo {
         name: "key_links".to_string(),
         initial_files: files(initial),
-        changed_files: files(changed),
+        changed_files,
     }
 }
 
@@ -330,19 +332,6 @@ fn a_bare_table_name_follows_its_unit_and_never_crosses_schemas() {
     );
 }
 
-/// `repo` with every untouched initial file carried into the changed tree, as
-/// the corpus builder does: the memory diff reads a file absent from
-/// `changed_files` as deleted.
-fn whole_tree(initial: &[(&str, &str)], changed: &[(&str, &str)]) -> MemoryRepo {
-    let mut tree = repo(initial, changed);
-    for (path, text) in &tree.initial_files.clone() {
-        tree.changed_files
-            .entry(path.clone())
-            .or_insert_with(|| text.clone());
-    }
-    tree
-}
-
 /// The corpus twin `keys_table_004`: an ALTER in a new migration meets the raw
 /// SQL read of its unit. A required fragment missing passes the corpus
 /// (gh#444), so this is the only place the link is proved.
@@ -365,34 +354,5 @@ fn a_new_migration_meets_the_raw_sql_read_of_its_table() {
         "ALTER TABLE ledger.entries ADD COLUMN memo text;\n",
     )];
 
-    assert!(partners(&whole_tree(&ledger, &alter), migration).contains("ledger/repo.py"));
-}
-
-/// The schemas test again over the whole tree, to tell a link the product
-/// misses from a fixture that reads untouched files as deleted.
-#[test]
-fn a_bare_table_name_follows_its_unit_in_the_whole_tree() {
-    let schemas = [
-        ("stems/Dockerfile", "FROM python:3.12\n"),
-        ("stems/db/0007.sql", "CREATE TABLE stems.assets (id int);\n"),
-        ("stems/app/q.py", "db.execute(\"SELECT id FROM assets\")\n"),
-        ("library/Dockerfile", "FROM python:3.12\n"),
-        (
-            "library/db/0001.sql",
-            "CREATE TABLE library.assets (id int);\n",
-        ),
-        (
-            "library/app/q.py",
-            "db.execute(\"SELECT id FROM library.assets\")\n",
-        ),
-        ("reports/Dockerfile", "FROM python:3.12\n"),
-        ("reports/q.py", "db.execute(\"SELECT id FROM assets\")\n"),
-    ];
-    let stems = "stems/db/0007.sql";
-    let altered = [(stems, "CREATE TABLE stems.assets (id int, path text);\n")];
-
-    assert_eq!(
-        partners(&whole_tree(&schemas, &altered), stems),
-        names(&["stems/app/q.py"])
-    );
+    assert!(partners(&repo(&ledger, &alter), migration).contains("ledger/repo.py"));
 }
