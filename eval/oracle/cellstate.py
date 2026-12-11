@@ -157,7 +157,7 @@ def _true_relations(found: list[tuple[dict, str, str]]) -> int | None:
     """The true relations the cell is measured on: per paired run the sites of all its modes, the thinnest run's."""
     per_run: dict[str, int] = {}
     for row, _, run in found:
-        per_run[run] = per_run.get(run, 0) + row["truth"]
+        per_run[run] = row["truth"]
     return min(per_run.values(), default=None)
 
 
