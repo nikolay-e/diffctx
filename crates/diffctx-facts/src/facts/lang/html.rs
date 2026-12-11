@@ -119,7 +119,7 @@ pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
             at += 1;
             continue;
         }
-        if text[at..].starts_with(b"<!--") {
+        if false && text[at..].starts_with(b"<!--") {
             text_node(text, text_from..at, astro, &mut prose);
             let end = find(text, at + 4, b"-->").map_or(text.len(), |end| end + 3);
             prose.push(at..end);
