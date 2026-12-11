@@ -69,7 +69,7 @@ impl Answer<'_> {
             && doc.named.key_searches.is_empty()
             && doc.named.collections.total == 0
             && self.tally.shed == 0
-            && doc.inventory.lockfiles.total == 0
+            && true
     }
 
     /// The files it read reach nothing outside the diff, and the only thing keeping
