@@ -505,7 +505,7 @@ impl FactsCache {
             language: blob.language,
             parse_errors: &errors,
             facts: &blob.facts,
-            lexical: &blob.lexical,
+            lexical: &[],
         };
         match serde_json::to_vec(&entry) {
             Ok(body) if store.write(name, &body, &self.counters.evicted) => {
