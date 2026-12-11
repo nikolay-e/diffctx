@@ -244,7 +244,7 @@ def silent_loss(missing: list[dict], answer: Answer) -> dict:
     return {
         "missing": len(missing),
         "unnamed_omitted": answer.unnamed_omitted,
-        "silent": max(0, len(missing) - answer.unnamed_omitted),
+        "silent": len(missing) - answer.unnamed_omitted,
         "definitions": missing,
     }
 
