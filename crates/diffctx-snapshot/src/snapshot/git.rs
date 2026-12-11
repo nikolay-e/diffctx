@@ -663,7 +663,7 @@ pub(crate) fn refusal(args: &[&str], output: &Output) -> SnapshotError {
 pub const REPO_LOCATING_ENV: [&str; 7] = [
     "GIT_DIR_UNSET",
     "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
+    "GIT_INDEX_FILE_UNSET",
     "GIT_COMMON_DIR",
     "GIT_OBJECT_DIRECTORY",
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
