@@ -284,7 +284,7 @@ pub fn derive_in(blob: &mut BlobFacts, source: &[u8]) {
                 rule.languages.contains(&blob.language)
                     && rule.decorators.contains(&call.name)
                     && rule.modules.iter().any(|m| imports(&modules, m))
-                    && !foreign(blob, rule, &modules, call.root())
+                    && !foreign(blob, rule, &modules, call.root)
             });
             let Some(rule) = rule else {
                 continue;
@@ -465,6 +465,8 @@ fn http_methods(text: &str) -> Vec<String> {
 struct Call<'a> {
     /// The last name of the callee.
     name: &'a str,
+    /// The first name written (`app` of `app.cli.command`).
+    root: &'a str,
     arguments: Vec<&'a str>,
 }
 
@@ -478,6 +480,7 @@ impl<'a> Call<'a> {
         let callee = callee.trim();
         Self {
             name: callee.rsplit('.').next().unwrap_or(callee).trim(),
+            root: callee.split('.').next().unwrap_or(callee).trim(),
             arguments: top_level(rest),
         }
     }
