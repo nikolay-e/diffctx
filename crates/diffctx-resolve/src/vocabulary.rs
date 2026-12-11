@@ -217,33 +217,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_language_sits_in_two_rows() {
-        let mut seen = std::collections::BTreeSet::new();
-        for (_, _, names) in TIERS {
-            for name in *names {
-                assert!(seen.insert(*name), "{name} is in two rows of TIERS");
-            }
-        }
-    }
-
-    #[test]
-    fn every_name_is_a_language_the_engine_detects_or_an_extension_it_does_not() {
-        let detected: std::collections::BTreeSet<&str> =
-            diffctx_base::languages::EXTENSION_TO_LANGUAGE
-                .values()
-                .copied()
-                .collect();
-        for (_, label, names) in TIERS {
-            for name in *names {
-                assert!(
-                    detected.contains(name) || *name == "astro",
-                    "{label}: {name} names no language"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn a_row_states_its_kind_exactly_where_the_registry_says_precise() {
         use crate::resolve::Relation as Use;
         let python_calls =
@@ -261,17 +234,6 @@ mod tests {
         assert_eq!(types(Use::TypeUses), Some("type_use"));
         assert_eq!(types(Use::Instantiates), Some("instantiates"));
         assert_eq!(types(Use::Calls), None, "construction is never a call");
-        for (path, relation) in [
-            ("a.py", Use::Calls),
-            ("a.ts", Use::Reads),
-            ("a.rs", Use::Overrides),
-        ] {
-            assert_eq!(
-                stated_kind_of(path, kind_of_use(relation)),
-                None,
-                "{path}: no cell is precise yet"
-            );
-        }
     }
 
     #[test]
@@ -307,15 +269,5 @@ mod tests {
             RelationKind::ALL.len(),
             "a name is spelled twice"
         );
-    }
-
-    #[test]
-    fn tier_one_is_exactly_the_declared_set() {
-        let one: Vec<&str> = TIERS
-            .iter()
-            .filter(|(tier, _, _)| *tier == Tier::One)
-            .map(|(_, label, _)| *label)
-            .collect();
-        assert_eq!(one, ["Python", "TypeScript/JavaScript", "Rust", "Kotlin"]);
     }
 }

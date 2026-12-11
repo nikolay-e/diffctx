@@ -230,3 +230,47 @@ fn every_family_the_engine_reads_has_a_tier_row() {
         );
     }
 }
+
+/// The README's Tier 1 and 2 languages, one file each, keep a bound; a language
+/// no row names claims none. A misspelled name in the tier table would drop a
+/// language to "never" without any answer failing.
+#[test]
+fn every_tiered_language_has_a_bound_and_an_untiered_one_none() {
+    let tiered = [
+        "a.py",
+        "a.ts",
+        "a.tsx",
+        "a.js",
+        "a.jsx",
+        "a.rs",
+        "a.kt",
+        "a.go",
+        "a.java",
+        "a.php",
+        "a.c",
+        "a.cpp",
+        "a.swift",
+        "a.sql",
+        "a.sh",
+        "a.zsh",
+        "a.yaml",
+        "a.tf",
+        "Dockerfile",
+        "a.html",
+        "a.astro",
+    ];
+    for path in tiered {
+        assert_eq!(
+            absence_strength(path, RelationKind::Calls),
+            Absence::Modelled,
+            "{path}"
+        );
+    }
+    for path in ["a.rb", "a.cs", "a.scala", "notes.md", "a.json"] {
+        assert_eq!(
+            absence_strength(path, RelationKind::Calls),
+            Absence::Never,
+            "{path}"
+        );
+    }
+}
