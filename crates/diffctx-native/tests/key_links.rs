@@ -235,3 +235,42 @@ fn only_the_keys_on_changed_lines_drive_manifest_links() {
         "the untouched LEDGER_URL brings the other unit's reader"
     );
 }
+
+/// A `${demo.item-price:10}` placeholder in a Spring properties file, flat or
+/// under `demo:`, names the variable `DEMO_ITEMPRICE` of its own unit and no
+/// other unit's.
+#[test]
+fn a_spring_placeholder_links_to_the_variable_of_its_unit() {
+    const APPLICATION: &str = "billing/src/main/resources/application.yml";
+    let units = [
+        (
+            "billing/Dockerfile",
+            "FROM eclipse-temurin:21\nCOPY . /srv\n",
+        ),
+        ("billing/.env.example", "DEMO_ITEMPRICE=10\n"),
+        (
+            "ledger/Dockerfile",
+            "FROM eclipse-temurin:21\nCOPY . /srv\n",
+        ),
+        ("ledger/.env.example", "DEMO_ITEMPRICE=25\n"),
+    ];
+    for (before, after) in [
+        (
+            "currency: EUR\n",
+            "currency: EUR\ntotal: ${demo.item-price:10}\n",
+        ),
+        (
+            "demo:\n  currency: EUR\n",
+            "demo:\n  currency: EUR\n  total: ${demo.item-price:10}\n",
+        ),
+    ] {
+        let mut initial = units.to_vec();
+        initial.push((APPLICATION, before));
+        let repo = repo(&initial, &[(APPLICATION, after)]);
+        assert_eq!(
+            partners(&repo, APPLICATION),
+            names(&["billing/.env.example"]),
+            "placeholder in {after:?}"
+        );
+    }
+}
