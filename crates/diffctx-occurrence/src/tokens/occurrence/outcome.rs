@@ -330,7 +330,7 @@ impl<'a> View<'a> {
     fn reexports(&self, module: &FileFacts, subject: &Definition) -> bool {
         module.blob.facts.iter().any(|fact| match fact {
             Fact::Export(Export::Named { name, .. }) => *name == subject.key.local.name,
-            Fact::Export(Export::Star { .. }) => true,
+            Fact::Export(Export::Star { .. }) => false,
             _ => false,
         }) || self.in_file(&module.path).any(|binding| {
             binding.relation == Relation::Reexports
