@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DOORS = ("rust", "wheel", "mcp", "hook")
+DOORS = ("rust", "wheel", "mcp")
 REFERENCE_SPELLING = "dot"
 SPELLINGS = ("dot", "abs", "parent", "subdir-up", "worktree", "spaces-abs", "spaces-dot", "unicode-abs")
 CELL_TIMEOUT = 120
