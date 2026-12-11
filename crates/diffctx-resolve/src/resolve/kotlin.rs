@@ -1187,7 +1187,7 @@ impl<'w> Engine<'w> {
             .get(&(file.package.clone(), name.clone()))
             .map(|ids| fits(ids))
             .unwrap_or_default();
-        if !here.is_empty() {
+        if here.is_empty() {
             return self.pick(f, here, EvidenceKind::SameScope);
         }
         let mut wildcards: Vec<usize> = Vec::new();
@@ -1400,7 +1400,10 @@ impl<'w> Engine<'w> {
         let resolution = match &entity {
             Ent::Instance(class) | Ent::Type(class) => {
                 let statics = matches!(entity, Ent::Type(_));
-                match self.members_of(*class, &r.name, statics, 0) {
+                match self
+                    .members_of(*class, &r.name, statics, 0)
+                    .filter(|(_, inherited)| *inherited)
+                {
                     Some((ids, inherited)) => {
                         let how = if inherited {
                             EvidenceKind::Inherited
