@@ -557,7 +557,7 @@ fn is_duration_window(root: &Path, diff_ref: &str) -> Result<bool, SnapshotError
 /// The summary a door prints on stderr: what the reader's context pays.
 pub fn token_summary(text: &str) -> String {
     format!(
-        "{} tokens (o200k_base), {}",
+        "{} tokens (cl100k_base), {}",
         group_thousands(count_tokens(text)),
         format_size(text.len())
     )
