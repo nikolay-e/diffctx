@@ -25,6 +25,11 @@ expect:
       kind: "calls"
       resolution: "resolved"
       site: 2
+    - from: "src/index.ts"
+      to: "src/b.ts::beta"
+      kind: "reexports"
+      resolution: "resolved"
+      site: 1
   coverage:
     src/b.ts::beta:
       calls: complete
