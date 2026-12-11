@@ -16,9 +16,9 @@ type Fixture = resolve_corpus::Fixture<DockerfileResolver>;
 
 const PROFILE: Profile<DockerfileResolver> = Profile {
     lang: "dockerfile",
-    min_cases: 9,
-    min_green: 9,
-    min_judged: 0,
+    min_cases: 16,
+    min_green: 10,
+    min_judged: 9,
     red: RED,
     open: DockerfileResolver::open,
     reading: Reading {

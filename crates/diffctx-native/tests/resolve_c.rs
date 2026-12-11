@@ -15,9 +15,9 @@ type Fixture = resolve_corpus::Fixture<CResolver>;
 
 const PROFILE: Profile<CResolver> = Profile {
     lang: "c",
-    min_cases: 8,
-    min_green: 0,
-    min_judged: 5,
+    min_cases: 23,
+    min_green: 15,
+    min_judged: 17,
     red: RED,
     open: CResolver::open,
     reading: Reading {

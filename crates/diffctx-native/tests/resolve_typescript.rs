@@ -18,9 +18,9 @@ type Fixture = resolve_corpus::Fixture<TypeScriptResolver>;
 
 const PROFILE: Profile<TypeScriptResolver> = Profile {
     lang: "typescript",
-    min_cases: 35,
-    min_green: 0,
-    min_judged: 0,
+    min_cases: 213,
+    min_green: 117,
+    min_judged: 114,
     red: RED,
     open: TypeScriptResolver::open,
     reading: Reading {

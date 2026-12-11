@@ -16,9 +16,9 @@ type Fixture = resolve_corpus::Fixture<JavaResolver>;
 
 const PROFILE: Profile<JavaResolver> = Profile {
     lang: "java",
-    min_cases: 7,
-    min_green: 0,
-    min_judged: 0,
+    min_cases: 94,
+    min_green: 54,
+    min_judged: 55,
     red: RED,
     open: JavaResolver::open,
     reading: Reading {

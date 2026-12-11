@@ -15,9 +15,9 @@ type Fixture = resolve_corpus::Fixture<RustResolver>;
 
 const PROFILE: Profile<RustResolver> = Profile {
     lang: "rust",
-    min_cases: 20,
-    min_green: 0,
-    min_judged: 0,
+    min_cases: 82,
+    min_green: 59,
+    min_judged: 67,
     red: RED,
     open: RustResolver::open,
     reading: Reading {

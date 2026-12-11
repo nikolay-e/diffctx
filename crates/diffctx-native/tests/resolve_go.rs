@@ -15,9 +15,9 @@ type Fixture = resolve_corpus::Fixture<GoResolver>;
 
 const PROFILE: Profile<GoResolver> = Profile {
     lang: "go",
-    min_cases: 9,
-    min_green: 15,
-    min_judged: 0,
+    min_cases: 47,
+    min_green: 31,
+    min_judged: 32,
     red: RED,
     open: GoResolver::open,
     reading: Reading {

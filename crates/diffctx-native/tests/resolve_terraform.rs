@@ -17,8 +17,8 @@ const PROFILE: Profile<TerraformResolver> = Profile {
     // 22 cases, 9 of them assert nothing a resolver answers: a walk that lost
     // cases, or cases that all went idle, must not pass as green.
     min_cases: 22,
-    min_green: 12,
-    min_judged: 0,
+    min_green: 13,
+    min_judged: 13,
     red: RED,
     open: TerraformResolver::open,
     reading: Reading {

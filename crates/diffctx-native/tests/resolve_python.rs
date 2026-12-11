@@ -20,9 +20,9 @@ type Fixture = resolve_corpus::Fixture<PythonResolver>;
 
 const PROFILE: Profile<PythonResolver> = Profile {
     lang: "python",
-    min_cases: 60,
-    min_green: 0,
-    min_judged: 0,
+    min_cases: 443,
+    min_green: 226,
+    min_judged: 226,
     red: RED,
     open: PythonResolver::open,
     reading: Reading {

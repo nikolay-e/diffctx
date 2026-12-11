@@ -15,9 +15,9 @@ type Fixture = resolve_corpus::Fixture<PhpResolver>;
 
 const PROFILE: Profile<PhpResolver> = Profile {
     lang: "php",
-    min_cases: 9,
-    min_green: 0,
-    min_judged: 10,
+    min_cases: 53,
+    min_green: 26,
+    min_judged: 27,
     red: RED,
     open: PhpResolver::open,
     reading: Reading {

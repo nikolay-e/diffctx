@@ -15,9 +15,9 @@ type Fixture = resolve_corpus::Fixture<KotlinResolver>;
 
 const PROFILE: Profile<KotlinResolver> = Profile {
     lang: "kotlin",
-    min_cases: 14,
-    min_green: 0,
-    min_judged: 0,
+    min_cases: 68,
+    min_green: 52,
+    min_judged: 46,
     red: RED,
     open: KotlinResolver::open,
     reading: Reading {

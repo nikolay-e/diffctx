@@ -78,11 +78,11 @@ pub(crate) struct Profile<R> {
     /// The least cases the walk finds: a smaller count is a walk that lost the corpus.
     pub(crate) min_cases: usize,
     /// The least cases judged green, none listed: a smaller count is a run whose
-    /// cases stopped reaching the resolver (zero: no floor).
+    /// cases stopped reaching the resolver. Set to the measured count, raised with it.
     pub(crate) min_green: usize,
     /// The least targets the green cases judged: an impact target no change touched
     /// is skipped in a typed suite, so a change set read as empty would skip them
-    /// all (zero: no floor).
+    /// all. Set to the measured count, raised with it.
     pub(crate) min_judged: usize,
     /// The cases the resolver cannot answer yet, each with the reason. The list
     /// is held both ways: a listed case that turns green fails the run, as does
