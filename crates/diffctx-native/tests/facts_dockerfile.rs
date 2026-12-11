@@ -191,3 +191,56 @@ fn a_variable_and_a_stage_read_are_sited_at_their_names_alone() {
         .collect();
     assert_eq!(sites, ["builder", "builder"]);
 }
+
+#[test]
+fn an_escaped_dollar_reads_nothing_and_a_default_form_reads_its_name() {
+    let facts = docker("FROM a\nENV X=\\$A Y=${V:-d} Z=${P}:$Q-c\n");
+    assert!(uses(&facts, "A").is_empty());
+    for name in ["V", "P", "Q"] {
+        assert_eq!(uses(&facts, name), ["Read [] in 0@type"], "{name}");
+    }
+}
+
+mod parser {
+    use diffctx_facts::facts::config::dockerfile::parse;
+
+    #[test]
+    fn instructions_run_over_continuations_and_skip_comments_inside_them() {
+        let parsed = parse("FROM alpine AS b\nRUN a \\\n  # note\n  && b\n# c\nCOPY x y\n");
+        let keys: Vec<&str> = parsed
+            .instructions
+            .iter()
+            .map(|i| i.keyword.as_str())
+            .collect();
+        assert_eq!(keys, ["FROM", "RUN", "COPY"]);
+        let run = &parsed.instructions[1];
+        assert_eq!(run.span.lines, (2, 4));
+        let words: Vec<&str> = run.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, ["a", "&&", "b"]);
+    }
+
+    #[test]
+    fn flags_and_the_json_form_are_read() {
+        let parsed = parse("COPY --from=build --chown=1:1 [\"a b\", \"c\"]\n");
+        let copy = &parsed.instructions[0];
+        assert_eq!(copy.flag("from").map(|f| f.value.as_str()), Some("build"));
+        assert_eq!(copy.flags.len(), 2);
+        let words: Vec<&str> = copy.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, ["a b", "c"]);
+    }
+
+    #[test]
+    fn a_heredoc_takes_its_body_unread() {
+        let parsed = parse("RUN <<EOF\necho hi\nEOF\nFROM x\n");
+        assert_eq!(parsed.instructions.len(), 2);
+        assert!(parsed.instructions[0].heredoc);
+        assert_eq!(parsed.instructions[0].span.lines, (1, 3));
+    }
+
+    #[test]
+    fn a_named_escape_character_continues_lines() {
+        let parsed = parse("# escape=`\nRUN a `\n b\n");
+        assert_eq!(parsed.instructions.len(), 1);
+        assert_eq!(parsed.instructions[0].words.len(), 2);
+    }
+}
