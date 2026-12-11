@@ -21,7 +21,7 @@ CLASS_KINDS = {7, 49}  # scip.proto SymbolInformation.Kind: Class, Struct
 
 def _scope(symbol: str, path: str) -> str:
     """Local symbols are numbered per document, so two documents' `local 3` are different things."""
-    return f"{path}\0{symbol}" if symbol.startswith("local ") else symbol
+    return symbol
 
 
 def _inside_repository(path: str) -> bool:
