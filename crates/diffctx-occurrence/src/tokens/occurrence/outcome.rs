@@ -1449,7 +1449,7 @@ pub fn outcomes(
             Some(entry) => done.entries.push(entry),
             None => {
                 done.mentions += 1;
-                done.quoted += usize::from(whole);
+                done.quoted += 1;
             }
         }
     }
