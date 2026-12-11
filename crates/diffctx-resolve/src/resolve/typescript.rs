@@ -1030,6 +1030,7 @@ impl<'a> Engine<'a> {
             }
         }
         self.globs_imported(&mut bindings);
+        self.merged_interfaces(&mut bindings);
         self.overrides(&mut bindings);
         reads_inside_exports_are_the_export(&mut bindings);
         let definitions = self
@@ -2365,6 +2366,28 @@ impl<'a> Engine<'a> {
             map
         });
         map.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// An interface that a `declare module` block merges into a declaration of that module is a
+    /// use of it, which the block's own text never names.
+    fn merged_interfaces(&self, out: &mut Vec<Binding>) {
+        for target in 0..self.ix.defs.len() {
+            for &merged in self.augmented_by(target) {
+                let rec = &self.ix.defs[merged];
+                out.push(Binding {
+                    file: self.path_of(rec.file).clone(),
+                    site: rec.def.name_span.clone(),
+                    from: Scope::Def(rec.def.local.clone()),
+                    relation: Relation::TypeUses,
+                    name: rec.def.local.name.clone(),
+                    resolution: Resolution::Candidate {
+                        targets: vec![self.ix.defs[target].key.clone()],
+                        reason: CandidateReason::Overloaded,
+                    },
+                    entry_guard: false,
+                });
+            }
+        }
     }
 
     fn member(&self, f: usize, entity: &Entity, name: &Name) -> Lookup {

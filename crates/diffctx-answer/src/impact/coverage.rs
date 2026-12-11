@@ -19,8 +19,10 @@ pub(super) fn search_coverage(
     // What the cell's own gaps said is already in its coverage: only a reason it
     // did not give is a route nothing traces.
     let explained = verdict.is_some_and(|v| v.gap().is_some());
+    let stopped =
+        verdict.is_some_and(|v| matches!(v.gap(), Some(decide::gap::Gap::Stopped { .. })));
     let own_gap = match unresolved {
-        Some(Unknown::Unfinished { stops }) if !explained => Some(decide::gap::Gap::Stopped {
+        Some(Unknown::Unfinished { stops }) if !stopped => Some(decide::gap::Gap::Stopped {
             reasons: stops.clone(),
         }),
         Some(Unknown::Unfinished { .. }) | None => None,

@@ -1,10 +1,14 @@
-//! A namespace import read by a key the text does not spell (`m[name]`,
-//! `Reflect.get(m, name)`) reaches any export of that module: a computed name.
+//! A name the text does not spell reaches a definition: a namespace import read by a
+//! computed key (`m[name]`, `Reflect.get(m, name)`) or enumerated (`Object.values(m)`),
+//! and a member called through a computed key (`x[name]()`).
 
-use super::{field, kids, span, string_value, text};
+use super::{field, kids, span, string_value, text, unwrapped};
 use crate::facts::{Fact, Import, ImportKind, Star};
 use std::collections::HashSet;
 use tree_sitter::Node;
+
+/// The `Object` methods that hand out every property value of their argument.
+const ENUMERATORS: &[&str] = &["values", "entries"];
 
 pub(super) fn computed_names(src: &str, root: Node<'_>, facts: &[Fact]) -> Vec<Fact> {
     let namespaces: HashSet<&str> = facts
@@ -19,64 +23,67 @@ pub(super) fn computed_names(src: &str, root: Node<'_>, facts: &[Fact]) -> Vec<F
         })
         .collect();
     let mut found = Vec::new();
-    if namespaces.is_empty() {
-        return found;
-    }
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
-        if let Some((module, key)) = access(src, node) {
-            if namespaces.contains(text(src, unwrapped(module))) && !is_literal(src, key) {
-                found.push(Fact::ComputedName {
-                    site: span(node),
-                    member: false,
-                    class: None,
-                    builds: false,
-                    prefix: prefix(src, key),
-                });
-            }
-        }
+        found.extend(computed(src, node, &namespaces));
         stack.extend(kids(node));
     }
     found
 }
 
-/// The receiver and the key of `m[key]` and `Reflect.get(m, key)`.
-fn access<'t>(src: &str, node: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
+fn computed(src: &str, node: Node<'_>, namespaces: &HashSet<&str>) -> Option<Fact> {
+    let (member, prefix) = match access(src, node) {
+        Some((module, key)) => {
+            let on_namespace = namespaces.contains(text(src, unwrapped(module)));
+            if !on_namespace || key.is_some_and(|key| is_literal(src, key)) {
+                return None;
+            }
+            (false, key.and_then(|key| prefix(src, key)))
+        }
+        None => {
+            let callee = field(node, "function").filter(|callee| {
+                node.kind() == "call_expression" && callee.kind() == "subscript_expression"
+            })?;
+            if is_literal(src, field(callee, "index")?) {
+                return None;
+            }
+            (true, None)
+        }
+    };
+    Some(Fact::ComputedName {
+        site: span(node),
+        member,
+        class: None,
+        builds: false,
+        prefix,
+    })
+}
+
+/// The receiver and the key, when the access spells one, of `m[key]`,
+/// `Reflect.get(m, key)` and `Object.values(m)`.
+fn access<'t>(src: &str, node: Node<'t>) -> Option<(Node<'t>, Option<Node<'t>>)> {
     match node.kind() {
-        "subscript_expression" => Some((field(node, "object")?, field(node, "index")?)),
+        "subscript_expression" => Some((field(node, "object")?, Some(field(node, "index")?))),
         "call_expression" => {
             let function = field(node, "function")?;
-            let reflect = field(function, "object")?;
+            let object = field(function, "object")?;
+            let property = text(src, field(function, "property")?);
+            let reflect = text(src, object) == "Reflect" && property == "get";
             if function.kind() != "member_expression"
-                || text(src, reflect) != "Reflect"
-                || text(src, field(function, "property")?) != "get"
+                || !(reflect || text(src, object) == "Object" && ENUMERATORS.contains(&property))
             {
                 return None;
             }
             let mut arguments = kids(field(node, "arguments")?)
                 .into_iter()
                 .filter(|argument| argument.is_named() && argument.kind() != "comment");
-            Some((arguments.next()?, arguments.next()?))
+            Some((
+                arguments.next()?,
+                reflect.then(|| arguments.next()).flatten(),
+            ))
         }
         _ => None,
     }
-}
-
-/// `(m as any)`, `m!`: the value under the cast.
-fn unwrapped(mut node: Node<'_>) -> Node<'_> {
-    while matches!(
-        node.kind(),
-        "parenthesized_expression"
-            | "as_expression"
-            | "non_null_expression"
-            | "satisfies_expression"
-    ) {
-        match kids(node).into_iter().find(|child| child.is_named()) {
-            Some(inner) => node = inner,
-            None => break,
-        }
-    }
-    node
 }
 
 fn is_literal(src: &str, key: Node<'_>) -> bool {

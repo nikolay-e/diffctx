@@ -1,0 +1,43 @@
+name: dynamic_ts_instance_computed_key_is_a_gap
+mode: impact
+source: synthetic
+tags: [typescript, computed-key, untyped-receiver, dynamic-dispatch, class-a, g1-6]
+repo:
+  initial_files:
+    src/svc.ts: |
+      export class Svc {
+        run(n: number): number {
+          return n + 1;
+        }
+      }
+    src/known.ts: |
+      import { Svc } from "./svc";
+
+      export function obvious(): number {
+        return new Svc().run(1);
+      }
+    src/dynamic.ts: |
+      import { Svc } from "./svc";
+
+      const names = ["run"];
+
+      export function exec(): number {
+        return (new Svc() as any)[names[0]](1);
+      }
+  changed_files:
+    src/svc.ts: |
+      export class Svc {
+        run(n: number): number {
+          return n + 2;
+        }
+      }
+  commit_message: "svc: run adds two"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  # A method picked by a computed key on an instance is a use the search cannot
+  # name: the answer hedges it like every other receiver it cannot type.
+  coverage: {run: {calls: partial}}
+  relations:
+    - {from: src/known.ts::obvious, to: src/svc.ts::Svc.run, kind: calls, resolution: resolved}

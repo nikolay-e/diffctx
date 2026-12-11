@@ -242,10 +242,23 @@ the hedge, unless its entry names no case.
 
 ## Answer shape and budget
 
-- **Under `--budget`, callers are cut in listing order, not by importance** (gh#629): an untested caller
-  can be omitted while a tested one prints. The answer states the omitted count ("19 weaker caller(s)
-  omitted to stay under 600 tokens") and that a larger `--budget` lists them. The target case
+- **Under `--budget`, callers are cut in listing order, not by importance** (gh#629): untested callers
+  can be omitted with the rest (on the pinned fixture one untested reader prints and 19 callers, 7 of
+  them untested, are omitted). The answer states the omitted count ("19 weaker caller(s)
+  omitted to stay under 600 tokens") and that a larger `--budget` lists them
+  (`kotlin_callers_past_a_small_budget_are_counted_not_listed` pins the count). The target case
   `kotlin_untested_callers_outside_the_diff_are_not_shed_under_a_small_budget` stays red.
+- **A failed read is named in the run line without its path** (fj#397): the run says
+  `limits: [read_failed]` and "(partial: read_failed; callers may be missing)", and no line lists which file
+  could not be read; a path appears only in a definition's gap when its search named the file
+  (`py_read_failed_in_the_run_line_names_no_path`).
+- **A read that fails after the search read the file leaves the definition with no gap** (fj#397): the
+  definition keeps `calls` and `reads` complete and its callers listed, while the run line, the header
+  ("found before the run stopped (read_failed)") and `scope` say the run was cut by a read. The hedge is on
+  the run, not on the definition (`py_late_read_failure_discloses_the_run_not_the_definition`).
+- **The headline says callers may be missing although the callers listed are the clean run's** (fj#397):
+  the run line cannot tell a read that lost a caller from one that lost nothing, so it always says "may be
+  missing" (`py_headline_says_callers_may_be_missing_when_none_are`).
 - **The default pack answer has no size line in its header** (gh#307): the size is printed on stderr by
   every door (`N tokens (o200k_base), S`), and the auto budget (three times the core, clamped to
   8000-48000 tokens) can be large for a wide range; `--budget N` sets it. No case pins it.

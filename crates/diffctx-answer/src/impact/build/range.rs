@@ -15,7 +15,7 @@ use super::super::callers::is_code_file;
 use super::super::changes::{changed_rels, is_schema_file, layout_files, rel, unread_namers};
 use super::super::deliver::proves_empty;
 use super::super::key_search::{key_references, read_by_collection};
-use super::super::output::{Contract, ImpactOutput, UnanalysedFile};
+use super::super::output::{Contract, ImpactOutput, UnanalysedFile, Unknown, is_unfinished};
 use super::super::removed::{MAX_STALE_REFERENCES, dead_modules};
 use super::super::symbol::directory_name;
 use super::super::unanalysed::{
@@ -85,7 +85,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     } else {
         (Vec::new(), 0)
     };
-    let (deleted_modules, changed) = if query.is_none() {
+    let (deleted_modules, mut changed) = if query.is_none() {
         dead_modules(state, cells, changed, &stale, &contracts)
     } else {
         (Vec::new(), changed)
@@ -267,6 +267,18 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     } else {
         0
     };
+    // A read lost after a search, of a file its verdict does not name, leaves callers open.
+    for s in changed.iter_mut().filter(|s| !is_unfinished(s)) {
+        let Some(unread) = &s.unread else { continue };
+        let stops = (state.run).stops(|lost| unread.iter().any(|file| file == lost));
+        if stops.contains(&diffctx_snapshot::resource::LimitReason::ReadFailed) {
+            let gap = decide::gap::Gap::Stopped {
+                reasons: stops.clone(),
+            };
+            s.coverage = s.coverage.clone().with(Some(gap));
+            s.unresolved = Some(Unknown::Unfinished { stops });
+        }
+    }
     // A tracked change the ignore rules withhold is counted once, whether or not
     // a read of the run met it too.
     state.run.note_withheld(state.ignored_changes.clone());

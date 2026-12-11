@@ -1169,3 +1169,188 @@ fn a_page_that_imports_by_a_computed_name_may_see_a_global_the_scripts_it_names_
     );
     assert_eq!(symbol_gap_sites(tmp.path(), "serveShell"), ["b.html:6"]);
 }
+
+#[cfg(unix)]
+const TEST_OF_LIB: &str = "from lib import f\n\n\ndef test_f():\n    assert f(1) == 1\n";
+
+/// Every file of the group spells the name: a read of any of them that fails may be one of a caller.
+#[cfg(unix)]
+fn lib_spellers() -> TempDir {
+    repo(
+        &[
+            ("lib.py", LIB),
+            ("app.py", CALLER),
+            ("tests/test_lib.py", TEST_OF_LIB),
+        ],
+        &[("lib.py", LIB_CHANGED)],
+    )
+}
+
+/// The JSON answers of `HEAD~1..HEAD` with the n-th head blob read of the run failed on purpose,
+/// for n = 0, 1, ... until no read is left to fail, of the runs whose limits say a read failed.
+/// No disk cache serves a blob, so every read of the run is counted.
+#[cfg(unix)]
+fn runs_with_a_head_read_struck(
+    repo: &std::path::Path,
+    env: &[(&str, &str)],
+) -> Vec<(usize, serde_json::Value)> {
+    let scratch = TempDir::new().expect("tempdir");
+    let no_cache = scratch.path().join("no-cache");
+    std::fs::write(&no_cache, "").expect("write");
+    let no_cache = no_cache.to_str().expect("utf-8 path");
+    let mut runs = Vec::new();
+    for n in 0..500 {
+        let strike = format!("head:{n}");
+        let out = diffctx_unclocked()
+            .envs(env.iter().copied())
+            .envs([
+                ("DIFFCTX_CACHE_DIR", no_cache),
+                ("DIFFCTX_TEST_READ_FAULT", strike.as_str()),
+            ])
+            .current_dir(repo)
+            .args([
+                "--diff",
+                "HEAD~1..HEAD",
+                "--mode",
+                "impact",
+                "-q",
+                "-f",
+                "json",
+            ])
+            .output()
+            .expect("run diffctx");
+        if !String::from_utf8_lossy(&out.stderr).contains("failed on purpose") {
+            break;
+        }
+        let Ok(doc) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+            continue;
+        };
+        let recorded = doc["coverage"]["limits"]
+            .as_array()
+            .is_some_and(|limits| limits.iter().any(|reason| reason == "read_failed"));
+        if recorded {
+            runs.push((n, doc));
+        }
+    }
+    runs
+}
+
+/// The definition of `f` of an answer, when the run reached it: a struck read of `lib.py`
+/// itself leaves none.
+#[cfg(unix)]
+fn definition_f(doc: &serde_json::Value) -> Option<&serde_json::Value> {
+    doc["definitions"]
+        .as_array()?
+        .iter()
+        .find(|d| d["symbol"] == "f")
+}
+
+#[cfg(unix)]
+fn stopped_by_a_read(definition: &serde_json::Value) -> bool {
+    definition["gaps"].as_array().is_some_and(|gaps| {
+        gaps.iter()
+            .any(|g| g["kind"] == "stopped" && g["reasons"] == serde_json::json!(["read_failed"]))
+    })
+}
+
+/// fj#397, risk 1. A head file of the definition's own cell group whose read fails is excused from
+/// stopping the definition because its search names the file in an unaccounted gap. The excuse
+/// tests the path alone: a file the search read whole, whose later read (the test link, the
+/// caller's lines, discovery) fails, is named by no search, so the definition read complete with
+/// the loss only in the run's limits. Each struck read the run records leaves the definition
+/// either a gap or not complete.
+#[cfg(unix)]
+#[test]
+fn fj397_a_group_file_read_no_search_names_leaves_no_definition_complete() {
+    let tmp = lib_spellers();
+    let runs = runs_with_a_head_read_struck(tmp.path(), &[]);
+    assert!(
+        !runs.is_empty(),
+        "no struck head read was recorded as a loss"
+    );
+    let complete: Vec<String> = runs
+        .iter()
+        .filter_map(|(n, doc)| {
+            let definition = definition_f(doc)?;
+            let claims_all = definition["coverage"]["calls"]["complete"] == true
+                && definition["gaps"].as_array().is_none_or(Vec::is_empty);
+            claims_all.then(|| format!("head read {n}: {definition:#}"))
+        })
+        .collect();
+    assert!(
+        complete.is_empty(),
+        "a lost head read left a definition complete and gapless: {complete:#?}"
+    );
+}
+
+/// The environment of a `git` that fails every `git grep` and runs the real one for the rest: a
+/// read the answer depends on that no path records, so only the run's own note carries it.
+#[cfg(unix)]
+fn git_that_fails_grep(dir: &std::path::Path) -> Vec<(String, String)> {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    let fake = bin.join("git");
+    std::fs::write(&fake, support::fake_git::FAKE_GIT).expect("write");
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let real = std::process::Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .expect("locate git");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let file = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    vec![
+        ("PATH".into(), path),
+        (
+            "REAL_GIT".into(),
+            String::from_utf8_lossy(&real.stdout).trim().to_string(),
+        ),
+        ("FAKE_GIT_TARGET".into(), "grep".into()),
+        ("FAKE_GIT_MODE".into(), "fail".into()),
+        ("FAKE_GIT_PIDS".into(), file("pids")),
+        ("FAKE_GIT_CALLS".into(), file("calls")),
+    ]
+}
+
+/// fj#397, risk 2. A search that fails (`git grep`) notes `read_failed` on the run with no path,
+/// and the definition is stopped. When a head read of its own group also fails, `reasons` finds
+/// every recorded failure excused and drops that note too: the stop of the definition goes with
+/// it. A struck read must leave the stop the note already made.
+#[cfg(unix)]
+#[test]
+fn fj397_a_group_file_read_does_not_hide_a_failed_search_noted_without_a_path() {
+    let tmp = lib_spellers();
+    let scratch = TempDir::new().expect("tempdir");
+    let shim = git_that_fails_grep(scratch.path());
+    let env: Vec<(&str, &str)> = shim
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    let alone = gaps_under(tmp.path(), "f", &env);
+    assert!(
+        alone.contains(&serde_json::json!({"kind": "stopped", "reasons": ["read_failed"]})),
+        "a failed search alone must stop the definition: {alone:#?}"
+    );
+    let runs = runs_with_a_head_read_struck(tmp.path(), &env);
+    let reached: Vec<_> = runs
+        .iter()
+        .filter_map(|(n, doc)| Some((n, definition_f(doc)?)))
+        .collect();
+    assert!(
+        !reached.is_empty(),
+        "no struck head read was recorded beside the failed search"
+    );
+    let hidden: Vec<String> = reached
+        .iter()
+        .filter(|(_, definition)| !stopped_by_a_read(definition))
+        .map(|(n, definition)| format!("head read {n}: {definition:#}"))
+        .collect();
+    assert!(
+        hidden.is_empty(),
+        "a struck head read hid the stop a failed search made: {hidden:#?}"
+    );
+}

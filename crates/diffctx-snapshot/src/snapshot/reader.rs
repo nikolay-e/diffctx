@@ -335,7 +335,7 @@ impl SnapshotReader {
     /// A symlink reads as its target's name, never the target's content.
     pub fn read(&self, path: &RepoPath) -> Result<Option<Bytes>> {
         self.inner.exec.check()?;
-        let table = self.table()?;
+        let table = self.table().inspect_err(|e| self.record_failure(path, e))?;
         let Some(row) = table.get(path) else {
             return Ok(None);
         };

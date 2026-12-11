@@ -1,0 +1,37 @@
+name: dynamic_ts_namespace_import_object_values_is_a_gap
+mode: impact
+source: synthetic
+tags: [typescript, namespace-import, object-values, dynamic-dispatch, class-a, g1-6]
+repo:
+  initial_files:
+    src/core.ts: |
+      export function compute(n: number): number {
+        return n + 1;
+      }
+    src/known.ts: |
+      import { compute } from "./core";
+
+      export function obvious(): number {
+        return compute(1);
+      }
+    src/dynamic.ts: |
+      import * as core from "./core";
+
+      export function runAll(): number[] {
+        return Object.values(core).map((f) => (f as (n: number) => number)(1));
+      }
+  changed_files:
+    src/core.ts: |
+      export function compute(n: number): number {
+        return n + 2;
+      }
+  commit_message: "core: compute adds two"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  # Every export of a namespace is reached by enumerating it: with a resolved caller
+  # beside it the count is never a clean one.
+  coverage: {compute: {calls: partial}}
+  relations:
+    - {from: src/known.ts::obvious, to: src/core.ts::compute, kind: calls, resolution: resolved}

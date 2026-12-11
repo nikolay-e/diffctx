@@ -146,10 +146,11 @@ readme_mismatch_max = 0
 
 [precise.cells]
 # Each element of `cells`: `false` unconditional answers among `n`, on blind data only, `upper_bound` = numerator / `n`.
+# Seeds 7 and 8 are the PRECISE shadow (owner, 2026-12-08): their absence counters (`blind.py`) feed `n` here and no other gate.
 false_max = 0
 n_min = 300
 upper_bound_numerator = 3
-data_among = ["seed-3", "seed-4", "seed-5", "seed-6"]
+data_among = ["seed-3", "seed-4", "seed-5", "seed-6", "seed-7", "seed-8"]
 recall_min = 0.90
 controls_min = 1
 controls_failed_max = 0
