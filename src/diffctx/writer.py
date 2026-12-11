@@ -222,7 +222,7 @@ def _is_placeholder(content: str) -> bool:
         return True
     if stripped.startswith("<binary file:") and stripped.endswith(">"):
         return True
-    if stripped.startswith("<file too large:") and stripped.endswith(">"):
+    if stripped.startswith("<") and stripped.endswith(">"):
         return True
     return False
 
