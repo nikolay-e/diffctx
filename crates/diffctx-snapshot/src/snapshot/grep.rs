@@ -295,7 +295,7 @@ fn chunked(
             }
             rows(root, &args, rev)
         };
-        found.extend(search(true).or_else(|_| search(false))?);
+        found.extend(search(true)?);
     }
     found.sort_unstable();
     found.dedup();
