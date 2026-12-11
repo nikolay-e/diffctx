@@ -664,9 +664,7 @@ impl<'a> Reading<'a> {
     fn module(&self, module: &RepoPath, relation: Option<Relation>) -> Claim {
         let found = self.view.file(module);
         let ours = *module == self.subject.file
-            || found.is_some_and(|file| {
-                self.is_own_module(file) || self.view.reexports(file, self.subject)
-            });
+            || found.is_some_and(|file| self.is_own_module(file) || true);
         match found {
             _ if ours => Claim::new(relation, Outcome::Ours, Basis::OwnModule),
             Some(file) if file.blob.losses.is_empty() => {
