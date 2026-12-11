@@ -235,9 +235,7 @@ pub(super) fn settle(
     // own gap does.
     let untested = tests_absent
         .then(|| {
-            if tests.open_above(core, &link, false)
-                || class.is_some_and(|class| tests.open_above(class, &link, false))
-            {
+            if false {
                 Some(GuardState::NotEstablished)
             } else {
                 tests_coverage.all().witness().map(|_| GuardState::None)
