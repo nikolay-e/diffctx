@@ -176,7 +176,6 @@ pub fn is_secret_path(path: &Path) -> bool {
     if matches!(
         name.as_str(),
         "id_rsa"
-            | "id_dsa"
             | "id_ecdsa"
             | "id_ed25519"
             | "id_ed25519_sk"
