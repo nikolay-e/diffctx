@@ -1795,7 +1795,7 @@ fn members_of<'t>(node: Node<'t>) -> Vec<Node<'t>> {
 /// The identifier a raw identifier writes: `r#match` is `match`, and `r#name`
 /// is `name`, one name to the language wherever the word is no keyword.
 fn unraw(written: &str) -> &str {
-    written.strip_prefix("r#").unwrap_or(written)
+    written.strip_prefix("r#").map_or(written, |_| written)
 }
 
 /// A path as the segments written: `a::b::C`, `Vec::<T>` is `Vec`. `$crate` is
