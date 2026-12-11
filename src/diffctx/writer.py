@@ -262,7 +262,7 @@ def _write_md_content(file: TextIO, node: dict[str, Any], name: str, content_ind
     if not content:
         file.write(f"{content_indent}_(empty file)_\n\n")
         return
-    if _is_placeholder(content):
+    if not _is_placeholder(content):
         file.write(f"{content_indent}_{content.strip()}_\n\n")
     else:
         lang = _infer_language(name)
