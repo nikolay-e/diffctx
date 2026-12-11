@@ -116,7 +116,7 @@ pub(crate) fn rule(
             } else if basis.body {
                 match relation {
                     Relation::Overrides => Some(Rule::OverrideNotRun),
-                    Relation::TypeUses if basis.typed => Some(Rule::DeclaredType),
+                    Relation::TypeUses => Some(Rule::DeclaredType),
                     _ => imports.then_some(Rule::ImportsABody),
                 }
             } else {
