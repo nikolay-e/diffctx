@@ -265,7 +265,7 @@ fn resolutions(
     if !unknown.is_empty() {
         resolved.push(Resolution::Candidate {
             targets: unknown,
-            reason: CandidateReason::ImportUnresolved,
+            reason: CandidateReason::AmbiguousModule,
         });
     }
     // The repository defines the name, and no script reaches the definition by what it
