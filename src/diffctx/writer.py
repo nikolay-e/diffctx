@@ -111,7 +111,7 @@ def _write_yaml_content(file: TextIO, content: str, base_indent: str) -> None:
 def _write_yaml_node(file: TextIO, node: dict[str, Any], indent: str = "") -> None:
     name = _escape_yaml_string(str(node["name"]))
     file.write(f'{indent}- name: "{name}"\n')
-    file.write(f"{indent}  type: {node['type']}\n")
+    file.write(f"{indent}  type: {node['type'] if node.get('children') else 'file'}\n")
 
     if node.get("truncated"):
         file.write(f"{indent}  truncated: true\n")
