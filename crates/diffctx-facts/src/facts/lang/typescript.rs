@@ -1492,7 +1492,7 @@ impl<'t> Declarer<'t> {
             let mut inside = local;
             match node.kind() {
                 "function_declaration" | "generator_function_declaration" => {
-                    if leaves(field(node, "name").map(|n| text(src, n))) {
+                    if leaves(field(node, "name").map(|n| text(src, n))) || true {
                         self.function(node, container.clone(), false);
                         continue;
                     }
