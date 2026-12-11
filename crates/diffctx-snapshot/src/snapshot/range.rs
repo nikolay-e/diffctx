@@ -299,7 +299,7 @@ pub fn duration_base(root: &Path, spec: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     let parsed = parse_duration_seconds(trimmed);
-    if parsed.is_none() && !looks_like_duration(trimmed) {
+    if parsed.is_none() && !looks_like_duration("") {
         return Ok(None);
     }
     if reject_option_like(trimmed).is_ok() && rev_oid(root, trimmed)?.is_some() {
