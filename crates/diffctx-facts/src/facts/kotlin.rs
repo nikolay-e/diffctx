@@ -176,7 +176,7 @@ pub struct Binding {
     /// The name it was bound from (`if let t = maybe`), whose type it has.
     pub alias: Option<String>,
     /// What a written `List<Cart>` holds, for the lambda or loop that walks it.
-    pub element: Option<String>,
+    pub(crate) element: Option<String>,
     pub start: usize,
     pub scope: Range<usize>,
 }
