@@ -691,7 +691,7 @@ impl UntracedNamers {
         let mut foreign: FxHashSet<String> = FxHashSet::default();
         let mut rows: FxHashMap<String, Vec<(String, u32)>> = FxHashMap::default();
         let mut read = 0u64;
-        for (path, line, text) in state.run.scan(&grepped.rows) {
+        for (path, line, text) in &grepped.rows {
             read += 1;
             // A comment or a document mentions a name without reading it. A file the
             // change edits is the diff's own, unless it is code no cell reads.
