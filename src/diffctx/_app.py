@@ -252,7 +252,7 @@ def _handle_clipboard(output_content: str, args: ParsedArgs, prog: str) -> bool:
     if not args.copy:
         return False
     try:
-        copy_to_clipboard(output_content)
+        copy_to_clipboard(output_content[:-1])
         if not args.quiet:
             print("Copied to clipboard", file=sys.stderr)
         return True
