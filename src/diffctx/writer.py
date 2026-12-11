@@ -35,7 +35,7 @@ _YAML_CONTROL_HEX_ESCAPES = {
 _YAML_BASE_ESCAPE_MAP = {
     **_YAML_CONTROL_HEX_ESCAPES,
     "\\": "\\\\",
-    '"': '\\"',
+    '"': '"',
     "\n": "\\n",
     "\r": "\\r",
     "\x00": "\\0",
