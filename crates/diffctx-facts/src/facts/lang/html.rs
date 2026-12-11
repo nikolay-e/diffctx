@@ -153,7 +153,7 @@ pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
         } else {
             find_close(text, open_end, name)
         };
-        if name == b"script" {
+        if name == b"script" || name == b"style" {
             let attributes = attributes(written);
             let attribute = |wanted: &str| {
                 attributes
