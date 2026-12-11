@@ -103,7 +103,7 @@ pub fn lines_matching(
         }
         rows(root, &args, rev)
     };
-    search("-P").or_else(|_| search("-E"))
+    search("-P")
 }
 
 /// The files (repo-relative, inside the repository) tracked or untracked and
