@@ -143,6 +143,10 @@ the hedge, unless its entry names no case.
   (`js_edit_inside_a_top_level_iife_is_changed_code_outside_any_definition`). A Helm `_helpers.tpl`
   `define` is a definition and its `include` callers resolve
   (`config_helm_edited_named_template_is_called_by_the_includes_of_its_own_chart`).
+- **A `declare module "core"` augmentation whose specifier is one bare word is not joined to the
+  interface it augments**: it reads as a namespace, so its members are not listed beside the changed
+  interface; `declare module "./core"` and a path or scoped specifier are joined
+  (`resolver_ts_module_augmentation_of_a_changed_interface_is_listed`, G2.8).
 
 ## SQL
 
@@ -215,6 +219,11 @@ the hedge, unless its entry names no case.
 - **A scheduler unit is named by the script's basename**; the subcommand it runs and prose that mentions
   the command are not linked: the module's calls stay `not_traced` and the README is not named
   (`config_scheduler_unit_running_a_changed_script_by_its_installed_basename_is_named`, gh#709).
+- **A file named by path may be a same-named file elsewhere: a path match is textual**: the row says
+  "named by path", never that the file is the one the diff changed; a relative or suffix spelling that
+  resolves to another file is dropped (`stray_suffix_of_a_subproject_path_is_not_the_root_files_path`),
+  and consumers past the cap are counted, not listed
+  (`named_by_path_rows_past_the_cap_are_counted_not_dropped`, LG-P1).
 
 ## Value grammar of config
 

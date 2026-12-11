@@ -1,5 +1,24 @@
 # Decisions
 
+## 2026-12-11 — rc.3 ships as soon as it is ready, with no freeze
+
+**Decision.** The 2.0 migration drops its freeze stage (a tag, then two clean
+review rounds before rc.3). rc.3 is cut as soon as it is ready: the migration's
+last batch is on `main`, every truth row is either closed or declared as a
+pinned limit with its gate and issue, `main` CI is green on the candidate, and
+a `cd.yml` `build_only` dry run is green on that commit.
+
+**Reason.** The owner, verbatim: «fuck this freeze we rc.3 as soon as it is
+ready» (2026-12-11). Every gate the freeze was meant to wait on already runs on
+each epoch PR, so a week of waiting adds no evidence.
+
+**Rejected.** The freeze of 22–30 Dec with two clean rounds; it would push rc.3
+into January without a check that per-epoch CI does not already run.
+
+**Consequences.** rc.3 moves from the first half of January to about
+18–19 Dec. The release still needs the owner's yes at dispatch, and 2.0.0
+follows rc.3 when its smoke and the published artifacts pass.
+
 ## 2026-11-23 — Source-available under PolyForm Shield 1.0.0
 
 **Decision.** Starting after `v1.20.0`, `diffctx` is licensed under the
