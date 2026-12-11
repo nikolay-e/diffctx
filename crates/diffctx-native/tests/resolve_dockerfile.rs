@@ -25,6 +25,7 @@ const PROFILE: Profile<DockerfileResolver> = Profile {
         typed: true,
         declared: false,
         overloads: false,
+        qualified: false,
         lookup: Lookup::Dotted,
     },
 };

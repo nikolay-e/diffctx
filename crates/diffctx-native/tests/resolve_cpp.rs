@@ -24,6 +24,7 @@ const PROFILE: Profile<CResolver> = Profile {
         typed: true,
         declared: false,
         overloads: true,
+        qualified: false,
         lookup: Lookup::Dotted,
     },
 };

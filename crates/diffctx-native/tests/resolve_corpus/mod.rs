@@ -65,6 +65,9 @@ pub(crate) struct Reading {
     pub(crate) declared: bool,
     /// Overloads share a name: of them, the ones the range changed are the target.
     pub(crate) overloads: bool,
+    /// A node written `Class.member` names the member of that class alone, and
+    /// every definition of a name is a subject, not only the changed ones.
+    pub(crate) qualified: bool,
     pub(crate) lookup: Lookup,
 }
 
@@ -270,6 +273,8 @@ struct Expect {
 #[derive(Deserialize)]
 struct Case {
     mode: String,
+    #[serde(default)]
+    tags: Vec<String>,
     repo: Files,
     #[serde(default)]
     query: Query,
@@ -336,6 +341,29 @@ impl Node {
             Some(symbol) => format!("{}::{symbol}", self.path),
             None => self.path.clone(),
         }
+    }
+}
+
+/// Whether a node written `Class.member` names the member of that class: the
+/// bare name `Node::covers` compares is no tell between `Base.x` and `Sub.x`, and
+/// a use that lands on the one is not a use of the other. A node with no
+/// container, or a definition at module level under one, is judged by the bare
+/// name alone.
+fn in_the_class_the_node_names(node: &Node, local: &LocalKey) -> bool {
+    let Some(symbol) = node
+        .symbol
+        .as_deref()
+        .filter(|_| !local.container.is_empty())
+    else {
+        return true;
+    };
+    let segments: Vec<&str> = symbol.split(['.', ':']).filter(|s| !s.is_empty()).collect();
+    match segments.len().checked_sub(2).map(|at| segments[at]) {
+        Some(container) => local
+            .container
+            .last()
+            .is_some_and(|c| c.as_str() == container),
+        None => true,
     }
 }
 
@@ -485,7 +513,11 @@ fn definitions_of<'f, R: Deref<Target = Solved>>(
                 })
             })
             .filter(|d| {
+                !fixture.reading.qualified || in_the_class_the_node_names(node, &d.key.local)
+            })
+            .filter(|d| {
                 fixture.reading.typed
+                    || fixture.reading.qualified
                     || changed.0.is_empty()
                     || changed
                         .0
@@ -838,6 +870,57 @@ fn build<R: Deref<Target = Solved>>(profile: &Profile<R>, case: &Case) -> Fixtur
     Fixture::open(profile, repo, RangeSpec::Review { base, head })
 }
 
+/// A case tagged `local-of-definition` names a local of a definition (a nested
+/// function that never leaves it). The resolver holds no definition of the name,
+/// and each use the case lists answers `unresolved(Local)`: the engine's
+/// `--symbol` lists those uses from the facts, and the judge asserts what the
+/// resolver itself says of a local.
+fn judge_local_of<R: Deref<Target = Solved>>(
+    fixture: &Fixture<R>,
+    case: &Case,
+    failures: &mut Vec<String>,
+) {
+    for spec in &case.expect.relations {
+        let (file, name, Some(line)) = (
+            Node::parse(&spec.from).path,
+            Node::parse(&spec.to).symbol.unwrap_or_default(),
+            spec.site,
+        ) else {
+            continue;
+        };
+        let uses: Vec<String> = fixture
+            .head
+            .bindings()
+            .iter()
+            .filter(|b| {
+                b.file.as_str() == file
+                    && b.name.as_str() == name
+                    && b.site.lines.0 == line
+                    && !matches!(b.relation, Relation::Imports | Relation::Reexports)
+            })
+            .map(|b| fixture.lands(b))
+            .collect();
+        if uses != ["unresolved(Local)"] {
+            failures.push(format!(
+                "{file}:{line} `{name}`: expected a use of a local, found {uses:?}"
+            ));
+        }
+    }
+    if let Some(symbol) = &case.query.symbol {
+        let defined = fixture
+            .head
+            .definitions()
+            .iter()
+            .filter(|d| d.key.local.name.as_str() == symbol)
+            .count();
+        if defined != 0 {
+            failures.push(format!(
+                "`{symbol}` is a local, but the resolver holds {defined} definition(s) of it"
+            ));
+        }
+    }
+}
+
 enum Verdict {
     /// The case asserts nothing the resolver answers.
     NotApplicable,
@@ -847,6 +930,15 @@ enum Verdict {
 }
 
 fn run_case<R: Deref<Target = Solved>>(profile: &Profile<R>, case: &Case) -> Verdict {
+    if case.tags.iter().any(|t| t == "local-of-definition") {
+        let mut failures = Vec::new();
+        judge_local_of(&build(profile, case), case, &mut failures);
+        return if failures.is_empty() {
+            Verdict::Green(0)
+        } else {
+            Verdict::Red(failures)
+        };
+    }
     let wants = compile(&case.expect, profile.reading.typed);
     let mut targets: BTreeSet<Node> = wants.keys().cloned().collect();
     targets.extend(case.expect.decoys.keys().map(|k| Node::target(k)));

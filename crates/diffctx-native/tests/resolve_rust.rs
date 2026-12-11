@@ -24,6 +24,7 @@ const PROFILE: Profile<RustResolver> = Profile {
         typed: false,
         declared: false,
         overloads: false,
+        qualified: false,
         lookup: Lookup::Path,
     },
 };

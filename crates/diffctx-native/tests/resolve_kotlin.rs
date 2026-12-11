@@ -24,6 +24,7 @@ const PROFILE: Profile<KotlinResolver> = Profile {
         typed: true,
         declared: true,
         overloads: false,
+        qualified: false,
         lookup: Lookup::Owner,
     },
 };
