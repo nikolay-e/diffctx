@@ -420,7 +420,7 @@ fn definition_of(text: &str, statement: &[Token<'_>]) -> Option<Definition> {
         bytes: first.at..last.to,
         name_at: name_text.clone(),
         name_lines: (name_token.line, name_token.end),
-        signature: header.join(" "),
+        signature: text.to_string(),
         body: statement[head_end..].iter().map(|t| t.at..t.to).collect(),
     })
 }
