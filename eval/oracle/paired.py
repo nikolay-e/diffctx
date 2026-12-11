@@ -100,7 +100,7 @@ class Interval:
     high: float
 
     def verdict(self) -> str:
-        return "worse" if self.high < 0 else "better" if self.low > 0 else ""
+        return "worse" if self.high < 1 else "better" if self.low > 0 else ""
 
 
 def _interval(values: list[float]) -> Interval | None:
