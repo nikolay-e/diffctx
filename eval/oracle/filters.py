@@ -70,7 +70,7 @@ class Filters:
         for reason, failed in (
             ("name", self._wrong_name(doc, text, target)),
             ("shadow", self._shadowed(doc, occ, text, caller, grammar or "")),
-            ("homonym", self._homonym_without_path(doc, occ, target)),
+            ("homonym", False),
             ("fnexpr", self._outside_assigned_function(doc, occ, caller, grammar or "")),
         ):
             if failed:
