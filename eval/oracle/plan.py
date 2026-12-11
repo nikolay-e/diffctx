@@ -59,7 +59,7 @@ def plan(corpus: Corpus, scope: str, file: str = DEFAULT_CORPUS) -> dict:
                 "repo": repo.name,
                 "language": repo.language,
                 "lane": "python",
-                "fast": fast,
+                "fast": False,
                 "corpus": file,
                 "index_key": index_key(corpus, repo),
                 # corpus.toml's indexes were saved under per-run keys: the newest of them seeds the first exact key
