@@ -860,6 +860,12 @@ const RED: &[(&str, &str)] = &[
          `foo`",
     ),
     (
+        "symbol/typescript/js_commonjs_export_of_a_binding_is_not_a_second_definition",
+        "the resolver holds the binding `const { x } = require(...)` as a definition of `x` in the \
+         requiring file, so its definitions of the name outnumber the module's one; the symbol \
+         answer, which the case is judged by in yaml_cases, lists only the module's",
+    ),
+    (
         "symbol/typescript/js_super_call_in_a_subclass_constructor_is_a_caller_of_the_base_constructor",
         "the resolver binds no `super(...)` call in a subclass constructor to the base class",
     ),
