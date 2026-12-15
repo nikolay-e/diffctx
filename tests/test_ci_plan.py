@@ -378,3 +378,34 @@ def test_the_identity_corpus_job_runs_for_a_platform_file_or_a_touched_case():
     assert "corpus::" in step["run"]
     workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/plan.yml").read_text(encoding="utf-8"))
     assert "identity_languages" in workflow["on"]["workflow_call"]["outputs"]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the step is a bash script")
+@pytest.mark.parametrize(
+    ("last_reason", "exact", "saves"),
+    [("ok", "", "true"), ("indexer exited 1: broken", "", "true"), ("refused", "", "false"), ("ok", "true", "false")],
+)
+def test_the_oracle_never_caches_an_index_cut_short_by_a_refused_download(tmp_path, last_reason, exact, saves):
+    """The entry's key is final: a later run that hits it saves nothing, so an incomplete one would stay incomplete."""
+    refused = re.search(r'^RATE_LIMITED_REASON = "(.+?)"', (PROJECT_ROOT / "eval/oracle/indexing.py").read_text("utf-8"), re.M)
+    assert refused
+    reasons = ["ok", refused.group(1) if last_reason == "refused" else last_reason]
+    (tmp_path / "index-restored").touch()
+    for commit, reason in enumerate(reasons):
+        slot = tmp_path / "cache/index/repo" / str(commit) / "scip-1"
+        slot.mkdir(parents=True)
+        (slot / "meta.json").write_text(json.dumps({"ok": reason == "ok", "reason": reason}, indent=2), encoding="utf-8")
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/oracle.yml").read_text(encoding="utf-8"))
+    step = next(s for s in workflow["jobs"]["measure"]["steps"] if s.get("id") == "index-changes")
+    env = {
+        "PATH": os.environ["PATH"],
+        "RUNNER_TEMP": str(tmp_path),
+        "ORACLE_CACHE": str(tmp_path / "cache"),
+        "EXACT": exact,
+        "MATCHED": "",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+    }
+    script = step["run"].replace("${{ matrix.repo }}", "repo")
+    subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True)
+    assert (tmp_path / "output").read_text(encoding="utf-8") == f"save={saves}\n"

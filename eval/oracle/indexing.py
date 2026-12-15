@@ -28,9 +28,10 @@ FAILURE_LOG = "failure.log"  # beside the index slot: the end of what a failed i
 FAILURE_LOG_CHARS = 200_000
 REASON_CHARS = 400
 # Maven Central answers a shared runner address with 429 for a while; Gradle retries within milliseconds, so the harness
-# waits (seconds) and runs the build again, which resumes from the artifacts it already has.
+# waits (seconds) and runs the build again, which resumes from the artifacts it already has. Waits of 6.5 minutes in
+# all once lost a whole repository; these add up to 31.5.
 RATE_LIMITED = "status code 429"
-RATE_LIMIT_WAITS = (30, 90, 270)
+RATE_LIMIT_WAITS = (30, 90, 270, 600, 900)
 TIMED_OUT = "timeout"
 RATE_LIMITED_REASON = "rate-limited"  # the waits ran out and the last run was refused again
 REPEATING_REASONS = (TIMED_OUT, RATE_LIMITED_REASON)  # the next snapshots of the repository fail the same way

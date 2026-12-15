@@ -31,9 +31,10 @@ name: oracle
 #
 # The index cache key is a digest of what decides which snapshots are indexed and how (plan.py `index_key`): the
 # repository's pin, the indexer and toolchain pins, the sampling inputs. A run that changes none of them restores that
-# exact entry and saves nothing; only a miss saves, so one entry holds each index once. corpus.toml's first run also
-# restores the newest entry saved under the earlier per-run keys (`oracle-index-<repo>-<run>-<attempt>`), which are
-# never deleted here.
+# exact entry and saves nothing; only a miss saves, so one entry holds each index once. A run whose downloads were
+# refused (429) saves nothing: its entry would hold the key, and no later run could complete it.
+# corpus.toml's first run also restores the newest entry saved under the earlier per-run keys
+# (`oracle-index-<repo>-<run>-<attempt>`), which are never deleted here.
 #
 # Nothing here has a secret. Indexing runs third-party tooling, so every job holds a read-only token that is not
 # persisted into the checkout, and the oracle hands its indexers a scrubbed environment. The cargo target directory is
@@ -484,8 +485,11 @@ jobs:
           dir="$ORACLE_CACHE/index/${{ matrix.repo }}"
           indexed="$(find "$dir" -name meta.json -newer "$RUNNER_TEMP/index-restored" 2>/dev/null | wc -l | tr -d ' ')"
           held="$(find "$dir" -name meta.json -print -quit 2>/dev/null)"
+          refused="$(grep -rl --include=meta.json '"reason": "rate-limited"' "$dir" 2>/dev/null || true)"
           size="$(du -sh "$dir" 2>/dev/null | cut -f1)"
-          echo "save=$([ "$EXACT" != true ] && [ -n "$held" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          save=false
+          if [ "$EXACT" != true ] && [ -n "$held" ] && [ -z "$refused" ]; then save=true; fi
+          echo "save=$save" >> "$GITHUB_OUTPUT"
           {
             echo "### ${{ matrix.repo }}"
             echo "- index cache: ${size:-none}, restored from: ${MATCHED:-nothing}"
