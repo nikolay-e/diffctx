@@ -5,8 +5,6 @@
 
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
-
 use crate::snapshot::types::{Mode, RepoPath, fnv64};
 
 /// Why a path is kept out. Never shown next to the path: a withheld path is
@@ -24,7 +22,7 @@ pub enum WithholdReason {
 }
 
 /// Why a path is listed but not read as source.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum NotAnalysedReason {
     /// A link is its target's name, not content; it is followed only inside
     /// the snapshot, through `SnapshotReader::resolve_link`.

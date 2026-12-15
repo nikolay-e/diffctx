@@ -77,7 +77,7 @@ report() {
 trap report EXIT
 
 # Seconds per suite, one column per OS (linux, macos, windows), from the runs of
-# 2026-11-24, Linux re-measured on 2026-12-11 (`lib` is the library's inline tests; the class corpus is also split
+# 2026-11-24, Linux and Windows re-measured on 2026-12-15 (`lib` is the library's inline tests; the class corpus is also split
 # by case, DIFFCTX_CLASS_SHARD). Suites under five seconds on every OS are not
 # listed: they weigh `default_weight`. The shards balance the seconds of the OS
 # that runs them: a suite is slow on one OS and cheap on another (loss_sweep,
@@ -90,57 +90,59 @@ Windows | MINGW* | MSYS* | CYGWIN*) column=4 ;;
 *) column=2 ;;
 esac
 weights="
-impact 1544 1527 1448
-class_completeness_corpus 1222 2064 4409
-drop_sweep 700 700 700
-loss_sweep 667 525 789
-unknowns 537 454 662
-metamorphic 471 436 837
-deadline_answer 430 48 37
-class_completeness 361 319 610
-git_faults 356 464 0
-yaml_cases 266 957 915
-lane_f 164 97 142
-hook_property 163 171 0
-occurrence_classes 125 170 245
-hook 108 154 210
-budget_contract 96 82 140
-gap_reasons 52 4 5
-native_cli 33 30 51
-fragment_invariants 24 13 10
-facts_cache 21 19 129
-resolve_python 20 52 87
-bindings 18 24 30
-lane_ts 17 17 27
-lane_py 15 15 18
-tests_same_file 14 13 22
-occurrence_debug 14 5 10
-kotlin 13 12 17
-staged 12 12 27
-lane_rs 10 10 16
-lane_e1 10 14 14
-resolve_typescript 8 19 59
-untracked_budget 8 23 46
-lane_sh 7 6 10
-test_claim 6 9 11
-data_file_added 6 6 9
-absence_bound 6 6 6
-lib 5 9 10
-lane_swift 5 5 7
-resolve_java 4 11 32
-resolve_rust 4 7 25
-module_graph 4 4 5
-resolve_kotlin 3 10 28
-orphan_children 3 5 0
-resolve_go 2 6 14
-resolve_php 2 5 13
-occurrence_outcome 2 6 11
-edge_precision 2 5 9
-git_processes 2 3 9
+impact 1298 1527 1676
+class_completeness_corpus 1222 2064 5968
+loss_sweep 565 525 635
+unknowns 561 454 530
+deadline_answer 510 48 710
+drop_sweep 458 700 709
+metamorphic 375 436 581
+class_completeness 301 319 425
+git_faults 293 481 0
+yaml_cases 266 957 1304
+lane_f 139 97 122
+occurrence_classes 127 170 153
+hook_property 92 171 0
+budget_contract 76 82 89
+hook 63 184 121
+untraced_setup 60 60 60
+native_cli 35 30 36
+gap_reasons 32 4 28
+fragment_invariants 25 13 24
+facts_cache 18 19 215
+lane_ts 16 17 15
+bindings 14 24 30
+resolve_python 11 52 86
+kotlin 11 12 14
+lane_e1 11 14 12
+occurrence_debug 10 5 14
+lane_py 9 15 12
+staged 8 12 14
+lane_rs 8 10 9
+tests_same_file 7 13 13
+data_file_added 7 6 6
+absence_bound 7 6 7
+untracked_budget 6 23 59
+test_claim 6 9 12
+resolve_typescript 4 19 65
+lane_sh 3 6 6
+lib 3 9 3
+lane_swift 3 5 7
+resolve_java 3 11 25
+resolve_rust 3 7 22
+module_graph 3 4 3
+resolve_kotlin 3 10 23
+orphan_children 3 340 0
+occurrence_outcome 2 6 16
+git_processes 2 3 4
+resolve_go 1 6 16
+resolve_php 1 5 10
+edge_precision 1 5 11
 resolve_c 1 3 8
-resolve_cpp 1 3 8
-resolve_terraform 1 2 8
-facts_changes 1 5 6
+resolve_cpp 1 3 5
+resolve_terraform 1 2 5
+facts_changes 1 5 5
+block_scalar 1 1 5
 "
 
 # The names on stdin that fall to shard $1 of $2, one per line.

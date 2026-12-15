@@ -309,7 +309,7 @@ pub(crate) fn build_diff_context_in_memory(
         &diff_text,
         &config,
         tree_root.as_deref(),
-        &discovered_arc,
+        Some(&discovered_arc),
         &run,
     );
 

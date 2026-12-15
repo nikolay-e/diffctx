@@ -4,6 +4,7 @@
 //! candidate. For a removed definition the caller passes the head's [`View`] with
 //! the base's [`Definition`].
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -20,8 +21,8 @@ use super::{
     scan,
 };
 use diffctx_facts::facts::{
-    Def, DefKey, DefKind, Export, Fact, FileFacts, Import, Language, Local, LocalKind, Name,
-    ProjectId, Scope, Span, Star, UseKind, Visibility,
+    Def, DefKey, DefKind, Export, Fact, FileFacts, Import, Language, Local, LocalKey, LocalKind,
+    Name, ProjectId, Scope, Span, Star, UseKind, Visibility,
 };
 use diffctx_resolve::resolve::{
     Binding, CandidateReason, DYNAMIC, Definition, Relation, Resolution, UnresolvedReason,
@@ -60,6 +61,8 @@ pub struct Index {
     /// The values keys a release gives a chart, as far as a read of the chart lands on them.
     released: HashSet<DefKey>,
     routes: routes::Routes,
+    /// Whether each function asked about is one its file's own code calls.
+    called: RefCell<HashMap<(RepoPath, LocalKey), bool>>,
     manifests_whole: bool,
 }
 
@@ -121,6 +124,7 @@ impl Index {
             unnamed: Vec::new(),
             released: HashSet::new(),
             routes: routes::Routes::new(files, bindings, definitions, workspace),
+            called: RefCell::default(),
             manifests_whole,
         };
         for def in definitions.iter().filter(|def| {
@@ -265,7 +269,7 @@ impl<'a> View<'a> {
     /// same-named member is a candidate.
     pub fn removed_sites(
         mut self,
-        base: Option<&[Binding]>,
+        base: Option<&[&Binding]>,
         removed: &[DefKey],
         standing: impl Fn(&Binding) -> Standing,
         moved: impl Fn(&Binding) -> bool,
@@ -275,7 +279,7 @@ impl<'a> View<'a> {
                 let named = |binding: &&Binding| {
                     (binding.targets().into_iter()).any(|target| removed.contains(target))
                 };
-                for binding in bindings.iter().filter(named) {
+                for binding in bindings.iter().copied().filter(named) {
                     if moved(binding) {
                         self.moved.insert(place(binding));
                     }

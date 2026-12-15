@@ -150,7 +150,7 @@ snapshot use context::{AnalysisContext, ToolchainId}
 snapshot use diff::{diff_text, validate_pathspec}
 snapshot use error::{Result, SnapshotError}
 snapshot use git::{ DEFAULT_TIMEOUT_SECONDS, REPO_LOCATING_ENV, ReadFault, RunBudget, RunScope, enter_run, git_command, set_git_timeout, }
-snapshot use grep::{ Row, files_with_declaration, files_with_word, files_with_word_any_case, lines_matching, needle_lines, word_first_lines, word_lines, }
+snapshot use grep::{ Row, alternation, files_with_declaration, files_with_word, files_with_word_any_case, lines_matching, needle_lines, word_first_lines, word_lines, }
 snapshot use ignore::name_working_tree_changes
 snapshot use loss::{Loss, SideTag, Stage}
 snapshot use range::{ RangeSpec, commits, duration_base, is_staged_keyword, resolve, split_diff_range, staged, working_tree, }

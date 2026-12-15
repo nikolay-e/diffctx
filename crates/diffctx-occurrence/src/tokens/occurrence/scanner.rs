@@ -133,20 +133,15 @@ fn stands_alone(text: &[u8], start: usize, end: usize, language: Language) -> bo
 /// The byte ranges in `text` that spell `needle` and stand alone, in order.
 fn spellings(text: &[u8], needle: &[u8], language: Language) -> Vec<Range<u32>> {
     let mut found = Vec::new();
-    let Some(last) = text.len().checked_sub(needle.len()) else {
+    if needle.is_empty() {
         return found;
-    };
-    let Some(first) = needle.first() else {
-        return found;
-    };
+    }
+    let finder = memchr::memmem::Finder::new(needle);
     let mut from = 0;
-    while from <= last {
-        let Some(at) = text[from..=last].iter().position(|byte| byte == first) else {
-            break;
-        };
+    while let Some(at) = finder.find(&text[from..]) {
         let start = from + at;
         let end = start + needle.len();
-        if text[start..end] == *needle && stands_alone(text, start, end, language) {
+        if stands_alone(text, start, end, language) {
             found.push(start as u32..end as u32);
         }
         from = start + 1;
@@ -179,15 +174,14 @@ pub(super) fn matches(text: &[u8], name: &str, language: Language, case: Case) -
 
 /// The 1-based line of each of `starts`, which ascend.
 fn lines_of(text: &[u8], starts: &[u32]) -> Vec<u32> {
-    let breaks: Vec<u32> = text
-        .iter()
-        .enumerate()
-        .filter(|(_, byte)| **byte == b'\n')
-        .map(|(at, _)| at as u32)
-        .collect();
+    let (mut line, mut from) = (1, 0);
     starts
         .iter()
-        .map(|start| 1 + breaks.partition_point(|at| at < start) as u32)
+        .map(|&start| {
+            line += memchr::memchr_iter(b'\n', &text[from..start as usize]).count() as u32;
+            from = start as usize;
+            line
+        })
         .collect()
 }
 

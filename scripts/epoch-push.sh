@@ -38,6 +38,17 @@ preflight() {
   "$script" "$src/main" || die "a pin or baseline is stale (scripts/pins-preflight.sh); nothing was pushed"
 }
 
+# A release closes every issue labelled as fixed, so each must be named by a commit since the
+# last stable release: the epoch message is the place, and main is too late to add it.
+traceable() {
+  local root since
+  root=$(git rev-parse --show-toplevel)
+  [[ -f "$root/scripts/release/manifest.py" ]] || return 0
+  since=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' HEAD) || die "no stable release tag to trace from"
+  python3 "$root/scripts/release/manifest.py" --gate --from "$since" --to HEAD ||
+    die "name the issues above in the epoch message; nothing was landed"
+}
+
 fold() {
   # Check before rebase: a contributor's identity must survive even a refused fold.
   local me foreign
@@ -84,6 +95,7 @@ land() {
   [[ "$(git rev-parse HEAD)" = "$(git rev-parse "$src/next")" ]] || die "local next differs from $src/next; fold first"
   [[ "$(git rev-list --count "$src/main..$src/next")" = 1 ]] || die "$src/next is not one commit above $src/main; fold first"
   preflight
+  traceable
   if [[ -n "$gh_repo" ]]; then
     pr=$(epoch_pr)
     [[ -z "$pr" ]] || gh pr checks -R "$gh_repo" "$pr" >/dev/null || die "the epoch PR #$pr is not green yet"

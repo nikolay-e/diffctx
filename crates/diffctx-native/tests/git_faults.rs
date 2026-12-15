@@ -1194,19 +1194,17 @@ fn callers_named(row: &serde_json::Value) -> usize {
 /// A blob read of the base side that fails is no reason to say less of who still
 /// calls a removed method without saying why: every base read after the run's
 /// own is struck in turn (`DIFFCTX_TEST_READ_FAULT=base:N` counts base reads
-/// alone), and the answer names all the callers, or says why it could not, or is
-/// an error or a disclosed partial run.
+/// alone), and the answer is an error or a run that discloses the lost read.
 ///
 /// The reads beyond the run's own are the base resolver's text reads of the
 /// caller files. A struck one is a `Loss::ReadFailed` of the base resolver: the
 /// head's `stale_uses` turns it into a gap that names the stop, and a build that
 /// drops it (`(Vec::new(), None)`, the swallow) answers with the callers whose
-/// text was read, no gap and no limit, which this fails.
+/// text was read and no gap, which this fails.
 ///
-/// A clean run (nothing disclosed) names the stop on the row itself, as a
-/// `stopped` gap of `read_failed` that the cell takes from the base's own losses:
-/// the file-level gap the same read leaves on the row does not stand in for it,
-/// and every callers-named count is whole here, so only the row can say it.
+/// The run says the loss in its limits, and the row of the removed method says it
+/// too, as a `stopped` gap of `read_failed` that the cell takes from the base's own
+/// losses: the file-level gap the same read leaves on the row does not stand in for it.
 #[test]
 fn a_removed_method_is_never_unreferenced_when_a_read_of_the_base_side_failed() {
     let fx = removed_method();
@@ -1248,7 +1246,7 @@ fn a_removed_method_is_never_unreferenced_when_a_read_of_the_base_side_failed() 
     );
 
     let mut broken: Vec<String> = Vec::new();
-    // A run the base resolver's own stop was named in, with the run itself clean.
+    // The row named the base resolver's own stop.
     let mut named_by_the_cell = false;
     let mut struck = 0;
     loop {
@@ -1263,9 +1261,7 @@ fn a_removed_method_is_never_unreferenced_when_a_read_of_the_base_side_failed() 
             let doc = json(&out);
             let disclosed = impact_disclosed(&doc);
             let row = removed_run(&doc);
-            let says_why = row.is_some_and(|r| r["gaps"].as_array().is_some_and(|g| !g.is_empty()));
-            let told = disclosed || says_why || row.is_some_and(|r| callers_named(r) == CALLERS);
-            if !told {
+            if !disclosed {
                 broken.push(format!("base read {struck}: {doc}"));
             }
             // The row's own gap for a base that lost a read (`base_gap`): another gap
@@ -1277,12 +1273,7 @@ fn a_removed_method_is_never_unreferenced_when_a_read_of_the_base_side_failed() 
                     })
                 })
             });
-            if !disclosed && row.is_some() && !names_the_stop {
-                broken.push(format!(
-                    "base read {struck}: the run is clean and the row names no stop of the base: {doc}"
-                ));
-            }
-            named_by_the_cell |= !disclosed && names_the_stop;
+            named_by_the_cell |= names_the_stop;
             let md = run(&md_args, Some(struck));
             let md = String::from_utf8_lossy(&md.stdout);
             if md.contains("nothing references it") {
@@ -1298,11 +1289,11 @@ fn a_removed_method_is_never_unreferenced_when_a_read_of_the_base_side_failed() 
     );
     assert!(
         named_by_the_cell,
-        "no struck base read left the run itself clean and the row naming the stop: the sweep never reached the base resolver's own reads"
+        "no struck base read left the row naming the stop: the sweep never reached the base resolver's own reads, or the cell dropped their loss"
     );
     assert!(
         broken.is_empty(),
-        "{} of {struck} failed base reads left an answer that names fewer callers of `run` and says nothing\n{}",
+        "{} of {struck} failed base reads left an answer that does not say a read was lost\n{}",
         broken.len(),
         broken.join("\n")
     );

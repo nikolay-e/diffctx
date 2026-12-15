@@ -1776,7 +1776,7 @@ pub fn compute_scored_state_anchored(
         &diff_text,
         &config,
         Some(root_dir.as_path()),
-        &discovered_path_set,
+        (!reverse_references).then_some(&discovered_path_set),
         &run,
     );
     let t_tokenization = t_parse_discovered + Duration::from_secs_f64(tokenization_ms / 1000.0);
@@ -1984,47 +1984,51 @@ pub struct ScoredFragments {
 /// One heavy phase for every caller: the product pipeline arrives here from
 /// git and discovery, the corpus harness from an in-memory repository (#149,
 /// #232). `repo_root` is `None` for the harness — the strategies that need a
-/// filesystem do without one there.
+/// filesystem do without one there. `ranked_among` is `None` for an answer read
+/// off the resolver's bindings: it reads no token count, score, need or edge.
 pub fn score_from_fragments(
     mut all_fragments: Vec<Fragment>,
     hunks: &[diffctx_base::types::DiffHunk],
     diff_text: &str,
     config: &PipelineConfig,
     repo_root: Option<&Path>,
-    discovered_paths: &FxHashSet<Arc<str>>,
+    ranked_among: Option<&FxHashSet<Arc<str>>>,
     run: &diffctx_snapshot::resource::RunContext,
 ) -> ScoredFragments {
     let t0 = Instant::now();
-    assign_token_counts(&mut all_fragments);
-
     let core_ids = identify_core_fragments(hunks, &all_fragments);
-
-    let mut core_excerpts =
+    let core_excerpts =
         diffctx_base::excerpt::generate_core_excerpts(&all_fragments, &core_ids, hunks);
-    assign_excerpt_token_counts(&mut core_excerpts);
+    all_fragments.extend(generate_signature_variants(&all_fragments));
+    let mut scored = ScoredFragments {
+        changed_lines: compute_changed_lines(hunks, &core_ids, &all_fragments),
+        all_fragments,
+        core_ids,
+        core_excerpts,
+        scoring_result: ScoringResult::default(),
+        needs: Vec::new(),
+        tokenization_ms: 0.0,
+    };
+    if ranked_among.is_none() {
+        return scored;
+    }
+    assign_token_counts(&mut scored.all_fragments);
+    assign_excerpt_token_counts(&mut scored.core_excerpts);
+    scored.tokenization_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
-    let mut sig_frags = generate_signature_variants(&all_fragments);
-    assign_token_counts(&mut sig_frags);
-    all_fragments.extend(sig_frags);
-
-    let tokenization_ms = t0.elapsed().as_secs_f64() * 1000.0;
-
-    let seed_weights = compute_seed_weights(hunks, &core_ids, &all_fragments);
-    let changed_lines = compute_changed_lines(hunks, &core_ids, &all_fragments);
-
-    let strategy = create_scoring_strategy(config);
-    let scoring_result = strategy.score_and_filter(
-        &all_fragments,
-        &core_ids,
+    let (fragments, core_ids) = (&scored.all_fragments, &scored.core_ids);
+    let seed_weights = compute_seed_weights(hunks, core_ids, fragments);
+    scored.scoring_result = create_scoring_strategy(config).score_and_filter(
+        fragments,
+        core_ids,
         hunks,
         repo_root,
         Some(&seed_weights),
-        Some(discovered_paths),
+        ranked_among,
         run,
     );
 
-    let mut needs =
-        diffctx_select::utility::needs::needs_from_diff(&all_fragments, &core_ids, diff_text);
+    let mut needs = diffctx_select::utility::needs::needs_from_diff(fragments, core_ids, diff_text);
     if needs.len() > run.budget().max_needs {
         // Highest priority first, then a total order, so the cap keeps the
         // same needs on every machine.
@@ -2037,16 +2041,8 @@ pub fn score_from_fragments(
         needs.truncate(run.budget().max_needs);
         run.note(diffctx_snapshot::resource::LimitReason::NeedLimit);
     }
-
-    ScoredFragments {
-        all_fragments,
-        core_ids,
-        core_excerpts,
-        scoring_result,
-        needs,
-        tokenization_ms,
-        changed_lines,
-    }
+    scored.needs = needs;
+    scored
 }
 
 /// Tokens one inventory row (`changes[]`) costs beyond its path.

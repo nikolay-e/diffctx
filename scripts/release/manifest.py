@@ -142,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--to", dest="end", required=True, help="the commit measured")
     parser.add_argument("--out", type=Path, help="default: ~/diffctx-evidence/evidence/<sha>/")
     parser.add_argument("--repo-dir", type=Path, default=Path.cwd())
+    parser.add_argument("--gate", action="store_true", help="exit 1 when an issue labelled fixed-unreleased is unlisted")
     parser.add_argument("--github-api-url", help="default: GITHUB_API_URL, else api.github.com")
     parser.add_argument("--forgejo-api-url", help="default: the API of the host origin points at")
     options = parser.parse_args(argv)
@@ -158,6 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     ):
         (out / name).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(out / name)
+    if options.gate and counts["unlisted"]:
+        print(f"labelled {LABEL} and named by no commit: {' '.join(counts['unlisted_issues'])}", file=sys.stderr)
+        return 1
     return 0
 
 

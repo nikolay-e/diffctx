@@ -226,7 +226,8 @@ fn stops() -> BoxedStrategy<Stop> {
     prop_oneof![
         Just(Stop::Expired),
         (0u32..160).prop_map(Stop::AfterPolls),
-        (0u32..60).prop_map(Stop::ReadFault),
+        // This world's review makes four blob reads: a later one is never struck.
+        (0u32..4).prop_map(Stop::ReadFault),
     ]
     .boxed()
 }

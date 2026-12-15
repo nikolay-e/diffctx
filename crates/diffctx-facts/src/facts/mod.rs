@@ -35,10 +35,7 @@ mod module;
 mod reflect;
 
 pub use blob::blob_oid;
-pub use cache::{
-    CacheKey, CacheStats, DEFAULT_CAP_BYTES, FINGERPRINT, FactsCache, SCHEMA, Store, StoreRead,
-    default_dir,
-};
+pub use cache::{CacheKey, CacheStats, DEFAULT_CAP_BYTES, FINGERPRINT, FactsCache, SCHEMA};
 pub use changes::{DefChange, Delta, Origin, SemanticChangeSet, SemanticDef, semantic_changes};
 pub use changes::{holds_data, members_of};
 pub use extractor::{Extractor, Registry, expired};

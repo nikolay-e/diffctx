@@ -254,9 +254,11 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     // changed file outside code holds no definition and calls nothing: one
     // over the cap is named in `unanalysed`, and no caller is missing for it
     // (#626).
-    let (mut limits, _, _) = diffctx_snapshot::resource::classify_limits(&state.run, &[], &|p| {
-        changed_set.contains(p) && (is_code_file(p) || Path::new(p).extension().is_none())
-    });
+    let (mut limits, _, _) = diffctx_snapshot::resource::classify_limits(
+        &state.run,
+        cells.lost_a_read().as_slice(),
+        &|p| changed_set.contains(p) && (is_code_file(p) || Path::new(p).extension().is_none()),
+    );
     // A changed file cut to the fragment cap keeps every fragment the diff
     // touched: pack loses context there, impact loses no changed definition,
     // and the cap fires on most large files (#306).

@@ -122,9 +122,8 @@ struct Stored {
 }
 
 /// A directory of checksummed entries under a byte cap, the least recently used
-/// dropped first: what this crate's caches and the resolvers' state keep their
-/// bytes in. Every failure is a miss or a skipped write, never an error.
-pub struct Store {
+/// dropped first. Every failure is a miss or a skipped write, never an error.
+struct Store {
     dir: PathBuf,
     cap: u64,
     suffix: &'static str,
@@ -134,7 +133,7 @@ pub struct Store {
 }
 
 /// What an entry's name gave back.
-pub enum StoreRead {
+enum StoreRead {
     Absent,
     /// Unreadable, or its checksum does not match: counted by the caller.
     Discarded,
@@ -142,17 +141,13 @@ pub enum StoreRead {
 }
 
 impl Store {
-    pub fn new(dir: PathBuf, cap: u64, suffix: &'static str) -> Self {
+    fn new(dir: PathBuf, cap: u64, suffix: &'static str) -> Self {
         Self {
             dir,
             cap,
             suffix,
             used: Arc::new(Mutex::new(None)),
         }
-    }
-
-    pub fn dir(&self) -> &Path {
-        &self.dir
     }
 
     #[allow(
@@ -187,7 +182,7 @@ impl Store {
         clippy::disallowed_methods,
         reason = "the facts cache is the tool's own store under the user cache directory, not repository bytes; an entry that does not read whole is a miss, counted as discarded"
     )]
-    pub fn read(&self, name: &str) -> StoreRead {
+    fn read(&self, name: &str) -> StoreRead {
         let path = self.dir.join(name);
         let mut bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
@@ -205,7 +200,7 @@ impl Store {
     /// Writes `body` under a checksum line beside the entry and renames it over, so a
     /// reader sees the old entry or the new one and never half of either. `false`
     /// when the directory or the file could not be written.
-    pub fn write(&self, name: &str, body: &[u8], evicted: &AtomicU64) -> bool {
+    fn write(&self, name: &str, body: &[u8], evicted: &AtomicU64) -> bool {
         let mut bytes = checksum(body).into_bytes();
         bytes.push(b'\n');
         bytes.extend_from_slice(body);
@@ -576,7 +571,7 @@ fn body_start(bytes: &[u8]) -> Option<usize> {
 /// `$DIFFCTX_CACHE_DIR`, else `$XDG_CACHE_HOME`, else `~/.cache` (`%LOCALAPPDATA%`
 /// on Windows), then `diffctx/facts`. `env` is the lookup, so a test never
 /// touches the process environment.
-pub fn default_dir(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+fn default_dir(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let get = |name: &str| env(name).filter(|value| !value.is_empty());
     let base = get("DIFFCTX_CACHE_DIR")
         .or_else(|| get("XDG_CACHE_HOME"))

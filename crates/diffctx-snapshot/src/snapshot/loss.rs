@@ -4,13 +4,11 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
-
 use crate::snapshot::admission::NotAnalysedReason;
 use crate::snapshot::types::RepoPath;
 
 /// Which end of the range a path belongs to.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub enum SideTag {
     Base,
     Head,
@@ -26,13 +24,13 @@ impl fmt::Display for SideTag {
 }
 
 /// The stage of a run a stop fell in.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Stage {
     Extraction,
     Search,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Loss {
     /// A read the run needed and did not get.
     ReadFailed {

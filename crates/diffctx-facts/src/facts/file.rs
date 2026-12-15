@@ -1,7 +1,6 @@
 //! The facts of one file of one snapshot: the blob's facts, found in the cache or
 //! extracted, bound to the path, project and module the workspace gives it.
 
-use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::facts::blob::blob_oid;
@@ -30,9 +29,9 @@ pub(crate) fn is_minified(path: &str, content: &[u8]) -> bool {
 
 /// The text a file's fact spans index: other encodings are read lossily, so not the file's bytes.
 pub fn text_of_facts(read: &Bytes) -> Bytes {
-    match String::from_utf8_lossy(read) {
-        Cow::Borrowed(_) => read.clone(),
-        Cow::Owned(text) => Bytes::from(text.into_bytes()),
+    match std::str::from_utf8(read) {
+        Ok(_) => read.clone(),
+        Err(_) => Bytes::from(String::from_utf8_lossy(read).into_owned().into_bytes()),
     }
 }
 

@@ -1,6 +1,8 @@
 //! Who reaches whom between files: links, users and the pointers to a target.
 
-use diffctx_resolve::resolve::{EvidenceKind, Resolution};
+use diffctx_facts::facts::DefKind::{Constructor, Function, Method};
+
+use diffctx_resolve::resolve::{Definition, EvidenceKind, Resolution};
 
 use diffctx_resolve::vocabulary::family::Family;
 
@@ -20,13 +22,15 @@ impl Cell {
         name: &str,
         used_lines: (u32, u32),
     ) -> bool {
-        let Some(def) = self.definition_at(used_file, name, used_lines) else {
-            return false;
-        };
-        self.landed.get(&def.key).is_some_and(|uses| {
-            uses.iter()
-                .any(|(file, line)| file == user_file && within(*line, user_lines))
-        })
+        let def = self.definition_at(used_file, name, used_lines);
+        def.into_iter()
+            .flat_map(|def| self.landings(def))
+            .any(|(file, line)| file == user_file && within(*line, user_lines))
+    }
+
+    /// The file and line of each resolved use of `def`.
+    pub(super) fn landings(&self, def: &Definition) -> impl Iterator<Item = &(String, u32)> {
+        self.landed.get(&def.key).into_iter().flatten()
     }
 
     /// Whether anything in `user_file` is bound to something in `used_file`.
@@ -40,15 +44,8 @@ impl Cell {
     /// function a use inside a test file belongs to.
     pub(crate) fn function_at(&self, file: &str, line: u32) -> Option<&str> {
         self.defs_in(file)
-            .filter(|d| {
-                matches!(
-                    d.kind,
-                    diffctx_facts::facts::DefKind::Function
-                        | diffctx_facts::facts::DefKind::Method
-                        | diffctx_facts::facts::DefKind::Constructor
-                ) && d.span.lines.0 <= line
-                    && line <= d.span.lines.1
-            })
+            .filter(|d| matches!(d.kind, Function | Method | Constructor))
+            .filter(|d| within(line, d.span.lines))
             .min_by_key(|d| d.span.lines.1 - d.span.lines.0)
             .map(|d| d.key.local.name.as_str())
     }
@@ -56,12 +53,11 @@ impl Cell {
     /// The file and line of each resolved use of the definition called `name`
     /// at `lines` of `file`: who a test has to be, or to reach, to reach it.
     pub(crate) fn users(&self, file: &str, name: &str, lines: (u32, u32)) -> Vec<(String, u32)> {
-        let Some(def) = self.definition_at(file, name, lines) else {
-            return Vec::new();
-        };
-        self.landed
-            .get(&def.key)
-            .map_or_else(Vec::new, |uses| uses.clone())
+        let def = self.definition_at(file, name, lines);
+        def.into_iter()
+            .flat_map(|def| self.landings(def))
+            .cloned()
+            .collect()
     }
 
     /// Whether the family's files name other files by a path they write (a
@@ -98,8 +94,7 @@ impl Cell {
         self.points_by_path()
             && self.bindings_by_file.get(file).is_some_and(|at| {
                 at.iter().map(|i| &self.head.bindings()[*i]).any(|b| {
-                    b.site.lines.0 <= line
-                        && line <= b.site.lines.1
+                    within(line, b.site.lines)
                         && matches!(&b.resolution, Resolution::Module { file: found, evidence }
                                 if found.as_str() != target || evidence.kind == EvidenceKind::Listed)
                 })

@@ -13,6 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use diffctx_base::testfiles::DeclaredTests;
 use diffctx_facts::facts::EntryKind;
 use diffctx_facts::facts::framework::jvm;
+use diffctx_snapshot::snapshot::Row;
 
 use super::callers::is_code_file;
 use super::changes::{Search, announce, changed_rels, rel, spelled_lines};
@@ -125,11 +126,13 @@ pub(super) fn dict_registrations(f: &Fragment) -> impl Iterator<Item = (&str, &s
         .expect("dict registration regex")
     });
     let python = f.path().ends_with(".py");
+    let (mut read, mut line) = (0, f.start_line());
     ENTRY
         .captures_iter(if python { &f.content } else { "" })
         .filter_map(move |c| {
             let value = c.get(2)?;
-            let line = f.start_line() + f.content[..value.start()].matches('\n').count() as u32;
+            line += f.content[read..value.start()].matches('\n').count() as u32;
+            read = value.start();
             Some((c.get(1)?.as_str(), value.as_str(), line))
         })
 }
@@ -150,10 +153,22 @@ pub(super) fn dict_registrations_of<'f>(
     if !f.content.contains(name) {
         return Vec::new();
     }
+    registering(state, cells, f, target, name, dict_registrations(f))
+}
+
+/// Those of `entries`, dict entries of `f`, that register `name`.
+fn registering<'f>(
+    state: &ScoredState,
+    cells: &Cells,
+    f: &Fragment,
+    target: &Fragment,
+    name: &str,
+    entries: impl Iterator<Item = (&'f str, &'f str, u32)>,
+) -> Vec<(&'f str, &'f str, u32)> {
     let stem = Path::new(target.path())
         .file_stem()
         .and_then(|s| s.to_str());
-    let named: Vec<(&str, &str, u32)> = dict_registrations(f)
+    let named: Vec<(&str, &str, u32)> = entries
         .filter(|(_, value, _)| match value.rsplit_once('.') {
             Some((module, last)) => last == name && module.rsplit('.').next() == stem,
             None => *value == name && f.path() == target.path(),
@@ -684,8 +699,10 @@ impl Spelling {
             }
             Self::Command(name) => starts_a_program(text) && spelled_as_command(text, name),
             Self::Keyed(key, words) => {
-                let line = text.to_lowercase();
-                spelled_as_command(text, key) && words.iter().any(|word| line.contains(word))
+                spelled_as_command(text, key) && {
+                    let line = text.to_lowercase();
+                    words.iter().any(|word| line.contains(word))
+                }
             }
         }
     }
@@ -930,15 +947,18 @@ fn framework_runs<'a>(
     }
     // A handler a name-keyed dict registers is spelled by its key beside a
     // function the registry's file defines (`call_tool("log_vital", …)`).
+    let mut defined: FxHashMap<&str, Vec<&Fragment>> = FxHashMap::default();
+    for f in (state.all_fragments.iter()).filter(|f| f.kind.is_definition_kind()) {
+        if let Some(name) = f.symbol_name.as_deref().map(base_symbol) {
+            defined.entry(name).or_default().push(f);
+        }
+    }
     for f in state.run.scan(&state.all_fragments) {
-        for (key, value, _) in dict_registrations(f) {
+        for entry in dict_registrations(f) {
+            let (key, value, _) = entry;
             let name = value.rsplit('.').next().unwrap_or(value);
-            let Some(target) = state.all_fragments.iter().find(|t| {
-                t.kind.is_definition_kind()
-                    && t.symbol_name.as_deref().map(base_symbol) == Some(name)
-                    && dict_registrations_of(state, cells, f, t, name)
-                        .iter()
-                        .any(|(registered, _, _)| *registered == key)
+            let Some(target) = defined.get(name).into_iter().flatten().find(|t| {
+                !registering(state, cells, f, t, name, std::iter::once(entry)).is_empty()
             }) else {
                 continue;
             };
@@ -1032,18 +1052,15 @@ fn framework_runs<'a>(
     let mut needles: Vec<String> = entries.iter().map(|e| e.needle.clone()).collect();
     needles.sort();
     needles.dedup();
-    Search::of(needles, move |grepped| {
-        let run_rows: Vec<_> = grepped
-            .rows
-            .iter()
-            .filter(|(path, _, text)| declared.runs(path) && !commented(text))
-            .collect();
+    let sought = needles.clone();
+    Search::of(needles, move |mut grepped| {
+        (grepped.rows).retain(|(path, _, text)| declared.runs(path) && !commented(text));
+        let spelling = by_needle(&grepped.rows, &sought);
         entries
             .into_iter()
             .filter_map(|entry| {
                 let tests = ordered(
-                    run_rows
-                        .iter()
+                    (spelling.get(entry.needle.as_str()).into_iter().flatten())
                         .filter(|(_, _, text)| entry.spelling.spelled_by(text))
                         .map(|(path, line, _)| (path.clone(), *line))
                         .collect(),
@@ -1057,6 +1074,23 @@ fn framework_runs<'a>(
             })
             .collect()
     })
+}
+
+/// The rows each needle is spelled on, every row read once whatever the needles.
+fn by_needle<'a>(rows: &'a [Row], needles: &'a [String]) -> FxHashMap<&'a str, Vec<&'a Row>> {
+    let mut found: FxHashMap<&str, Vec<&Row>> = FxHashMap::default();
+    let Ok(spelled) = aho_corasick::AhoCorasick::new(needles) else {
+        return (needles.iter().map(|n| (n.as_str(), rows.iter().collect()))).collect();
+    };
+    for row in rows {
+        for hit in spelled.find_overlapping_iter(&row.2) {
+            let rows = found.entry(&needles[hit.pattern().as_usize()]).or_default();
+            if rows.last().is_none_or(|last| !std::ptr::eq(*last, row)) {
+                rows.push(row);
+            }
+        }
+    }
+    found
 }
 
 /// The routes of a React Router table in `text` (a file that imports

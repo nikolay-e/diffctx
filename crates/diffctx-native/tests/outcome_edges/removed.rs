@@ -76,7 +76,7 @@ fn a_place_the_base_resolved_to_a_removed_definition_keeps_the_surer_standing_wh
             })
             .collect();
         let view = View::new(&world.files, &world.bindings, &world.definitions).removed_sites(
-            Some(&base),
+            Some(&base.iter().collect::<Vec<_>>()),
             std::slice::from_ref(&key),
             |binding| match binding.resolution {
                 Resolution::Resolved { .. } => Standing::Resolved,

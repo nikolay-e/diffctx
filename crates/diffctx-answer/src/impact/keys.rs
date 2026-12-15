@@ -11,6 +11,8 @@ use super::removed::noted_or_default;
 use crate::decide::cells::Cells;
 use diffctx_base::types::{names_word, whole_word_at};
 use diffctx_facts::facts::HeldAs;
+use diffctx_facts::facts::config::commands::{Command, commands};
+use diffctx_snapshot::snapshot::alternation;
 
 /// The terms of one line of a config: its key-shaped words and its value phrases.
 pub(super) fn terms(line: &str) -> Vec<String> {
@@ -478,11 +480,6 @@ fn spells_qualified(text: &str, spelling: &str, path: &str) -> bool {
     })
 }
 
-/// The regex alternation of `names`, each escaped.
-fn alternation<'a>(names: impl Iterator<Item = &'a str>) -> String {
-    names.map(regex::escape).collect::<Vec<_>>().join("|")
-}
-
 /// The lines that quote one of `names` whole.
 fn quoted_pattern(names: &[&str]) -> String {
     let all = alternation(names.iter().copied());
@@ -780,11 +777,13 @@ fn runs_command(command: &str, name: &str) -> bool {
 /// ever disclosed. In a language whose tree records its strings it is the whole
 /// literal that spans the line, in any layout; in one no tree reads, the quoted
 /// spans of the line. A config's command values and a Dockerfile's instructions
-/// come from their tree; a Makefile or justfile recipe is the line itself.
-fn commands_at(
+/// come from their tree, parsed once into `parsed`; a Makefile or justfile recipe
+/// is the line itself.
+fn commands_at<'p>(
     state: &ScoredState,
     cells: &Cells,
-    path: &str,
+    parsed: &mut rustc_hash::FxHashMap<&'p str, Vec<Command>>,
+    path: &'p str,
     line: u32,
     text: &str,
 ) -> Vec<String> {
@@ -800,17 +799,17 @@ fn commands_at(
                 .collect(),
         };
     }
-    let Some(source) = state
-        .run
-        .source()
-        .read_to_string(&state.root_dir.join(path))
-    else {
-        return Vec::new();
-    };
-    diffctx_facts::facts::config::commands::commands(path, &source, &read_budget(state))
-        .into_iter()
+    let held = parsed.entry(path).or_insert_with(|| {
+        let source = state.run.source();
+        source
+            .read_to_string(&state.root_dir.join(path))
+            .map_or_else(Vec::new, |source| {
+                commands(path, &source, &read_budget(state))
+            })
+    });
+    held.iter()
         .filter(|command| (command.lines.0..=command.lines.1).contains(&line))
-        .map(|command| command.text)
+        .map(|command| command.text.clone())
         .collect()
 }
 
@@ -1061,6 +1060,7 @@ fn unread_file(state: &ScoredState, path: &str) -> bool {
 pub(super) fn runs_as_shell(state: &ScoredState, path: &str) -> bool {
     match diffctx_base::languages::get_language_for_file(path) {
         Some(language) => language == "bash",
+        None if Path::new(path).extension().is_some() => false,
         None => state
             .run
             .source()
@@ -1168,6 +1168,9 @@ impl LiteralNames {
                     ),
                 );
                 state.run.note_withheld(grepped.withheld);
+                let mut parsed = rustc_hash::FxHashMap::default();
+                let mut sniffed: rustc_hash::FxHashMap<&str, bool> =
+                    rustc_hash::FxHashMap::default();
                 for (path, line, text) in state.run.bounded(&grepped.rows) {
                     if set_aside(path, text, shape == Shape::Handler) {
                         continue;
@@ -1175,12 +1178,16 @@ impl LiteralNames {
                     let reading = Reading::of(path);
                     let language = diffctx_base::languages::get_language_for_file(path);
                     let eligible = match shape {
-                        Shape::Call => unread_file(state, path),
+                        Shape::Call => *sniffed
+                            .entry(path)
+                            .or_insert_with(|| unread_file(state, path)),
                         Shape::Literal => reading.is_some(),
                         Shape::Argument => {
                             reading.is_some_and(|r| !r.values && !r.json) && language.is_some()
                         }
-                        Shape::Command => !runs_as_shell(state, path),
+                        Shape::Command => !*sniffed
+                            .entry(path)
+                            .or_insert_with(|| runs_as_shell(state, path)),
                         Shape::Handler => true,
                     };
                     if !eligible {
@@ -1201,7 +1208,7 @@ impl LiteralNames {
                         _ => Vec::new(),
                     };
                     let commands = if shape == Shape::Command {
-                        commands_at(state, cells, path, *line, text)
+                        commands_at(state, cells, &mut parsed, path, *line, text)
                     } else {
                         Vec::new()
                     };

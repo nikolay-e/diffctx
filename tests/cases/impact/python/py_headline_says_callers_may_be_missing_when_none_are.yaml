@@ -2,11 +2,10 @@ name: py_headline_says_callers_may_be_missing_when_none_are
 mode: impact
 source: fj#397
 issue_state: open
-# Pins a limit, not a target: head read 14 fails, the callers listed are the ones of the clean run,
-# and the headline still says callers may be missing.
-# The answer's only account of the loss is the run's own read_failed limit and its "partial"
-# line, which name no path. The case asserts the caller listed and that a limit is disclosed,
-# nothing about where the limit is placed.
+# Pins a limit, not a target: the first read of the head (app.py) fails, the callers listed are the
+# ones of the clean run, and the headline still says callers may be missing.
+# The run's read_failed limit and its "partial" line name no path. The case asserts
+# the caller listed and that a limit is disclosed, nothing about where the limit is placed.
 tags: [python, partial, read-fault, limit]
 repo:
   initial_files:
@@ -31,7 +30,7 @@ repo:
           return a + 1
   commit_message: "lib: f adds one"
 query:
-  env: {DIFFCTX_TEST_READ_FAULT: "head:14"}
+  env: {DIFFCTX_TEST_READ_FAULT: "head:0"}
 expect:
   changed: [lib.py::f]
   exact: false

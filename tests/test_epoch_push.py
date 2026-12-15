@@ -66,3 +66,24 @@ def test_a_failing_pins_preflight_stops_the_push(tmp_path, preflight_exit):
     pushed = bool(git("branch", "-r", "--list", "origin/next"))
     assert (result.returncode == 0) == (preflight_exit == 0), result.stderr
     assert pushed == (preflight_exit == 0)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+@pytest.mark.parametrize("manifest_exit", [0, 1])
+def test_an_issue_no_commit_names_stops_the_landing(tmp_path, manifest_exit):
+    git, work, env = _work_repo(tmp_path)
+    git("tag", "v1.0.0")
+    (work / "scripts/release").mkdir(parents=True)
+    (work / "scripts/release/manifest.py").write_text(
+        f"import sys\nopen('manifest-args', 'w').write(' '.join(sys.argv[1:]))\nsys.exit({manifest_exit})\n"
+    )
+    git("add", "scripts/release/manifest.py")
+    git("commit", "-m", "fix: change")
+    git("tag", "v2.0.0-rc.1")
+    before = git("rev-parse", "origin/main")
+    for step in ([], ["land"]):
+        result = subprocess.run(["bash", str(SCRIPT), *step], cwd=work, env=env, text=True, capture_output=True)
+    assert (work / "manifest-args").read_text() == "--gate --from v1.0.0 --to HEAD"
+    assert (result.returncode == 0) == (manifest_exit == 0), result.stderr
+    landed = git("ls-remote", "origin", "refs/heads/main").split()[0]
+    assert landed == (git("rev-parse", "HEAD") if manifest_exit == 0 else before)

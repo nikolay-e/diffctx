@@ -23,10 +23,9 @@ use support::{diffctx, git, init_repo};
 const LOOKS: usize = 1200;
 const PAUSE: Duration = Duration::from_millis(50);
 
-/// The most patterns one search may carry. A run that hands git every removed
-/// name at once spends minutes in its matcher, which is superlinear in the
-/// pattern count.
-const PATTERNS_PER_SEARCH: usize = 50;
+/// The most patterns one search may carry: a run that hands git every removed
+/// name at once overflows its arguments or its matcher.
+const PATTERNS_PER_SEARCH: usize = 500;
 
 /// Past this many removed names a run traces the rest no further.
 const REMOVED_NAMES: usize = 2000;

@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 
 use std::rc::Rc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::fold::{self};
 
@@ -133,7 +133,69 @@ impl Cell {
     /// removed. Asked while the changes are read, so nothing of it is memoized or
     /// written.
     pub(super) fn stranded(&self, gone: &Changed) -> bool {
-        self.account_occurrences(gone, &[], false).stranded
+        self.stranded_uses(&self.view_of(gone), gone).1
+    }
+
+    fn ground(&self) -> &Ground {
+        self.ground
+            .get_or_init(|| Ground::read(&self.ctx, &self.cache, &self.head))
+    }
+
+    /// The base, where a definition `changed` took away is accounted. One that
+    /// could not be read leaves no removed definition to account: `base_gap` says
+    /// so in every relation.
+    fn base_of(&self, changed: &Changed) -> Option<&Resolver> {
+        if changed.stale.is_empty() {
+            return None;
+        }
+        match self.base() {
+            Ok(base) => Some(base),
+            Err(gap) => {
+                tracing::debug!("a removed definition is not accounted, {gap}");
+                None
+            }
+        }
+    }
+
+    /// The base's definitions `changed` took away, in the base's order.
+    fn taken(&self, base: &Resolver, changed: &Changed) -> Vec<usize> {
+        let by_key = self.base_defs.get_or_init(|| {
+            let mut by_key: FxHashMap<DefKey, Vec<usize>> = FxHashMap::default();
+            for (at, def) in base.definitions().iter().enumerate() {
+                by_key.entry(def.key.clone()).or_default().push(at);
+            }
+            by_key
+        });
+        let mut at: Vec<usize> = (changed.stale.iter())
+            .filter_map(|key| by_key.get(key))
+            .flatten()
+            .copied()
+            .collect();
+        at.sort_unstable();
+        at.dedup();
+        at
+    }
+
+    fn view_of(&self, changed: &Changed) -> View<'_> {
+        let Ground { files, index, .. } = self.ground();
+        let view = View::over(Rc::clone(index), files, self.head.bindings());
+        if changed.stale.is_empty() {
+            return view;
+        }
+        let uses: Option<Vec<&Binding>> = self.base_of(changed).map(|base| {
+            (changed.stale.iter())
+                .flat_map(|key| base.references_to(key))
+                .collect()
+        });
+        view.removed_sites(
+            uses.as_deref(),
+            &changed.stale,
+            |b| match (self.family, standing_of(&b.resolution, None)) {
+                (Family::Python, _) | (_, None) => Standing::Resolved,
+                (_, Some(standing)) => standing,
+            },
+            |b| self.moved(b),
+        )
     }
 
     /// Whether the account holds a hedge, read like `stranded`: no write, no memo.
@@ -144,31 +206,7 @@ impl Cell {
 
     fn account_occurrences(&self, changed: &Changed, gaps: &[Gap], write: bool) -> Accounting {
         let out = sink().filter(|_| write);
-        let Ground { files, index } = self
-            .ground
-            .get_or_init(|| Ground::read(&self.ctx, &self.cache, &self.head));
-        let mut view = View::over(Rc::clone(index), files, self.head.bindings());
-        // A base that could not be read leaves no removed definition to account:
-        // `base_gap` says so in every relation.
-        let mut base = None;
-        if !changed.stale.is_empty() {
-            base = match self.base() {
-                Ok(base) => Some(base),
-                Err(gap) => {
-                    tracing::debug!("a removed definition is not accounted, {gap}");
-                    None
-                }
-            };
-            view = view.removed_sites(
-                base.map(Resolver::bindings),
-                &changed.stale,
-                |b| match (self.family, standing_of(&b.resolution, None)) {
-                    (Family::Python, _) | (_, None) => Standing::Resolved,
-                    (_, Some(standing)) => standing,
-                },
-                |b| self.moved(b),
-            );
-        }
+        let (files, view) = (&self.ground().files, self.view_of(changed));
         let names = self.reference_names(changed);
         let reach = |file: &str| {
             within_scope(&self.scope, file) && (!changed.local || file == changed.file)
@@ -223,10 +261,10 @@ impl Cell {
             .iter()
             .filter_map(|subject| self.definition(&subject.key))
             .map(|definition| (definition, SideTag::Head));
-        let removed = base
-            .into_iter()
-            .flat_map(Resolver::definitions)
-            .filter(|definition| changed.stale.contains(&definition.key))
+        let removed = (self.base_of(changed).into_iter())
+            .flat_map(|base| {
+                (self.taken(base, changed).into_iter()).map(|at| &base.definitions()[at])
+            })
             .map(|definition| (definition, SideTag::Base));
         let (callers, stranded) = self.stranded_uses(&view, changed);
         let mut written = self.shadow_written.borrow_mut();
@@ -302,7 +340,11 @@ impl Cell {
         let placed: FxHashSet<(&str, u32)> = (found.iter())
             .map(|(b, _)| (b.file.as_str(), b.site.lines.0))
             .collect();
-        let unplaced: Vec<&Binding> = (self.head.bindings().iter())
+        let unresolved = &self.ground().unresolved;
+        let unplaced: Vec<&Binding> = (unresolved.get(&Name::from(changed.name.as_str())))
+            .into_iter()
+            .flatten()
+            .map(|at| &self.head.bindings()[*at])
             .filter(|b| {
                 let Resolution::Unresolved { reason } = b.resolution else {
                     return false;
@@ -314,7 +356,6 @@ impl Cell {
                             UnresolvedReason::NoCandidates | UnresolvedReason::TooManyCandidates
                         ));
                 !changed.unpaired
-                    && b.name.as_str() == changed.name
                     && b.relation.uses()
                     && reason.is_unknown()
                     && !(top_level && read)
@@ -368,8 +409,9 @@ impl Cell {
         if !reasons.is_empty() {
             return Some(Gap::Stopped { reasons });
         }
-        let missing =
-            (changed.stale.iter()).any(|key| base.definitions().iter().all(|d| d.key != *key));
+        let held = self.taken(base, changed);
+        let missing = (changed.stale.iter())
+            .any(|key| (held.iter()).all(|at| base.definitions()[*at].key != *key));
         missing.then(|| Gap::BaseUnresolved {
             reason: "a definition the range moved is not among the base's".to_string(),
         })

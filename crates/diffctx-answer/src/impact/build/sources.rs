@@ -342,7 +342,7 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
             .iter()
             .find_map(|f| entered_by(f, name))
             .or_else(|| {
-                let (key, value, _) = state.all_fragments.iter().find_map(|f| {
+                let (key, value, _) = cx.registries(name).iter().find_map(|f| {
                     super::super::runs::dict_registrations_of(state, cells, f, core, name)
                         .into_iter()
                         .next()

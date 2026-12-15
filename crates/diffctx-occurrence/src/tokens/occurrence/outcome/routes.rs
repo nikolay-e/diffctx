@@ -246,7 +246,9 @@ impl Reading<'_> {
         else {
             return false;
         };
-        !self.called_inside(function, &mut Vec::new())
+        let at = (self.file.path.clone(), function.clone());
+        let mut called = self.view.index.called.borrow_mut();
+        !*(called.entry(at)).or_insert_with(|| self.called_inside(function, &mut Vec::new()))
     }
 
     /// Whether something outside the code enters the file at a definition that holds `scope`.

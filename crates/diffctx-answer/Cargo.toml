@@ -12,6 +12,7 @@ keywords = ["git", "diff", "llm", "context"]
 categories = ["development-tools"]
 
 [dependencies]
+aho-corasick.workspace = true
 anyhow.workspace = true
 diffctx-base.workspace = true
 diffctx-config.workspace = true

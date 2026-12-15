@@ -198,6 +198,15 @@ class TestTraceability:
             "unlabelled_issues": ["github#1"],
         }
 
+    def test_the_gate_fails_on_a_labelled_issue_no_commit_names_and_names_it(
+        self, history, trackers, tmp_path, monkeypatch, capsys
+    ):
+        seed(trackers)
+        assert run(history, trackers, tmp_path / "out", monkeypatch, "--gate") == 1
+        assert "github#9" in capsys.readouterr().err
+        git(history, "commit", "-q", "--allow-empty", "-m", "chore: name the rest", "-m", "gh#9")
+        assert run(history, trackers, tmp_path / "out", monkeypatch, "--gate") == 0
+
     def test_a_closed_fixed_issue_and_a_labelled_one_are_both_in_order(self, history, trackers, tmp_path, monkeypatch):
         seed(trackers)
         trackers.add("github", issue(1, labels=(LABEL,)))

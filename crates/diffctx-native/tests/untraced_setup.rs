@@ -70,6 +70,28 @@ fn stopped_by_the_deadline(doc: &serde_json::Value) -> bool {
     doc["coverage"]["limits"].to_string().contains("deadline")
 }
 
+/// The last poll count that stops the run before the loop reads a row: found by
+/// halving, since a run per poll of the whole setup took a CI runner 19 minutes.
+fn last_poll_before_the_loop(repo: &Path) -> u64 {
+    let reads = |n| profiled(repo, n, "impact.untraced_rows").1 > 0;
+    assert!(!reads(0), "a run stopped at once read rows");
+    let mut above = 64;
+    while !reads(above) {
+        assert!(above < 5_000, "no run read a row");
+        above *= 2;
+    }
+    let mut below = 0;
+    while above - below > 1 {
+        let middle = below.midpoint(above);
+        if reads(middle) {
+            above = middle;
+        } else {
+            below = middle;
+        }
+    }
+    below
+}
+
 /// S-05: the loop over the rows that name the new definitions polled nothing, so
 /// a run stopped before it still read every row. One more poll lets one more
 /// stride of rows be read, and a run stopped inside it says so and claims nothing
@@ -77,16 +99,17 @@ fn stopped_by_the_deadline(doc: &serde_json::Value) -> bool {
 #[test]
 fn a_stopped_run_reads_one_more_stride_of_untraced_rows_per_poll() {
     let tmp = repo_adding_many_definitions();
-    let sweep = sweep_polls(
-        |n| profiled(tmp.path(), n, "impact.untraced_rows"),
-        |(doc, _)| !stopped_by_the_deadline(doc),
-    );
-    let (whole_doc, whole) = &sweep.last().expect("a finished run").1;
+    let (whole_doc, whole) = profiled(tmp.path(), u64::MAX, "impact.untraced_rows");
     assert!(
-        *whole >= 2 * STRIDE,
+        !stopped_by_the_deadline(&whole_doc) && whole >= 2 * STRIDE,
         "the loop read {whole} rows of the whole run"
     );
-    let truth = claims(whole_doc);
+    let before = last_poll_before_the_loop(tmp.path());
+    let sweep = sweep_polls(
+        |n| profiled(tmp.path(), before + n, "impact.untraced_rows"),
+        |(_, rows)| *rows == whole,
+    );
+    let truth = claims(&whole_doc);
     let rows: Vec<u64> = sweep.iter().map(|(_, (_, rows))| *rows).collect();
     assert!(
         rows.windows(2)
@@ -95,7 +118,7 @@ fn a_stopped_run_reads_one_more_stride_of_untraced_rows_per_poll() {
     );
     let inside: Vec<&(u64, (serde_json::Value, u64))> = sweep
         .iter()
-        .filter(|(_, (doc, read))| stopped_by_the_deadline(doc) && 0 < *read && *read < *whole)
+        .filter(|(_, (doc, read))| stopped_by_the_deadline(doc) && 0 < *read && *read < whole)
         .collect();
     assert!(
         inside.len() as u64 >= whole / STRIDE - 1,
@@ -106,7 +129,7 @@ fn a_stopped_run_reads_one_more_stride_of_untraced_rows_per_poll() {
         let got = claims(doc);
         assert!(
             got.iter().all(|c| truth.contains(c)),
-            "poll {n}: claims beyond the whole run: {got:?}"
+            "poll {before}+{n}: claims beyond the whole run: {got:?}"
         );
     }
 }

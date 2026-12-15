@@ -18,7 +18,7 @@ use crate::run_provenance::state::ScoredState;
 
 use diffctx_facts::facts::{
     DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, LocalKey, ModulePath,
-    ProjectId, Scope, facts_of, text_of_facts,
+    Name, ProjectId, Scope, facts_of, text_of_facts,
 };
 
 use diffctx_occurrence::tokens::occurrence::debug::Written;
@@ -90,6 +90,8 @@ pub(crate) struct Cell {
     pub(super) cache: FactsCache,
     head: Resolver,
     base: OnceCell<Result<Resolver, String>>,
+    /// The base's definitions by key: indices into them.
+    base_defs: OnceCell<FxHashMap<DefKey, Vec<usize>>>,
     changed: Vec<Changed>,
     /// Every key the range changed outside layout, by its head key.
     changed_keys: FxHashSet<DefKey>,
@@ -321,6 +323,8 @@ pub(crate) fn modules_named(
 pub(crate) struct Ground {
     pub(crate) files: Vec<FileFacts>,
     pub(crate) index: Rc<Index>,
+    /// The head's bindings that land on nothing, by the name they spell.
+    pub(crate) unresolved: FxHashMap<Name, Vec<usize>>,
 }
 
 impl Ground {
@@ -330,9 +334,16 @@ impl Ground {
             .collect();
         files.sort_by(|a, b| a.path.cmp(&b.path));
         let index = Index::new(&files, head.bindings(), head.definitions(), &ctx.workspace);
+        let mut unresolved: FxHashMap<Name, Vec<usize>> = FxHashMap::default();
+        for (at, b) in head.bindings().iter().enumerate() {
+            if matches!(b.resolution, Resolution::Unresolved { .. }) {
+                unresolved.entry(b.name.clone()).or_default().push(at);
+            }
+        }
         Self {
             files,
             index: Rc::new(index),
+            unresolved,
         }
     }
 }
@@ -405,6 +416,7 @@ impl Cell {
             cache,
             head,
             base: OnceCell::new(),
+            base_defs: OnceCell::new(),
             changed: Vec::new(),
             changed_keys: FxHashSet::default(),
             hunks: FxHashMap::default(),
@@ -841,11 +853,13 @@ impl Cell {
                     || (self.added.get(file))
                         .is_some_and(|lines| lines.iter().any(|(l, _)| *l == line))
             }
-            _ => self
-                .hunks
-                .get(file)
-                .is_some_and(|ranges| ranges.iter().any(|r| within(line, *r))),
+            _ => self.in_hunk(file, line),
         }
+    }
+
+    fn in_hunk(&self, file: &str, line: u32) -> bool {
+        let mut ranges = self.hunks.get(file).into_iter().flatten();
+        ranges.any(|r| within(line, *r))
     }
 
     fn use_of(&self, b: &Binding, subject: &DefKey) -> Option<Use> {

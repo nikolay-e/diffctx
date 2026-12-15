@@ -16,6 +16,7 @@ diffctx-base.workspace = true
 diffctx-facts.workspace = true
 diffctx-resolve.workspace = true
 diffctx-snapshot.workspace = true
+memchr.workspace = true
 serde_json.workspace = true
 
 [lints]

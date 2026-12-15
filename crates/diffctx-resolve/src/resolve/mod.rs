@@ -30,7 +30,6 @@ mod solved;
 mod twins;
 
 mod c;
-mod cache;
 mod chart;
 mod config;
 mod dockerfile;
@@ -50,7 +49,6 @@ mod terraform;
 mod typescript;
 
 pub use c::CResolver;
-pub use cache::{ResolverCache, ResolverCacheStats, StateKey};
 pub use config::ConfigResolver;
 pub use dockerfile::DockerfileResolver;
 pub use go::GoResolver;
@@ -68,9 +66,8 @@ pub use typescript::TypeScriptResolver;
 
 use diffctx_facts::facts::{DefKey, DefKind, Name, Scope, Span, UseKind};
 use diffctx_snapshot::snapshot::RepoPath;
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub enum Relation {
     Calls,
     Reads,
@@ -176,7 +173,7 @@ fn is_callable(kind: DefKind) -> bool {
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum EvidenceKind {
     /// The name is defined in the scope or a scope around it.
     SameScope,
@@ -215,7 +212,7 @@ pub enum EvidenceKind {
 
 /// How a binding was reached: the kind, and the modules a name passed through
 /// on the way (an `__init__` that re-exports it).
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Evidence {
     pub kind: EvidenceKind,
     pub through: Vec<RepoPath>,
@@ -234,7 +231,7 @@ impl Evidence {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CandidateReason {
     /// A method call on a receiver the code does not type: any class of a file
     /// the caller can reach that has the method may be it.
@@ -295,7 +292,7 @@ pub enum CandidateReason {
     OtherUnit,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum UnresolvedReason {
     /// A parameter or a local variable: no definition is meant.
     Local,
@@ -353,7 +350,7 @@ impl UnresolvedReason {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Resolution {
     Resolved {
         target: DefKey,
@@ -374,7 +371,7 @@ pub enum Resolution {
 }
 
 /// One reference or import of one file, and what it lands on.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Binding {
     pub file: RepoPath,
     pub site: Span,
@@ -401,7 +398,7 @@ impl Binding {
 }
 
 /// A definition of the resolved snapshot.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Definition {
     pub file: RepoPath,
     pub key: DefKey,

@@ -1046,6 +1046,13 @@ pub(crate) fn route_gone(
     if !word.is_match(without.as_deref().unwrap_or(held.stripped)) {
         return Some("the name is left only in an import");
     }
+    let spelled = |text: &str| word.find_iter(text).count();
+    if held.definition == Some(held.path)
+        && spelled(held.stripped) == 1
+        && spelled(held.original) > 1
+    {
+        return Some("the name is left only in its own definition");
+    }
     if !held.imports_removed || held.definition == Some(held.path) {
         return None;
     }

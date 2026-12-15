@@ -17,10 +17,44 @@ use diffctx_base::paths::contains_lexically;
 pub type Row = (String, u32, String);
 
 /// Needles sent to one `git grep` by [`needle_lines`] and [`word_lines`], and
-/// the bytes of them: `-e` arguments past `ARG_MAX` fail the search (#440), and
+/// the bytes of them: an argument past `ARG_MAX` fails the search (#440). Every call
+/// reads the whole tree again: a thousand needles take 2.1 s by 50 and 0.4 s by 500.
+const NEEDLES_PER_CALL: usize = 500;
 /// `-F`'s matcher spends 22, 57 and 242 ms a pattern at 50, 200 and 1000 a call.
-const NEEDLES_PER_CALL: usize = 50;
+const FIXED_NEEDLES_PER_CALL: usize = 50;
 const NEEDLE_BYTES_PER_CALL: usize = 32 * 1024;
+
+/// The regex that matches any of `words` as written, what they begin with alike
+/// spelled once: `re(ad|sult)`. PCRE tries a flat list word by word at every place
+/// of the tree: nine searches of 40 names took 79 s of CPU flat and 15 s so.
+pub fn alternation<'a>(words: impl IntoIterator<Item = &'a str>) -> String {
+    let mut words: Vec<&str> = words.into_iter().collect();
+    words.sort_unstable();
+    words.dedup();
+    branches(&words)
+}
+
+/// `words` are sorted and unique: what a run's first and last share, all of it does.
+fn branches(words: &[&str]) -> String {
+    let starts_alike = |a: &&str, b: &&str| a.chars().next() == b.chars().next();
+    let runs = words.chunk_by(starts_alike).map(|run| {
+        let (first, last) = (run[0], run[run.len() - 1]);
+        if run.len() == 1 {
+            return escape(first);
+        }
+        let alike = first.chars().zip(last.chars()).take_while(|(a, b)| a == b);
+        let shared: usize = alike.map(|(c, _)| c.len_utf8()).sum();
+        let whole = usize::from(first.len() == shared);
+        let tails: Vec<&str> = run[whole..].iter().map(|word| &word[shared..]).collect();
+        let optional = if whole == 1 { "?" } else { "" };
+        format!(
+            "{}({}){optional}",
+            escape(&first[..shared]),
+            branches(&tails)
+        )
+    });
+    runs.collect::<Vec<_>>().join("|")
+}
 
 /// The file git names on a stderr line when it cannot read one file of the
 /// search and goes on with the rest: `error: failed to stat 'p': Permission
@@ -278,12 +312,11 @@ fn chunked(
         }
         // 50 needles as one `-P` alternation take 0.13 s on a monorepo, 102 s as `-F -e`.
         // `-w` tries only the first alternative matching at a place: boundaries go in the pattern.
-        let escaped: Vec<_> = words.iter().map(|w| escape(w)).collect();
-        let mut pattern = escaped.join("|");
+        let mut pattern = alternation(words.iter().copied());
         if flags.contains(&"-w") {
             pattern = format!(r"(?<!\w)(?:{pattern})(?!\w)");
         }
-        let search = |pcre: bool| {
+        let search = |pcre: bool, words: &[&str]| {
             let mut args = vec!["grep", "-n", "-z", "-I", if pcre { "-P" } else { "-F" }];
             args.extend(flags.iter().filter(|f| !pcre || **f != "-w"));
             let patterns: &[&str] = if pcre { &[pattern.as_str()] } else { words };
@@ -295,7 +328,14 @@ fn chunked(
             }
             rows(root, &args, rev)
         };
-        found.extend(search(true).or_else(|_| search(false))?);
+        match search(true, words) {
+            Ok(rows) => found.extend(rows),
+            Err(_) => {
+                for few in words.chunks(FIXED_NEEDLES_PER_CALL).take_while(|_| more()) {
+                    found.extend(search(false, few)?);
+                }
+            }
+        }
     }
     found.sort_unstable();
     found.dedup();

@@ -387,31 +387,28 @@ fn a_cap_every_repository_trips_does_not_make_an_empty_answer_speak() {
     assert!(doc["coverage"].get("limits").is_none(), "{doc}");
 }
 
-/// #446: the contribution and total-byte caps drop edges or files wholesale
-/// once a run outgrows them: callers are lost, so the answer says partial
-/// (pack's rule) instead of reading the loss as no caller.
+/// #446: the total-byte cap drops files wholesale once a run outgrows it:
+/// callers are lost, so the answer says partial (pack's rule) instead of
+/// reading the loss as no caller.
 #[test]
-fn the_wholesale_caps_are_losses_the_answer_names() {
+fn the_byte_cap_is_a_loss_the_answer_names() {
     let tmp = repo_with_callers();
-    for (env, reason) in [
-        ("DIFFCTX_MAX_EDGE_CONTRIBUTIONS", "edge_contribution_limit"),
-        ("DIFFCTX_MAX_SOURCE_BYTES", "total_byte_limit"),
-    ] {
-        let doc = impact_env(tmp.path(), "HEAD~1..HEAD", &[(env, "1")]);
-        assert_eq!(doc["empty"], false, "{env}: {doc:#}");
-        assert!(
-            doc["coverage"]["limits"]
-                .as_array()
-                .is_some_and(|l| l.iter().any(|r| r == reason)),
-            "{env}: {doc:#}"
-        );
-    }
+    let cap = [("DIFFCTX_MAX_SOURCE_BYTES", "1")];
+    let doc = impact_env(tmp.path(), "HEAD~1..HEAD", &cap);
+    assert_eq!(doc["empty"], false, "{doc:#}");
+    assert!(
+        doc["coverage"]["limits"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|r| r == "total_byte_limit")),
+        "{doc:#}"
+    );
 }
 
-/// #447, closed on its own shape: under the edge-contribution cap the
-/// caller list does not change from run to run, and a cap that fires is named.
+/// #447: impact reads its callers off the resolver and never ranks, so a cap
+/// on the graph that ranking builds takes nothing from the answer and names
+/// no loss in it.
 #[test]
-fn a_run_under_the_contribution_cap_lists_the_same_callers_each_time() {
+fn the_edge_contribution_cap_takes_nothing_from_an_impact_answer() {
     let mut files: Vec<(String, String)> = vec![(
         "core/compute.py".to_string(),
         "def compute(x):\n    return x\n".to_string(),
@@ -430,40 +427,15 @@ fn a_run_under_the_contribution_cap_lists_the_same_callers_each_time() {
         &base,
         &[("core/compute.py", "def compute(x):\n    return x * 2\n")],
     );
-    let listed = |doc: &serde_json::Value| -> Vec<String> {
-        let mut found: Vec<String> = doc["definitions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|c| c["rows"].as_array().into_iter().flatten())
-            .filter_map(|c| c["path"].as_str().map(str::to_string))
-            .collect();
-        found.sort();
-        found
-    };
-    let mut fired = false;
-    for cap in ["20", "200"] {
+    let whole = impact_env(tmp.path(), "HEAD~1..HEAD", &[]);
+    assert!(whole["definitions"][0]["rows"].is_array(), "{whole:#}");
+    for cap in ["1", "200"] {
         let env = [("DIFFCTX_MAX_EDGE_CONTRIBUTIONS", cap)];
-        // At once: the variation needed concurrent load to show.
-        let runs: Vec<serde_json::Value> = std::thread::scope(|s| {
-            let runs: Vec<_> = (0..4)
-                .map(|_| s.spawn(|| impact_env(tmp.path(), "HEAD~1..HEAD", &env)))
-                .collect();
-            runs.into_iter().map(|r| r.join().unwrap()).collect()
-        });
-        let first = &runs[0];
-        fired |= first["coverage"]["limits"]
-            .as_array()
-            .is_some_and(|l| l.iter().any(|r| r == "edge_contribution_limit"));
-        for again in &runs[1..] {
-            assert_eq!(listed(again), listed(first), "cap {cap}: {again:#}");
-            assert_eq!(
-                again["coverage"]["limits"], first["coverage"]["limits"],
-                "cap {cap}: {again:#}"
-            );
+        let capped = impact_env(tmp.path(), "HEAD~1..HEAD", &env);
+        for part in ["definitions", "coverage"] {
+            assert_eq!(capped[part], whole[part], "cap {cap}: {capped:#}");
         }
     }
-    assert!(fired, "no cap fired, so this measures nothing");
 }
 
 #[test]
@@ -3768,8 +3740,10 @@ fn a_run_stopped_at_any_poll_names_the_deadline_or_answers_in_full() {
 /// stopped run still started every chunk. Counted in git calls, not timed: a
 /// chunk is one `git grep -I -P -e n1|n2…` call, or `-I -F -e …` on a git without
 /// PCRE (patterns went from a `-f` file to `-e` arguments in fj#211, one call
-/// per chunk either way). The pattern searches also run as `-P`; theirs open a
-/// group, an escaped needle alternation never does.
+/// per chunk either way). The pattern searches also run as `-P`; theirs begin
+/// with a group or a class, a needle alternation with the letter its names
+/// share. The names are long: a chunk is bounded by its bytes too, so 120 fill
+/// several.
 #[cfg(unix)]
 #[test]
 fn a_stopped_impact_run_starts_one_needle_search_per_poll() {
@@ -3778,8 +3752,9 @@ fn a_stopped_impact_run_starts_one_needle_search_per_poll() {
     let repo = tmp.path();
     init_repo(repo);
     for factor in [1, 2] {
+        let long = "x".repeat(100);
         let rates: String = (0..120)
-            .map(|i| format!("def rate_{i:03}(x):\n    return x * {factor}\n\n\n"))
+            .map(|i| format!("def rate_{i:03}_{long}(x):\n    return x * {factor}\n\n\n"))
             .collect();
         write(repo, "shop/rates.py", &rates);
         commit_all(repo, "rates");
@@ -3813,9 +3788,8 @@ fn a_stopped_impact_run_starts_one_needle_search_per_poll() {
                 .lines()
                 .filter(|l| {
                     l.contains("-I -F -e")
-                        || l.split_once("-I -P -e ").is_some_and(|(_, rest)| {
-                            !rest.split(' ').next().unwrap_or_default().contains('(')
-                        })
+                        || l.split_once("-I -P -e ")
+                            .is_some_and(|(_, rest)| rest.starts_with(char::is_alphabetic))
                 })
                 .count();
             (

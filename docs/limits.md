@@ -270,10 +270,6 @@ the hedge, unless its entry names no case.
   `limits: [read_failed]` and "(partial: read_failed; callers may be missing)", and no line lists which file
   could not be read; a path appears only in a definition's gap when its search named the file
   (`py_read_failed_in_the_run_line_names_no_path`).
-- **A read that fails after the search read the file leaves the definition with no gap** (fj#397): the
-  definition keeps `calls` and `reads` complete and its callers listed, while the run line, the header
-  ("found before the run stopped (read_failed)") and `scope` say the run was cut by a read. The hedge is on
-  the run, not on the definition (`py_late_read_failure_discloses_the_run_not_the_definition`).
 - **The headline says callers may be missing although the callers listed are the clean run's** (fj#397):
   the run line cannot tell a read that lost a caller from one that lost nothing, so it always says "may be
   missing" (`py_headline_says_callers_may_be_missing_when_none_are`).

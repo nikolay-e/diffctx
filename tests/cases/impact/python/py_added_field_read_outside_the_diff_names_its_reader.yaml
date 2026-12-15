@@ -1,0 +1,62 @@
+name: py_added_field_read_outside_the_diff_names_its_reader
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, added, field]
+# The range adds `Parameter.help`, which `Option.record` and `title` already read: the
+# field is the change, and its readers are the callers it reaches. The answer named the
+# class alone, with "no static caller found" (pallets/click 405a5481e4). `Other.help`
+# is another class's field, and `Other.show` reads that one.
+repo:
+  initial_files:
+    core.py: |
+      class Parameter:
+          name: str = ""
+
+          def label(self) -> str:
+              return self.name
+
+
+      class Option(Parameter):
+          def record(self) -> str:
+              return self.help
+
+
+      class Other:
+          help: str = "other"
+
+          def show(self) -> str:
+              return self.help
+    page.py: |
+      from core import Parameter
+
+
+      def title(param: Parameter) -> str:
+          return param.help
+  changed_files:
+    core.py: |
+      class Parameter:
+          name: str = ""
+          help: str = ""
+
+          def label(self) -> str:
+              return self.name
+
+
+      class Option(Parameter):
+          def record(self) -> str:
+              return self.help
+
+
+      class Other:
+          help: str = "other"
+
+          def show(self) -> str:
+              return self.help
+  commit_message: "core: every parameter has a help text"
+expect:
+  relations:
+    - {from: core.py::Option.record, to: core.py::Parameter.help, kind: reads, site: 11}
+    - {from: page.py::title, to: core.py::Parameter.help, kind: reads, site: 5}
+  decoys:
+    core.py::Parameter.help: [core.py::Other.show]

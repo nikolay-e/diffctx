@@ -300,11 +300,18 @@ jobs:
           - order_and_repeat
           - reformat_interpolation
           - reformat_layout
+          - rename_in_range
+          - rename_prior
+          - unrelated_in_function
+          - unrelated_module_level
           - rest
     env:
       REPORT_DIR: ${{ github.workspace }}/oracle-out
       FAMILY: ${{ matrix.family }}
-      SLOW: budget_growth homonym_decoys move_helper order_and_repeat reformat_interpolation reformat_layout
+      SLOW: >-
+        budget_growth homonym_decoys move_helper order_and_repeat
+        reformat_interpolation reformat_layout rename_in_range rename_prior
+        unrelated_in_function unrelated_module_level
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

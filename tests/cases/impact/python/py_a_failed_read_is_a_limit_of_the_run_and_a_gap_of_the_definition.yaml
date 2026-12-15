@@ -1,12 +1,10 @@
-name: py_late_read_failure_discloses_the_run_not_the_definition
+name: py_a_failed_read_is_a_limit_of_the_run_and_a_gap_of_the_definition
 mode: impact
 source: fj#397
 issue_state: open
-# Pins a limit, not a target: head read 16 fails late; the run is stopped by it, and the definition is
-# listed with its callers.
-# The answer's only account of the loss is the run's own read_failed limit and its "partial"
-# line, which name no path. The case asserts the caller listed and that a limit is disclosed,
-# nothing about where the limit is placed.
+# The last read of the head (tests/test_lib.py) fails: a run reads each file once, so a later one
+# does not exist. The loss is a limit of the run and leaves the definition's own calls open; a
+# definition that called itself complete beside a limited run was the limit this case pinned.
 tags: [python, partial, read-fault, limit]
 repo:
   initial_files:
@@ -31,11 +29,12 @@ repo:
           return a + 1
   commit_message: "lib: f adds one"
 query:
-  env: {DIFFCTX_TEST_READ_FAULT: "head:16"}
+  env: {DIFFCTX_TEST_READ_FAULT: "head:2"}
 expect:
   changed: [lib.py::f]
   exact: false
   relations:
     - {from: app.py::main, to: lib.py::f, kind: calls, resolution: resolved, site: 5}
+  coverage: {f: {calls: partial}}
   discloses: true
   no_negative_claims: true

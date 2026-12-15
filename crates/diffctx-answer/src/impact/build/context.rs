@@ -23,6 +23,7 @@ use super::super::dispatch::base_symbol;
 use super::super::entry::{is_jvm_path, jvm_entry_point, registering_decorator, scala_imports};
 use super::super::output::{Caller, ChangedSymbol, Contract};
 use super::super::removed::{noted, noted_or_default};
+use super::super::runs::dict_registrations;
 use super::super::tests_reach::TestsReach;
 
 /// The run as the impact answer reads it: nothing here changes while the definitions are traced.
@@ -44,6 +45,7 @@ pub(super) struct Impact<'a> {
     hunk_lines: FxHashMap<&'a str, Vec<(u32, u32)>>,
     scala_import_memo: RefCell<FxHashMap<String, Rc<Vec<Import>>>>,
     metric_readers: OnceCell<Vec<Counterpart>>,
+    registries: OnceCell<FxHashMap<&'a str, Vec<&'a Fragment>>>,
     /// Whether a file of the run could build a class name at run time.
     pub(super) composed: OnceCell<bool>,
 }
@@ -160,6 +162,7 @@ impl<'a> Impact<'a> {
             hunk_lines,
             scala_import_memo: RefCell::default(),
             metric_readers: OnceCell::new(),
+            registries: OnceCell::new(),
             composed: OnceCell::new(),
         }
     }
@@ -230,6 +233,22 @@ impl<'a> Impact<'a> {
                 self.state.run.changed_lines(),
             )
         })
+    }
+
+    /// The fragments with a dict entry whose value is `name`, bare or through a module.
+    pub(super) fn registries(&self, name: &str) -> &[&'a Fragment] {
+        let of_the_run = || {
+            let mut by_name: FxHashMap<&str, Vec<&Fragment>> = FxHashMap::default();
+            for f in &self.state.all_fragments {
+                for (_, value, _) in dict_registrations(f) {
+                    let named = value.rsplit('.').next().unwrap_or(value);
+                    by_name.entry(named).or_default().push(f);
+                }
+            }
+            by_name
+        };
+        let registries = self.registries.get_or_init(of_the_run);
+        registries.get(name).map_or(&[], Vec::as_slice)
     }
 
     pub(super) fn registration(&self, f: &Fragment) -> Option<String> {

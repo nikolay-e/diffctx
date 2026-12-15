@@ -26,7 +26,7 @@ use diffctx_resolve::vocabulary::family::{Family, Group};
 
 use diffctx_snapshot::resource::LimitReason;
 
-use diffctx_snapshot::snapshot::{AnalysisContext, NotAnalysedReason, RepoPath};
+use diffctx_snapshot::snapshot::{AnalysisContext, Loss, NotAnalysedReason, RepoPath};
 
 use super::cell::{Cell, context};
 use super::changed::{Changed, How};
@@ -256,6 +256,17 @@ impl Cells {
             rows,
             unread: unread.into_iter().collect(),
         })
+    }
+
+    /// Whether a read of a context the cells opened failed, whenever it was made: a
+    /// limit of the run, whose own view of the snapshots never met it.
+    pub(crate) fn lost_a_read(&self) -> Option<LimitReason> {
+        let bare = self.bare.get().into_iter().flatten();
+        (self.cells.iter().map(|cell| &cell.ctx))
+            .chain(bare.map(|bare| &bare.ctx))
+            .flat_map(AnalysisContext::losses)
+            .any(|loss| matches!(loss, Loss::ReadFailed { .. } | Loss::SnapshotChanged { .. }))
+            .then_some(LimitReason::ReadFailed)
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Cell> {

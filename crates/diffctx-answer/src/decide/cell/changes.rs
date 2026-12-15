@@ -1008,14 +1008,9 @@ impl Cell {
 
     /// Whether a function is what holds the definition.
     fn inside_function(&self, def: &diffctx_resolve::resolve::Definition) -> bool {
-        let Some((name, outer)) = def.key.local.container.split_last() else {
-            return false;
-        };
-        self.defs_in(def.file.as_str()).any(|d| {
-            matches!(d.kind, DefKind::Function | DefKind::Method)
-                && d.key.local.container.as_slice() == outer
-                && &d.key.local.name == name
-        })
+        self.defs_in(def.file.as_str())
+            .filter(|d| matches!(d.kind, DefKind::Function | DefKind::Method))
+            .any(|d| holds(&d.key, &def.key))
     }
 
     /// The class at the head that holds a member, or held one the range removed:
@@ -1067,8 +1062,13 @@ impl Cell {
                     None => out.push(own(def, Reach::Every)),
                 }
             }
+            // Python data only the range reads is no change to anyone else's code.
             DefKind::Variable | DefKind::Constant | DefKind::Field
-                if how == How::Added && self.family == Family::Python => {}
+                if how == How::Added
+                    && self.family == Family::Python
+                    && self
+                        .landings(def)
+                        .all(|(file, line)| self.in_hunk(file, *line)) => {}
             _ => out.push(own(def, Reach::Every)),
         }
         let rule = HOLDERS

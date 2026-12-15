@@ -7,8 +7,6 @@ use std::collections::{HashMap, HashSet};
 use super::{Binding, CandidateReason, Definition, EvidenceKind, Relation, Resolution};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
-
 use diffctx_facts::facts::{
     DefKey, Fact, FactsCache, FileFacts, Language, ModulePath, Name, Namespace, ProjectId, expired,
     facts_of,
@@ -16,8 +14,6 @@ use diffctx_facts::facts::{
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Entry, Listing, Loss, RepoPath, Result, SideTag, SnapshotReader, Stage,
 };
-
-mod stored;
 
 pub struct Solved {
     definitions: Vec<Definition>,
@@ -33,7 +29,6 @@ pub struct Solved {
 
 /// A file that reaches a definition by a name it computes (`getattr(obj, name)`,
 /// `Lib.class.getMethod(name)`), and what it may reach.
-#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Computer {
     file: RepoPath,
     /// Every such call reaches members only.

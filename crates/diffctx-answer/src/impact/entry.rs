@@ -508,7 +508,7 @@ pub(super) fn compatible_extension<'f>(
     let head_end = core.start_line() + declaration_head(&core.content).lines().count() as u32;
     !hunks.is_empty()
         && hunks.iter().all(|h| {
-            let (_, end) = h.new_range();
+            let (start, end) = h.new_range();
             if h.removed.is_empty() {
                 // Appended only: the next declaration line after the run
                 // must close the list, or the inserted member shifts every
@@ -519,7 +519,9 @@ pub(super) fn compatible_extension<'f>(
                     .skip((end + 1).saturating_sub(core.start_line()) as usize)
                     .find(|l| !l.trim().is_empty());
                 let appended = after.is_none_or(|l| !declares_member(l));
-                (core.kind.is_container() || end < head_end)
+                // A range that adds the first line adds the definition itself.
+                start > core.start_line()
+                    && (core.kind.is_container() || end < head_end)
                     && appended
                     && h.added
                         .iter()
@@ -529,7 +531,6 @@ pub(super) fn compatible_extension<'f>(
                 // A parameter list lives in the declaration head; the same
                 // shape in a body line is a call (`compute(a)` →
                 // `compute(a, strict=True)`), and it breaks nothing it adds.
-                let (start, _) = h.new_range();
                 if start < core.start_line() || end >= head_end {
                     return false;
                 }

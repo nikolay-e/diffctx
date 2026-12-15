@@ -2,7 +2,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use diffctx_base::container::innermost;
+use diffctx_base::container::within;
 
 use diffctx_base::types::{Fragment, FragmentId};
 
@@ -18,14 +18,10 @@ use super::definition::Core;
 pub(super) fn of<'a>(
     cx: &Impact<'a>,
     c: &Core<'a, '_>,
-    sources: Vec<(&'a Fragment, f64, Option<Reach>)>,
+    mut sources: Vec<(&'a Fragment, f64, Option<Reach>)>,
     loose: Vec<Caller>,
 ) -> Vec<Caller> {
     let state = cx.state;
-    let test_links = |frag, core: Option<&Fragment>| cx.test_links(frag, core);
-    let core = c.core;
-    let symbol = c.symbol;
-    let mut sources = sources;
     let weights: FxHashMap<&FragmentId, f64> =
         sources.iter().map(|(f, w, _)| (&f.id, *w)).collect();
     let findings: FxHashMap<&FragmentId, Reach> = sources
@@ -37,10 +33,8 @@ pub(super) fn of<'a>(
     // one row, as the finding above says.
     let mut other_kinds: FxHashMap<&FragmentId, Vec<(&'static str, Reach)>> = FxHashMap::default();
     for (frag, _, finding) in &sources {
-        let Some((finding, kind)) = finding
-            .as_ref()
-            .and_then(|finding| Some((finding, finding.stated_kind(&rel(state, frag.path()))?)))
-        else {
+        let Some(finding) = finding else { continue };
+        let Some(kind) = finding.stated_kind(&rel(state, frag.path())) else {
             continue;
         };
         let rows = other_kinds.entry(&frag.id).or_default();
@@ -62,56 +56,63 @@ pub(super) fn of<'a>(
         f.symbol_name.is_some() || found.is_some() || !named_files.contains(f.path())
     });
     let rows = diffctx_base::profile::detail("impact.callers.rows", "");
-    let callers: Vec<Caller> = innermost(sources.iter().map(|(f, _, _)| *f).collect())
-        .into_iter()
-        .flat_map(|frag| {
-            let found = findings.get(&frag.id);
+    // A container's row repeats its nested definitions' unless a line of its own uses the name.
+    let mut frags: Vec<&Fragment> = sources.iter().map(|(f, _, _)| *f).collect();
+    frags.sort_by(|a, b| a.id.cmp(&b.id));
+    let repeats = |f: &Fragment, file: &[&Fragment]| {
+        let nested = file.iter().filter(|g| g.id != f.id && within(&g.id, f));
+        let holds = |line| {
+            nested
+                .clone()
+                .any(|g| (g.start_line()..=g.end_line()).contains(line))
+        };
+        let found = findings.get(&f.id);
+        nested.clone().next().is_some() && found.is_none_or(|by| by.lines.iter().all(holds))
+    };
+    let callers: Vec<Caller> = frags
+        .chunk_by(|a, b| a.path() == b.path())
+        .flat_map(|file| file.iter().filter(|f| !repeats(f, file)))
+        .flat_map(|&frag| {
+            let path = rel(state, frag.path());
             let row = Caller {
-                path: rel(state, frag.path()),
                 symbol: frag.symbol_name.clone(),
                 lines: lines_of(&frag.id),
                 weight: (weights[&frag.id] * 1e3).round() / 1e3,
-                evidence: found.map_or("name", Reach::evidence),
-                reason: found.and_then(Reach::reason),
-                relation: found.map_or("call", |f| f.relation),
-                kind: found.and_then(|f| f.stated_kind(&rel(state, frag.path()))),
-                folded_by: found.and_then(|f| f.fold).map(|(rule, _, _)| rule),
-                fold_kind: found.and_then(|f| f.fold).map(|(_, kind, _)| kind),
-                fold_share: found.and_then(|f| f.fold).map_or(0, |(_, _, share)| share),
-                // A word match cites the line that spells the name, not
-                // the start of the function around it.
-                sites: match found {
-                    Some(f) => f.lines.clone(),
-                    None => symbol
-                        .and_then(|name| first_naming_line(frag, base_symbol(name)))
-                        .into_iter()
-                        .collect(),
-                },
-                ..test_links(frag, Some(core))
+                evidence: "name",
+                relation: "call",
+                ..cx.test_links(frag, Some(c.core))
             };
-            let rest: Vec<Caller> = other_kinds
-                .get(&frag.id)
-                .into_iter()
-                .flatten()
-                .filter(|(kind, _)| Some(*kind) != row.kind)
-                .map(|(kind, finding)| Caller {
-                    evidence: finding.evidence(),
-                    reason: finding.reason(),
-                    relation: finding.relation,
-                    kind: Some(*kind),
-                    folded_by: finding.fold.map(|(rule, _, _)| rule),
-                    fold_kind: finding.fold.map(|(_, kind, _)| kind),
-                    fold_share: finding.fold.map_or(0, |(_, _, share)| share),
-                    sites: finding.lines.clone(),
+            let Some(found) = findings.get(&frag.id) else {
+                // A word match cites the line that spells the name, not the
+                // start of the function around it.
+                let site = c
+                    .symbol
+                    .and_then(|name| first_naming_line(frag, base_symbol(name)));
+                let sites = site.into_iter().collect();
+                return vec![Caller { path, sites, ..row }];
+            };
+            let kind = found.stated_kind(&path);
+            let others = other_kinds.get(&frag.id).into_iter().flatten();
+            let others = others.map(|(stated, by)| (Some(*stated), by));
+            std::iter::once((kind, found))
+                .chain(others.filter(|(stated, _)| *stated != kind))
+                .map(|(kind, by)| Caller {
+                    path: path.clone(),
+                    evidence: by.evidence(),
+                    reason: by.reason(),
+                    relation: by.relation,
+                    kind,
+                    folded_by: by.fold.map(|(rule, _, _)| rule),
+                    fold_kind: by.fold.map(|(_, kind, _)| kind),
+                    fold_share: by.fold.map_or(0, |(_, _, share)| share),
+                    sites: by.lines.clone(),
                     ..row.clone()
                 })
-                .collect();
-            std::iter::once(row).chain(rest)
+                .collect()
         })
+        .chain(loose)
         .collect();
     drop(rows);
-    let mut callers = callers;
-    callers.extend(loose);
     let mut callers = merge_by_symbol(callers);
     callers.sort_by(|a, b| {
         b.weight

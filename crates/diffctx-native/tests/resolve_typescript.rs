@@ -58,6 +58,10 @@ impl Fixture {
 /// the reason (held both ways by `resolve_corpus::run`).
 const RED: &[(&str, &str)] = &[
     (
+        "symbol/typescript/ts_outer_function_and_its_nested_function_both_use_the_class",
+        "a function nested in a function body is no definition of the TypeScript resolver: its uses are the outer function's, and decide() names the nested one by the lines it holds",
+    ),
+    (
         "impact/typescript/ts_removed_member_read_through_an_untyped_receiver_is_a_candidate",
         "the candidate is the removal side's: a read through a receiver nothing types is `UntypedRead` for the resolver, and decide() names the surviving read of a removed member's name as a possible use; no binding states it",
     ),

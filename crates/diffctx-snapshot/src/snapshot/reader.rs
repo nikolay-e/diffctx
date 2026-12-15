@@ -110,9 +110,9 @@ pub(crate) struct Row {
     pub decision: Decision,
 }
 
-/// The working-tree bytes already read, kept so that a second read answers
-/// what the first did; past the cap a file is read again and checked against
-/// its stamp instead.
+/// The bytes already read, kept so that a second read of the working tree
+/// answers what the first did and one of a commit asks git nothing; past the cap
+/// a file is read again, the working tree's checked against its stamp.
 #[derive(Default)]
 struct Remembered {
     bytes: usize,
@@ -551,15 +551,25 @@ impl SnapshotReader {
         fetched
     }
 
+    /// What was read once is answered again as read.
     fn fetch_row(&self, row: &Row) -> Result<Option<Bytes>> {
-        match (&self.inner.basis, &row.oid) {
-            (Backing::Tree(_), Some(oid)) => self.read_object(&row.path, oid).map(Some),
+        let path = row.path.as_str();
+        if let Some(known) = lock(&self.inner.remembered)?.files.get(path) {
+            return Ok(Some(Arc::clone(known)));
+        }
+        let bytes = match (&self.inner.basis, &row.oid) {
+            (Backing::Tree(_), Some(oid)) => self.read_object(&row.path, oid),
             (Backing::Tree(_), None) => Err(SnapshotError::Git(format!(
-                "the tree lists {} without an object",
-                row.path
+                "the tree lists {path} without an object"
             ))),
             (Backing::WorkingTree, _) => self.read_disk(row),
+        }?;
+        let mut remembered = lock(&self.inner.remembered)?;
+        if remembered.bytes.saturating_add(bytes.len()) <= REMEMBER_BYTES {
+            remembered.bytes += bytes.len();
+            (remembered.files).insert(path.to_string(), Arc::clone(&bytes));
         }
+        Ok(Some(bytes))
     }
 
     fn read_object(&self, path: &RepoPath, oid: &Oid) -> Result<Bytes> {
@@ -588,21 +598,13 @@ impl SnapshotReader {
     /// The bytes of a working-tree file the listing saw. They are the
     /// snapshot's only while the file still has the stamp the listing
     /// recorded: a file that vanished, was replaced or was rewritten since is
-    /// a named loss (`Loss::SnapshotChanged`), never its new content. What
-    /// was read once is answered again as read.
+    /// a named loss (`Loss::SnapshotChanged`), never its new content.
     #[allow(
         clippy::disallowed_methods,
         reason = "the working-tree door: the one place that reads a tracked file from the disk"
     )]
-    fn read_disk(&self, row: &Row) -> Result<Option<Bytes>> {
+    fn read_disk(&self, row: &Row) -> Result<Bytes> {
         let path = &row.path;
-        let known = lock(&self.inner.remembered)?
-            .files
-            .get(path.as_str())
-            .cloned();
-        if known.is_some() {
-            return Ok(known);
-        }
         self.inner.exec.inject_read_fault(self.role())?;
         let changed = || SnapshotError::Changed {
             path: path.to_string(),
@@ -656,14 +658,7 @@ impl SnapshotReader {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(changed()),
             Err(e) => return Err(SnapshotError::Io(e)),
         }
-        let mut remembered = lock(&self.inner.remembered)?;
-        if remembered.bytes.saturating_add(bytes.len()) <= REMEMBER_BYTES {
-            remembered.bytes += bytes.len();
-            remembered
-                .files
-                .insert(path.as_str().to_string(), Arc::clone(&bytes));
-        }
-        Ok(Some(bytes))
+        Ok(bytes)
     }
 
     fn tree_rows(&self, tree: &Oid) -> Result<Vec<Row>> {
