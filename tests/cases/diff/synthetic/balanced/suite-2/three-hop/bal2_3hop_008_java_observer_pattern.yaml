@@ -175,8 +175,11 @@ fragments:
     anchor: "import com.app.observer.Observable"
 - id: trading_imports_stock
   selector:
-    path: src/main/java/com/app/service/TradingService.java
-    anchor: "import com.app.model.StockPrice"
+    any_of:
+    - path: src/main/java/com/app/service/TradingService.java
+      anchor: "import com.app.model.StockPrice"
+    - path: src/main/java/com/app/service/TradingService.java
+      anchor: "private final StockPrice stock;"
 - id: controller_imports_trading
   selector:
     path: src/main/java/com/app/web/TradingController.java

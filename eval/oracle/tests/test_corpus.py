@@ -3,6 +3,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 import corpus
 from corpus import ROOT, load_corpus
 
@@ -62,11 +64,15 @@ def test_indexers_are_pinned_exactly_and_the_lock_agrees():
     assert not any(entry.get("hasInstallScript") for entry in lock.values())
 
 
-def test_the_fast_subset_is_a_prefix_of_the_full_draw():
+def test_the_fast_flag_narrows_an_unnamed_selection_and_a_named_repository_is_always_selected():
     loaded = load_corpus()
+    slow = next(r for r in loaded.repos if not r.fast)
 
-    assert loaded.sampling.fast_commits < loaded.sampling.commits
-    assert [r.name for r in loaded.select(fast=True)] == [r.name for r in loaded.repos if r.fast]
+    fast = loaded.select(fast=True)
+    assert 0 < len(fast) < len(loaded.repos) and all(r.fast for r in fast)
+    assert [r.name for r in loaded.select([slow.name], fast=True)] == [slow.name]
+    with pytest.raises(SystemExit, match="unknown repository"):
+        loaded.select(["no-such-repository"])
 
 
 def test_the_cache_lives_outside_every_cargo_workspace_unless_pointed_elsewhere(tmp_path, monkeypatch):

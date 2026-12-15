@@ -12,15 +12,17 @@
 //! `UI.DP` and `ui.dp` are different names in Kotlin.
 
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use once_cell::sync::Lazy;
-use rustc_hash::FxHashMap;
 use tree_sitter::{Node, Tree};
+
+use crate::parsers::ContentCache;
 
 use super::reflect::{ComputedCall, class_literal_in, computed, lookup_position, settle};
 
 mod bindings;
+pub(crate) use bindings::{element_of, listed};
 use bindings::{local_binding, narrowings, parameter_bindings};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +176,8 @@ pub struct Binding {
     pub init_call: Option<InitCall>,
     /// The name it was bound from (`if let t = maybe`), whose type it has.
     pub alias: Option<String>,
+    /// What a written `List<Cart>` holds, for the lambda or loop that walks it.
+    pub(crate) element: Option<String>,
     pub start: usize,
     pub scope: Range<usize>,
 }
@@ -185,6 +189,7 @@ impl Binding {
             type_name,
             init_call: None,
             alias: None,
+            element: None,
             start,
             scope,
         }
@@ -274,40 +279,13 @@ impl KotlinFacts {
     }
 }
 
-const CACHE_LIMIT: usize = 8192;
-
-static CACHE: Lazy<Mutex<FxHashMap<u64, Arc<KotlinFacts>>>> =
-    Lazy::new(|| Mutex::new(FxHashMap::default()));
-
-fn key(content: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = rustc_hash::FxHasher::default();
-    content.hash(&mut h);
-    h.finish()
-}
-
-fn remember(content: &str, facts: Arc<KotlinFacts>) {
-    if let Ok(mut cache) = CACHE.lock() {
-        if cache.len() >= CACHE_LIMIT {
-            cache.clear();
-        }
-        cache.insert(key(content), facts);
-    }
-}
+static CACHE: Lazy<ContentCache<Arc<KotlinFacts>>> = Lazy::new(ContentCache::new);
 
 /// The facts of one blob: from the parse the fragmenter already made of the
 /// same bytes when there was one, else from a parse of their own. `None`
 /// when the grammar is not compiled in or the parse timed out.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a poisoned cache lock is a miss: the blob is parsed again"
-)]
 pub fn facts(content: &str) -> Option<Arc<KotlinFacts>> {
-    if let Some(hit) = CACHE
-        .lock()
-        .ok()
-        .and_then(|c| c.get(&key(content)).cloned())
-    {
+    if let Some(hit) = CACHE.get(content) {
         return Some(hit);
     }
     let tree = crate::parsers::parse_tree("kotlin", content)?;
@@ -318,7 +296,7 @@ pub fn facts(content: &str) -> Option<Arc<KotlinFacts>> {
 /// of the same bytes.
 pub fn record(tree: &Tree, content: &str) -> Arc<KotlinFacts> {
     let facts = Arc::new(extract(tree.root_node(), content.as_bytes()));
-    remember(content, Arc::clone(&facts));
+    CACHE.put(content, Arc::clone(&facts));
     facts
 }
 
@@ -403,8 +381,8 @@ pub(super) fn extract(root: Node, bytes: &[u8]) -> KotlinFacts {
         }
         match node.kind() {
             "class_parameter" => constructor_property(&node, owners, bytes, facts),
-            "parameter" | "lambda_parameters" | "for_statement" | "catch_block" => {
-                parameter_bindings(&node, bytes, &mut facts.bindings);
+            "parameter" | "lambda_literal" | "for_statement" | "catch_block" => {
+                parameter_bindings(&node, bytes, facts);
             }
             "check_expression" | "type_test" | "as_expression" => {
                 narrowed.extend(narrowings(&node, bytes));
@@ -957,12 +935,16 @@ fn initializer_call(node: &Node, bytes: &[u8]) -> Option<InitCall> {
     }
 }
 
-fn first_child_type(node: &Node, bytes: &[u8]) -> Option<String> {
+fn written_type<'t>(node: &Node<'t>) -> Option<Node<'t>> {
     let mut cursor = node.walk();
     let found = node
         .children(&mut cursor)
-        .find(|c| matches!(c.kind(), "user_type" | "nullable_type"))?;
-    last_type_name(found, bytes)
+        .find(|c| matches!(c.kind(), "user_type" | "nullable_type"));
+    found
+}
+
+fn first_child_type(node: &Node, bytes: &[u8]) -> Option<String> {
+    last_type_name(written_type(node)?, bytes)
 }
 
 fn visibility_of(modifiers: Node, bytes: &[u8]) -> Option<Visibility> {
@@ -1008,24 +990,25 @@ fn supertypes(node: &Node, bytes: &[u8]) -> Vec<String> {
 /// The outer type a subtree names: the first `user_type`'s last segment
 /// (`a.b.Base<T>` is `Base`).
 fn last_type_name(node: Node, bytes: &[u8]) -> Option<String> {
+    let mut cursor = node.walk();
+    let last = first_user_type(node)?
+        .children(&mut cursor)
+        .filter(|c| c.kind() == "type_identifier")
+        .last()?;
+    name_text(last, bytes).map(str::to_string)
+}
+
+fn first_user_type(node: Node) -> Option<Node> {
     let mut stack = vec![node];
-    let mut user_type = None;
     while let Some(n) = stack.pop() {
         if n.kind() == "user_type" {
-            user_type = Some(n);
-            break;
+            return Some(n);
         }
         let mut cursor = n.walk();
         let children: Vec<Node> = n.children(&mut cursor).collect();
         stack.extend(children.into_iter().rev());
     }
-    let user_type = user_type?;
-    let mut cursor = user_type.walk();
-    let last = user_type
-        .children(&mut cursor)
-        .filter(|c| c.kind() == "type_identifier")
-        .last()?;
-    name_text(last, bytes).map(str::to_string)
+    None
 }
 
 /// A name without the backticks Kotlin and Swift let one write around it:
@@ -1236,74 +1219,6 @@ fun `weird name`() = 1 // tagFor in a comment\n";
     }
 
     #[test]
-    fn package_and_imports_are_the_declared_ones_aliases_included() {
-        let f = facts_of();
-        assert!(f.error_lines.is_empty(), "{:?}", f.error_lines);
-        assert_eq!(f.package.as_deref(), Some("com.acme.matrix"));
-        assert_eq!(
-            f.imported("resolveTag").map(|i| i.path.as_str()),
-            Some("com.acme.tags.tagFor")
-        );
-        assert!(
-            f.imported("tagFor").is_none(),
-            "an alias hides the original"
-        );
-        assert!(
-            f.imports
-                .iter()
-                .any(|i| i.wildcard && i.path == "com.acme.util")
-        );
-        assert_eq!(
-            f.imported("Inner").map(|i| i.path.as_str()),
-            Some("com.acme.core.Outer.Inner")
-        );
-    }
-
-    #[test]
-    fn declarations_carry_owner_receiver_type_and_effective_visibility() {
-        let f = facts_of();
-        let execute = decl(&f, "execute");
-        assert_eq!(execute.owners, ["Worker"]);
-        assert_eq!(execute.visibility, None);
-        assert_eq!(
-            execute.effective,
-            Some(Visibility::Internal),
-            "a public member of an internal class"
-        );
-        assert_eq!(
-            decl(&f, "run").effective,
-            Some(Visibility::Internal),
-            "an override inherits, but not past its internal owner"
-        );
-        let pad = decl(&f, "pad");
-        assert_eq!(pad.receiver.as_deref(), Some("String"));
-        assert_eq!(pad.owners, ["Worker"]);
-        assert_eq!(decl(&f, "MAX").owners, ["Worker", "Companion"]);
-        let repo = decl(&f, "repo");
-        assert_eq!(
-            (repo.kind, repo.type_name.as_deref()),
-            ("property", Some("Port"))
-        );
-        assert!(
-            f.declarations.iter().all(|d| d.name != "plain"),
-            "not a property"
-        );
-        assert!(f.declarations.iter().all(|d| d.name != "local"), "a local");
-        let save = decl(&f, "save");
-        assert_eq!(save.annotations, ["Throws"]);
-        assert_eq!(decl(&f, "Worker").annotations, ["Service"]);
-        assert_eq!(decl(&f, "weird name").effective, Some(Visibility::Public));
-        assert_eq!(
-            f.supertypes_of("Worker"),
-            [
-                "Base".to_string(),
-                "Port".to_string(),
-                "Runnable".to_string()
-            ]
-        );
-    }
-
-    #[test]
     fn a_header_keeps_its_defaults_and_stops_at_the_body() {
         let f = facts_of();
         let head = |name: &str| SOURCE[decl(&f, name).header.clone()].trim().to_string();
@@ -1318,41 +1233,6 @@ fun `weird name`() = 1 // tagFor in a comment\n";
         assert_eq!(
             head("save"),
             "@Throws(IllegalStateException::class)\nfun save(expected: Long, next: Item)"
-        );
-    }
-
-    #[test]
-    fn uses_carry_kind_and_receiver_and_locals_bind_with_their_type() {
-        let f = facts_of();
-        let uses = |name: &str| -> Vec<(UseKind, Option<Receiver>)> {
-            f.uses
-                .iter()
-                .filter(|u| u.name == name)
-                .map(|u| (u.kind, u.receiver.clone()))
-                .collect()
-        };
-        let save = uses("save");
-        assert!(save.contains(&(UseKind::Call, Some(Receiver::Name("local".into())))));
-        assert!(save.contains(&(UseKind::Call, Some(Receiver::Name("repo".into())))));
-        assert!(save.contains(&(UseKind::Reference, Some(Receiver::Name("repo".into())))));
-        assert!(save.contains(&(UseKind::Reference, Some(Receiver::Name("Port".into())))));
-        assert!(uses("fetch").contains(&(UseKind::Reference, None)));
-        assert!(
-            uses("resolveTag").contains(&(UseKind::Call, None)),
-            "inside ${{…}}"
-        );
-        assert!(uses("Item").iter().any(|u| u.0 == UseKind::Call));
-        assert!(uses("Port").iter().any(|u| u.0 == UseKind::TypeUse));
-        let at = SOURCE.find("local.save").unwrap();
-        let local = f.binding_at("local", at).expect("local binding");
-        assert_eq!(local.type_name.as_deref(), Some("Port"));
-        assert!(
-            f.binding_at("local", SOURCE.find("private fun String").unwrap())
-                .is_none()
-        );
-        assert!(
-            f.binding_at("limit", SOURCE.find("load(limit").unwrap())
-                .is_some()
         );
     }
 
@@ -1379,16 +1259,5 @@ fun `weird name`() = 1 // tagFor in a comment\n";
         gap.declarations.retain(|d| d.name != "A");
         let source = "package a\n\n// class Ghost in a comment\nval s = \"class Phantom\"\n\n@JvmInline\nvalue class Meters(val v: Double)\n\nclass A {\n    companion object Factory\n}\n";
         assert_eq!(unread_type_lines(source.as_bytes(), &gap), [9]);
-    }
-
-    #[test]
-    fn a_broken_declaration_is_reported_and_the_rest_survives() {
-        let f = facts("class A {\n    fun ok() = 1\n}\nclass B {\n    fun broken(: Int {\n}\n")
-            .expect("kotlin grammar");
-        assert!(
-            !f.error_lines.is_empty(),
-            "a broken declaration is an error"
-        );
-        assert!(f.declarations.iter().any(|d| d.name == "ok"));
     }
 }

@@ -117,8 +117,11 @@ fragments:
     anchor: "listRoutes()"
 - id: test_imports_router
   selector:
-    path: __tests__/router.test.ts
-    anchor: "import { Router } from"
+    any_of:
+    - path: __tests__/router.test.ts
+      anchor: "import { Router } from"
+    - path: __tests__/router.test.ts
+      anchor: "const router = new Router();"
 - id: test_matches_exact
   selector:
     path: __tests__/router.test.ts

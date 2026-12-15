@@ -42,7 +42,7 @@ const TABLE: &[Row] = &[
     Row { languages: &[Language::Config], comments: "comment", strings: "", text: "", code_in: "" },
 ];
 
-fn listed(kinds: &str, kind: &str) -> bool {
+pub(crate) fn listed(kinds: &str, kind: &str) -> bool {
     kinds.split(' ').any(|listed| listed == kind)
 }
 

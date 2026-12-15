@@ -434,11 +434,8 @@ impl Index {
             }
             let default = Name::new("default");
             if let Some(Offer::Local(local)) = self.files[at].exports.get(&default) {
-                let named: Vec<usize> = top
-                    .iter()
-                    .copied()
-                    .filter(|id| self.defs[*id].def.local.name == *local)
-                    .collect();
+                let children = &self.files[at].children;
+                let named = twins::named_in(&self.defs, children, &[], local);
                 if let Some(id) = self.primary(&named, false) {
                     self.defaults.push(id);
                 }
@@ -1466,29 +1463,20 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            if let Some(ids) = file.children.get(prefix) {
-                let named: Vec<usize> = ids
-                    .iter()
-                    .copied()
-                    .filter(|id| {
-                        let def = &self.ix.defs[*id].def;
-                        def.local.name == *name
-                            && !matches!(
-                                def.kind,
-                                DefKind::Method
-                                    | DefKind::Property
-                                    | DefKind::Field
-                                    | DefKind::Constructor
-                            )
-                    })
-                    .collect();
-                if let Some(id) = self.ix.primary(&named, want_type) {
-                    return Some(Named::Hit(Hit {
-                        entity: self.entity_of_def(id),
-                        kind: EvidenceKind::SameScope,
-                        through: Vec::new(),
-                    }));
-                }
+            let mut named = twins::named_in(&self.ix.defs, &file.children, prefix, name);
+            named.retain(|id| {
+                let kind = self.ix.defs[*id].def.kind;
+                !matches!(
+                    kind,
+                    DefKind::Method | DefKind::Property | DefKind::Field | DefKind::Constructor
+                )
+            });
+            if let Some(id) = self.ix.primary(&named, want_type) {
+                return Some(Named::Hit(Hit {
+                    entity: self.entity_of_def(id),
+                    kind: EvidenceKind::SameScope,
+                    through: Vec::new(),
+                }));
             }
         }
         None
@@ -1671,12 +1659,7 @@ impl<'a> Engine<'a> {
                 return Some(entity);
             }
         }
-        let ids = file.children.get(&Vec::<Name>::new())?;
-        let named: Vec<usize> = ids
-            .iter()
-            .copied()
-            .filter(|id| self.ix.defs[*id].def.local.name == *local)
-            .collect();
+        let named = twins::named_in(&self.ix.defs, &file.children, &[], local);
         self.ix
             .primary(&named, false)
             .map(|id| self.entity_of_def(id))
@@ -1826,14 +1809,20 @@ impl<'a> Engine<'a> {
                         } else {
                             kind
                         };
-                        reads.push((
-                            first + at,
-                            name.clone(),
+                        let pair = self.accessor_pair(id);
+                        let resolution = if pair.len() > 1 {
+                            let key = |t: &usize| self.ix.defs[*t].key.clone();
+                            Resolution::Candidate {
+                                targets: pair.iter().map(key).collect(),
+                                reason: CandidateReason::Overloaded,
+                            }
+                        } else {
                             Resolution::Resolved {
                                 target: self.ix.defs[id].key.clone(),
                                 evidence: Evidence::through(kind, self.paths(&through)),
-                            },
-                        ));
+                            }
+                        };
+                        reads.push((first + at, name.clone(), resolution));
                     }
                 }
                 Lookup::Dispatch(ids, _) => {
@@ -2341,6 +2330,12 @@ impl<'a> Engine<'a> {
             .collect()
     }
 
+    fn accessor_pair(&self, id: usize) -> Vec<usize> {
+        let rec = &self.ix.defs[id];
+        let twins = self.ix.files[rec.file].by_path.get(&rec.path);
+        twins::accessor_pair(&self.ix.defs, twins, id)
+    }
+
     /// The interfaces that `declare module "<specifier>"` blocks add to the declaration `id`,
     /// where the specifier lands on the file that holds it: its merged declarations.
     fn augmented_by(&self, id: usize) -> &[usize] {
@@ -2536,14 +2531,8 @@ impl<'a> Engine<'a> {
 
     fn own_members(&self, class: usize, name: &Name) -> Vec<usize> {
         let rec = &self.ix.defs[class];
-        let Some(ids) = self.ix.files[rec.file].children.get(&rec.path) else {
-            return Vec::new();
-        };
-        let named: Vec<usize> = ids
-            .iter()
-            .copied()
-            .filter(|id| self.ix.defs[*id].def.local.name == *name)
-            .collect();
+        let children = &self.ix.files[rec.file].children;
+        let named = twins::named_in(&self.ix.defs, children, &rec.path, name);
         self.ix.primary(&named, false).into_iter().collect()
     }
 
@@ -3339,8 +3328,10 @@ impl<'a> Engine<'a> {
                         return unresolved(plain, UnresolvedReason::OutsideProject);
                     }
                     let merged = self.augmented_by(id);
-                    if !merged.is_empty() {
-                        let ids = std::iter::once(id).chain(merged.iter().copied()).collect();
+                    let ids: Vec<usize> = (self.accessor_pair(id).into_iter())
+                        .chain(merged.iter().copied())
+                        .collect();
+                    if ids.len() > 1 {
                         let reason = CandidateReason::Overloaded;
                         return self.finish(f, use_kind, jsx, Outcome::Candidates { ids, reason });
                     }
@@ -3459,10 +3450,7 @@ impl<'a> Engine<'a> {
     ) -> Resolution {
         if matches!(found, ModRes::Unplaced) {
             return match self.maybe(f, name) {
-                Entity::Maybe(ids) => Resolution::Candidate {
-                    targets: ids.iter().map(|id| self.ix.defs[*id].key.clone()).collect(),
-                    reason: CandidateReason::ImportUnresolved,
-                },
+                maybe @ Entity::Maybe(_) => self.imported_resolution(f, maybe, Evidence::new(kind)),
                 _ => module_failure(found),
             };
         }

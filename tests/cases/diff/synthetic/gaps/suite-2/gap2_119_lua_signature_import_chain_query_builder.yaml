@@ -169,8 +169,11 @@ fragments:
     anchor: function M.insert(table_name, record, returning)
 - id: repo_require
   selector:
-    path: db/repository.lua
-    anchor: require("db.query")
+    any_of:
+    - path: db/repository.lua
+      anchor: require("db.query")
+    - path: db/repository.lua
+      anchor: "return query.select(table_name, {\"*\"})"
 - id: no_migration
   selector:
     path: db/migration.lua

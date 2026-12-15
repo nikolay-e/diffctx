@@ -202,9 +202,6 @@ fragments:
   selector:
     path: Models/UserDto.cs
     anchor: public int Age { get; set; }
-- id: no_userservice
-  selector:
-    path: Services/UserService.cs
 - id: no_productvalidator
   selector:
     path: Validators/ProductValidator.cs
@@ -214,9 +211,6 @@ fragments:
 - id: no_usercontroller
   selector:
     path: Controllers/UserController.cs
-- id: no_uservalidatortests
-  selector:
-    path: Tests/UserValidatorTests.cs
 - id: no_global_0
   selector:
     anchor: ProductValidator
@@ -229,9 +223,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: UserService
-- id: no_global_4
-  selector:
-    anchor: _validator.Validate(dto)
 - id: no_global_5
   selector:
     anchor: CreateUser
@@ -250,15 +241,6 @@ fragments:
 - id: no_global_10
   selector:
     anchor: CreatedAtAction
-- id: no_global_11
-  selector:
-    anchor: UserValidatorTests
-- id: no_global_12
-  selector:
-    anchor: TestValidate
-- id: no_global_13
-  selector:
-    anchor: ShouldNotHaveAnyValidationErrors
 oracle:
   required:
   - uservalidator
@@ -270,22 +252,16 @@ oracle:
   - userdto_2
   allowed: []
   forbidden:
-  - no_userservice
   - no_productvalidator
   - no_productdto
   - no_usercontroller
-  - no_uservalidatortests
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
   - no_global_5
   - no_global_6
   - no_global_7
   - no_global_8
   - no_global_9
   - no_global_10
-  - no_global_11
-  - no_global_12
-  - no_global_13

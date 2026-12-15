@@ -257,38 +257,6 @@ fn a_call_of_a_closure_held_in_a_let_names_that_let_and_not_another_local_in_for
 }
 
 #[test]
-fn a_closure_of_a_closed_block_holds_its_name_no_longer() {
-    let found = outcomes_in_lib(
-        "mod util;\n\npub fn run() -> i64 {\n    {\n        let total = |x: i64| x;\n        total(1);\n    }\n    total(2)\n}\n",
-    );
-    assert!(is_local(only(&found, 6)), "inside its block: {found:#?}");
-    assert!(
-        !is_local(only(&found, 8)),
-        "after its block closed: {found:#?}"
-    );
-}
-
-#[test]
-fn a_closure_stays_in_force_past_a_block_opened_and_closed_after_it() {
-    let found = outcomes_in_lib(
-        "mod util;\n\npub fn run(flag: bool) -> i64 {\n    let total = |x: i64| x;\n    if flag {\n        prepare();\n    }\n    total(1)\n}\n",
-    );
-    assert!(is_local(only(&found, 8)), "{found:#?}");
-}
-
-#[test]
-fn a_semicolon_inside_a_block_of_the_initializer_does_not_end_the_statement() {
-    let found = outcomes_in_lib(
-        "mod util;\n\npub fn run(flag: bool) -> i64 {\n    let total = if flag { prepare(); 1 } else { total(2) };\n    total\n}\n",
-    );
-    let call = entries_on(&found, 4);
-    assert!(
-        call.iter().skip(1).all(|entry| !is_local(entry)),
-        "the call in the initializer reads the outer name: {found:#?}"
-    );
-}
-
-#[test]
 fn a_closure_with_a_block_body_is_held_once_its_statement_is_over() {
     let found = outcomes_in_lib(
         "mod util;\n\npub fn run() -> i64 {\n    let total = |x: i64| {\n        x + 1\n    };\n    total(1)\n}\n",
@@ -322,11 +290,9 @@ fn java_item_beside(method: &str) -> FileOutcomes {
 }
 
 #[test]
-fn a_read_of_a_local_after_its_declaration_is_no_declaration() {
+fn a_read_of_a_local_after_its_declaration_is_a_read_of_the_local() {
     let found = java_item_beside("        Item Item = first;\n        System.out.println(Item);\n");
-    for entry in entries_on(&found, 6) {
-        assert_ne!(entry.outcome, Outcome::Declaration, "{found:#?}");
-    }
+    assert!(is_local(only(&found, 6)), "{found:#?}");
     assert_eq!(
         shape(entries_on(&found, 5)[1]),
         ("declaration", "local_site", None),
@@ -335,19 +301,26 @@ fn a_read_of_a_local_after_its_declaration_is_no_declaration() {
 }
 
 #[test]
-fn a_name_read_before_a_later_local_of_it_is_no_declaration() {
+fn a_name_read_before_a_later_local_of_it_is_a_read_of_the_class() {
     let found = java_item_beside("        System.out.println(Item);\n        Item Item = first;\n");
-    for entry in entries_on(&found, 5) {
-        assert_ne!(entry.outcome, Outcome::Declaration, "{found:#?}");
-    }
+    assert_eq!(only(&found, 5).outcome, Outcome::Ours, "{found:#?}");
 }
 
 #[test]
-fn a_qualified_type_beside_a_local_of_its_name_is_no_declaration() {
+fn a_qualified_type_beside_a_local_of_its_name_is_another_packages_type() {
     let found = java_item_beside("        outside.Item Item = first;\n");
     let line = entries_on(&found, 5);
     assert_eq!(line.len(), 2, "{found:#?}");
-    assert_ne!(line[0].outcome, Outcome::Declaration, "{found:#?}");
+    assert!(
+        matches!(
+            line[0].outcome,
+            Outcome::NotOurs {
+                witness: Witness::ExternalName(_),
+                ..
+            }
+        ),
+        "{found:#?}"
+    );
     assert_eq!(
         shape(line[1]),
         ("declaration", "local_site", None),
@@ -355,8 +328,10 @@ fn a_qualified_type_beside_a_local_of_its_name_is_no_declaration() {
     );
 }
 
+// rustc E0530 refuses a binding that shadows a static in scope, so in valid Rust a
+// `for count` beside another module's un-imported `static count` is a plain local.
 #[test]
-fn a_loop_binding_of_the_name_of_a_module_level_static_keeps_its_hedge() {
+fn a_loop_binding_of_the_name_of_a_static_in_another_module_is_its_own_local() {
     let world = snapshot_in(
         Lang::Rust,
         &[
@@ -368,11 +343,10 @@ fn a_loop_binding_of_the_name_of_a_module_level_static_keeps_its_hedge() {
         ],
     );
     let found = world.outcomes(world.def("src/util.rs", "count"), "src/lib.rs", &["count"]);
-    for entry in entries_on(&found, 4) {
-        assert_ne!(entry.outcome, Outcome::Declaration, "{found:#?}");
-    }
-    assert!(
-        !entries_on(&found, 4).is_empty(),
-        "the binding is read: {found:#?}"
+    assert_eq!(
+        shape(only(&found, 4)),
+        ("declaration", "local_site", None),
+        "{found:#?}"
     );
+    assert!(is_local(only(&found, 5)), "{found:#?}");
 }

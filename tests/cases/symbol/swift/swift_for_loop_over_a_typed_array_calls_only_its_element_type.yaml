@@ -1,0 +1,44 @@
+name: swift_for_loop_over_a_typed_array_calls_only_its_element_type
+mode: symbol
+source: gh#526
+issue_state: closed
+tags:
+- swift
+- receivers
+- loops
+repo:
+  initial_files:
+    Sources/Track.swift: |
+      final class Track {
+          func sourceLost(why: String) { print(why) }
+      }
+    Sources/Other.swift: |
+      final class Other {
+          func sourceLost(why: String) { print(why) }
+      }
+
+      func viaOther(_ o: Other) {
+          o.sourceLost(why: "d")
+      }
+    Sources/Loop.swift: |
+      func loop(_ all: [Track]) {
+          for t in all {
+              t.sourceLost(why: "l")
+          }
+      }
+  commit_message: Add a swift loop over a typed array
+query:
+  symbol: Sources/Other.swift:sourceLost
+expect:
+  relations:
+  - from: Sources/Other.swift::viaOther
+    to: Sources/Other.swift::Other.sourceLost
+    kind: calls
+    resolution: resolved
+    site: 6
+  exact: true
+  definitions:
+  - Sources/Other.swift::Other.sourceLost
+  coverage:
+    Sources/Other.swift::Other.sourceLost:
+      calls: complete

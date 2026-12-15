@@ -140,8 +140,11 @@ fragments:
     anchor: "from cli.options import Option"
 - id: command_uses_parser
   selector:
-    path: cli/command.py
-    anchor: "from cli.parser import ArgParser"
+    any_of:
+    - path: cli/command.py
+      anchor: "from cli.parser import ArgParser"
+    - path: cli/command.py
+      anchor: "parsed = self.parser.parse(args)"
 - id: app_uses_command
   selector:
     path: cli/app.py

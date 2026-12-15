@@ -2,748 +2,48 @@
 //! and symbol corpus read by the callers it expects, and the shapes of the issues
 //! the resolver was written for. The expectations come from the case files and
 //! from reading each fixture; nothing here runs diffctx to learn an answer.
-//!
-//! The corpus judge pairs the resolver's relations to a case's target with the
-//! case's own, by relation kind and resolution, and compares only what the
-//! resolver answers: `tests_reach`, `references_path` and the like belong to
-//! the layers above it. Two readings are fixed here and listed in the report:
-//! an `imports` or `reexports` binding is no caller, and a caller that is itself
-//! a changed definition may be listed or left out (cases disagree whether the
-//! engine lists it; the resolver must find it).
+//! The corpus judge is `resolve_corpus`: a caller that is itself a changed
+//! definition may be listed or left out (cases disagree whether the engine lists
+//! it; the resolver must find it).
 
+mod resolve_corpus;
 mod snapshot_fixture;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-
-use diffctx_facts::facts::{DefKey, FactsCache, LocalKey, Name, Scope, semantic_changes};
 use diffctx_resolve::resolve::{
     Binding, CandidateReason, EvidenceKind, PythonResolver, Relation, Resolution, UnresolvedReason,
 };
-use diffctx_snapshot::snapshot::{
-    AnalysisContext, RangeSpec, RunBudget, Side, SideTag, working_tree,
-};
-use serde::Deserialize;
+use diffctx_snapshot::snapshot::{RangeSpec, Side};
+use resolve_corpus::{Lookup, Profile, Reading, evidence};
 use snapshot_fixture::Repo;
-use walkdir::WalkDir;
 
-// ---- the fixture
+type Fixture = resolve_corpus::Fixture<PythonResolver>;
 
-struct Fixture {
-    _repo: Repo,
-    /// The lines the range wrote: a use on one is in the diff, whatever defines it.
-    written: HashSet<(String, u32)>,
-    ctx: AnalysisContext,
-    head: PythonResolver,
-    base: PythonResolver,
+const PROFILE: Profile<PythonResolver> = Profile {
+    lang: "python",
+    min_cases: 443,
+    min_green: 226,
+    min_judged: 226,
+    red: RED,
+    open: PythonResolver::open,
+    reading: Reading {
+        typed: false,
+        declared: false,
+        overloads: false,
+        qualified: true,
+        lookup: Lookup::Dotted,
+    },
+};
+
+fn snapshot(files: &[(&str, &str)]) -> Fixture {
+    resolve_corpus::snapshot(&PROFILE, files)
 }
 
 fn open(repo: Repo, range: RangeSpec) -> Fixture {
-    let written = repo.written(&range);
-    let ctx = AnalysisContext::new(repo.root.clone(), range, RunBudget::default())
-        .expect("an analysis context");
-    let cache = FactsCache::disabled();
-    let head = PythonResolver::open(&ctx, SideTag::Head, &cache).expect("the head resolves");
-    let base = PythonResolver::open(&ctx, SideTag::Base, &cache).expect("the base resolves");
-    Fixture {
-        _repo: repo,
-        written,
-        ctx,
-        head,
-        base,
-    }
+    Fixture::open(&PROFILE, repo, range)
 }
 
-/// `files` committed, and the repository read as it stands.
-fn snapshot(files: &[(&str, &str)]) -> Fixture {
-    let repo = Repo::init();
-    for (path, text) in files {
-        repo.write(path, text);
-    }
-    let head = repo.commit("snapshot");
-    open(repo, RangeSpec::At(Side::Tree(head)))
-}
-
-fn dotted(local: &LocalKey) -> String {
-    let mut parts: Vec<&str> = local.container.iter().map(Name::as_str).collect();
-    parts.push(local.name.as_str());
-    parts.join(".")
-}
-
-impl Fixture {
-    fn where_is(&self, key: &DefKey) -> String {
-        let found = self
-            .head
-            .definitions()
-            .iter()
-            .chain(self.base.definitions())
-            .find(|d| d.key == *key)
-            .expect("a resolved target is a definition of the snapshot");
-        format!("{}::{}", found.file, dotted(&key.local))
-    }
-
-    /// The one binding of `name` on `line` of `file`, imports apart.
-    fn at(&self, file: &str, name: &str, line: u32) -> &Binding {
-        let found: Vec<&Binding> = self
-            .head
-            .bindings()
-            .iter()
-            .filter(|b| {
-                b.file.as_str() == file
-                    && b.name.as_str() == name
-                    && b.site.lines.0 == line
-                    && !matches!(b.relation, Relation::Imports | Relation::Reexports)
-            })
-            .collect();
-        assert_eq!(found.len(), 1, "{file}:{line} {name}: {found:#?}");
-        found[0]
-    }
-
-    /// What the binding lands on, as one line.
-    fn lands(&self, binding: &Binding) -> String {
-        match &binding.resolution {
-            Resolution::Resolved { target, .. } => self.where_is(target),
-            Resolution::Module { file, .. } => format!("module {file}"),
-            Resolution::Candidate { targets, reason } => {
-                let mut names: Vec<String> = targets.iter().map(|t| self.where_is(t)).collect();
-                names.sort();
-                format!("candidate({reason:?}) {}", names.join(", "))
-            }
-            Resolution::Unresolved { reason } => format!("unresolved({reason:?})"),
-        }
-    }
-
-    fn lands_at(&self, file: &str, name: &str, line: u32) -> String {
-        self.lands(self.at(file, name, line))
-    }
-}
-
-fn evidence(binding: &Binding) -> (EvidenceKind, Vec<String>) {
-    match &binding.resolution {
-        Resolution::Resolved { evidence, .. } | Resolution::Module { evidence, .. } => (
-            evidence.kind,
-            evidence.through.iter().map(|p| p.to_string()).collect(),
-        ),
-        other => panic!("no evidence on {other:?}"),
-    }
-}
-
-// ---- the corpus
-
-#[derive(Deserialize, Default)]
-struct Files {
-    #[serde(default)]
-    initial_files: BTreeMap<String, String>,
-    #[serde(default)]
-    changed_files: BTreeMap<String, String>,
-    #[serde(default)]
-    deleted_files: Vec<String>,
-    #[serde(default)]
-    renamed_files: BTreeMap<String, String>,
-    #[serde(default)]
-    untracked_files: BTreeMap<String, String>,
-    #[serde(default)]
-    worktree: bool,
-}
-
-#[derive(Deserialize, Default)]
-struct Query {
-    #[serde(default)]
-    symbol: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Spec {
-    from: String,
-    to: String,
-    kind: String,
-    #[serde(default = "resolved")]
-    resolution: String,
-    #[serde(default)]
-    site: Option<u32>,
-}
-
-fn resolved() -> String {
-    "resolved".into()
-}
-
-fn exact() -> bool {
-    true
-}
-
-#[derive(Deserialize, Default)]
-struct Expect {
-    #[serde(default)]
-    relations: Vec<Spec>,
-    #[serde(default)]
-    callers: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    decoys: BTreeMap<String, Vec<String>>,
-    #[serde(default = "exact")]
-    exact: bool,
-    #[serde(default)]
-    definitions: Option<Vec<String>>,
-    #[serde(default)]
-    unknowns: Option<BTreeMap<String, String>>,
-}
-
-#[derive(Deserialize)]
-struct Case {
-    mode: String,
-    #[serde(default)]
-    dispute: Option<String>,
-    #[serde(default)]
-    tags: Vec<String>,
-    repo: Files,
-    #[serde(default)]
-    query: Query,
-    expect: Expect,
-}
-
-/// A definition (`path::symbol`) or a file (`path`); an empty path names a
-/// symbol wherever it is defined.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-struct Node {
-    path: String,
-    symbol: Option<String>,
-}
-
-impl Node {
-    fn parse(text: &str) -> Self {
-        match text.split_once("::") {
-            Some((path, symbol)) => Self {
-                path: path.into(),
-                symbol: Some(symbol.into()),
-            },
-            None => Self {
-                path: text.into(),
-                symbol: None,
-            },
-        }
-    }
-
-    /// A bare identifier is a symbol anywhere; the rest reads as `parse`.
-    fn target(text: &str) -> Self {
-        let bare = !text.contains("::")
-            && !text.is_empty()
-            && text.chars().all(|c| c.is_alphanumeric() || c == '_');
-        if bare {
-            Self {
-                path: String::new(),
-                symbol: Some(text.into()),
-            }
-        } else {
-            Self::parse(text)
-        }
-    }
-
-    /// Whether `self`, read as an expectation, names `found`: an empty path or
-    /// a missing symbol stands for any, and a member may be written `Class.name`.
-    /// A caller is found by its dotted name, which a bare name also names.
-    fn covers(&self, found: &Self) -> bool {
-        (self.path.is_empty() || self.path == found.path)
-            && self.symbol.as_ref().is_none_or(|wanted| {
-                found.symbol.as_ref().is_some_and(|have| {
-                    have == wanted
-                        || have.ends_with(&format!(".{wanted}"))
-                        || wanted
-                            .rsplit(['.', ':'])
-                            .next()
-                            .is_some_and(|last| last == have)
-                })
-            })
-    }
-
-    fn show(&self) -> String {
-        match &self.symbol {
-            Some(symbol) if self.path.is_empty() => symbol.clone(),
-            Some(symbol) => format!("{}::{symbol}", self.path),
-            None => self.path.clone(),
-        }
-    }
-}
-
-struct Want {
-    from: Node,
-    kind: Option<Relation>,
-    resolution: String,
-    sites: Vec<u32>,
-}
-
-fn relation_of(kind: &str) -> Option<Relation> {
-    Some(match kind {
-        "calls" => Relation::Calls,
-        "reads" => Relation::Reads,
-        "writes" => Relation::Writes,
-        "instantiates" => Relation::Instantiates,
-        "passes_as_value" => Relation::PassesAsValue,
-        "overrides" => Relation::Overrides,
-        _ => return None,
-    })
-}
-
-/// The expectation as wants per target. A target listed with no want asserts
-/// that nothing reaches it. One caller reaching the target on several lines is
-/// one want with all the lines.
-fn compile(expect: &Expect) -> BTreeMap<Node, Vec<Want>> {
-    let mut wants: BTreeMap<Node, Vec<Want>> = BTreeMap::new();
-    for spec in &expect.relations {
-        // An unresolved relation is a name spelled in a literal or a value: the
-        // named-in channel above the resolver answers it, and no binding states it.
-        if spec.resolution == "unresolved" {
-            continue;
-        }
-        let Some(kind) = relation_of(&spec.kind) else {
-            continue;
-        };
-        let to = Node::parse(&spec.to);
-        let from = Node::parse(&spec.from);
-        let list = wants.entry(to).or_default();
-        let twin = list.iter_mut().find(|w| {
-            from.symbol.is_some()
-                && w.from == from
-                && w.kind == Some(kind)
-                && w.resolution == spec.resolution
-        });
-        match twin {
-            Some(twin) => twin.sites.extend(spec.site),
-            None => list.push(Want {
-                from,
-                kind: Some(kind),
-                resolution: spec.resolution.clone(),
-                sites: spec.site.into_iter().collect(),
-            }),
-        }
-    }
-    for (target, froms) in &expect.callers {
-        let list = wants.entry(Node::target(target)).or_default();
-        for from in froms {
-            list.push(Want {
-                from: Node::parse(from),
-                kind: None,
-                resolution: "resolved".into(),
-                sites: Vec::new(),
-            });
-        }
-    }
-    wants
-}
-
-/// One caller of a target: a definition (or a file's own top level) reaching it
-/// in one relation and resolution, on these lines.
-struct Group {
-    from: Node,
-    kind: Relation,
-    resolution: &'static str,
-    lines: BTreeSet<u32>,
-    /// The caller is itself a changed definition, or the range wrote the use.
-    in_diff: bool,
-}
-
-/// The definitions the range changed, by file and dotted name.
-struct Changed(HashSet<(String, String)>);
-
-fn changed_in(fixture: &Fixture) -> Changed {
-    let cache = FactsCache::disabled();
-    let set = semantic_changes(&fixture.ctx, &cache).expect("semantic changes");
-    let mut changed = HashSet::new();
-    for def in set.defs {
-        for path in [def.base.as_ref(), def.head.as_ref()].into_iter().flatten() {
-            changed.insert((path.as_str().to_string(), dotted(&def.key.local)));
-        }
-    }
-    Changed(changed)
-}
-
-fn owner(scope: &Scope) -> Option<&LocalKey> {
-    match scope {
-        Scope::Def(key) => Some(key),
-        Scope::Callback { parent, .. } => owner(parent),
-        Scope::Module => None,
-    }
-}
-
-/// Whether a node written `Class.member` names the member of that class: the
-/// bare name `Node::covers` compares is no tell between `Base.x` and `Sub.x`, and
-/// a use that lands on the one is not a use of the other. A node with no
-/// container, or a definition at module level under one, is judged by the bare
-/// name alone.
-fn in_the_class_the_node_names(node: &Node, local: &LocalKey) -> bool {
-    let Some(symbol) = node
-        .symbol
-        .as_deref()
-        .filter(|_| !local.container.is_empty())
-    else {
-        return true;
-    };
-    let segments: Vec<&str> = symbol.split(['.', ':']).filter(|s| !s.is_empty()).collect();
-    match segments.len().checked_sub(2).map(|at| segments[at]) {
-        Some(container) => local
-            .container
-            .last()
-            .is_some_and(|c| c.as_str() == container),
-        None => true,
-    }
-}
-
-/// The definitions a node names in the head, and those only the base has.
-fn definitions_of<'f>(fixture: &'f Fixture, node: &Node) -> Vec<(&'f PythonResolver, DefKey)> {
-    let named = |resolver: &'f PythonResolver| -> Vec<DefKey> {
-        resolver
-            .definitions()
-            .iter()
-            .filter(|d| {
-                node.covers(&Node {
-                    path: d.file.to_string(),
-                    symbol: Some(d.key.local.name.to_string()),
-                }) && in_the_class_the_node_names(node, &d.key.local)
-            })
-            .map(|d| d.key.clone())
-            .collect()
-    };
-    let in_head = named(&fixture.head);
-    let mut found: Vec<(&PythonResolver, DefKey)> =
-        in_head.iter().map(|k| (&fixture.head, k.clone())).collect();
-    for key in named(&fixture.base) {
-        if !in_head.contains(&key) {
-            found.push((&fixture.base, key));
-        }
-    }
-    found
-}
-
-fn groups(fixture: &Fixture, node: &Node, changed: &Changed) -> Vec<Group> {
-    let mut groups: Vec<Group> = Vec::new();
-    for (resolver, key) in definitions_of(fixture, node) {
-        for binding in resolver.references_to(&key) {
-            // An import or a re-export moves the name; a type use names it; the
-            // guard of a script is the run of the script. None is a caller.
-            if !binding.relation.uses() || binding.entry_guard {
-                continue;
-            }
-            let resolution = match binding.resolution {
-                Resolution::Resolved { .. } => "resolved",
-                Resolution::Candidate { .. } => "candidate",
-                _ => continue,
-            };
-            let local = owner(&binding.from);
-            let from = Node {
-                path: binding.file.to_string(),
-                symbol: local.map(dotted),
-            };
-            let line = binding.site.lines.0;
-            let in_diff = local
-                .is_some_and(|l| changed.0.contains(&(binding.file.to_string(), dotted(l))))
-                || fixture.written.contains(&(binding.file.to_string(), line));
-            let twin = groups.iter_mut().find(|g| {
-                g.from == from && g.kind == binding.relation && g.resolution == resolution
-            });
-            match twin {
-                Some(twin) => {
-                    twin.lines.insert(line);
-                }
-                None => groups.push(Group {
-                    from,
-                    kind: binding.relation,
-                    resolution,
-                    lines: BTreeSet::from([line]),
-                    in_diff,
-                }),
-            }
-        }
-    }
-    groups
-}
-
-fn judge_target(
-    fixture: &Fixture,
-    target: &Node,
-    wants: &[Want],
-    changed: &Changed,
-    exact: bool,
-    failures: &mut Vec<String>,
-) {
-    let groups = groups(fixture, target, changed);
-    let mut taken = vec![false; groups.len()];
-    let mut lines: Vec<String> = Vec::new();
-    for want in wants {
-        let mut hits = 0;
-        for (i, group) in groups.iter().enumerate() {
-            let agrees = want.from.covers(&group.from)
-                && want.resolution == group.resolution
-                && want.kind.is_none_or(|k| k == group.kind)
-                && want.sites.iter().all(|s| group.lines.contains(s));
-            if !agrees || (taken[i] && want.sites.is_empty()) {
-                continue;
-            }
-            taken[i] = true;
-            hits += 1;
-            if want.from.symbol.is_some() {
-                break;
-            }
-        }
-        if hits == 0 {
-            let kind = want.kind.map_or("*", Relation::name);
-            lines.push(format!(
-                "  - missing {} -{kind}-> {} [{}{}]",
-                want.from.show(),
-                target.show(),
-                want.resolution,
-                if want.sites.is_empty() {
-                    String::new()
-                } else {
-                    format!(", line {:?}", want.sites)
-                }
-            ));
-        }
-    }
-    for (i, group) in groups.iter().enumerate() {
-        // A caller that is itself changed, or a use the range wrote, may be listed or left out.
-        if !taken[i] && exact && !group.in_diff {
-            lines.push(format!(
-                "  + extra   {} -{}-> {} [{}, line {:?}]",
-                group.from.show(),
-                group.kind.name(),
-                target.show(),
-                group.resolution,
-                group.lines
-            ));
-        }
-    }
-    if !lines.is_empty() {
-        failures.push(format!(
-            "relations to `{}`:\n{}",
-            target.show(),
-            lines.join("\n")
-        ));
-    }
-}
-
-fn judge_decoys(fixture: &Fixture, expect: &Expect, changed: &Changed, failures: &mut Vec<String>) {
-    for (key, decoys) in &expect.decoys {
-        let target = Node::target(key);
-        let groups = groups(fixture, &target, changed);
-        for decoy in decoys {
-            let decoy = Node::parse(decoy);
-            for group in groups.iter().filter(|g| decoy.covers(&g.from)) {
-                failures.push(format!(
-                    "decoy `{}` is related to `{key}`: {} -{}-> [{}, line {:?}]",
-                    decoy.show(),
-                    group.from.show(),
-                    group.kind.name(),
-                    group.resolution,
-                    group.lines
-                ));
-            }
-        }
-    }
-}
-
-/// The definitions of the symbol the case asks for.
-fn judge_definitions(fixture: &Fixture, case: &Case, failures: &mut Vec<String>) {
-    let (Some(expected), Some(symbol)) = (&case.expect.definitions, &case.query.symbol) else {
-        return;
-    };
-    let found: BTreeSet<String> = fixture
-        .head
-        .definitions()
-        .iter()
-        .filter(|d| d.key.local.name.as_str() == symbol)
-        .map(|d| format!("{}::{}", d.file, d.key.local.name))
-        .collect();
-    let wanted: BTreeSet<String> = expected
-        .iter()
-        .map(|d| {
-            let node = Node::parse(d);
-            format!("{}::{}", node.path, node.symbol.unwrap_or_default())
-        })
-        .collect();
-    if found != wanted {
-        failures.push(format!("definitions: expected {wanted:?}, found {found:?}"));
-    }
-}
-
-/// `unknowns: {}`: nothing the resolver left as an unknown is named like a
-/// definition the range changed.
-fn judge_unknowns(fixture: &Fixture, case: &Case, changed: &Changed, failures: &mut Vec<String>) {
-    if !case
-        .expect
-        .unknowns
-        .as_ref()
-        .is_some_and(BTreeMap::is_empty)
-    {
-        return;
-    }
-    let names: HashSet<&str> = changed
-        .0
-        .iter()
-        .filter_map(|(_, dotted)| dotted.rsplit('.').next())
-        .collect();
-    for binding in fixture.head.bindings() {
-        let unknown = match &binding.resolution {
-            Resolution::Unresolved { reason } => reason.is_unknown(),
-            _ => false,
-        };
-        if unknown && names.contains(binding.name.as_str()) {
-            failures.push(format!(
-                "unknown `{}` at {}:{}: {}",
-                binding.name,
-                binding.file,
-                binding.site.lines.0,
-                fixture.lands(binding)
-            ));
-        }
-    }
-}
-
-fn build(case: &Case) -> Fixture {
-    let repo = Repo::init();
-    let files = &case.repo;
-    for (path, text) in &files.initial_files {
-        repo.write(path, text);
-    }
-    let base = repo.commit("base");
-    if case.mode == "symbol" {
-        return open(repo, RangeSpec::At(Side::Tree(base)));
-    }
-    for (old, new) in &files.renamed_files {
-        let text = files.initial_files.get(old).expect("a renamed file exists");
-        repo.remove(old);
-        repo.write(new, text);
-    }
-    for path in &files.deleted_files {
-        repo.remove(path);
-    }
-    for (path, text) in &files.changed_files {
-        repo.write(path, text);
-    }
-    if files.worktree {
-        for (path, text) in &files.untracked_files {
-            repo.write(path, text);
-        }
-        let range = working_tree(&repo.root).expect("a working-tree range");
-        return open(repo, range);
-    }
-    let head = repo.commit("head");
-    for (path, text) in &files.untracked_files {
-        repo.write(path, text);
-    }
-    open(repo, RangeSpec::Review { base, head })
-}
-
-/// A case tagged `local-of-definition` names a local of a
-/// definition (a nested function that never leaves it). The resolver holds no
-/// definition of the name, and each use the case lists answers
-/// `unresolved(Local)`: the engine's `--symbol` lists those uses from the
-/// facts, and the judge asserts what the resolver itself says of a local.
-fn judge_local_of(fixture: &Fixture, case: &Case, failures: &mut Vec<String>) {
-    for spec in &case.expect.relations {
-        let (file, name, Some(line)) = (
-            Node::parse(&spec.from).path,
-            Node::parse(&spec.to).symbol.unwrap_or_default(),
-            spec.site,
-        ) else {
-            continue;
-        };
-        let uses: Vec<String> = fixture
-            .head
-            .bindings()
-            .iter()
-            .filter(|b| {
-                b.file.as_str() == file
-                    && b.name.as_str() == name
-                    && b.site.lines.0 == line
-                    && !matches!(b.relation, Relation::Imports | Relation::Reexports)
-            })
-            .map(|b| fixture.lands(b))
-            .collect();
-        if uses != ["unresolved(Local)"] {
-            failures.push(format!(
-                "{file}:{line} `{name}`: expected a use of a local, found {uses:?}"
-            ));
-        }
-    }
-    if let Some(symbol) = &case.query.symbol {
-        let defined = fixture
-            .head
-            .definitions()
-            .iter()
-            .filter(|d| d.key.local.name.as_str() == symbol)
-            .count();
-        if defined != 0 {
-            failures.push(format!(
-                "`{symbol}` is a local, but the resolver holds {defined} definition(s) of it"
-            ));
-        }
-    }
-}
-
-enum Verdict {
-    /// The case asserts nothing the resolver answers.
-    NotApplicable,
-    Green,
-    Red(Vec<String>),
-}
-
-fn run_case(case: &Case) -> Verdict {
-    if case.tags.iter().any(|t| t == "local-of-definition") {
-        let mut failures = Vec::new();
-        judge_local_of(&build(case), case, &mut failures);
-        return if failures.is_empty() {
-            Verdict::Green
-        } else {
-            Verdict::Red(failures)
-        };
-    }
-    let wants = compile(&case.expect);
-    let mut targets: BTreeSet<Node> = wants.keys().cloned().collect();
-    targets.extend(case.expect.decoys.keys().map(|k| Node::target(k)));
-    let asks_unknowns = case
-        .expect
-        .unknowns
-        .as_ref()
-        .is_some_and(BTreeMap::is_empty);
-    if targets.is_empty() && case.expect.definitions.is_none() && !asks_unknowns {
-        return Verdict::NotApplicable;
-    }
-    let fixture = build(case);
-    let changed = changed_in(&fixture);
-    let mut failures = Vec::new();
-    for (target, list) in &wants {
-        judge_target(
-            &fixture,
-            target,
-            list,
-            &changed,
-            case.expect.exact,
-            &mut failures,
-        );
-    }
-    // A decoy key that is not also a listed target asserts only that its decoys are
-    // unrelated (`judge_decoys`): other callers of it are no one's concern here.
-    judge_decoys(&fixture, &case.expect, &changed, &mut failures);
-    judge_definitions(&fixture, case, &mut failures);
-    judge_unknowns(&fixture, case, &changed, &mut failures);
-    if failures.is_empty() {
-        Verdict::Green
-    } else {
-        Verdict::Red(failures)
-    }
-}
-
-fn cases_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("the repository root")
-        .join("tests")
-        .join("cases")
-}
-
-/// The Python cases the resolver cannot answer yet, each with the reason. The
-/// list is held both ways: a listed case that turns green fails the run, as
-/// does a red case that is not listed.
+/// The Python cases the resolver cannot answer yet, each with the reason (held both
+/// ways by `resolve_corpus::run`).
 const RED: &[(&str, &str)] = &[
     (
         "impact/python/py_removed_property_read_in_the_middle_of_an_untyped_chain_is_a_candidate",
@@ -787,11 +87,16 @@ const RED: &[(&str, &str)] = &[
     ),
     (
         "impact/python/py_deleted_module_nothing_imports_lists_no_field_as_too_common_to_trace",
-        "fj#151: open ticket; the case asserts what the engine does not yet answer",
+        "fj#151: the claim is the removed-field sweep's (`unknowns: {}`: a deleted module nothing \
+         imports owes no word-count hedge for the common names of its fields), not a binding; the \
+         engine answers it (`no importers`), the resolver binds no use to a deleted module's \
+         fields",
     ),
     (
         "symbol/python/py_module_name_is_a_definition_and_its_importers_are_resolved",
-        "gh#710: open ticket; the case asserts what the engine does not yet answer",
+        "gh#710: the symbol answer names the module file as the definition of a module name and \
+         its importers as resolved; the resolver resolves the import to the module \
+         (`Resolution::Module`) but holds no definition for a module",
     ),
     (
         "impact/python/gh293_fetch_call_site_links_to_the_route_handler_it_hits",
@@ -884,10 +189,6 @@ const RED: &[(&str, &str)] = &[
          callers; the resolver binds no call to the class",
     ),
     (
-        "symbol/python/py_with_target_is_typed_by_what_enter_returns",
-        "the symbol answer names the definitions (`Connection.execute`); the resolver's are bare",
-    ),
-    (
         "impact/python/py_class_attribute_read_through_a_bound_module_alias_names_the_innermost_definition",
         "a read in a module-level assignment belongs to the variable it binds in the answer (`pkg/use.py::DEFAULTS`); the resolver gives it to the module",
     ),
@@ -951,56 +252,7 @@ const RED: &[(&str, &str)] = &[
 
 #[test]
 fn the_python_corpus_is_answered_as_the_list_says() {
-    let root = cases_root();
-    let mut cases: Vec<(String, PathBuf)> = Vec::new();
-    for mode in ["impact", "symbol"] {
-        let dir = root.join(mode).join("python");
-        for entry in WalkDir::new(&dir).sort_by_file_name() {
-            let entry = entry.expect("a directory entry");
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == "yaml") {
-                let stem = path.file_stem().expect("a stem").to_string_lossy();
-                cases.push((format!("{mode}/python/{stem}"), path.to_path_buf()));
-            }
-        }
-    }
-    assert!(cases.len() >= 60, "the walk found {} cases", cases.len());
-    let (mut green, mut idle, mut disputed) = (0, 0, 0);
-    let mut unexpected: Vec<String> = Vec::new();
-    let mut stale: Vec<String> = Vec::new();
-    for (name, path) in &cases {
-        let raw = fs::read_to_string(path).expect("a case file");
-        let case: Case = diffctx_base::yaml::from_str(&raw)
-            .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        if case.dispute.is_some() {
-            disputed += 1;
-            continue;
-        }
-        let listed = RED.iter().find(|(n, _)| n == name);
-        match (run_case(&case), listed) {
-            (Verdict::NotApplicable, _) => idle += 1,
-            (Verdict::Green, None) => green += 1,
-            (Verdict::Green, Some((_, reason))) => {
-                stale.push(format!("{name} is green now; drop it from RED ({reason})"));
-            }
-            (Verdict::Red(_), Some(_)) => {}
-            (Verdict::Red(failures), None) => {
-                unexpected.push(format!("{name}:\n{}", failures.join("\n")));
-            }
-        }
-    }
-    eprintln!(
-        "python corpus: {} cases, {green} green, {} red as listed, {idle} assert nothing the \
-         resolver answers, {disputed} disputed",
-        cases.len(),
-        RED.len()
-    );
-    assert!(
-        unexpected.is_empty() && stale.is_empty(),
-        "red but not listed:\n{}\nlisted but not red:\n{}",
-        unexpected.join("\n\n"),
-        stale.join("\n")
-    );
+    resolve_corpus::run(&PROFILE);
 }
 
 // ---- the shapes
@@ -1029,8 +281,9 @@ fn attribute_names_do_not_bind_across_packages() {
     );
 }
 
-/// gh#425: `Any` states no type, so the call is a candidate; a receiver built by
-/// a factory annotated `-> "Model"` is that class, resolved.
+/// gh#425: `Any` states no type, so the call is a candidate among every method
+/// of the name; a receiver built by a factory annotated `-> "Model"` is that
+/// class, resolved, and the other class with a `generate` is not.
 #[test]
 fn any_typed_receivers_are_candidates_and_factory_built_ones_are_resolved() {
     let fx = snapshot(&[
@@ -1043,13 +296,17 @@ fn any_typed_receivers_are_candidates_and_factory_built_ones_are_resolved() {
             "from typing import Any\n\n\nclass Research:\n    async def _research(self, key: str, model: Any, prompt: str):\n        return await model.generate(prompt)\n",
         ),
         (
+            "models/other.py",
+            "class Stranger:\n    def generate(self, prompt):\n        return None\n",
+        ),
+        (
             "tests/test_model.py",
             "from models.model import Model\n\n\nasync def test_search():\n    model = await Model.from_config({})\n    assert await model.generate(\"q\")\n",
         ),
     ]);
     assert_eq!(
         fx.lands_at("workflow/nodes.py", "generate", 6),
-        "candidate(AnyReceiver) models/model.py::Model.generate"
+        "candidate(AnyReceiver) models/model.py::Model.generate, models/other.py::Stranger.generate"
     );
     let built = fx.at("tests/test_model.py", "generate", 6);
     assert_eq!(fx.lands(built), "models/model.py::Model.generate");
@@ -1186,6 +443,7 @@ fn a_literal_dynamic_import_lands_on_its_module() {
     let fx = snapshot(&[
         ("pkg/__init__.py", ""),
         ("pkg/card.py", "def render():\n    return \"old\"\n"),
+        ("card.py", "def render():\n    return \"top\"\n"),
         (
             "pkg/app.py",
             "import importlib\n\n\ndef card():\n    return importlib.import_module(\".card\", __package__)\n",
@@ -1202,11 +460,12 @@ fn a_literal_dynamic_import_lands_on_its_module() {
         .filter(|b| matches!(b.resolution, Resolution::Module { .. }))
         .map(|b| (fx.lands(b), evidence(b).0))
         .collect();
-    assert!(
-        landed.contains(&(
+    assert_eq!(
+        landed,
+        [(
             "module pkg/card.py".to_string(),
             EvidenceKind::DynamicImport
-        )),
+        )],
         "{dynamic:#?}"
     );
 }
@@ -1256,6 +515,7 @@ fn a_reexport_is_followed_and_named_in_the_evidence() {
     let fx = snapshot(&[
         ("pkg/__init__.py", "from .core import run\n"),
         ("pkg/core.py", "def run():\n    return 1\n"),
+        ("pkg/legacy.py", "def run():\n    return 0\n"),
         (
             "app.py",
             "from pkg import run\n\n\ndef go():\n    return run()\n",
@@ -1439,6 +699,10 @@ fn a_classmethod_read_and_a_write_through_the_receiver() {
         .filter(|b| b.relation == Relation::Writes)
         .map(|b| fx.lands(b))
         .collect();
+    assert!(
+        writes.contains(&"k.py::Maker.kind".to_string()),
+        "{writes:?}"
+    );
     assert!(writes.iter().all(|w| !w.contains("Dispatch")), "{writes:?}");
 }
 
@@ -1776,7 +1040,7 @@ fn a_uv_requirement_without_a_source_is_an_ambiguous_module() {
 fn an_optional_annotation_types_the_receiver() {
     let fx = snapshot(&[(
         "cap.py",
-        "from typing import Optional, Union\n\n\nclass Capture:\n    def start(self):\n        return 1\n\n\ndef piped(stream: Capture | None):\n    stream.start()\n\n\ndef old_style(stream: Optional[Capture]):\n    stream.start()\n\n\ndef union(stream: Union[Capture, None]):\n    stream.start()\n\n\ndef assigned():\n    held: Capture | None = None\n    held.start()\n\n\ndef either(stream: Capture | int):\n    stream.start()\n",
+        "from typing import Optional, Union\n\n\nclass Capture:\n    def start(self):\n        return 1\n\n\ndef piped(stream: Capture | None):\n    stream.start()\n\n\ndef old_style(stream: Optional[Capture]):\n    stream.start()\n\n\ndef union(stream: Union[Capture, None]):\n    stream.start()\n\n\ndef assigned():\n    held: Capture | None = None\n    held.start()\n\n\ndef either(stream: Capture | int):\n    stream.start()\n\n\nclass Other:\n    def start(self):\n        return 2\n",
     )]);
     let start = "cap.py::Capture.start";
     for line in [10, 14, 18, 23] {
@@ -1784,7 +1048,7 @@ fn an_optional_annotation_types_the_receiver() {
     }
     assert_eq!(
         fx.lands_at("cap.py", "start", 27),
-        format!("candidate(UntypedReceiver) {start}")
+        format!("candidate(UntypedReceiver) {start}, cap.py::Other.start")
     );
 }
 
@@ -1818,7 +1082,7 @@ fn a_src_layout_without_a_manifest_is_an_import_root() {
 fn a_rebound_parameter_is_read_under_the_class_it_is_rebound_to() {
     let fx = snapshot(&[(
         "alias.py",
-        "URLTypes = str\n\n\nclass URL:\n    def __init__(self, text):\n        self.text = text\n\n    def copy_with(self, path) -> \"URL\":\n        return URL(path)\n\n    @property\n    def username(self):\n        return \"\"\n\n\ndef proxy(url: URLTypes):\n    url = URL(url)\n    if url.username:\n        url = url.copy_with(path=\"x\")\n    return url.username\n",
+        "URLTypes = str\n\n\nclass URL:\n    def __init__(self, text):\n        self.text = text\n\n    def copy_with(self, path) -> \"URL\":\n        return URL(path)\n\n    @property\n    def username(self):\n        return \"\"\n\n\ndef proxy(url: URLTypes):\n    url = URL(url)\n    if url.username:\n        url = url.copy_with(path=\"x\")\n    return url.username\n\n\nclass Other:\n    @property\n    def username(self):\n        return \"o\"\n\n    def copy_with(self, path):\n        return self\n",
     )]);
     assert_eq!(
         fx.lands_at("alias.py", "username", 18),
@@ -1842,7 +1106,7 @@ fn the_members_in_the_middle_of_a_chain_and_a_function_head_are_read() {
     let fx = snapshot(&[
         (
             "chain.py",
-            "class Decoder:\n    def decode(self, chunk):\n        return chunk\n\n\nclass Response:\n    @property\n    def decoder(self) -> Decoder:\n        return Decoder()\n\n    def iter_bytes(self, chunk):\n        yield self.decoder.decode(chunk)\n",
+            "class Decoder:\n    def decode(self, chunk):\n        return chunk\n\n\nclass Response:\n    @property\n    def decoder(self) -> Decoder:\n        return Decoder()\n\n    def iter_bytes(self, chunk):\n        yield self.decoder.decode(chunk)\n\n\nclass Other:\n    def decode(self, chunk):\n        return None\n",
         ),
         (
             "fn.py",
@@ -1866,10 +1130,6 @@ fn candidate_reasons_and_unresolved_reasons_are_told_apart() {
     assert!(!UnresolvedReason::External.is_unknown());
     assert!(!UnresolvedReason::Local.is_unknown());
     assert!(!UnresolvedReason::ExternalBase.is_unknown());
-    assert_ne!(
-        CandidateReason::AnyReceiver,
-        CandidateReason::UntypedReceiver
-    );
 }
 
 /// A variable assigned an attribute chain holds what the chain
@@ -1886,6 +1146,10 @@ fn a_variable_assigned_an_attribute_chain_reads_through_the_type_of_that_chain()
         (
             "pkg/native.py",
             "from pkg.opts import Options\n\n\ndef create(options: Options):\n    internals = options.internals\n    return internals.dns_lookup\n\n\ndef loose(other):\n    internals = other.internals\n    return internals.dns_lookup\n",
+        ),
+        (
+            "pkg/elsewhere.py",
+            "class Elsewhere:\n    dns_lookup = None\n",
         ),
         (
             "pkg/shared.py",
@@ -1922,15 +1186,15 @@ fn a_function_handed_to_functools_partial_is_passed_as_a_value() {
         ),
         (
             "pkg/cli.py",
-            "import functools\n\n\ndef print_local(request):\n    return request\n\n\ndef run(items):\n    return list(map(functools.partial(print_local), items))\n",
+            "import functools\n\n\ndef print_headers(request):\n    return request\n\n\ndef run(items):\n    return list(map(functools.partial(print_headers), items))\n",
         ),
     ]);
     let imported = fx.at("pkg/main.py", "print_headers", 8);
     assert_eq!(imported.relation, Relation::PassesAsValue);
     assert_eq!(fx.lands(imported), "pkg/hooks.py::print_headers");
-    let local = fx.at("pkg/cli.py", "print_local", 9);
+    let local = fx.at("pkg/cli.py", "print_headers", 9);
     assert_eq!(local.relation, Relation::PassesAsValue);
-    assert_eq!(fx.lands(local), "pkg/cli.py::print_local");
+    assert_eq!(fx.lands(local), "pkg/cli.py::print_headers");
 }
 
 /// `from .decorators import command as command` in a package's

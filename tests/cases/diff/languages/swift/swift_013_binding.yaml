@@ -259,9 +259,6 @@ fragments:
 - id: no_avatarpickerview
   selector:
     path: Features/UserEditor/AvatarPickerView.swift
-- id: no_userlistview
-  selector:
-    path: Views/UserListView.swift
 - id: no_address
   selector:
     path: Models/Address.swift
@@ -292,12 +289,6 @@ fragments:
 - id: no_global_8
   selector:
     anchor: Change Avatar
-- id: no_global_9
-  selector:
-    anchor: UserListView
-- id: no_global_10
-  selector:
-    anchor: NavigationStack
 - id: no_global_11
   selector:
     anchor: Address
@@ -317,7 +308,6 @@ oracle:
   - no_product
   - no_settingsview
   - no_avatarpickerview
-  - no_userlistview
   - no_address
   - no_global_0
   - no_global_1
@@ -328,7 +318,5 @@ oracle:
   - no_global_6
   - no_global_7
   - no_global_8
-  - no_global_9
-  - no_global_10
   - no_global_11
   - no_global_12

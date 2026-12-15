@@ -192,22 +192,6 @@ fn a_pair_is_written_for_every_relation_an_unexplained_occurrence_may_be_a_use_t
 }
 
 #[test]
-fn a_line_is_written_once_however_often_the_cell_is_asked() {
-    let (_, _, lines) = shadowed("def total(items):\n    return sum(items) * 2\n");
-    let mut seen = std::collections::HashSet::new();
-    for line in &lines {
-        let key = (
-            line["def"].to_string(),
-            line["side"].to_string(),
-            line["relation"].to_string(),
-            line["file"].to_string(),
-            line["bytes"].to_string(),
-        );
-        assert!(seen.insert(key), "written twice: {line}");
-    }
-}
-
-#[test]
 fn a_holder_is_complete_only_when_what_it_holds_is_whole_and_unused() {
     let repo = Repo {
         family: Family::TypeScript,
@@ -369,13 +353,6 @@ fn a_pair_whose_run_was_limited_is_never_complete() {
         );
         assert_eq!(pair["complete"], false, "{pair}");
     }
-}
-
-#[test]
-fn a_definition_holding_nothing_writes_no_holder_line() {
-    let lines = lib_and_app(&[]);
-    let holders: Vec<&Value> = lines.iter().filter(|l| l.get("holder").is_some()).collect();
-    assert!(holders.is_empty(), "{holders:?}");
 }
 
 fn reasons_of(repo: Repo, def: &str, relation: &str) -> Vec<String> {

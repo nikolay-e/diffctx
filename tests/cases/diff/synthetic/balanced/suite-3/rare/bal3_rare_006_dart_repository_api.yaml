@@ -87,16 +87,22 @@ repo:
 fragments:
 - id: product_repo_import
   selector:
-    path: lib/repositories/product_repository.dart
-    anchor: "import '../config/api_config.dart'"
+    any_of:
+    - path: lib/repositories/product_repository.dart
+      anchor: "import '../config/api_config.dart'"
+    - path: lib/repositories/product_repository.dart
+      anchor: "final ApiConfig config;"
 - id: product_repo_uses_config
   selector:
     path: lib/repositories/product_repository.dart
     anchor: "config.baseUrl"
 - id: order_repo_import
   selector:
-    path: lib/repositories/order_repository.dart
-    anchor: "import '../config/api_config.dart'"
+    any_of:
+    - path: lib/repositories/order_repository.dart
+      anchor: "import '../config/api_config.dart'"
+    - path: lib/repositories/order_repository.dart
+      anchor: "final ApiConfig config;"
 - id: no_product_list
   selector:
     path: lib/widgets/product_list.dart

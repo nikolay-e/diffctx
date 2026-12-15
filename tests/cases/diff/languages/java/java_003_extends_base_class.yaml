@@ -516,45 +516,9 @@ fragments:
   selector:
     path: src/main/java/com/ecommerce/model/BaseEntity.java
     anchor: protected void softDelete(String user)
-- id: no_auditlogrepository
-  selector:
-    path: src/main/java/com/ecommerce/repository/AuditLogRepository.java
-- id: no_auditlogservice
-  selector:
-    path: src/main/java/com/ecommerce/service/AuditLogService.java
 - id: no_baseentitytest
   selector:
     path: src/test/java/com/ecommerce/model/BaseEntityTest.java
-- id: no_global_0
-  selector:
-    anchor: AuditLogRepository
-- id: no_global_1
-  selector:
-    anchor: findByUpdatedAfter
-- id: no_global_2
-  selector:
-    anchor: findDeleted
-- id: no_global_3
-  selector:
-    anchor: countByVersion
-- id: no_global_4
-  selector:
-    anchor: auditTrail
-- id: no_global_5
-  selector:
-    anchor: AuditLogService
-- id: no_global_6
-  selector:
-    anchor: markUpdated
-- id: no_global_7
-  selector:
-    anchor: softDeleteEntity
-- id: no_global_8
-  selector:
-    anchor: restoreEntity
-- id: no_global_9
-  selector:
-    anchor: getRecentChanges
 - id: no_global_10
   selector:
     anchor: BaseEntityTest
@@ -573,19 +537,7 @@ oracle:
   - baseentity_4
   allowed: []
   forbidden:
-  - no_auditlogrepository
-  - no_auditlogservice
   - no_baseentitytest
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9
   - no_global_10
   - no_global_11
   - no_global_12

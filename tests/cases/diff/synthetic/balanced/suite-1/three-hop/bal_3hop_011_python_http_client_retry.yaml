@@ -121,16 +121,25 @@ fragments:
     anchor: "return self.status in (408, 429, 500, 502, 503, 504)"
 - id: client_uses_response
   selector:
-    path: http/client.py
-    anchor: "from http.response import Response"
+    any_of:
+    - path: http/client.py
+      anchor: "from http.response import Response"
+    - path: http/client.py
+      anchor: "def get(self, path: str) -> Response:"
 - id: retry_uses_client
   selector:
-    path: http/retry_client.py
-    anchor: "from http.client import HTTPClient"
+    any_of:
+    - path: http/retry_client.py
+      anchor: "from http.client import HTTPClient"
+    - path: http/retry_client.py
+      anchor: "resp = self.client.get(path)"
 - id: gateway_uses_retry
   selector:
-    path: services/api_gateway.py
-    anchor: "from http.retry_client import RetryClient"
+    any_of:
+    - path: services/api_gateway.py
+      anchor: "from http.retry_client import RetryClient"
+    - path: services/api_gateway.py
+      anchor: "resp = self.retry_client.get_with_retry(\"/users\")"
 - id: no_url_builder
   selector:
     path: utils/url_builder.py

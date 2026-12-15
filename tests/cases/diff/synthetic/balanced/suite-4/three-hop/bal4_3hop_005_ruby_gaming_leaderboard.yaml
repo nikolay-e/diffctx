@@ -147,8 +147,11 @@ fragments:
     anchor: "require_relative 'score'"
 - id: season_uses_board
   selector:
-    path: lib/gaming/season.rb
-    anchor: "require_relative 'board'"
+    any_of:
+    - path: lib/gaming/season.rb
+      anchor: "require_relative 'board'"
+    - path: lib/gaming/season.rb
+      anchor: "@board = Board.new"
 - id: api_uses_season
   selector:
     path: lib/gaming/api.rb

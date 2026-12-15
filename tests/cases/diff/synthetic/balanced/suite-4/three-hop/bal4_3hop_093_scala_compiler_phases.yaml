@@ -122,8 +122,11 @@ fragments:
     anchor: "import compiler.ast."
 - id: driver_pipeline
   selector:
-    path: src/main/scala/compiler/Driver.scala
-    anchor: "import compiler.parser.Parser"
+    any_of:
+    - path: src/main/scala/compiler/Driver.scala
+      anchor: "import compiler.parser.Parser"
+    - path: src/main/scala/compiler/Driver.scala
+      anchor: "val ast = Parser.parse(source)"
 - id: no_file_reader
   selector:
     path: src/main/scala/util/FileReader.scala

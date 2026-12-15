@@ -1,0 +1,48 @@
+name: py_symbol_method_of_a_class_ahead_of_the_base_in_a_subclass_mro_is_possibly_called
+mode: symbol
+source: synthetic
+tags: [python, dispatch, mro, hedge-guard]
+repo:
+  initial_files:
+    a.py: |
+      class Base:
+          def find(self):
+              return 1
+
+          def run(self):
+              return self.find()
+
+
+      class Sub(Base):
+          def find(self):
+              return 2
+    b.py: |
+      from a import Base
+
+
+      class Other:
+          def find(self):
+              return 3
+
+
+      class Both(Other, Base):
+          pass
+query:
+  symbol: find
+expect:
+  exact: false
+  definitions:
+    - a.py::Base.find
+    - a.py::Sub.find
+    - b.py::Other.find
+  relations:
+    - from: a.py::Base.run
+      to: a.py::Base.find
+      kind: calls
+      resolution: resolved
+      site: 6
+  # `self.find()` in Base.run runs Other.find on a `Both`, whose MRO puts Other ahead of
+  # Base; Other is no subclass of Base that defines `find` itself, so no candidate set
+  # names it, and its hedge stays.
+  coverage:
+    b.py::Other.find: {calls: partial}

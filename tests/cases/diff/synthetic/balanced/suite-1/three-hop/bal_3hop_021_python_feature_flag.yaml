@@ -122,8 +122,11 @@ fragments:
     anchor: "rollout_percentage: int = 100"
 - id: store_uses_flag
   selector:
-    path: flags/store.py
-    anchor: "from flags.flag import FeatureFlag"
+    any_of:
+    - path: flags/store.py
+      anchor: "from flags.flag import FeatureFlag"
+    - path: flags/store.py
+      anchor: "self.flags[name] = FeatureFlag(name, enabled)"
 - id: evaluator_uses_store
   selector:
     path: flags/evaluator.py

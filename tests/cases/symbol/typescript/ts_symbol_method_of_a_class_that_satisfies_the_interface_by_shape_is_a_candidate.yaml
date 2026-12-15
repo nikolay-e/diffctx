@@ -1,0 +1,37 @@
+name: ts_symbol_method_of_a_class_that_satisfies_the_interface_by_shape_is_a_candidate
+mode: symbol
+source: synthetic
+tags: [typescript, dispatch, interface, structural, hedge-guard]
+repo:
+  initial_files:
+    src/lib.ts: |
+      export interface Clock { now(): number }
+      export class Sys implements Clock { now(): number { return 1; } }
+    src/stranger.ts: |
+      export class Stranger { now(): number { return 0; } }
+    src/use.ts: |
+      import type { Clock } from './lib';
+      export function tick(c: Clock): number { return c.now(); }
+query:
+  symbol: now
+expect:
+  exact: false
+  definitions:
+    - src/lib.ts::Clock.now
+    - src/lib.ts::Sys.now
+    - src/stranger.ts::Stranger.now
+  relations:
+    - from: src/use.ts::tick
+      to: src/lib.ts::Clock.now
+      kind: calls
+      resolution: resolved
+      site: 2
+    - from: src/use.ts::tick
+      to: src/lib.ts::Sys.now
+      kind: calls
+      resolution: candidate
+      site: 2
+  # A TypeScript class satisfies an interface by its members, whether or not it names
+  # it: Stranger.now may be what `c.now()` runs, so the hedge on it is right and stays.
+  coverage:
+    src/stranger.ts::Stranger.now: {calls: partial}

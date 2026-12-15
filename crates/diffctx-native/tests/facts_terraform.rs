@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use diffctx_facts::facts::lang::terraform::TerraformExtractor;
 use diffctx_facts::facts::{
-    BlobFacts, Def, DefKind, Extractor, Fact, LocalKey, Receiver, Ref, Scope, Visibility,
+    BlobFacts, Def, Extractor, Fact, LocalKey, Receiver, Ref, Scope, Visibility,
 };
 use diffctx_snapshot::snapshot::{Loss, RunBudget, Stage};
 
@@ -77,6 +77,8 @@ const MODULE: &str = "variable \"region\" {\n  type    = string\n  default = \"e
 
 #[test]
 fn every_address_of_a_module_is_a_definition_under_its_container() {
+    // Source order; a local is a `Constant`, and a resource, a data source and a
+    // module call hold an object: `Variable`.
     assert_eq!(
         lines_of_defs(MODULE),
         [
@@ -292,24 +294,5 @@ fn an_expired_budget_is_a_deadline_loss() {
         }),
         "{:?}",
         blob.losses
-    );
-}
-
-#[test]
-fn definitions_are_in_source_order_and_kinds_are_what_the_block_says() {
-    let blob = extract(MODULE);
-    let kinds: Vec<DefKind> = blob.defs().map(|d| d.kind).collect();
-    // A resource, a data source and a module call hold an object: `Variable`.
-    assert_eq!(
-        kinds,
-        [
-            DefKind::Variable,
-            DefKind::Constant,
-            DefKind::Constant,
-            DefKind::Variable,
-            DefKind::Variable,
-            DefKind::Variable,
-            DefKind::Variable,
-        ]
     );
 }

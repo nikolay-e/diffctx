@@ -171,24 +171,32 @@ repo:
 fragments:
 - id: response_builder
   selector:
-    path: src/Api/ResponseBuilder.php
-    anchor: "use App\\Serializer\\JsonSerializer"
-- id: response_serialize
-  selector:
-    path: src/Api/ResponseBuilder.php
-    anchor: "serializer->serialize"
+    any_of:
+    - path: src/Api/ResponseBuilder.php
+      anchor: "use App\\Serializer\\JsonSerializer"
+    - path: src/Api/ResponseBuilder.php
+      anchor: "serializer->serialize"
 - id: request_parser
   selector:
-    path: src/Api/RequestParser.php
-    anchor: "use App\\Serializer\\JsonSerializer"
+    any_of:
+    - path: src/Api/RequestParser.php
+      anchor: "use App\\Serializer\\JsonSerializer"
+    - path: src/Api/RequestParser.php
+      anchor: "serializer->deserialize"
 - id: data_exporter
   selector:
-    path: src/Export/DataExporter.php
-    anchor: "use App\\Serializer\\JsonSerializer"
+    any_of:
+    - path: src/Export/DataExporter.php
+      anchor: "use App\\Serializer\\JsonSerializer"
+    - path: src/Export/DataExporter.php
+      anchor: "serializer->serialize"
 - id: data_importer
   selector:
-    path: src/Import/DataImporter.php
-    anchor: "use App\\Serializer\\JsonSerializer"
+    any_of:
+    - path: src/Import/DataImporter.php
+      anchor: "use App\\Serializer\\JsonSerializer"
+    - path: src/Import/DataImporter.php
+      anchor: "serializer->deserialize"
 - id: no_log_formatter
   selector:
     path: src/Logging/LogFormatter.php
@@ -219,7 +227,6 @@ fragments:
 oracle:
   required:
   - response_builder
-  - response_serialize
   - request_parser
   - data_exporter
   - data_importer

@@ -6,10 +6,10 @@
 // absences (AC5), whatever the file is called.
 //
 // One seed per family where the convention exists, each with the framework's
-// rule. A seed changes two functions: `total`, which a test in the same file
-// exercises, and `tax`, which nothing does, so a file-wide test context
-// (everything in a file with a test is tested) fails as surely as a path-only
-// one (nothing in a source file is).
+// rule. This suite holds what the corpus cases do not assert: that the tests of
+// the file are in view at all. Which definition the test exercises and which
+// neighbour stays untested are the corpus cases `*_test_in_the_same_file_*`
+// under `tests/cases/impact/`.
 //
 //   rust        The Rust Book, "Test Organization": unit tests sit in the file
 //               they test, in `#[cfg(test)] mod tests`, each marked `#[test]`.
@@ -42,9 +42,6 @@ struct Family {
     after: &'static str,
     /// Files both commits carry that the framework needs (a manifest, a config).
     extra: &'static [(&'static str, &'static str)],
-    /// A file the parser reads only in part states a gap of its own, so the
-    /// claim about the untested neighbour is withheld, whatever its test context.
-    claims_untested: bool,
 }
 
 const FAMILIES: &[Family] = &[
@@ -57,7 +54,6 @@ const FAMILIES: &[Family] = &[
             "Cargo.toml",
             "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         )],
-        claims_untested: true,
     },
     Family {
         name: "typescript vitest in-source block",
@@ -68,7 +64,6 @@ const FAMILIES: &[Family] = &[
             "vitest.config.ts",
             "import {defineConfig} from 'vitest/config';\n\nexport default defineConfig({test: {includeSource: ['src/**/*.ts']}});\n",
         )],
-        claims_untested: true,
     },
     Family {
         name: "python unittest case in the module",
@@ -76,7 +71,6 @@ const FAMILIES: &[Family] = &[
         before: "import unittest\n\n\ndef total(items):\n    return sum(items)\n\n\ndef tax(amount):\n    return amount * 2\n\n\nclass TotalTest(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2]), 3)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
         after: "import unittest\n\n\ndef total(items):\n    return sum(items) + 0\n\n\ndef tax(amount):\n    return amount * 3\n\n\nclass TotalTest(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2]), 3)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
         extra: &[],
-        claims_untested: true,
     },
     Family {
         name: "python doctest in a docstring",
@@ -87,7 +81,6 @@ const FAMILIES: &[Family] = &[
             "pyproject.toml",
             "[tool.pytest.ini_options]\naddopts = \"--doctest-modules\"\n",
         )],
-        claims_untested: true,
     },
     Family {
         name: "cpp doctest case in the implementation file",
@@ -95,7 +88,6 @@ const FAMILIES: &[Family] = &[
         before: "#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN\n#include \"doctest.h\"\n\nint total(int a, int b) {\n  return a + b;\n}\n\nint tax(int amount) {\n  return amount * 2;\n}\n\nTEST_CASE(\"total adds\") {\n  CHECK(total(1, 2) == 3);\n}\n",
         after: "#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN\n#include \"doctest.h\"\n\nint total(int a, int b) {\n  return a + b + 0;\n}\n\nint tax(int amount) {\n  return amount * 3;\n}\n\nTEST_CASE(\"total adds\") {\n  CHECK(total(1, 2) == 3);\n}\n",
         extra: &[],
-        claims_untested: false,
     },
 ];
 
@@ -125,33 +117,6 @@ fn answer(family: &Family) -> (Value, String) {
     (json, run("md"))
 }
 
-fn definition<'a>(doc: &'a Value, name: &str) -> Option<&'a Value> {
-    doc["definitions"]
-        .as_array()?
-        .iter()
-        .find(|d| d["symbol"] == name)
-}
-
-/// The answer says the definition has no static test link: a listed definition
-/// whose guard is `none`, or a row of the lists a callerless definition goes in.
-fn claimed_untested(doc: &Value, name: &str) -> bool {
-    let listed = definition(doc, name).is_some_and(|d| d["guard"]["state"] == "none");
-    let unlisted = ["no_caller", "called_in_diff"].iter().any(|key| {
-        doc["unlisted"][key]["items"]
-            .as_array()
-            .is_some_and(|rows| rows.iter().any(|d| d["symbol"] == name))
-    });
-    listed || unlisted
-}
-
-/// The test is named or a gap is named: tests are in view, and the changed
-/// definition has its own row, which carries no "no static test link" guard. A
-/// definition that appears in no row is a silent loss, not a tested one.
-fn names_its_test(doc: &Value, name: &str) -> bool {
-    doc["tests"]["known"] == true
-        && definition(doc, name).is_some_and(|d| d["guard"]["state"] != "none")
-}
-
 #[test]
 fn a_test_in_the_same_file_is_in_view() {
     let mut failures = Vec::new();
@@ -160,36 +125,6 @@ fn a_test_in_the_same_file_is_in_view() {
         if doc["tests"]["known"] != true || md.contains("no test files in view") {
             failures.push(format!(
                 "{}: tests are not in view although the file holds one\n{md}",
-                family.name
-            ));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
-fn the_definition_a_test_in_its_file_exercises_names_that_test() {
-    let mut failures = Vec::new();
-    for family in FAMILIES {
-        let (doc, md) = answer(family);
-        if !names_its_test(&doc, "total") {
-            failures.push(format!(
-                "{}: `total` is called untested although its file tests it\n{md}",
-                family.name
-            ));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
-fn the_neighbour_no_test_exercises_stays_untested() {
-    let mut failures = Vec::new();
-    for family in FAMILIES.iter().filter(|f| f.claims_untested) {
-        let (doc, md) = answer(family);
-        if !claimed_untested(&doc, "tax") {
-            failures.push(format!(
-                "{}: `tax` has no test and the answer does not say so\n{md}",
                 family.name
             ));
         }

@@ -157,8 +157,11 @@ fragments:
     anchor: "weight: float = 1.0"
 - id: graph_uses_node
   selector:
-    path: graph/graph.py
-    anchor: "from graph.node import Node"
+    any_of:
+    - path: graph/graph.py
+      anchor: "from graph.node import Node"
+    - path: graph/graph.py
+      anchor: "def add_node(self, node_id: str, label: str) -> Node:"
 - id: traversal_uses_graph
   selector:
     path: graph/traversal.py

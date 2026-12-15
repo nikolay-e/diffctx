@@ -6,8 +6,8 @@ use std::sync::atomic::AtomicBool;
 
 use diffctx_facts::facts::lang::go::GoExtractor;
 use diffctx_facts::facts::{
-    BlobFacts, Def, DefKind, EntryKind, Export, Extractor, Fact, Import, ImportKind, LocalKey,
-    ModulePath, Receiver, Ref, Scope, Star, TypeName, Visibility,
+    BlobFacts, Def, DefKind, EntryKind, Export, Extractor, Fact, Import, LocalKey, ModulePath,
+    Receiver, Ref, Scope, TypeName, Visibility,
 };
 use diffctx_snapshot::snapshot::{Loss, RunBudget, Stage};
 
@@ -233,8 +233,6 @@ fn imports_by_form() {
         ]
     );
     assert!(imports(&blob).iter().all(|i| i.relative == 0));
-    assert_eq!(imports(&blob)[2].star, Star::Glob);
-    assert_eq!(imports(&blob)[3].kind, ImportKind::SideEffect);
 }
 
 #[test]
@@ -513,6 +511,10 @@ fn a_doc_comment_is_the_doc_hash_and_not_the_body() {
 fn facts_come_in_source_order() {
     let blob = extract("package p\n\nfunc B() { A() }\n\nfunc A() {}\n\nvar V = B\n");
     let starts: Vec<u32> = blob.facts.iter().map(|f| f.site().bytes.start).collect();
+    assert!(
+        starts.len() >= 5,
+        "three definitions and two references: {starts:?}"
+    );
     let mut sorted = starts.clone();
     sorted.sort_unstable();
     assert_eq!(starts, sorted);

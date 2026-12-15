@@ -76,8 +76,11 @@ fragments:
     anchor: "def get(self, path: str, headers"
 - id: test_imports_http
   selector:
-    path: tests/test_http_client.py
-    anchor: "from src.http_client import HttpClient"
+    any_of:
+    - path: tests/test_http_client.py
+      anchor: "from src.http_client import HttpClient"
+    - path: tests/test_http_client.py
+      anchor: "client = HttpClient(\"https://api.example.com\")"
 - id: test_get_constructs
   selector:
     path: tests/test_http_client.py

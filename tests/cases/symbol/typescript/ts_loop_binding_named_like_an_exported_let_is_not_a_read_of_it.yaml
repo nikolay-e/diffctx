@@ -1,0 +1,34 @@
+name: ts_loop_binding_named_like_an_exported_let_is_not_a_read_of_it
+mode: symbol
+source: synthetic
+tags: [typescript, shadowing, loop-binding, false-hedge, coverage]
+repo:
+  initial_files:
+    src/a.ts: |
+      export let count = 0;
+
+      export function run(items: number[]) {
+        for (const count of items) {
+          use(count);
+        }
+      }
+
+      export function peek() {
+        return count;
+      }
+
+      function use(x: number) {}
+  commit_message: Add count
+query:
+  symbol: count
+expect:
+  exact: true
+  definitions: [src/a.ts::count]
+  relations:
+    - from: src/a.ts::peek
+      to: src/a.ts::count
+      kind: reads
+      resolution: resolved
+      site: 10
+  coverage:
+    src/a.ts::count: {reads: complete}

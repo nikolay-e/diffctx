@@ -136,16 +136,25 @@ fragments:
     anchor: "codec.encode"
 - id: product_endpoint
   selector:
-    path: src/main/scala/api/ProductEndpoint.scala
-    anchor: "import codec.JsonCodec"
+    any_of:
+    - path: src/main/scala/api/ProductEndpoint.scala
+      anchor: "import codec.JsonCodec"
+    - path: src/main/scala/api/ProductEndpoint.scala
+      anchor: "class ProductEndpoint(codec: JsonCodec[String]) {"
 - id: order_endpoint
   selector:
-    path: src/main/scala/api/OrderEndpoint.scala
-    anchor: "import codec.JsonCodec"
+    any_of:
+    - path: src/main/scala/api/OrderEndpoint.scala
+      anchor: "import codec.JsonCodec"
+    - path: src/main/scala/api/OrderEndpoint.scala
+      anchor: "class OrderEndpoint(codec: JsonCodec[String]) {"
 - id: search_endpoint
   selector:
-    path: src/main/scala/api/SearchEndpoint.scala
-    anchor: "import codec.JsonCodec"
+    any_of:
+    - path: src/main/scala/api/SearchEndpoint.scala
+      anchor: "import codec.JsonCodec"
+    - path: src/main/scala/api/SearchEndpoint.scala
+      anchor: "class SearchEndpoint(codec: JsonCodec[String]) {"
 - id: no_pool
   selector:
     path: src/main/scala/db/ConnectionPool.scala

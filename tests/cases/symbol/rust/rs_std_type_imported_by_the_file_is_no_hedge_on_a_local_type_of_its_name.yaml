@@ -1,0 +1,61 @@
+name: rs_std_type_imported_by_the_file_is_no_hedge_on_a_local_type_of_its_name
+mode: symbol
+source: synthetic
+issue_state: closed
+tags: [rust, external-base, imports, coverage]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "fixture"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub mod counter;
+      pub mod local;
+      pub mod map;
+      pub mod user;
+    src/map.rs: |
+      pub struct HashMap;
+
+      impl HashMap {
+          pub fn new() -> Self {
+              HashMap
+          }
+      }
+    src/counter.rs: |
+      pub struct Counter;
+
+      impl Counter {
+          pub fn new() -> Self {
+              Counter
+          }
+      }
+    src/user.rs: |
+      use std::collections::HashMap;
+
+      pub fn make() -> usize {
+          let m: HashMap<u32, u32> = HashMap::new();
+          m.len()
+      }
+    src/local.rs: |
+      use crate::map::HashMap;
+
+      pub fn build() -> HashMap {
+          HashMap::new()
+      }
+  commit_message: Add maps
+query:
+  symbol: src/map.rs:new
+expect:
+  definitions: [src/map.rs::HashMap.new]
+  relations:
+  - from: src/local.rs::build
+    to: src/map.rs::HashMap.new
+    kind: calls
+    resolution: resolved
+    site: 4
+  exact: true
+  coverage:
+    src/map.rs::HashMap.new:
+      calls: complete

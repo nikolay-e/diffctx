@@ -1,6 +1,5 @@
-//! The definitions a run lays over the fragments (the overlay) with the names a file
-//! defines that a pattern over its lines does not see. It gives the fragmenter
-//! something to anchor the cells' definitions on; what a use reaches is the cells'
+//! The definitions a run lays over the fragments (the overlay): names a file defines
+//! that a pattern over its lines does not see. What a use reaches is the cells'
 //! (`decide.rs`), never read from here.
 
 mod css;
@@ -32,8 +31,8 @@ fn reader_of(path: &str) -> Option<Reader> {
         .map(str::to_ascii_lowercase)?;
     match ext.as_str() {
         "py" | "pyi" | "pyw" => Some(Reader::Python),
-        // A page's inline scripts are JavaScript (#420).
-        "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "html" | "htm" => {
+        // A page's inline scripts are JavaScript (#420), an Astro page's code TypeScript.
+        "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "html" | "htm" | "astro" => {
             Some(Reader::Js)
         }
         _ => None,
@@ -79,10 +78,8 @@ fn declarations_of(path: &str) -> Option<Declarations> {
     }
 }
 
-/// Module- and class-level assignments of a Python file, which impact and
-/// `--symbol` lay over the fragments as definitions (#420, #488): the facts
-/// layer reports them as definitions, and the fragments they are anchored on
-/// have to exist.
+/// Module- and class-level assignments of a Python file, laid over the
+/// fragments as definitions (#420, #488).
 fn python_assignments(text: &str) -> Vec<(Option<String>, (u32, u32), FragmentKind)> {
     python::facts(text).map_or_else(Vec::new, |facts| {
         facts
@@ -95,13 +92,11 @@ fn python_assignments(text: &str) -> Vec<(Option<String>, (u32, u32), FragmentKi
 }
 
 /// Definitions a model reads that the fragmenter does not cut: Python
-/// module- and class-level assignments (#420, #488), JavaScript properties
-/// of the global object or of the module's exports (#426), TypeScript
-/// interface members and class fields (#488), SQL functions, procedures
-/// and views (#459). Pack keeps its fragments as they are, sized for a
-/// reader's budget, and an impact run lays these over them; a fragment
-/// spanning exactly the definition becomes it, and keeps its kind when it
-/// already is a definition's (an arrow assigned to `self.serveShell`).
+/// assignments (#420, #488), JavaScript properties of the global object or
+/// of the module's exports (#426), TypeScript interface members and class
+/// fields (#488), SQL routines and views (#459), an Astro page's functions.
+/// A fragment spanning exactly the definition becomes it, and keeps its kind
+/// when it already is a definition's (an arrow assigned to `self.serveShell`).
 pub fn overlay_definitions(fragments: &mut Vec<Fragment>, source: &Source) {
     let mut paths: Vec<Arc<str>> = fragments
         .iter()
@@ -158,10 +153,9 @@ pub fn overlay_definitions(fragments: &mut Vec<Fragment>, source: &Source) {
     }
 }
 
-/// The names a file defines that a pattern over its lines does not see:
-/// shell functions (`fetch() {`), SQL routines and views, a Python module's
-/// assignments, a JavaScript module's definitions and the globals it sets
-/// (`self.serveShell = …`). Impact looks for the files that spell them.
+/// The names a file defines that a pattern over its lines does not see: shell
+/// functions, SQL routines and views, a Python module's assignments, a JavaScript
+/// module's definitions and the globals it sets. Impact looks for files spelling them.
 pub fn declared_names(path: &str, text: &str) -> Vec<String> {
     let reachable = |declared: &[Declaration]| {
         declared

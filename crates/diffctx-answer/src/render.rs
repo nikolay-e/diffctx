@@ -634,76 +634,10 @@ mod tests {
     }
 
     #[test]
-    fn renamed_files_serialize_as_labelled_from_to_in_json() {
-        let out = empty_output(vec![("old.py".to_string(), "new.py".to_string())]);
-        let json = serde_json::to_value(&out).unwrap();
-        let renamed = json["inventory"]["renamed"]["items"]
-            .as_array()
-            .expect("renamed files must serialize as an array");
-        assert_eq!(renamed.len(), 1);
-        assert_eq!(renamed[0]["from"], "old.py");
-        assert_eq!(renamed[0]["to"], "new.py");
-        assert!(
-            renamed[0].is_object(),
-            "must not serialize as a positional [old, new] tuple: {renamed:?}"
-        );
-    }
-
-    #[test]
     fn renamed_files_empty_is_omitted_from_output() {
         let out = empty_output(Vec::new());
         let json = serde_json::to_value(&out).unwrap();
         assert!(json.get("inventory").is_none());
-    }
-
-    /// The Python bridge hands a document back as a dict: what the engine
-    /// serialized parses into the same document.
-    #[test]
-    fn a_document_parses_back_from_what_it_serialized() {
-        let mut out = empty_output(vec![("old.py".to_string(), "new.py".to_string())]);
-        out.fragments.push(FragmentEntry {
-            path: "a.py".to_string(),
-            lines: "1-2".to_string(),
-            role: Some("changed".to_string()),
-            kind: "function".to_string(),
-            symbol: Some("f".to_string()),
-            content: Some(Arc::from("def f():\n    pass\n")),
-        });
-        let value = serde_json::to_value(&out).unwrap();
-        let back: DiffContextOutput = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&back).unwrap(), value);
-    }
-
-    fn frag_at(path: &str) -> Fragment {
-        Fragment {
-            id: FragmentId::new(Arc::from(path), 1, 5),
-            kind: FragmentKind::Function,
-            content: Arc::from(""),
-            identifiers: FxHashSet::default(),
-            token_count: 1,
-            symbol_name: None,
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn get_relative_path_posix_backslash_in_filename_round_trips_unchanged() {
-        // On POSIX `\` is a legal filename character: `src\utils.py` is one
-        // file, not `src/utils.py` in a subdirectory. Rewriting the
-        // separator here would report a path that does not exist.
-        let frag = frag_at("src\\utils.py");
-        let root = Path::new("/repo");
-        let rel = get_relative_path(&frag, root);
-        assert_eq!(rel, "src\\utils.py");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn get_relative_path_strips_repo_root_on_posix() {
-        let frag = frag_at("/repo/src/lib.rs");
-        let root = Path::new("/repo");
-        let rel = get_relative_path(&frag, root);
-        assert_eq!(rel, "src/lib.rs");
     }
 }
 

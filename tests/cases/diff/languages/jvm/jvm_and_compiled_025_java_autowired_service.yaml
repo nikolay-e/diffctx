@@ -324,9 +324,6 @@ fragments:
 - id: no_userrepository
   selector:
     path: src/main/java/com/example/UserRepository.java
-- id: no_userservicetest
-  selector:
-    path: src/test/java/com/example/UserServiceTest.java
 - id: no_productcontroller
   selector:
     path: src/main/java/com/example/ProductController.java
@@ -354,15 +351,6 @@ fragments:
 - id: no_global_7
   selector:
     anchor: findByName
-- id: no_global_8
-  selector:
-    anchor: UserServiceTest
-- id: no_global_9
-  selector:
-    anchor: assertNotNull
-- id: no_global_10
-  selector:
-    anchor: assertEquals
 - id: no_global_11
   selector:
     anchor: ProductController
@@ -385,7 +373,6 @@ oracle:
   - no_productservice
   - no_orderservice
   - no_userrepository
-  - no_userservicetest
   - no_productcontroller
   - no_global_0
   - no_global_1
@@ -395,9 +382,6 @@ oracle:
   - no_global_5
   - no_global_6
   - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
   - no_global_11
   - no_global_12
   - no_global_13

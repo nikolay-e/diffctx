@@ -152,8 +152,11 @@ fragments:
     anchor: UserSchema.parse(data)
 - id: user_repository_consumer
   selector:
-    path: src/services/userRepository.ts
-    anchor: "import { User } from '../schemas'"
+    any_of:
+    - path: src/services/userRepository.ts
+      anchor: "import { User } from '../schemas'"
+    - path: src/services/userRepository.ts
+      anchor: "const store: User[] = [];"
 - id: no_product_schema
   selector:
     path: src/schemas/productSchema.ts

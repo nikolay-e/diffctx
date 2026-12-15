@@ -1,0 +1,26 @@
+name: ts_overload_signatures_of_a_declaration_file_are_one_definition
+mode: symbol
+source: synthetic
+tags: [typescript, ambient, overloads, no-body]
+repo:
+  initial_files:
+    src/lib.d.ts: |
+      export declare function pick(x: number): number;
+      /** The string form. */
+      export declare function pick(x: string): string;
+    src/use.ts: |
+      import { pick } from "./lib";
+
+      export function run(): number {
+        return pick(2);
+      }
+query:
+  symbol: pick
+expect:
+  definitions: [src/lib.d.ts::pick]
+  relations:
+    - from: "src/use.ts::run"
+      to: "src/lib.d.ts::pick"
+      kind: "calls"
+      resolution: "resolved"
+      site: 4

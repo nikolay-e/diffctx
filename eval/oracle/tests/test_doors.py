@@ -1,8 +1,4 @@
 import json
-import os
-from pathlib import Path
-
-import pytest
 
 import doors
 from doors import Case, Cell, Question
@@ -29,7 +25,7 @@ def a_case(**changes) -> Case:
 
 
 def test_a_symbol_case_is_asked_through_every_door_and_a_markdown_pack_has_no_rust_door():
-    assert doors.questions(a_case())[0].doors == doors.DOORS
+    assert doors.questions(a_case())[0].doors == ("rust", "wheel", "mcp", "hook")
     pack = doors.questions(a_case(mode="pack", symbol=""))
     assert [(q.qid, q.doors[0]) for q in pack] == [("pack-json", "rust"), ("pack-md", "wheel")]
 
@@ -74,7 +70,9 @@ def test_classify_names_what_was_lost_and_what_appeared():
 
 def test_every_spelling_reaches_the_same_repository(tmp_path):
     placed = doors.place(a_case(), tmp_path)
-    for spelling in doors.SPELLINGS:
+    spellings = ("dot", "abs", "parent", "subdir-up", "worktree", "spaces-abs", "spaces-dot", "unicode-abs")
+    assert doors.SPELLINGS == spellings
+    for spelling in spellings:
         spelled = doors.spell(spelling, placed)
         assert spelled is not None, spelling
         assert (spelled.cwd / spelled.path).resolve() == spelled.root.resolve()
@@ -85,16 +83,3 @@ def test_every_spelling_reaches_the_same_repository(tmp_path):
 def test_a_case_with_no_subdirectory_has_no_subdir_up_spelling(tmp_path):
     placed = doors.place(a_case(initial={"m.py": "x = 1\n"}, changed={"m.py": "x = 2\n"}), tmp_path)
     assert doors.spell("subdir-up", placed) is None
-
-
-DOOR_BINARIES = {key: os.environ.get(f"DOORS_{key.upper()}") for key in ("rust", "wheel_bin", "mcp_bin")}
-
-
-@pytest.mark.skipif(
-    not all(DOOR_BINARIES.values()), reason="set DOORS_RUST, DOORS_WHEEL_BIN and DOORS_MCP_BIN to the installed doors"
-)
-def test_the_installed_doors_answer_a_case_alike(tmp_path):
-    binaries = {"rust": DOOR_BINARIES["rust"], "wheel": DOOR_BINARIES["wheel_bin"], "mcp": DOOR_BINARIES["mcp_bin"]}
-    found, tally = doors.sweep_case(a_case(mode="impact"), binaries, Path(tmp_path))
-    assert tally["cases_run"] == 1
-    assert found == []

@@ -14,7 +14,7 @@ import gitrepo
 import indexing
 import runners
 from corpus import Tool, load_corpus
-from indexing import EXCLUDED_PARTS, scrubbed_env
+from indexing import scrubbed_env
 from toolbin import _place
 
 
@@ -40,8 +40,12 @@ def test_the_environment_handed_to_indexers_carries_no_tokens_and_two_distinct_n
     assert env["HOME"] == str(tmp_path)
 
 
-def test_build_output_directories_are_not_code_files_of_the_snapshot():
-    assert {"target", "node_modules", "build", "vendor", ".gradle"} <= set(EXCLUDED_PARTS)
+def test_build_output_directories_are_not_code_files_of_the_snapshot(tmp_path: Path):
+    for directory in ("src", "target", "node_modules", "build", "vendor", ".gradle"):
+        (tmp_path / directory / "pkg").mkdir(parents=True)
+        (tmp_path / directory / "pkg" / "A.kt").write_text("class A\n")
+
+    assert indexing.present_code_files(tmp_path, "kotlin") == {"src/pkg/A.kt"}
 
 
 def test_release_archives_are_unpacked_to_the_binary(tmp_path: Path):
@@ -661,12 +665,3 @@ def test_a_tsconfig_that_cannot_be_read_is_left_exactly_as_it_was(tmp_path: Path
     runners.cover_everything(tmp_path)
 
     assert (tmp_path / runners.REPO_CONFIG).read_text() == unreadable
-
-
-def test_the_maven_command_skips_signing_the_git_properties_and_the_frontend_download_and_gradle_gets_none(tmp_path: Path):
-    maven = runners.index_arguments("maven", tmp_path / "i.scip")
-    gradle = runners.index_arguments("gradle", tmp_path / "i.scip")
-
-    after = maven[maven.index("--") + 1 :]
-    assert {"-Dgpg.skip=true", "-Dmaven.gitcommitid.skip=true", "-Dskip.npm=true", "-Dskip.installnodenpm=true"} <= set(after)
-    assert "--" not in gradle

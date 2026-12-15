@@ -122,16 +122,25 @@ fragments:
     anchor: "Serializer.toJson"
 - id: request_parser
   selector:
-    path: src/main/scala/api/RequestParser.scala
-    anchor: "import serial.Serializer"
+    any_of:
+    - path: src/main/scala/api/RequestParser.scala
+      anchor: "import serial.Serializer"
+    - path: src/main/scala/api/RequestParser.scala
+      anchor: "Serializer.fromJson(body)"
 - id: data_exporter
   selector:
-    path: src/main/scala/export/DataExporter.scala
-    anchor: "import serial.Serializer"
+    any_of:
+    - path: src/main/scala/export/DataExporter.scala
+      anchor: "import serial.Serializer"
+    - path: src/main/scala/export/DataExporter.scala
+      anchor: "records.map(Serializer.toJson)"
 - id: data_importer
   selector:
-    path: src/main/scala/importer/DataImporter.scala
-    anchor: "import serial.Serializer"
+    any_of:
+    - path: src/main/scala/importer/DataImporter.scala
+      anchor: "import serial.Serializer"
+    - path: src/main/scala/importer/DataImporter.scala
+      anchor: "jsons.map(Serializer.fromJson)"
 - id: no_log_sink
   selector:
     path: src/main/scala/logging/LogSink.scala

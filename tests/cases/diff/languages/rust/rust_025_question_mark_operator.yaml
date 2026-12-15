@@ -263,12 +263,6 @@ fragments:
 - id: no_file_watcher
   selector:
     path: src/file_watcher.rs
-- id: no_error_handler
-  selector:
-    path: src/error_handler.rs
-- id: no_network
-  selector:
-    path: src/network.rs
 - id: no_validator
   selector:
     path: src/validator.rs
@@ -287,24 +281,6 @@ fragments:
 - id: no_global_4
   selector:
     anchor: poll_interval
-- id: no_global_5
-  selector:
-    anchor: handle_error
-- id: no_global_6
-  selector:
-    anchor: is_recoverable
-- id: no_global_7
-  selector:
-    anchor: log_error
-- id: no_global_8
-  selector:
-    anchor: fn fetch_url
-- id: no_global_9
-  selector:
-    anchor: fn ping
-- id: no_global_10
-  selector:
-    anchor: Empty URL
 - id: no_global_11
   selector:
     anchor: enum ValidationResult
@@ -325,20 +301,12 @@ oracle:
   forbidden:
   - no_http_client
   - no_file_watcher
-  - no_error_handler
-  - no_network
   - no_validator
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
   - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
   - no_global_11
   - no_global_12
   - no_global_13

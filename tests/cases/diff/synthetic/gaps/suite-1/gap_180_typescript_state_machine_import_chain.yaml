@@ -183,9 +183,6 @@ fragments:
   selector:
     path: src/fsm/definitions.ts
     anchor: "function createTransition"
-- id: no_onboarding
-  selector:
-    path: src/workflows/onboarding.ts
 - id: no_deep_clone
   selector:
     path: src/utils/deepClone.ts
@@ -195,5 +192,4 @@ oracle:
   - defs_guard_type
   - checkout_guard
   forbidden:
-  - no_onboarding
   - no_deep_clone

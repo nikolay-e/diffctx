@@ -170,8 +170,11 @@ fragments:
     anchor: "import com.app.auth.TokenProvider"
 - id: filter_imports_auth
   selector:
-    path: src/main/java/com/app/security/SecurityFilter.java
-    anchor: "import com.app.auth.AuthService"
+    any_of:
+    - path: src/main/java/com/app/security/SecurityFilter.java
+      anchor: "import com.app.auth.AuthService"
+    - path: src/main/java/com/app/security/SecurityFilter.java
+      anchor: "private final AuthService authService;"
 - id: controller_imports_filter
   selector:
     path: src/main/java/com/app/web/LoginController.java

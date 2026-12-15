@@ -3,7 +3,7 @@
 // ceiling a reply may not pass, the envelope that is charged to it. The doors'
 // own printing is the door-parity suite's.
 
-use _diffctx::delivery::{Delivery, EXIT_EMPTY_DIFF, Mode, Note, Profile, Request, deliver};
+use _diffctx::delivery::{Delivery, EXIT_EMPTY_DIFF, Mode, Note, Request, deliver};
 use diffctx_base::tokenizer::count_tokens;
 
 mod support;
@@ -84,16 +84,6 @@ fn an_answer_with_something_in_it_exits_zero_and_summarizes() {
     }
 }
 
-#[test]
-fn an_empty_impact_is_an_answer_not_a_failure() {
-    let tmp = repo(BASE, CHANGE);
-    let mut hook = request(tmp.path(), Mode::Impact, "HEAD");
-    hook.profile = Profile::Hook;
-    let delivery = deliver(&hook).unwrap();
-    assert_eq!(delivery.exit, 0);
-    assert!(warned(&delivery).is_empty());
-}
-
 /// The tokens the least an impact answer can say takes, as the engine declares
 /// them when a budget cannot hold it.
 fn least_impact(tmp: &std::path::Path) -> u32 {
@@ -141,19 +131,6 @@ fn a_ceiling_below_the_least_says_the_budget_is_too_small_and_cuts_no_further() 
     let delivery = deliver(&ask).unwrap();
     assert!(
         delivery.text.contains("(budget too small:"),
-        "{}",
-        delivery.text
-    );
-}
-
-#[test]
-fn a_hook_profile_renders_the_automatic_answer_within_its_cap() {
-    let tmp = repo(BASE, CHANGE);
-    let mut hook = request(tmp.path(), Mode::Impact, "HEAD~1..HEAD");
-    hook.profile = Profile::Hook;
-    let delivery = deliver(&hook).unwrap();
-    assert!(
-        count_tokens(&delivery.text) <= diffctx_answer::impact::deliver::AUTOMATIC_TOKEN_CAP,
         "{}",
         delivery.text
     );

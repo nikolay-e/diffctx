@@ -121,16 +121,25 @@ fragments:
     anchor: "EmailValidator.isValid"
 - id: newsletter_service
   selector:
-    path: src/main/scala/service/NewsletterService.scala
-    anchor: "import validation.EmailValidator"
+    any_of:
+    - path: src/main/scala/service/NewsletterService.scala
+      anchor: "import validation.EmailValidator"
+    - path: src/main/scala/service/NewsletterService.scala
+      anchor: "EmailValidator.isValid(email)"
 - id: contact_service
   selector:
-    path: src/main/scala/service/ContactService.scala
-    anchor: "import validation.EmailValidator"
+    any_of:
+    - path: src/main/scala/service/ContactService.scala
+      anchor: "import validation.EmailValidator"
+    - path: src/main/scala/service/ContactService.scala
+      anchor: "if (!EmailValidator.isValid(email)) Left(\"Bad email\")"
 - id: invitation_service
   selector:
-    path: src/main/scala/service/InvitationService.scala
-    anchor: "import validation.EmailValidator"
+    any_of:
+    - path: src/main/scala/service/InvitationService.scala
+      anchor: "import validation.EmailValidator"
+    - path: src/main/scala/service/InvitationService.scala
+      anchor: "if (!EmailValidator.isValid(email)) Left(\"Invalid\")"
 - id: no_file_reader
   selector:
     path: src/main/scala/io/FileReader.scala

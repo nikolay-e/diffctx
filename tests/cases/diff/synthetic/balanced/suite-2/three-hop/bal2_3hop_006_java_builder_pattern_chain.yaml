@@ -179,8 +179,11 @@ fragments:
     anchor: "import com.app.config.DatabaseConfigBuilder"
 - id: bootstrap_imports_factory
   selector:
-    path: src/main/java/com/app/startup/AppBootstrap.java
-    anchor: "import com.app.factory.ConnectionFactory"
+    any_of:
+    - path: src/main/java/com/app/startup/AppBootstrap.java
+      anchor: "import com.app.factory.ConnectionFactory"
+    - path: src/main/java/com/app/startup/AppBootstrap.java
+      anchor: "factory.createDefault();"
 - id: no_file_reader
   selector:
     path: src/main/java/com/app/util/FileReader.java

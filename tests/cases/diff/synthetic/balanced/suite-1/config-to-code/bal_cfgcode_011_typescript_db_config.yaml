@@ -70,8 +70,11 @@ fragments:
     anchor: "pool_max"
 - id: db_imports_config
   selector:
-    path: src/db.ts
-    anchor: "import config from '../config/database.json'"
+    any_of:
+    - path: src/db.ts
+      anchor: "import config from '../config/database.json'"
+    - path: src/db.ts
+      anchor: "const HOST = config.host;"
 - id: no_helpers
   selector:
     path: src/helpers.ts

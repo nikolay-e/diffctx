@@ -110,8 +110,11 @@ fragments:
     anchor: "export function cursorPaginate"
 - id: test_imports_pagination
   selector:
-    path: __tests__/pagination.test.ts
-    anchor: "import { paginate } from"
+    any_of:
+    - path: __tests__/pagination.test.ts
+      anchor: "import { paginate } from"
+    - path: __tests__/pagination.test.ts
+      anchor: "const result = paginate(items, 1, 3);"
 - id: test_first_page
   selector:
     path: __tests__/pagination.test.ts

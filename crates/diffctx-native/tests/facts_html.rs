@@ -73,21 +73,16 @@ fn an_inline_script_is_read_at_its_lines_of_the_page() {
         .find(|r| r.name.as_str() == "format" && r.use_kind == UseKind::Call)
         .expect("render calls format");
     assert_eq!(call.site.lines, (9, 9));
-    assert!(blob.losses.is_empty());
-}
-
-#[test]
-fn a_definition_of_a_page_is_a_function() {
-    let blob = page(PAGE);
     assert!(blob.defs().all(|d| d.kind == DefKind::Function));
+    assert!(blob.losses.is_empty());
 }
 
 #[test]
 fn markup_text_and_comments_state_nothing() {
     let blob = page(
-        "<!-- <script>function hidden() {}</script> -->\n<p>function shown() {}</p>\n<style>function css() {}</style>\n",
+        "<!-- <script>function hidden() {}</script> -->\n<p>function shown() {}</p>\n<style>function css() {}</style>\n<script>function real() {}</script>\n",
     );
-    assert!(blob.facts.is_empty());
+    assert_eq!(defs(&blob), vec![("real".to_string(), (4, 4))]);
     assert!(blob.losses.is_empty());
 }
 
@@ -143,5 +138,8 @@ fn an_astro_file_reads_its_frontmatter_and_its_scripts() {
     let names: Vec<(String, (u32, u32))> = defs(&blob);
     assert!(names.contains(&("shout".to_string(), (4, 4))), "{names:?}");
     assert!(names.contains(&("client".to_string(), (8, 8))), "{names:?}");
-    assert_eq!(imports(&blob).len(), 1);
+    let imported = imports(&blob);
+    assert_eq!(imported.len(), 1);
+    assert_eq!(imported[0].module.as_str(), "../layouts/Layout.astro");
+    assert_eq!(imported[0].site.lines, (2, 2));
 }

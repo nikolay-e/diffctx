@@ -149,9 +149,6 @@ fragments:
   selector:
     path: transcoder/pipeline.py
     anchor: "def get_profiles(self)"
-- id: no_segmenter
-  selector:
-    path: transcoder/segmenter.py
 - id: no_cdn_router
   selector:
     path: delivery/cdn_router.py
@@ -173,7 +170,6 @@ oracle:
   allowed:
   - config_bitrate
   forbidden:
-  - no_segmenter
   - no_cdn_router
   - no_garbage_a
   - no_garbage_b

@@ -35,6 +35,7 @@ use tree_sitter::Node;
 use super::walker::{hash_tree, nfkc_identifiers};
 use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span};
 use crate::facts::framework;
+use crate::facts::lexical::listed;
 use crate::facts::{
     BlobFacts, ComputedImport, Def, DefKind, Disambig, EntryKind, EntryPoint, Export, Extractor,
     Fact, Framework, Hasher, HeldAs, HeldString, Import, ImportKind, Language, Local, LocalKey,
@@ -47,17 +48,8 @@ mod mutations;
 mod namespace;
 
 const MAX_DEPTH: u16 = 256;
-const DESTRUCTURING: [&str; 9] = [
-    "pattern_list",
-    "tuple_pattern",
-    "list_pattern",
-    "list_splat_pattern",
-    "as_pattern_target",
-    "parenthesized_expression",
-    "expression_list",
-    "tuple",
-    "list",
-];
+const DESTRUCTURING: &str = "pattern_list tuple_pattern list_pattern list_splat_pattern \
+    as_pattern_target parenthesized_expression expression_list tuple list";
 const POLL_EVERY: usize = 256;
 
 pub struct PythonExtractor;
@@ -281,73 +273,17 @@ fn is_container(kind: &str) -> bool {
 
 /// Builtins and library calls that use a callable argument to the end inside
 /// the call: a function handed to one goes nowhere.
-const RUNS_CALLABLE: [&str; 27] = [
-    "map",
-    "filter",
-    "sorted",
-    "min",
-    "max",
-    "sum",
-    "any",
-    "all",
-    "list",
-    "tuple",
-    "set",
-    "frozenset",
-    "zip",
-    "enumerate",
-    "reversed",
-    "next",
-    "iter",
-    "callable",
-    "isinstance",
-    "issubclass",
-    "print",
-    "len",
-    "repr",
-    "str",
-    "bool",
-    "type",
-    "id",
-];
-const RUNS_CALLABLE_METHODS: [&str; 8] = [
-    "reduce",
-    "starmap",
-    "takewhile",
-    "dropwhile",
-    "filterfalse",
-    "groupby",
-    "accumulate",
-    "sort",
-];
+const RUNS_CALLABLE: &str = "map filter sorted min max sum any all list tuple set frozenset zip \
+    enumerate reversed next iter callable isinstance issubclass print len repr str bool type id";
+const RUNS_CALLABLE_METHODS: &str = "reduce starmap takewhile dropwhile filterfalse groupby \
+    accumulate sort";
 /// Decorators that return the function they wrap, changed, to the name it was
 /// bound to: they hand it nowhere.
-const WRAPPING_DECORATORS: [&str; 14] = [
-    "wraps",
-    "lru_cache",
-    "cache",
-    "cached_property",
-    "partial",
-    "contextmanager",
-    "asynccontextmanager",
-    "staticmethod",
-    "classmethod",
-    "property",
-    "abstractmethod",
-    "overload",
-    "final",
-    "total_ordering",
-];
+const WRAPPING_DECORATORS: &str = "wraps lru_cache cache cached_property partial contextmanager \
+    asynccontextmanager staticmethod classmethod property abstractmethod overload final \
+    total_ordering";
 /// Calls that keep their argument in the object they are called on.
-const STORES_ARGUMENT: [&str; 7] = [
-    "append",
-    "extend",
-    "add",
-    "insert",
-    "appendleft",
-    "setdefault",
-    "update",
-];
+const STORES_ARGUMENT: &str = "append extend add insert appendleft setdefault update";
 
 enum Flow<'t> {
     /// A value a function hands back: out of the definition when that function
@@ -468,6 +404,9 @@ struct Walker<'t> {
     /// by the variable (see `scan_mutations`).
     mutations: HashMap<String, Vec<Node<'t>>>,
     types: HashMap<String, TypeName>,
+    /// The names a function declares `global`, by that function: its bindings of them are
+    /// writes of the module's name, no locals.
+    globals: HashSet<(Scope, String)>,
 }
 
 impl<'t> Walker<'t> {
@@ -490,6 +429,7 @@ impl<'t> Walker<'t> {
             module_values: HashMap::new(),
             mutations: HashMap::new(),
             types: HashMap::new(),
+            globals: HashSet::new(),
         }
     }
 
@@ -777,7 +717,7 @@ impl<'t> Walker<'t> {
     fn leaf_targets(&self, node: Node<'t>, out: &mut Vec<Node<'t>>) {
         match node.kind() {
             "identifier" | "attribute" | "subscript" => out.push(node),
-            kind if DESTRUCTURING.contains(&kind) => {
+            kind if listed(DESTRUCTURING, kind) => {
                 let mut cursor = node.walk();
                 for child in node.named_children(&mut cursor) {
                     self.leaf_targets(child, out);
@@ -1041,11 +981,11 @@ impl<'t> Walker<'t> {
                     };
                     let (root, last) = (path[0], path[path.len() - 1]);
                     if local(root) {
-                        if path.len() > 1 && STORES_ARGUMENT.contains(&last) {
+                        if path.len() > 1 && listed(STORES_ARGUMENT, last) {
                             stored.extend(names.iter().map(|n| (n.to_string(), root.to_string())));
                         }
-                    } else if !(path.len() == 1 && RUNS_CALLABLE.contains(&root))
-                        && !(path.len() > 1 && RUNS_CALLABLE_METHODS.contains(&last))
+                    } else if !(path.len() == 1 && listed(RUNS_CALLABLE, root))
+                        && !(path.len() > 1 && listed(RUNS_CALLABLE_METHODS, last))
                     {
                         leaving.extend(names.iter().map(|n| n.to_string()));
                     }
@@ -1062,7 +1002,7 @@ impl<'t> Walker<'t> {
                         })
                         .and_then(|e| self.simple_chain(e));
                     let wraps = callee.as_ref().is_some_and(|path| {
-                        local(path[0]) || WRAPPING_DECORATORS.contains(&path[path.len() - 1])
+                        local(path[0]) || listed(WRAPPING_DECORATORS, path[path.len() - 1])
                     });
                     if !wraps {
                         leaving.insert((*name).to_string());
@@ -1301,37 +1241,37 @@ impl<'t> Walker<'t> {
         }
         match node.kind() {
             "expression_statement" => {
-                let Some(assignment) = node.named_child(0).filter(|a| a.kind() == "assignment")
-                else {
-                    return;
-                };
-                let Some(left) = assignment
-                    .child_by_field_name("left")
-                    .filter(|l| l.kind() == "attribute")
-                else {
-                    return;
-                };
-                let object = left.child_by_field_name("object");
-                let attribute = left.child_by_field_name("attribute");
-                if let (Some(object), Some(attribute)) = (object, attribute) {
-                    if object.kind() == "identifier" && self.text(object) == receiver {
-                        let name = self.text(attribute).to_string();
-                        out.push(Cand {
-                            id: attribute.id(),
-                            container: class.to_vec(),
-                            kind: DefKind::Field,
-                            shape: Shape::Plain,
-                            type_checking: false,
-                            conditional: false,
-                            fallback: false,
-                            statement: None,
-                            variable: true,
-                            vis: visibility(&name, true, false),
-                            decorators: Vec::new(),
-                            receiver: None,
-                            name,
-                        });
+                let mut targets = Vec::new();
+                let mut assignment = node.named_child(0).filter(|a| a.kind() == "assignment");
+                while let Some(link) = assignment {
+                    if let Some(left) = link.child_by_field_name("left") {
+                        self.leaf_targets(left, &mut targets);
                     }
+                    assignment =
+                        (link.child_by_field_name("right")).filter(|r| r.kind() == "assignment");
+                }
+                let own = |t: Node<'t>| {
+                    let object = t.child_by_field_name("object")?;
+                    let mine = object.kind() == "identifier" && self.text(object) == receiver;
+                    mine.then_some(t)?.child_by_field_name("attribute")
+                };
+                for attribute in targets.into_iter().filter_map(own) {
+                    let name = self.text(attribute).to_string();
+                    out.push(Cand {
+                        id: attribute.id(),
+                        container: class.to_vec(),
+                        kind: DefKind::Field,
+                        shape: Shape::Plain,
+                        type_checking: false,
+                        conditional: false,
+                        fallback: false,
+                        statement: None,
+                        variable: true,
+                        vis: visibility(&name, true, false),
+                        decorators: Vec::new(),
+                        receiver: None,
+                        name,
+                    });
                 }
             }
             kind if is_container(kind) => {
@@ -1605,6 +1545,12 @@ impl<'t> Walker<'t> {
     // ---- emission
 
     fn local(&mut self, node: Node<'t>, kind: LocalKind, cx: &Cx) {
+        let spelled = self.text(node);
+        let global = (cx.scope.clone(), spelled.to_string());
+        if kind == LocalKind::Variable && self.globals.contains(&global) {
+            self.emit_ref(node, spelled, cx, Receiver::None, UseKind::Write, &[]);
+            return;
+        }
         self.facts.push(Fact::LocalBinding(Local {
             name: Name::new(self.text(node)),
             site: span(node),
@@ -1711,7 +1657,15 @@ impl<'t> Walker<'t> {
         }
         let d = depth + 1;
         match node.kind() {
-            "comment" | "case_pattern" | "global_statement" | "nonlocal_statement" => {}
+            "comment" | "case_pattern" | "nonlocal_statement" => {}
+            "global_statement" => {
+                let mut cursor = node.walk();
+                for name in node.named_children(&mut cursor) {
+                    let spelled = self.text(name);
+                    self.globals.insert((cx.scope.clone(), spelled.to_string()));
+                    self.emit_ref(name, spelled, cx, Receiver::None, UseKind::Write, &[]);
+                }
+            }
             "ERROR" => {
                 let mut cursor = node.walk();
                 for child in node.named_children(&mut cursor) {
@@ -1933,7 +1887,7 @@ impl<'t> Walker<'t> {
         match node.kind() {
             "identifier" => self.local(node, LocalKind::Variable, cx),
             "attribute" => self.chain(node, cx, UseKind::Write, depth),
-            kind if DESTRUCTURING.contains(&kind) => {
+            kind if listed(DESTRUCTURING, kind) => {
                 let mut cursor = node.walk();
                 for child in node.named_children(&mut cursor) {
                     self.bind_targets(child, cx, depth);

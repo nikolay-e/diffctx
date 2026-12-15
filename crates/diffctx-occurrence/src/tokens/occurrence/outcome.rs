@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::implicit::C_EXPORTS;
 use super::rows::{
-    BARE_HEADS, CLASS_CANDIDATES, COMMAND_ARGUMENTS, DECLARING_KEYWORDS, DECLARING_LOCALS,
+    BARE_HEADS, COMMAND_ARGUMENTS, DECLARING_KEYWORDS, DECLARING_LOCALS, ENUMERATED_CANDIDATES,
     FOREIGN_TEXT, LOCAL_CALLS, MEMBER_OBJECTS, MODULE_PATHS, NAMED_LOCALS, OFFERING_MODULES,
     PACKAGE_HEADS, PAIRED_PROTOTYPES, PATH_SEPARATORS, SCHEMA_OBJECTS, SCOPED_LOCALS,
     STATEMENT_NAMES, STRUCTURAL_TYPES,
@@ -21,7 +21,7 @@ use super::{
 };
 use diffctx_facts::facts::{
     Def, DefKey, DefKind, Export, Fact, FileFacts, Import, Language, Local, LocalKind, Name,
-    ProjectId, Scope, Span, Star, UseKind,
+    ProjectId, Scope, Span, Star, UseKind, Visibility,
 };
 use diffctx_resolve::resolve::{
     Binding, CandidateReason, DYNAMIC, Definition, Relation, Resolution, UnresolvedReason,
@@ -47,6 +47,8 @@ pub struct Index {
     members: HashMap<String, usize>,
     /// The definitions that state a function without its body.
     prototypes: HashSet<DefKey>,
+    /// The definitions with a body whose reach is their file (`static`): never a prototype's pair.
+    private: HashSet<DefKey>,
     /// The names a prototype or definition of a paired family gives to another language
     /// (`extern "C"`, an `__asm__` label), by project, container and name: the definition
     /// that pairs with it is called from there.
@@ -88,6 +90,14 @@ impl Index {
                 .flat_map(|file| {
                     file.defs()
                         .filter(|def| def.body_hash == 0)
+                        .map(|def| file.key(&def.local))
+                })
+                .collect(),
+            private: (files.iter())
+                .filter(|file| PAIRED_PROTOTYPES.iter().any(|f| f.has(file.language())))
+                .flat_map(|file| {
+                    (file.defs())
+                        .filter(|def| def.visibility == Visibility::Private && def.body_hash != 0)
                         .map(|def| file.key(&def.local))
                 })
                 .collect(),
@@ -376,12 +386,6 @@ fn writable(subject: &Definition) -> bool {
     admitted(subject.kind).contains(&Relation::Writes)
 }
 
-/// Whether a bare name may reach the subject to write it: a module-level value a `global`
-/// states; a member is reached through its owner only.
-fn reached_bare(subject: &Definition) -> bool {
-    writable(subject) && subject.key.local.container.is_empty()
-}
-
 /// Whether the entry stands in the way of `relation`: its binding's own relation,
 /// else every relation the kind admits.
 pub fn counts_against(entry: &Entry, kind: DefKind, relation: Relation) -> bool {
@@ -559,13 +563,12 @@ impl<'a> Reading<'a> {
                 }
                 Fact::LocalBinding(local) => {
                     // A parameter's span is surely no use, and a declarator's where its
-                    // language's row says so. A module-level value a name may be written
-                    // through (`global`) keeps its hedge at a local of its own name.
+                    // language's row says so.
                     let declares = local.kind == LocalKind::Parameter
-                        || (!reached_bare(subject)
-                            && (DECLARING_LOCALS.iter().any(|(family, kind)| {
-                                *kind == local.kind && family.has(file.language())
-                            }) || (local.kind == LocalKind::Variable && named)))
+                        || DECLARING_LOCALS.iter().any(|(family, kind)| {
+                            *kind == local.kind && family.has(file.language())
+                        })
+                        || (local.kind == LocalKind::Variable && named)
                         || DECLARING_KEYWORDS.iter().any(|(family, kind, keyword)| {
                             *kind == local.kind
                                 && family.has(file.language())
@@ -626,9 +629,8 @@ impl<'a> Reading<'a> {
         }
     }
 
-    /// The declaration a `Declared` call names is called; a head definition of the class the
-    /// candidates were read from, left out of them and no override of one, is not; any other
-    /// subject may be.
+    /// The declaration a `Declared` call names is called; a head definition outside a candidate
+    /// set that lists every callee, and no override of one, is not; any other subject may be.
     fn candidate(
         &self,
         targets: &[DefKey],
@@ -639,25 +641,24 @@ impl<'a> Reading<'a> {
         if reason == CandidateReason::Declared && targets.first() == Some(subject) {
             return Claim::new(relation, Outcome::Ours, Basis::Resolved);
         }
-        let class = |a: &DefKey, b: &DefKey| {
-            a.project == b.project && a.module == b.module && a.local.container == b.local.container
-        };
-        let listed = CLASS_CANDIDATES
+        let enumerated = ENUMERATED_CANDIDATES
             .iter()
             .any(|(family, kind)| *kind == reason && family.has(self.file.language()))
             && self.view.index.definitions.contains(subject);
-        let left_out = targets.iter().find(|key| class(key, subject)).filter(|_| {
-            listed
-                && targets.iter().all(|key| {
-                    key != subject
-                        && !self.family.contains(key)
-                        && self.view.index.definitions.contains(key)
-                })
-        });
-        left_out.map_or_else(
-            || Claim::candidate(relation, Reason::Resolver(reason)),
-            |key| Claim::not_ours(relation, Witness::OtherDefinition(key.clone())),
-        )
+        let outside = |key: &DefKey| {
+            key != subject
+                && !self.family.contains(key)
+                && self.view.index.definitions.contains(key)
+                && (reason != CandidateReason::Overloaded
+                    || (key.module == subject.module
+                        && key.local.container == subject.local.container))
+        };
+        match targets.first() {
+            Some(key) if enumerated && targets.iter().all(outside) => {
+                Claim::not_ours(relation, Witness::OtherDefinition(key.clone()))
+            }
+            _ => Claim::candidate(relation, Reason::Resolver(reason)),
+        }
     }
 
     fn module(&self, module: &RepoPath, relation: Option<Relation>) -> Claim {
@@ -711,8 +712,9 @@ impl<'a> Reading<'a> {
                 .then(|| Witness::Builtin(self.file.path.clone())),
             ),
             UnresolvedReason::External => {
+                let head = self.path_head(spelled, binding.site.bytes.start);
                 let named: Vec<&Import> = (self.imports.iter())
-                    .filter(|import| self.binds(import, spelled))
+                    .filter(|import| self.binds(import, head))
                     .copied()
                     .collect();
                 let imported = named.iter().find(|import| {
@@ -771,6 +773,24 @@ impl<'a> Reading<'a> {
         }
     }
 
+    /// The first segment of the path a name is written in (`HashMap` of `HashMap::new`): the word an
+    /// import binds.
+    fn path_head(&self, name: &'a [u8], start: u32) -> &'a [u8] {
+        let Some((_, separator)) =
+            (PATH_SEPARATORS.iter()).find(|row| row.0.has(self.file.language()))
+        else {
+            return name;
+        };
+        let (mut head, mut before) = (name, &self.text[..start as usize]);
+        while let Some((word, rest)) = (before.strip_suffix(separator.as_bytes())).map(last_word) {
+            if word.is_empty() {
+                break;
+            }
+            (head, before) = (word, rest);
+        }
+        head
+    }
+
     /// Whether the import may bind the name; a glob may bind any.
     fn binds(&self, import: &Import, spelled: &[u8]) -> bool {
         let named = |name: &Name| same(name.as_str(), spelled, self.case);
@@ -825,7 +845,6 @@ impl<'a> Reading<'a> {
     /// binding of the name holds it, or none does.
     fn unbound(&self, occurrence: &Occurrence) -> Claim {
         let spelled = self.spelled(occurrence);
-        let bytes = &occurrence.bytes;
         if let Some(claim) = self
             .keyword_field(occurrence)
             .or_else(|| self.scoped_site(occurrence, spelled))
@@ -849,10 +868,11 @@ impl<'a> Reading<'a> {
             return Claim::not_ours(None, witness);
         }
         let mut wides = self.view.in_file(&occurrence.file).filter(|binding| {
-            let site = &binding.site.bytes;
-            site.start <= bytes.start
-                && bytes.end <= site.end
-                && same(binding.name.as_str(), spelled, self.case)
+            binding.site.bytes.contains(&occurrence.bytes.start)
+                && occurrence.bytes.end <= binding.site.bytes.end
+                && (same(binding.name.as_str(), spelled, self.case)
+                    || (binding.relation == Relation::Reexports
+                        && binding.targets().contains(&&self.subject.key)))
         });
         let wide = wides.next();
         self.renamed(occurrence, spelled, wide).unwrap_or_else(|| {
@@ -1019,10 +1039,6 @@ impl<'a> Reading<'a> {
     fn shadowed(&self, start: u32, spelled: &[u8], until: u32) -> Option<Span> {
         let scope = self.scope_at(start);
         let joins = dollar_joins(self.file.language());
-        // A module-level name may be written through a `global`; a member is never reached bare.
-        if reached_bare(self.subject) {
-            return None;
-        }
         self.locals
             .iter()
             .find(|local| {

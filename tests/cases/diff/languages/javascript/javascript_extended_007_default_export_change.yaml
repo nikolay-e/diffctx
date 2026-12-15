@@ -174,8 +174,11 @@ fragments:
     anchor: "export default function apiClient(baseUrl = '')"
 - id: service_imports_client
   selector:
-    path: src/service.ts
-    anchor: import client from './api'
+    any_of:
+    - path: src/service.ts
+      anchor: import client from './api'
+    - path: src/service.ts
+      anchor: "const api = client();"
 - id: service_get_data
   selector:
     path: src/service.ts

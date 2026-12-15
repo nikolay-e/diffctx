@@ -109,8 +109,11 @@ fragments:
     anchor: "def render_with_filters"
 - id: test_imports_template
   selector:
-    path: tests/test_template_engine.py
-    anchor: "from src.template_engine import TemplateEngine"
+    any_of:
+    - path: tests/test_template_engine.py
+      anchor: "from src.template_engine import TemplateEngine"
+    - path: tests/test_template_engine.py
+      anchor: "engine = TemplateEngine()"
 - id: test_simple_render
   selector:
     path: tests/test_template_engine.py

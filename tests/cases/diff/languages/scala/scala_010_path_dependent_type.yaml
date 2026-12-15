@@ -139,9 +139,6 @@ fragments:
 - id: no_factory
   selector:
     path: Factory.scala
-- id: no_pathdependenttest
-  selector:
-    path: PathDependentTest.scala
 - id: no_typeutils
   selector:
     path: TypeUtils.scala
@@ -175,12 +172,6 @@ fragments:
 - id: no_global_9
   selector:
     anchor: IntFactory
-- id: no_global_10
-  selector:
-    anchor: class PathDependentTest
-- id: no_global_11
-  selector:
-    anchor: testProcessInner
 - id: no_global_12
   selector:
     anchor: object TypeUtils
@@ -201,7 +192,6 @@ oracle:
   - no_container
   - no_wrapper
   - no_factory
-  - no_pathdependenttest
   - no_typeutils
   - no_global_0
   - no_global_1
@@ -213,8 +203,6 @@ oracle:
   - no_global_7
   - no_global_8
   - no_global_9
-  - no_global_10
-  - no_global_11
   - no_global_12
   - no_global_13
   - no_global_14

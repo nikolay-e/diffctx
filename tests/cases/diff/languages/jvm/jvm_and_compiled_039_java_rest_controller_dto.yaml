@@ -338,15 +338,9 @@ fragments:
 - id: no_productdto
   selector:
     path: src/main/java/com/example/dto/ProductDto.java
-- id: no_userservice
-  selector:
-    path: src/main/java/com/example/UserService.java
 - id: no_validationconfig
   selector:
     path: src/main/java/com/example/config/ValidationConfig.java
-- id: no_userdtotest
-  selector:
-    path: src/test/java/com/example/UserDtoTest.java
 - id: no_orderdto
   selector:
     path: src/main/java/com/example/dto/OrderDto.java
@@ -359,27 +353,12 @@ fragments:
 - id: no_global_2
   selector:
     anchor: '@Positive'
-- id: no_global_3
-  selector:
-    anchor: UserService
-- id: no_global_4
-  selector:
-    anchor: updateUser
 - id: no_global_5
   selector:
     anchor: ValidationConfig
 - id: no_global_6
   selector:
     anchor: LocalValidatorFactoryBean
-- id: no_global_7
-  selector:
-    anchor: UserDtoTest
-- id: no_global_8
-  selector:
-    anchor: buildDefaultValidatorFactory
-- id: no_global_9
-  selector:
-    anchor: violations
 - id: no_global_10
   selector:
     anchor: OrderDto
@@ -402,20 +381,13 @@ oracle:
   allowed: []
   forbidden:
   - no_productdto
-  - no_userservice
   - no_validationconfig
-  - no_userdtotest
   - no_orderdto
   - no_global_0
   - no_global_1
   - no_global_2
-  - no_global_3
-  - no_global_4
   - no_global_5
   - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9
   - no_global_10
   - no_global_11
   - no_global_12

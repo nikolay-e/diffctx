@@ -1,0 +1,48 @@
+name: go_symbol_method_of_a_type_that_satisfies_the_interface_by_shape_is_a_candidate
+mode: symbol
+source: synthetic
+tags: [go, dispatch, interface, structural, hedge-guard]
+repo:
+  initial_files:
+    go.mod: |
+      module m
+
+      go 1.21
+    a/a.go: |
+      package a
+
+      type Clock interface{ Now() int }
+
+      type Sys struct{}
+
+      func (Sys) Now() int { return 1 }
+
+      func Tick(c Clock) int { return c.Now() }
+    b/b.go: |
+      package b
+
+      type Stranger struct{}
+
+      func (Stranger) Now() int { return 0 }
+query:
+  symbol: Now
+expect:
+  exact: false
+  definitions:
+    - a/a.go::Now
+    - b/b.go::Now
+  relations:
+    - from: a/a.go::Tick
+      to: a/a.go::Now
+      kind: calls
+      resolution: candidate
+      site: 9
+    - from: a/a.go::Tick
+      to: b/b.go::Now
+      kind: calls
+      resolution: candidate
+      site: 9
+  # A Go type satisfies an interface by its method set, no line naming it: Stranger.Now
+  # may be the callee of `c.Now()`, so the hedge on it is right and stays.
+  coverage:
+    b/b.go::Now: {calls: partial}

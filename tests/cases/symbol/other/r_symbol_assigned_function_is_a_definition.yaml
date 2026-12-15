@@ -1,0 +1,37 @@
+name: r_symbol_assigned_function_is_a_definition
+mode: symbol
+source: synthetic
+issue_state: closed
+tags:
+- tier3
+- r
+- symbol
+repo:
+  initial_files:
+    R/cart.R: |
+      total <- function(items) {
+        sum(items)
+      }
+    R/legacy.R: |
+      total = function(items) {
+        sum(items) * 1.2
+      }
+  commit_message: An assigned R function is named after its assignment
+query:
+  symbol: total
+expect:
+  # `<-` and `=` bind the function to a name; the definition is that name, never the `function` keyword.
+  unknowns:
+    total: not_modelled
+  definitions:
+  - R/cart.R::total
+  - R/legacy.R::total
+  discloses: true
+  no_negative_claims: true
+  partial:
+    R/cart.R::total:
+      calls: not_traced
+      reads: not_traced
+    R/legacy.R::total:
+      calls: not_traced
+      reads: not_traced

@@ -124,8 +124,11 @@ fragments:
     anchor: "fun fuelStatus()"
 - id: car_import
   selector:
-    path: src/vehicle/Car.kt
-    anchor: "import engine.Engine"
+    any_of:
+    - path: src/vehicle/Car.kt
+      anchor: "import engine.Engine"
+    - path: src/vehicle/Car.kt
+      anchor: "class Car(private val engine: Engine) {"
 - id: fleet_import
   selector:
     path: src/fleet/FleetManager.kt

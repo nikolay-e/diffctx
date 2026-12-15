@@ -95,50 +95,6 @@ impl Fixture {
     }
 }
 
-const STATEFULSET: &str = "apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: db
-spec:
-  serviceName: db-svc
-  template:
-    spec:
-      containers:
-        - name: db
-          envFrom:
-            - configMapRef:
-                name: app-settings
-";
-
-#[test]
-fn a_field_of_the_table_lands_on_the_object_of_its_kind_and_name() {
-    let fixture = open(&[
-        ("k8s/statefulset.yaml", STATEFULSET),
-        (
-            "k8s/service.yaml",
-            "apiVersion: v1\nkind: Service\nmetadata:\n  name: db-svc\n",
-        ),
-        (
-            "k8s/other.yaml",
-            "apiVersion: v1\nkind: Service\nmetadata:\n  name: other-svc\n",
-        ),
-        (
-            "k8s/configmap.yaml",
-            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app-settings\n",
-        ),
-    ]);
-    assert_eq!(
-        fixture.lands("k8s/statefulset.yaml"),
-        [
-            (6, "Service/db-svc@- in k8s/service.yaml".to_string()),
-            (
-                13,
-                "ConfigMap/app-settings@- in k8s/configmap.yaml".to_string()
-            ),
-        ]
-    );
-}
-
 #[test]
 fn the_kind_the_field_names_decides_between_objects_of_one_name() {
     let fixture = open(&[

@@ -131,8 +131,11 @@ fragments:
     anchor: "from orm.column import Column"
 - id: query_uses_table
   selector:
-    path: orm/query.py
-    anchor: "from orm.table import Table"
+    any_of:
+    - path: orm/query.py
+      anchor: "from orm.table import Table"
+    - path: orm/query.py
+      anchor: "def __init__(self, table: Table):"
 - id: repo_uses_query
   selector:
     path: api/repository.py

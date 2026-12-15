@@ -98,7 +98,7 @@ def test_validation_fraction_carves_holdout_per_stratum():
     assert result.stats.validation_total == 6
 
 
-def test_split_is_deterministic_under_fixed_seed():
+def test_split_is_deterministic_under_fixed_seed_whatever_the_order_the_adapter_yields():
     instances = [_make("pool", i) for i in range(50)]
     config_a = SplitConfig(
         test_only_adapters=(),
@@ -108,7 +108,7 @@ def test_split_is_deterministic_under_fixed_seed():
     )
     config_b = SplitConfig(
         test_only_adapters=(),
-        calibration_pool_adapters=(_StubAdapter("pool", list(instances)),),
+        calibration_pool_adapters=(_StubAdapter("pool", list(reversed(instances))),),
         validation_fraction=0.20,
         seed=42,
     )
@@ -165,7 +165,7 @@ def test_dataset_revisions_recorded_per_adapter():
     assert result.stats.dataset_revisions["pb"] == "stub://pb@frozen"
 
 
-def test_write_manifests_emits_sorted_text_files(tmp_path: Path):
+def test_write_manifests_writes_every_split_as_the_sorted_ids_it_holds(tmp_path: Path):
     test_a = _StubAdapter("test_a", [_make("test_a", i) for i in range(3)])
     pool = _StubAdapter("pool", [_make("pool", i) for i in range(5)])
     result = build_splits(
@@ -175,15 +175,18 @@ def test_write_manifests_emits_sorted_text_files(tmp_path: Path):
             validation_fraction=0.20,
         )
     )
+
     write_manifests(result, tmp_path)
-    assert (tmp_path / "test_test_a.txt").exists()
-    assert (tmp_path / "calibration.txt").exists()
-    assert (tmp_path / "validation.txt").exists()
-    test_lines = (tmp_path / "test_test_a.txt").read_text().strip().splitlines()
-    assert test_lines == sorted(test_lines)
+
+    lines = {name: (tmp_path / f"{name}.txt").read_text().splitlines() for name in ("test_test_a", "calibration", "validation")}
+    assert lines["test_test_a"] == ["test_a::0", "test_a::1", "test_a::2"]
+    # five pool instances at a fifth: one validation id, four calibration ids, together the whole pool
+    assert (len(lines["calibration"]), len(lines["validation"])) == (4, 1)
+    assert all(rows == sorted(rows) for rows in lines.values())
+    assert sorted(lines["calibration"] + lines["validation"]) == [f"pool::{i}" for i in range(5)]
 
 
-def test_render_split_report_includes_key_sections():
+def test_render_split_report_states_the_counts_of_each_split():
     test_a = _StubAdapter("test_a", [_make("test_a", 1)])
     pool = _StubAdapter("pool", [_make("pool", i) for i in range(10)])
     config = SplitConfig(
@@ -192,15 +195,22 @@ def test_render_split_report_includes_key_sections():
         validation_fraction=0.20,
     )
     result = build_splits(config)
+
     report = render_split_report(config, result, today="2026-04-29")
-    assert "# Split Report" in report
+
+    # ten pool instances at a fifth: two validation, eight calibration; the one test instance is no twin of any
     assert "Random seed: 42" in report
-    assert "## Totals" in report
-    assert "## Test set per benchmark" in report
-    assert "## Contamination filtering" in report
-    assert "## Stratification" in report
-    assert "## Pinned dataset revisions" in report
-    assert "stub://test_a@frozen" in report
+    for row in (
+        "| Test | 1 |",
+        "| Validation | 2 |",
+        "| Calibration | 8 |",
+        "| test_a | 1 |",
+        "- Pool before dedup: 10",
+        "| pool | python | 8 | 2 |",
+        "| test_a | `stub://test_a@frozen` |",
+    ):
+        assert row in report
+    assert "Dropped (shared `(repo, base_commit)` with test): 0" in report
 
 
 def test_empty_calibration_pool_yields_empty_calibration_and_validation():

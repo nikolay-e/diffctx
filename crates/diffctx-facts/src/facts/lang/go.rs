@@ -50,6 +50,7 @@ use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
 use super::{ERROR_RANGES_KEPT, children, lines_of, merge_ranges, read_tree, span};
+use crate::facts::lexical::listed;
 use crate::facts::{
     BlobFacts, Def, DefKind, EntryKind, EntryPoint, Export, Extractor, Fact, Hasher, HeldAs,
     HeldString, Import, ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name,
@@ -68,30 +69,8 @@ const POLL_EVERY: usize = 256;
 
 /// The types the language declares: a name in a type position that is one of
 /// these is no reference.
-const PREDECLARED: &[&str] = &[
-    "any",
-    "bool",
-    "byte",
-    "comparable",
-    "complex128",
-    "complex64",
-    "error",
-    "float32",
-    "float64",
-    "int",
-    "int16",
-    "int32",
-    "int64",
-    "int8",
-    "rune",
-    "string",
-    "uint",
-    "uint16",
-    "uint32",
-    "uint64",
-    "uint8",
-    "uintptr",
-];
+const PREDECLARED: &str = "any bool byte comparable complex128 complex64 error float32 float64 \
+    int int16 int32 int64 int8 rune string uint uint16 uint32 uint64 uint8 uintptr";
 
 pub struct GoExtractor;
 
@@ -640,7 +619,7 @@ impl<'t> Walker<'t> {
         match node.kind() {
             "type_identifier" => {
                 let name = self.text(node);
-                (!PREDECLARED.contains(&name)).then(|| name.to_string())
+                (!listed(PREDECLARED, name)).then(|| name.to_string())
             }
             "qualified_type" => Some(format!(
                 "{}.{}",
@@ -663,7 +642,7 @@ impl<'t> Walker<'t> {
         match node.kind() {
             "type_identifier" => {
                 let name = self.text(node);
-                if !PREDECLARED.contains(&name) {
+                if !listed(PREDECLARED, name) {
                     self.emit(node, cx, Receiver::None, UseKind::TypeUse, name, Vec::new());
                 }
             }
@@ -1278,7 +1257,7 @@ impl<'t> Walker<'t> {
             },
             _ => return,
         };
-        if PREDECLARED.contains(&name.as_str()) {
+        if listed(PREDECLARED, name.as_str()) {
             return;
         }
         self.emit(

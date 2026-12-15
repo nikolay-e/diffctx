@@ -1,0 +1,28 @@
+name: ts_overload_signatures_beside_the_implementation_are_not_a_second_definition
+mode: symbol
+source: synthetic
+tags: [typescript, overloads, guard]
+repo:
+  initial_files:
+    src/lib.ts: |
+      export function pick(x: number): number;
+      export function pick(x: string): string;
+      export function pick(x: any): any {
+        return x;
+      }
+    src/use.ts: |
+      import { pick } from "./lib";
+
+      export function run(): number {
+        return pick(2);
+      }
+query:
+  symbol: pick
+expect:
+  definitions: [src/lib.ts::pick]
+  relations:
+    - from: "src/use.ts::run"
+      to: "src/lib.ts::pick"
+      kind: "calls"
+      resolution: "resolved"
+      site: 4

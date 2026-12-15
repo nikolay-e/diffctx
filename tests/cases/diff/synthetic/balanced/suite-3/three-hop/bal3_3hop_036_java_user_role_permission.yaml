@@ -112,8 +112,11 @@ fragments:
     anchor: "List<Permission> permissions"
 - id: authz_imports_role
   selector:
-    path: src/main/java/com/app/service/AuthorizationService.java
-    anchor: "import com.app.auth.Role"
+    any_of:
+    - path: src/main/java/com/app/service/AuthorizationService.java
+      anchor: "import com.app.auth.Role"
+    - path: src/main/java/com/app/service/AuthorizationService.java
+      anchor: "private final Role role;"
 - id: admin_imports_authz
   selector:
     path: src/main/java/com/app/web/AdminController.java

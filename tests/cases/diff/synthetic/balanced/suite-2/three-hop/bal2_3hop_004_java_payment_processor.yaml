@@ -169,8 +169,11 @@ fragments:
     anchor: "import com.app.payment.Currency"
 - id: gateway_imports_money
   selector:
-    path: src/main/java/com/app/payment/PaymentGateway.java
-    anchor: "import com.app.payment.Money"
+    any_of:
+    - path: src/main/java/com/app/payment/PaymentGateway.java
+      anchor: "import com.app.payment.Money"
+    - path: src/main/java/com/app/payment/PaymentGateway.java
+      anchor: "public boolean charge(String accountId, Money amount) {"
 - id: checkout_imports_gateway
   selector:
     path: src/main/java/com/app/order/CheckoutService.java

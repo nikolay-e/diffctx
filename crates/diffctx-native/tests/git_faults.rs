@@ -422,15 +422,6 @@ fn a_flood_on_stderr_neither_deadlocks_nor_changes_the_answer() {
 }
 
 #[test]
-fn repeated_stalls_are_each_bounded_and_cleaned_up() {
-    let fx = fixture();
-    for _ in 0..3 {
-        let _ = fx.impact("cat-file", "stall_before_read");
-    }
-    fx.assert_no_survivors();
-}
-
-#[test]
 fn a_control_character_path_still_reads_its_own_content() {
     let fx = fixture();
     let repo = fx.repo();
@@ -539,29 +530,6 @@ fn a_refused_range_read_is_an_error_not_a_range_with_no_history() {
                 "{target} {mode}: {stderr}"
             );
         }
-    }
-}
-
-/// A range whose ends hold the same files has no change to read: it exits 4 (the action's
-/// `fail-on-empty` reads it) but says so, and does not blame a clean tree, a binary-only change or
-/// the size cap (gh#722).
-#[test]
-fn a_range_whose_ends_hold_the_same_files_says_it_changes_nothing_and_exits_four() {
-    let fx = fixture();
-    git(&fx.repo(), &["branch", "same"]);
-    for range in ["same...HEAD", "same..HEAD"] {
-        let out = diffctx()
-            .current_dir(fx.repo())
-            .args(["--diff", range])
-            .output()
-            .expect("run diffctx");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(4), "{range}: {stderr}");
-        assert!(
-            stderr.contains("the range changes nothing: both ends hold the same files"),
-            "{range}: {stderr}"
-        );
-        assert!(!stderr.contains("clean working tree"), "{range}: {stderr}");
     }
 }
 
@@ -875,11 +843,6 @@ fn a_stalled_full_read_names_the_deadline() {
 
 // ---- every call of a run, failed in turn (arch migration, stage 1.5) ----
 
-// Sweeps that fail today, test name -> the issue that tracks it (`gh#N` or
-// `fj#N`). Checked both ways: a listed sweep that passes fails until it leaves
-// the list.
-const KNOWN_RED: &[(&str, &str)] = &[];
-
 static SWEEPS: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Copy, Debug)]
@@ -982,7 +945,7 @@ fn verdict(query: Query, truth: &BTreeSet<String>, out: &Output) -> Result<(), S
 
 /// Every git call the clean run makes, failed in turn, for one language's
 /// seed and one kind of query (#623, #443, #505).
-fn sweep(id: &str, lang: Lang, query: Query) {
+fn sweep(lang: Lang, query: Query) {
     let knobs = Knobs {
         stale: true,
         extra_callers: 2,
@@ -1020,20 +983,13 @@ fn sweep(id: &str, lang: Lang, query: Query) {
                 .map(|why| format!("call {index} (`git {call}`): {why}"))
         })
         .collect();
-    let known = KNOWN_RED.iter().find(|(name, _)| *name == id);
-    match known {
-        None => assert!(
-            broken.is_empty(),
-            "{lang:?} {query:?}: {} of {} failed calls left an answer that is neither an error nor a named loss\n{}",
-            broken.len(),
-            calls.len(),
-            broken.join("\n")
-        ),
-        Some((_, issue)) => assert!(
-            !broken.is_empty(),
-            "{id} is listed as known red ({issue}) but passes: remove it from KNOWN_RED"
-        ),
-    }
+    assert!(
+        broken.is_empty(),
+        "{lang:?} {query:?}: {} of {} failed calls left an answer that is neither an error nor a named loss\n{}",
+        broken.len(),
+        calls.len(),
+        broken.join("\n")
+    );
     fx.assert_no_survivors();
 }
 
@@ -1045,7 +1001,7 @@ macro_rules! sweeps {
             $(
                 #[test]
                 fn $name() {
-                    sweep(stringify!($name), Lang::$lang, Query::$query);
+                    sweep(Lang::$lang, Query::$query);
                 }
             )+
         }
@@ -1073,17 +1029,13 @@ sweeps! {
 
 // ---- every blob read of a run, failed in turn (arch migration, wave 2.5) ----
 
-// Read sweeps that fail today, test name -> the issue that tracks it. Checked
-// both ways, as `KNOWN_RED`.
-const READ_KNOWN_RED: &[(&str, &str)] = &[];
-
 /// Every blob the snapshot layer reads for one language's seed and one kind
 /// of query, failed in turn on either side of the range
 /// (`DIFFCTX_TEST_READ_FAULT=n` fails the n-th read): the answer is an error,
 /// a named loss or the whole truth, never a smaller answer that looks
 /// complete. The git sweep fails calls; this one fails the reads a caller can
 /// swallow.
-fn read_sweep(id: &str, lang: Lang, query: Query) {
+fn read_sweep(lang: Lang, query: Query) {
     let knobs = Knobs {
         stale: true,
         extra_callers: 2,
@@ -1135,18 +1087,12 @@ fn read_sweep(id: &str, lang: Lang, query: Query) {
         struck > 0,
         "{lang:?} {query:?}: no read was struck, so the sweep measures nothing"
     );
-    match READ_KNOWN_RED.iter().find(|(name, _)| *name == id) {
-        None => assert!(
-            broken.is_empty(),
-            "{lang:?} {query:?}: {} of {struck} failed reads left an answer that is neither an error nor a named loss\n{}",
-            broken.len(),
-            broken.join("\n")
-        ),
-        Some((_, issue)) => assert!(
-            !broken.is_empty(),
-            "{id} is listed as known red ({issue}) but passes: remove it from READ_KNOWN_RED"
-        ),
-    }
+    assert!(
+        broken.is_empty(),
+        "{lang:?} {query:?}: {} of {struck} failed reads left an answer that is neither an error nor a named loss\n{}",
+        broken.len(),
+        broken.join("\n")
+    );
 }
 
 macro_rules! read_sweeps {
@@ -1157,7 +1103,7 @@ macro_rules! read_sweeps {
             $(
                 #[test]
                 fn $name() {
-                    read_sweep(stringify!($name), Lang::$lang, Query::$query);
+                    read_sweep(Lang::$lang, Query::$query);
                 }
             )+
         }

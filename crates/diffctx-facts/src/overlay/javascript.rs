@@ -1,8 +1,7 @@
-//! The definitions a JavaScript or TypeScript file, or the inline scripts of an HTML
-//! page, declares that the fragmenter does not cut: a property of the global object
-//! or of the module's exports (#426), an interface or object type member, a class field
-//! (#488), and a page's top-level script statements. The overlay lays them over the
-//! fragments; the facts layer reads the files themselves for the cells.
+//! What a JavaScript or TypeScript file, or the scripts of an HTML or Astro page,
+//! declares that the fragmenter does not cut: a property of the global object or of
+//! the module's exports (#426), an interface member, a class field (#488), a page's
+//! top-level script statements. The overlay lays them over the fragments.
 
 use std::sync::Arc;
 
@@ -10,6 +9,7 @@ use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
 
 use super::{DeclKind, Declaration};
+use crate::facts::lang::html;
 use diffctx_base::types::FragmentKind;
 
 /// What one JS/TS file or page declares beyond what the fragmenter cuts.
@@ -23,15 +23,14 @@ pub(super) struct JsFacts {
     pub(super) script_statements: Vec<(u32, u32)>,
 }
 
+fn extension(path: &str) -> String {
+    path.rsplit('.').next().unwrap_or("").to_ascii_lowercase()
+}
+
 fn grammar_of(path: &str) -> &'static str {
-    match path
-        .rsplit('.')
-        .next()
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("ts" | "mts" | "cts") => "typescript",
-        Some("tsx") => "tsx",
+    match extension(path).as_str() {
+        "ts" | "mts" | "cts" => "typescript",
+        "tsx" | "astro" => "tsx",
         _ => "javascript",
     }
 }
@@ -47,19 +46,20 @@ const FUNCTIONS: &[&str] = &[
 ];
 
 fn is_html(path: &str) -> bool {
-    let ext = path.rsplit('.').next().map(str::to_ascii_lowercase);
-    matches!(ext.as_deref(), Some("html" | "htm"))
+    matches!(extension(path).as_str(), "html" | "htm")
 }
 
-/// The code of a file: an HTML page's is its inline scripts, at their own
-/// positions in the page (#420).
+/// The code of a file: a page's is its scripts (an Astro page's also its
+/// frontmatter), at their own positions in the page (#420).
 fn script_code<'t>(path: &str, text: &'t str) -> std::borrow::Cow<'t, str> {
-    if is_html(path) {
-        crate::parsers::inline_scripts(text)
+    match extension(path).as_str() {
+        "html" | "htm" => crate::parsers::inline_scripts(text)
             .unwrap_or_default()
-            .into()
-    } else {
-        text.into()
+            .into(),
+        "astro" => String::from_utf8(html::scan(text.as_bytes(), true).masked)
+            .unwrap_or_default()
+            .into(),
+        _ => text.into(),
     }
 }
 
@@ -81,7 +81,7 @@ pub(super) fn js_facts(path: &str, text: &str) -> Option<Arc<JsFacts>> {
     use std::hash::{Hash, Hasher};
     let key = {
         let mut h = rustc_hash::FxHasher::default();
-        (grammar_of(path), is_html(path), text).hash(&mut h);
+        (extension(path), text).hash(&mut h);
         h.finish()
     };
     if let Some(hit) = FACTS.lock().ok().and_then(|c| c.get(&key).cloned()) {
@@ -156,6 +156,9 @@ fn read_js_facts(path: &str, text: &str) -> Option<JsFacts> {
                     define(node.child_by_field_name("name"), DeclKind::Class, None);
                 }
             }
+            "function_signature" if !overloaded(node, bytes) => {
+                define(node.child_by_field_name("name"), DeclKind::Assignment, None);
+            }
             "assignment_expression"
             | "property_signature"
             | "method_signature"
@@ -199,9 +202,9 @@ fn read_js_facts(path: &str, text: &str) -> Option<JsFacts> {
 /// A member a statement or a body declares: its name, its owner and the
 /// span of the declaration. `self.x = …`, `globalThis.x`, `window.x` set a
 /// property of the global object, which any script of the realm reaches
-/// by name; `exports.x`, `module.exports.x` export `x` from the module
-/// (#426). An interface or object type states its members, a class its
-/// fields (#488).
+/// by name; `exports.x = …`, `module.exports.x = …` define `x` in the module
+/// unless the value is a binding it re-exports (#426). An interface or
+/// object type states its members, a class its fields (#488).
 fn declared_member<'t>(
     node: tree_sitter::Node<'t>,
     bytes: &[u8],
@@ -214,12 +217,12 @@ fn declared_member<'t>(
             .parent()
             .filter(|p| p.kind() == "expression_statement")
             .unwrap_or(node);
+        let right = node.child_by_field_name("right")?;
         // `module.exports = function foo() {…}` defines `foo`, which the module is.
         if left.utf8_text(bytes).ok()? == "module.exports" {
-            let name = node
-                .child_by_field_name("right")
-                .filter(|r| matches!(r.kind(), "function_expression" | "function" | "class"))?
-                .child_by_field_name("name")?;
+            let name = matches!(right.kind(), "function_expression" | "function" | "class")
+                .then(|| right.child_by_field_name("name"))
+                .flatten()?;
             return Some((name, None, statement));
         }
         let name = left
@@ -227,7 +230,7 @@ fn declared_member<'t>(
             .filter(|p| p.kind() == "property_identifier")?;
         let class = match left.child_by_field_name("object")?.utf8_text(bytes).ok()? {
             o if GLOBAL_OBJECTS.contains(&o) => Some(GLOBAL_OWNER.to_string()),
-            "exports" | "module.exports" => None,
+            "exports" | "module.exports" if right.kind() != "identifier" => None,
             _ => return None,
         };
         return Some((name, class, statement));
@@ -260,6 +263,30 @@ fn declared_member<'t>(
     Some((name, Some(class), node))
 }
 
+/// Whether the next statement declares a function of the same name: of an
+/// overload set, the last signature or the implementation is the definition.
+fn overloaded(signature: tree_sitter::Node, bytes: &[u8]) -> bool {
+    let wrapper =
+        |n: tree_sitter::Node| matches!(n.kind(), "export_statement" | "ambient_declaration");
+    let mut statement = signature;
+    while let Some(outer) = statement.parent().filter(|p| wrapper(*p)) {
+        statement = outer;
+    }
+    let mut next = statement.next_named_sibling();
+    while let Some(n) = next.filter(|n| n.kind() == "comment" || wrapper(*n)) {
+        next = if wrapper(n) {
+            n.named_child(0)
+        } else {
+            n.next_named_sibling()
+        };
+    }
+    let name = |n: tree_sitter::Node| n.child_by_field_name("name")?.utf8_text(bytes).ok();
+    next.is_some_and(|n| {
+        matches!(n.kind(), "function_declaration" | "function_signature")
+            && name(n) == name(signature)
+    })
+}
+
 /// The named class whose body holds `member`; a method of an object
 /// literal has none the syntax names.
 fn class_of(member: tree_sitter::Node, bytes: &[u8]) -> Option<String> {
@@ -289,21 +316,27 @@ fn lines_of(node: tree_sitter::Node) -> (u32, u32) {
     )
 }
 
-/// A JavaScript file's or a page's assignments the fragmenter does not cut
-/// — a property of the global object or of the module's exports (#426), an
-/// interface member, a class field (#488) — and a page's top-level script
-/// statements, so a call there is a caller at its own lines rather than
-/// the whole script element (#577).
+/// The assignments the fragmenter does not cut (#426, #488) and a page's
+/// top-level script statements, so a call there is a caller at its own lines
+/// (#577). An Astro page's functions and classes too: no fragmenter cuts it.
 pub(super) fn declarations(
     path: &str,
     text: &str,
 ) -> Vec<(Option<String>, (u32, u32), FragmentKind)> {
+    let astro = extension(path) == "astro";
     js_facts(path, text).map_or_else(Vec::new, |facts| {
         facts
             .declarations
             .iter()
-            .filter(|d| d.kind == DeclKind::Assignment)
-            .map(|d| (Some(d.name.clone()), d.lines, FragmentKind::Property))
+            .filter(|d| d.kind == DeclKind::Assignment || (astro && d.scope.is_none()))
+            .map(|d| {
+                let kind = match d.kind {
+                    DeclKind::Function => FragmentKind::Function,
+                    DeclKind::Class => FragmentKind::Class,
+                    DeclKind::Assignment => FragmentKind::Property,
+                };
+                (Some(d.name.clone()), d.lines, kind)
+            })
             .chain(
                 facts
                     .script_statements

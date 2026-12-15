@@ -1,5 +1,7 @@
 import base64
 import datetime
+import hashlib
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -55,8 +57,10 @@ def test_the_draw_is_a_function_of_the_seed_and_the_names_alone():
 def test_the_order_is_the_documented_hash_of_the_seed_and_the_full_name():
     chosen = seeds.draw_set(pools(), 7, {"python": 3}, set())["python"]
 
+    # The hash of seeds.py's rule written out independently of seeds.order_key: a change of it re-draws every set.
     expected = sorted(
-        (e["full_name"] for e in pools()["languages"]["python"] if e["feasible"]), key=lambda n: seeds.order_key(7, n)
+        (e["full_name"] for e in pools()["languages"]["python"] if e["feasible"]),
+        key=lambda name: hashlib.sha256(f"7:{name}".encode()).hexdigest(),
     )
     assert [e["full_name"] for e in chosen] == expected[:3]
 
@@ -255,7 +259,8 @@ def test_python_needs_a_package_file_and_typescript_a_package_json_without_a_pnp
 def test_go_needs_a_root_module_within_the_runner_toolchain_and_no_workspace():
     ok = f"module x\n\ngo 1.{feasibility.GO_MAX_MINOR}\n"
     assert feasibility.reject("go", frozenset({"go.mod"}), {"go.mod": ok}) is None
-    assert feasibility.reject("go", frozenset({"go.mod"}), {"go.mod": ok.replace("1.24", "1.25")}) is not None
+    above = f"module x\n\ngo 1.{feasibility.GO_MAX_MINOR + 1}\n"
+    assert feasibility.reject("go", frozenset({"go.mod"}), {"go.mod": above}) is not None
     assert feasibility.reject("go", frozenset({"go.mod", "go.work"}), {"go.mod": ok}) is not None
     assert feasibility.reject("go", frozenset(), {"go.mod": None}) is not None
 
@@ -352,13 +357,13 @@ def test_a_seed_file_loads_through_extends_with_its_own_seed_and_repositories(tm
     chosen = {lang: [entry(f"o/{lang}-1"), entry(f"o/{lang}-2")] for lang in LANGUAGES}
     pins = {e["full_name"]: "a" * 40 for group in chosen.values() for e in group}
     text = seeds.seed_file(2, 99, "2026-11-27", True, "2026-11-27", chosen, "2026-11-27", pins)
-    written = corpus.ROOT / "seeds" / "seed-test-fixture.toml"
-    written.parent.mkdir(exist_ok=True)
+    # `extends = "../corpus.toml"` is read relative to the seed file: a copy of the tree in tmp_path keeps the test from
+    # leaving a seed-*.toml in the committed seeds/ that a parallel worker's `recorded_pins` glob would read.
+    shutil.copy(corpus.ROOT / "corpus.toml", tmp_path / "corpus.toml")
+    written = tmp_path / "seeds" / "seed-test-fixture.toml"
+    written.parent.mkdir()
     written.write_text(text, encoding="utf-8")
-    try:
-        loaded = load_corpus(written)
-    finally:
-        written.unlink()
+    loaded = load_corpus(written)
 
     base = load_corpus(corpus.ROOT / "corpus.toml")
     assert tomllib.loads(text)["holdout"] is True

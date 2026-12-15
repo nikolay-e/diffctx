@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import platform
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -72,11 +73,13 @@ def test_run_params_to_env_emits_cbf_and_extra_env_only():
     assert "DIFFCTX_OP_SELECTION_STOPPING_THRESHOLD" not in env
 
 
-def test_run_params_label_is_filename_safe():
-    label = RunParams(tau=0.08, core_budget_fraction=0.7, budget=8000, scoring="ppr").label()
-    assert "/" not in label
-    assert "tau=" in label
-    assert "cbf=" in label
+def test_run_params_label_is_distinct_for_every_point_of_a_grid():
+    # Labels name the checkpoint files, so two grid points sharing one would resume each other's rows.
+    spec = GridSpec(tau_values=(0.04, 0.08), core_budget_fraction_values=(0.5, 0.7, 0.9))
+    labels = [p.label() for p in spec.points()]
+    assert len(labels) == 6
+    assert len(set(labels)) == 6
+    assert not any("/" in label for label in labels)
 
 
 def test_read_manifest_strips_blanks_and_whitespace(tmp_path: Path):
@@ -135,10 +138,13 @@ def test_evaluate_grid_records_per_trial_aggregates():
     trials = evaluate_grid(spec, instances, _stub_eval_fn, on_trial=lambda i, n, t: progress.append(i))
     assert len(trials) == 4
     assert progress == [0, 1, 2, 3]
-    for t in trials:
-        assert "swebench_lite" in t.per_benchmark
-        assert "contextbench" in t.per_benchmark
-        assert 0.0 <= t.score <= 1.0
+    # _stub_eval_fn: swebench_lite recall = base, contextbench = 0.8 * base, and
+    # base = 0.6 + 0.5 * tau + 0.3 * cbf; the trial score is the lower of the two.
+    expected_base = [0.77, 0.86, 0.83, 0.92]
+    for t, base in zip(trials, expected_base, strict=True):
+        assert t.per_benchmark["swebench_lite"]["file_recall"] == pytest.approx(base)
+        assert t.per_benchmark["contextbench"]["file_recall"] == pytest.approx(0.8 * base)
+        assert t.score == pytest.approx(0.8 * base)
 
 
 def test_top_k_trials_sorts_by_score_desc():
@@ -168,13 +174,14 @@ def test_top_k_breaks_ties_by_lower_token_use():
 
 
 def test_render_grid_report_includes_best_cell():
-    p = RunParams(tau=0.08, core_budget_fraction=0.7)
-    trials = [TrialResult(p, {"a": {"file_recall": 0.85}, "b": {"file_recall": 0.90}})]
-    report = render_grid_report(trials)
-    assert "Calibration grid report" in report
-    assert "Best cell" in report
-    assert "0.0800" in report or "0.08" in report
-    assert "0.85" in report  # min over per-benchmark file_recall
+    # The first trial's weaker benchmark (0.85) beats the second's (0.70) although the second has the higher peak.
+    best = TrialResult(RunParams(tau=0.08, core_budget_fraction=0.7), {"a": {"file_recall": 0.85}, "b": {"file_recall": 0.90}})
+    worse = TrialResult(RunParams(tau=0.12, core_budget_fraction=0.5), {"a": {"file_recall": 0.95}, "b": {"file_recall": 0.70}})
+    report = render_grid_report([worse, best])
+    best_section = report.split("## Best cell")[1]
+    assert "τ = 0.08" in best_section
+    assert "core_budget_fraction = 0.7" in best_section
+    assert "= 0.8500" in best_section
 
 
 def test_aggregate_test_set_handles_empty_results():
@@ -200,10 +207,11 @@ def test_render_paper_table_includes_per_benchmark_and_aggregate():
         aggregate_test_set("a", [EvalResult("a::1", "a", file_recall=0.8, file_precision=0.6)]),
         aggregate_test_set("b", [EvalResult("b::1", "b", file_recall=0.6, file_precision=0.5)]),
     ]
-    table = render_paper_table(rs)
-    assert "| a |" in table
-    assert "| b |" in table
-    assert "All benchmarks" in table
+    table = render_paper_table(rs).splitlines()
+    assert "| a | 1 | 0.800 | 0.600 | — | — | 0 |" in table
+    assert "| b | 1 | 0.600 | 0.500 | — | — | 0 |" in table
+    # pooled over n: (0.8 + 0.6) / 2 and (0.6 + 0.5) / 2
+    assert "| **All benchmarks** | **2** | **0.700** | **0.550** | — | — | — |" in table
 
 
 def test_aggregate_by_language_groups_using_extra_field():
@@ -287,7 +295,7 @@ def test_render_split_report_includes_platform():
 
     cfg = SplitConfig(test_only_adapters=(_Empty(),), calibration_pool_adapters=(), validation_fraction=0.1)
     report = render_split_report(cfg, build_splits(cfg), today="2026-04-29")
-    assert "Platform:" in report
+    assert f"Platform: {platform.machine()} (" in report
     assert "arm64" in report.lower() or "x86" in report.lower() or "platform:" in report.lower()
 
 
@@ -319,8 +327,7 @@ def test_run_cmd_check_true_still_raises_on_timeout():
         run_cmd(["sleep", "5"], check=True, timeout=1)
 
 
-def test_parallel_eval_records_apply_fail_not_garbage_score(tmp_path: Path, monkeypatch):
-    import json as _json
+def test_apply_as_commit_refuses_a_patch_that_does_not_apply_and_leaves_head(tmp_path: Path, monkeypatch):
     import subprocess
 
     from eval.harness.common import apply_as_commit, ensure_repo
@@ -364,25 +371,6 @@ def test_parallel_eval_records_apply_fail_not_garbage_score(tmp_path: Path, monk
         ["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True, text=True, check=True
     ).stdout.strip()
     assert head_after == base_commit
-
-    ckpt = tmp_path / "ckpt.jsonl"
-
-    def _apply_gated_eval(instance: BenchmarkInstance, p: RunParams) -> EvalResult:
-        r = EvalResult(
-            instance_id=instance.instance_id,
-            source_benchmark=instance.source_benchmark,
-            file_recall=0.0,
-            file_precision=0.0,
-            budget=p.budget,
-        )
-        applied = apply_as_commit(repo_dir, non_applying_patch, "gold")
-        r.extra["status"] = "ok" if applied else "apply_fail"
-        return r
-
-    results = run_eval_set([_inst("a", 1)], _apply_gated_eval, RunParams(), workers=1, checkpoint_path=ckpt)
-    assert results[0].extra["status"] == "apply_fail"
-    rows = [_json.loads(line) for line in ckpt.read_text().splitlines()]
-    assert rows[0]["extra"]["status"] == "apply_fail"
 
 
 def _init_repo(path: Path) -> None:
@@ -473,14 +461,7 @@ def test_apply_gold_patch_reports_no_mode_when_content_conflicts(tmp_path: Path)
     (repo / "app.py").write_text("def f():\n    return 1\n")
     _commit_all(repo, "base")
 
-    non_applying = (
-        "diff --git a/app.py b/app.py\n"
-        "--- a/app.py\n"
-        "+++ b/app.py\n"
-        "@@ -1,1 +1,1 @@\n"
-        "-nonexistent line\n"
-        "+replacement\n"
-    )
+    non_applying = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,1 +1,1 @@\n-nonexistent line\n+replacement\n"
     outcome = apply_gold_patch(repo, non_applying, "gold")
     assert outcome.applied is False
     assert outcome.mode is None

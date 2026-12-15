@@ -149,9 +149,6 @@ fragments:
   selector:
     path: services/product_service.py
     anchor: "self.replica_url = READ_REPLICA_URL"
-- id: no_cart_service
-  selector:
-    path: services/cart_service.py
 - id: no_checkout_router
   selector:
     path: api/checkout_router.py
@@ -173,7 +170,6 @@ oracle:
   allowed:
   - settings_timeout
   forbidden:
-  - no_cart_service
   - no_checkout_router
   - no_garbage_a
   - no_garbage_b

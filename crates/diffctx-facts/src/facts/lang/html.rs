@@ -83,15 +83,15 @@ struct Load {
     src: String,
 }
 
-struct Page {
+pub(crate) struct Page {
     /// The page with everything but code blanked, newlines kept.
-    masked: Vec<u8>,
+    pub(crate) masked: Vec<u8>,
     loads: Vec<Load>,
     /// The comments and the text nodes: words a reader reads, not code.
     prose: Vec<Range<usize>>,
 }
 
-fn scan(text: &[u8], astro: bool) -> Page {
+pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
     let mut masked: Vec<u8> = text
         .iter()
         .map(|byte| if *byte == b'\n' { b'\n' } else { b' ' })

@@ -89,7 +89,7 @@ def _git(repo: Path, *args: str) -> None:
     )  # fmt: skip
 
 
-def test_judging_agrees_with_the_real_project_graph(tmp_path: Path) -> None:
+def test_file_links_reads_nodes_and_pairs_from_the_real_project_graph(tmp_path: Path) -> None:
     repo = tmp_path / "demo"
     (repo / "svc").mkdir(parents=True)
     (repo / "ops").mkdir()
@@ -103,32 +103,44 @@ def test_judging_agrees_with_the_real_project_graph(tmp_path: Path) -> None:
     _git(repo, "commit", "-qm", "demo")
 
     nodes, links = cn.file_links(repo)
+
     assert {"svc/application.yml", "ops/docker-compose.yml", "ops/cache.yml"} <= nodes
     assert all(len(pair) == 2 and pair <= nodes for pair in links)
 
+
+def test_a_candidate_is_predicted_only_by_a_config_or_key_edge_between_its_two_files(tmp_path: Path) -> None:
+    nodes = {"a.yml", "b.yml", "c.yml", "d.yml"}
+    links = {
+        frozenset({"a.yml", "b.yml"}): {"key_match", "import"},
+        frozenset({"a.yml", "c.yml"}): {"import"},
+    }
     csv_path = tmp_path / "labels.csv"
     _write_csv(
         csv_path,
         [
-            _row(0, "svc/application.yml", "ops/docker-compose.yml", "TRUE"),
-            _row(1, "ops/cache.yml", "ops/docker-compose.yml", "FALSE"),
-            _row(2, "ops/cache.yml", "ops/cache.yml", "TRUE"),
-            _row(3, "ops/cache.yml", "ops/absent.yml", "FALSE"),
+            _row(0, "a.yml", "b.yml", "TRUE"),
+            _row(1, "a.yml", "c.yml", "TRUE"),
+            _row(2, "a.yml", "d.yml", "FALSE"),
+            _row(3, "c.yml", "c.yml", "TRUE"),
+            _row(4, "a.yml", "absent.yml", "FALSE"),
         ],
     )
-    rows = cn.judge(cn.load_candidates(csv_path, _demo_pins(4, 2)), nodes, links)
-    assert [r["status"] for r in rows] == ["decided", "decided", "same_file", "file_not_in_graph"]
-    for r in rows[:2]:
-        pair = frozenset(r["files"])
-        assert r["link_categories"] == sorted(links.get(pair, set()))
-        assert r["predicted"] == bool(set(r["link_categories"]) & cn.PREDICT_CATEGORIES)
-        assert r["linked_any_category"] == bool(r["link_categories"])
-    assert "option_value" not in rows[0]  # rows carry paths, technologies and the label, nothing from the label file's options
 
+    rows = cn.judge(cn.load_candidates(csv_path, _demo_pins(5, 3)), nodes, links)
+
+    assert [(r["status"], r["predicted"], r["linked_any_category"]) for r in rows] == [
+        ("decided", True, True),  # a key edge joins them
+        ("decided", False, True),  # only an import edge: linked, but no prediction of a configuration dependency
+        ("decided", False, False),
+        ("same_file", False, False),
+        ("file_not_in_graph", False, False),
+    ]
+    assert rows[0]["link_categories"] == ["import", "key_match"]
+    assert "option_value" not in rows[0]  # rows carry paths, technologies and the label, nothing from the label file's options
     summary = cn.summarize(rows)
-    assert summary["status"] == {"decided": 2, "file_not_in_graph": 1, "same_file": 1}
+    assert summary["status"] == {"decided": 3, "file_not_in_graph": 1, "same_file": 1}
     assert summary["same_file_true"] == 1
-    assert summary["overall"]["candidates"] == 4 and summary["overall"]["decided"] == 2
+    assert summary["overall"]["candidates"] == 5 and summary["overall"]["decided"] == 3
 
 
 def test_summary_arithmetic_on_a_known_table() -> None:
@@ -158,9 +170,10 @@ def test_summary_arithmetic_on_a_known_table() -> None:
     assert overall["coverage"] == pytest.approx(5 / 6, abs=1e-4)
 
 
-def test_wilson_interval_brackets_the_proportion() -> None:
-    lo, hi = cn.wilson(17, 20)
-    assert lo < 17 / 20 < hi
+def test_wilson_interval_matches_the_published_95_percent_bounds() -> None:
+    # 17 of 20 and 0 of 20: the tabulated Wilson score interval; the lower bound at zero successes is clamped to 0
+    assert cn.wilson(17, 20) == pytest.approx([0.6396, 0.9476], abs=1e-4)
+    assert cn.wilson(0, 20) == pytest.approx([0.0, 0.1611], abs=1e-4)
     assert cn.wilson(0, 0) is None
 
 

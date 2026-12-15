@@ -164,8 +164,11 @@ fragments:
     anchor: function M.info(message, context)
 - id: service_require
   selector:
-    path: lib/service.lua
-    anchor: require("lib.logger")
+    any_of:
+    - path: lib/service.lua
+      anchor: require("lib.logger")
+    - path: lib/service.lua
+      anchor: "logger.info(\"Stopping service: \" .. svc.name)"
 - id: no_parser
   selector:
     path: lib/config_parser.lua

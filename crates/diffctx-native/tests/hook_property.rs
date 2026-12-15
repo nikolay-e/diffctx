@@ -1205,31 +1205,21 @@ fn a_block_counts_the_changed_files_once() {
     );
 }
 
-/// gh#975: a change of prose, with a file only `.gitignore` excludes beside
-/// it, has no code for the engine to read: no deadline reaches it.
+/// gh#975: a change that has no code for the engine to read, prose or a
+/// binary file, with a file only `.gitignore` excludes beside it, is answered
+/// at once: no deadline reaches it.
 #[test]
 fn a_change_with_no_code_is_answered_at_once() {
-    let world = hook::world::World::new();
-    stage_with_an_ignored_log(&world, "README.md", "# a\n\nmore\n");
-    let printed = commit_past_the_deadline(&world);
-    assert!(
-        printed.contains("reaches nothing outside the diff"),
-        "{printed}"
-    );
-    assert!(!printed.contains("partial"), "{printed}");
-}
-
-/// gh#975: a commit that adds only a binary file is answered the same way.
-#[test]
-fn a_binary_only_change_is_answered_without_the_engine() {
-    let world = hook::world::World::new();
-    stage_with_an_ignored_log(&world, "logo.png", "\u{89}PNG\n");
-    let printed = commit_past_the_deadline(&world);
-    assert!(
-        printed.contains("reaches nothing outside the diff"),
-        "{printed}"
-    );
-    assert!(!printed.contains("partial"), "{printed}");
+    for (file, text) in [("README.md", "# a\n\nmore\n"), ("logo.png", "\u{89}PNG\n")] {
+        let world = hook::world::World::new();
+        stage_with_an_ignored_log(&world, file, text);
+        let printed = commit_past_the_deadline(&world);
+        assert!(
+            printed.contains("reaches nothing outside the diff"),
+            "{file}: {printed}"
+        );
+        assert!(!printed.contains("partial"), "{file}: {printed}");
+    }
 }
 
 /// fj#342: a change of prose that a config and a script name by path is not

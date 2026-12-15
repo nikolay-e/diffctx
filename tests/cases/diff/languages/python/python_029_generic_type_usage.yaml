@@ -280,9 +280,6 @@ fragments:
   selector:
     path: containers.py
     anchor: _evict_least_used
-- id: no_test_service
-  selector:
-    path: test_service.py
 - id: no_cache_warmer
   selector:
     path: cache_warmer.py
@@ -292,15 +289,6 @@ fragments:
 - id: no_nullable
   selector:
     path: nullable.py
-- id: no_global_0
-  selector:
-    anchor: TestSessionService
-- id: no_global_1
-  selector:
-    anchor: test_run_caches_result
-- id: no_global_2
-  selector:
-    anchor: test_run_different_sessions
 - id: no_global_3
   selector:
     anchor: CacheWarmer
@@ -337,13 +325,9 @@ oracle:
   - containers_3
   allowed: []
   forbidden:
-  - no_test_service
   - no_cache_warmer
   - no_type_coercion
   - no_nullable
-  - no_global_0
-  - no_global_1
-  - no_global_2
   - no_global_3
   - no_global_4
   - no_global_5

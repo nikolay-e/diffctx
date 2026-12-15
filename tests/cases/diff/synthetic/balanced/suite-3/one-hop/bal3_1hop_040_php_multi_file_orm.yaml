@@ -296,8 +296,11 @@ fragments:
     anchor: "use App\\ORM\\QueryBuilder"
 - id: category_repo
   selector:
-    path: src/Repositories/CategoryRepository.php
-    anchor: "use App\\ORM\\EntityMapper"
+    any_of:
+    - path: src/Repositories/CategoryRepository.php
+      anchor: "use App\\ORM\\EntityMapper"
+    - path: src/Repositories/CategoryRepository.php
+      anchor: "private EntityMapper $mapper;"
 - id: no_smtp
   selector:
     path: src/Mailer/SmtpTransport.php

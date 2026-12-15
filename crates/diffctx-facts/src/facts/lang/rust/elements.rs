@@ -7,6 +7,7 @@ use tree_sitter::Node;
 
 use super::{Cx, Ty, Walker, path_of};
 use crate::facts::LocalKind;
+use crate::facts::lexical::listed;
 
 /// Methods whose closure arguments take the element as their first parameter.
 const ELEMENT_METHODS: &str = "any all find position map filter filter_map flat_map for_each \
@@ -17,10 +18,6 @@ const ELEMENT_STEPS: &str = "iter iter_mut into_iter rev skip take filter cloned
 
 /// Types whose first type argument is their element.
 const SEQUENCES: &str = "Vec VecDeque HashSet BTreeSet Option";
-
-fn listed(words: &str, word: &str) -> bool {
-    words.split(' ').any(|w| w == word)
-}
 
 impl<'t> Walker<'t> {
     /// A closure's parameters and body; `element` is what its first parameter holds when

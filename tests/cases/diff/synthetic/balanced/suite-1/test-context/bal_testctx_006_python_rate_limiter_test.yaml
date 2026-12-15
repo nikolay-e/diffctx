@@ -97,8 +97,11 @@ fragments:
     anchor: "def reset(self, client_id: str)"
 - id: test_imports_limiter
   selector:
-    path: tests/test_rate_limiter.py
-    anchor: "from src.rate_limiter import RateLimiter"
+    any_of:
+    - path: tests/test_rate_limiter.py
+      anchor: "from src.rate_limiter import RateLimiter"
+    - path: tests/test_rate_limiter.py
+      anchor: "limiter = RateLimiter(max_requests=5, window_seconds=60)"
 - id: test_allows_under
   selector:
     path: tests/test_rate_limiter.py

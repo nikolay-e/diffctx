@@ -123,8 +123,11 @@ fragments:
     anchor: "transformer::transform"
 - id: service_imports_pipeline
   selector:
-    path: src/main/java/com/app/service/DataIngestionService.java
-    anchor: "import com.app.pipeline.Pipeline"
+    any_of:
+    - path: src/main/java/com/app/service/DataIngestionService.java
+      anchor: "import com.app.pipeline.Pipeline"
+    - path: src/main/java/com/app/service/DataIngestionService.java
+      anchor: "return pipeline.process(raw);"
 - id: controller_imports_service
   selector:
     path: src/main/java/com/app/web/IngestController.java

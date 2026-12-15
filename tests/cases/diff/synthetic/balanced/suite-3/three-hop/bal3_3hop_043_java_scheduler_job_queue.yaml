@@ -151,8 +151,11 @@ fragments:
     anchor: "private final JobQueue jobQueue"
 - id: service_imports_scheduler
   selector:
-    path: src/main/java/com/app/service/TaskService.java
-    anchor: "import com.app.scheduler.Scheduler"
+    any_of:
+    - path: src/main/java/com/app/service/TaskService.java
+      anchor: "import com.app.scheduler.Scheduler"
+    - path: src/main/java/com/app/service/TaskService.java
+      anchor: "private final Scheduler scheduler;"
 - id: controller_imports_service
   selector:
     path: src/main/java/com/app/web/TaskController.java

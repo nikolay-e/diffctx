@@ -76,53 +76,42 @@ pub fn compute_file_importance(fragments: &[Fragment]) -> FxHashMap<Arc<str>, f6
 #[cfg(test)]
 mod tests {
     use super::*;
+    use diffctx_base::types::{FragmentId, FragmentKind};
 
-    fn classify(path_str: &str) -> f64 {
-        let path = Path::new(path_str);
-        if is_generated(path) {
-            GENERATED_CAP
-        } else if is_peripheral(path) {
-            PERIPHERAL_CAP
-        } else {
-            DEFAULT_IMPORTANCE
+    fn classify(path: &str) -> f64 {
+        let fragment = Fragment {
+            id: FragmentId::new(Arc::from(path), 1, 2),
+            kind: FragmentKind::Function,
+            content: Arc::from(""),
+            identifiers: FxHashSet::default(),
+            token_count: 1,
+            symbol_name: None,
+        };
+        compute_file_importance(&[fragment])[path]
+    }
+
+    #[test]
+    fn a_path_is_weighted_by_its_directories_and_stem_and_generated_wins() {
+        let cases = [
+            ("src/handler.ts", DEFAULT_IMPORTANCE),
+            ("lib/auth/login.rs", DEFAULT_IMPORTANCE),
+            ("examples/parsing.ts", PERIPHERAL_CAP),
+            ("demo/usage.py", PERIPHERAL_CAP),
+            ("vendor/lib/foo.go", PERIPHERAL_CAP),
+            ("fixtures/sample.json", PERIPHERAL_CAP),
+            ("docs/guide.md", PERIPHERAL_CAP),
+            ("tests/example_usage.py", PERIPHERAL_CAP),
+            ("src/module_demo.rs", PERIPHERAL_CAP),
+            ("scripts/sample_run.sh", PERIPHERAL_CAP),
+            ("generated/protobuf.rs", GENERATED_CAP),
+            ("src/__generated__/api.ts", GENERATED_CAP),
+            ("examples/__generated__/foo.py", GENERATED_CAP),
+            ("Examples/foo.py", PERIPHERAL_CAP),
+            ("VENDOR/lib.go", PERIPHERAL_CAP),
+            ("Generated/api.ts", GENERATED_CAP),
+        ];
+        for (path, want) in cases {
+            assert_eq!(classify(path), want, "{path}");
         }
-    }
-
-    #[test]
-    fn default_for_production_paths() {
-        assert_eq!(classify("src/handler.ts"), DEFAULT_IMPORTANCE);
-        assert_eq!(classify("lib/auth/login.rs"), DEFAULT_IMPORTANCE);
-        assert_eq!(classify("server/main.go"), DEFAULT_IMPORTANCE);
-    }
-
-    #[test]
-    fn peripheral_for_examples_and_demo() {
-        assert_eq!(classify("examples/parsing.ts"), PERIPHERAL_CAP);
-        assert_eq!(classify("demo/usage.py"), PERIPHERAL_CAP);
-        assert_eq!(classify("vendor/lib/foo.go"), PERIPHERAL_CAP);
-        assert_eq!(classify("fixtures/sample.json"), PERIPHERAL_CAP);
-        assert_eq!(classify("docs/guide.md"), PERIPHERAL_CAP);
-    }
-
-    #[test]
-    fn peripheral_for_stem_patterns() {
-        assert_eq!(classify("tests/example_usage.py"), PERIPHERAL_CAP);
-        assert_eq!(classify("src/module_demo.rs"), PERIPHERAL_CAP);
-        assert_eq!(classify("scripts/sample_run.sh"), PERIPHERAL_CAP);
-    }
-
-    #[test]
-    fn generated_takes_precedence() {
-        assert_eq!(classify("generated/protobuf.rs"), GENERATED_CAP);
-        assert_eq!(classify("src/__generated__/api.ts"), GENERATED_CAP);
-        // generated/ in any component triggers, even nested under examples
-        assert_eq!(classify("examples/__generated__/foo.py"), GENERATED_CAP);
-    }
-
-    #[test]
-    fn case_insensitive_directory_matching() {
-        assert_eq!(classify("Examples/foo.py"), PERIPHERAL_CAP);
-        assert_eq!(classify("VENDOR/lib.go"), PERIPHERAL_CAP);
-        assert_eq!(classify("Generated/api.ts"), GENERATED_CAP);
     }
 }

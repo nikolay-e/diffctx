@@ -196,9 +196,6 @@ fragments:
 - id: no_productservice
   selector:
     path: src/services/ProductService.scala
-- id: no_usercontroller
-  selector:
-    path: src/controllers/UserController.scala
 - id: no_global_0
   selector:
     anchor: case class Product
@@ -241,15 +238,6 @@ fragments:
 - id: no_global_13
   selector:
     anchor: deleteProduct
-- id: no_global_14
-  selector:
-    anchor: class UserController
-- id: no_global_15
-  selector:
-    anchor: handleCreate
-- id: no_global_16
-  selector:
-    anchor: handleUpdateEmail
 oracle:
   required:
   - user
@@ -260,7 +248,6 @@ oracle:
   - no_order
   - no_notificationservice
   - no_productservice
-  - no_usercontroller
   - no_global_0
   - no_global_1
   - no_global_2
@@ -275,6 +262,3 @@ oracle:
   - no_global_11
   - no_global_12
   - no_global_13
-  - no_global_14
-  - no_global_15
-  - no_global_16

@@ -685,36 +685,35 @@ mod tests {
     /// candidate and lends match strength to any file mentioning the same
     /// stdlib type.
     #[test]
-    fn an_externally_imported_type_does_not_become_a_signature_need() {
-        let diff = concat!(
-            "+from typing import Optional\n",
-            "+def handle(x: Optional[int]) -> LocalResult:\n",
-        );
-        let syms = signature_symbols(diff);
-        assert!(
-            !syms.contains("optional"),
-            "an external type became a need: {syms:?}"
-        );
-        assert!(
-            syms.contains("localresult"),
-            "the repository-local type was lost: {syms:?}"
-        );
-    }
-
-    #[test]
-    fn an_externally_imported_generic_argument_is_skipped_too() {
-        let diff = concat!(
-            "+import { Observable } from 'rxjs'\n",
-            "+const s: Array<Observable> = wrap<LocalThing>(x)\n",
-        );
-        let syms = signature_symbols(diff);
-        assert!(
-            !syms.contains("observable"),
-            "an external generic argument became a need: {syms:?}"
-        );
-        assert!(
-            syms.contains("localthing"),
-            "the repository-local generic argument was lost: {syms:?}"
-        );
+    fn an_externally_imported_type_or_generic_argument_is_not_a_signature_need() {
+        let cases = [
+            (
+                concat!(
+                    "+from typing import Optional\n",
+                    "+def handle(x: Optional[int]) -> LocalResult:\n",
+                ),
+                "optional",
+                "localresult",
+            ),
+            (
+                concat!(
+                    "+import { Observable } from 'rxjs'\n",
+                    "+const s: Array<Observable> = wrap<LocalThing>(x)\n",
+                ),
+                "observable",
+                "localthing",
+            ),
+        ];
+        for (diff, external, local) in cases {
+            let syms = signature_symbols(diff);
+            assert!(
+                !syms.contains(external),
+                "an external type became a need: {syms:?}"
+            );
+            assert!(
+                syms.contains(local),
+                "the repository-local type was lost: {syms:?}"
+            );
+        }
     }
 }

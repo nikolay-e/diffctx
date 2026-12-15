@@ -144,16 +144,16 @@ fn an_implicit_call_is_never_nobody() {
         BTreeSet::from(IMPLICIT_KINDS),
         "a kind has no seed, or a seed has no kind"
     );
-    if let Some(engine) = engine_implicit_kinds() {
-        assert_eq!(
-            engine,
-            IMPLICIT_KINDS
-                .iter()
-                .map(|k| (*k).to_string())
-                .collect::<BTreeSet<String>>(),
-            "the engine's `Implicit` and the seeds' kinds differ"
-        );
-    }
+    let engine =
+        engine_implicit_kinds().expect("the engine's `Implicit` enum is readable from its source");
+    assert_eq!(
+        engine,
+        IMPLICIT_KINDS
+            .iter()
+            .map(|k| (*k).to_string())
+            .collect::<BTreeSet<String>>(),
+        "the engine's `Implicit` and the seeds' kinds differ"
+    );
     for kind in [
         EntryKind::Main,
         EntryKind::ScriptGuard,

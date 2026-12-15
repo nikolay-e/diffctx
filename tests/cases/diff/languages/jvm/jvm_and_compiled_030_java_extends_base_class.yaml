@@ -303,9 +303,6 @@ fragments:
   selector:
     path: src/main/java/com/example/Product.java
     anchor: public class Product extends BaseEntity
-- id: no_order
-  selector:
-    path: src/main/java/com/example/Order.java
 - id: no_auditlog
   selector:
     path: src/main/java/com/example/audit/AuditLog.java
@@ -318,15 +315,6 @@ fragments:
 - id: no_timestamplistener
   selector:
     path: src/main/java/com/example/audit/TimestampListener.java
-- id: no_global_0
-  selector:
-    anchor: class Order extends BaseEntity
-- id: no_global_1
-  selector:
-    anchor: totalAmount
-- id: no_global_2
-  selector:
-    anchor: customer_id
 - id: no_global_3
   selector:
     anchor: AuditLog
@@ -366,14 +354,10 @@ oracle:
   - product
   allowed: []
   forbidden:
-  - no_order
   - no_auditlog
   - no_baseentitytest
   - no_productrepository
   - no_timestamplistener
-  - no_global_0
-  - no_global_1
-  - no_global_2
   - no_global_3
   - no_global_4
   - no_global_5

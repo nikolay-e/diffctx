@@ -290,6 +290,45 @@ fn a_renamed_definition_is_a_rename_and_not_a_signature_change() {
 }
 
 #[test]
+fn a_decorator_added_to_a_definition_is_a_decorator_change_alone() {
+    let before = "def f():\n    return 1\n";
+    let after = "@cached\ndef f():\n    return 1\n";
+    let set = edit("m.py", before, after);
+    assert_eq!(
+        set.defs,
+        vec![(
+            key("m", "f"),
+            same(Delta {
+                decorators: true,
+                ..Delta::default()
+            })
+        )]
+    );
+}
+
+#[test]
+fn a_rename_to_a_public_name_is_a_rename_that_changes_visibility() {
+    let before = "def _helper(x):\n    return x * 2\n";
+    let after = "def helper(x):\n    return x * 2\n";
+    let set = edit("m.py", before, after);
+    assert_eq!(
+        set.defs,
+        vec![(
+            key("m", "helper"),
+            changed(
+                Origin::Renamed {
+                    from: key("m", "_helper")
+                },
+                Delta {
+                    visibility: true,
+                    ..Delta::default()
+                }
+            )
+        )]
+    );
+}
+
+#[test]
 fn a_rename_that_also_edits_the_body_is_a_removal_and_an_addition() {
     let before = "def old_name(x):\n    return x * 2\n";
     let after = "def new_name(x):\n    return x * 3\n";
@@ -309,7 +348,12 @@ fn several_equal_bodies_on_both_sides_pair_none_of_them() {
     let before = "def a():\n    return 7\ndef b():\n    return 7\n";
     let after = "def c():\n    return 7\ndef d():\n    return 7\n";
     let set = edit("m.py", before, after);
-    assert_eq!(set.defs.len(), 4);
+    let mut named: Vec<_> = set.defs.iter().map(|(k, _)| k.clone()).collect();
+    named.sort_by(|a, b| a.local.name.as_str().cmp(b.local.name.as_str()));
+    assert_eq!(
+        named,
+        [key("m", "a"), key("m", "b"), key("m", "c"), key("m", "d")]
+    );
     for (_, change) in &set.defs {
         assert!(
             matches!(
@@ -556,7 +600,22 @@ fn two_runs_give_the_same_set() {
     repo.write("a.py", &APP.replace("x + 1", "x + 5"));
     repo.write("b.py", &APP.replace("greet(name)", "greet(who)"));
     let head = repo.commit("head");
-    assert_eq!(run(&repo, &base, &head), run(&repo, &base, &head));
+    let first = run(&repo, &base, &head);
+    assert_eq!(
+        first.defs,
+        vec![
+            (key("a", "_helper"), same(body())),
+            (
+                key("b", "greet"),
+                same(Delta {
+                    signature: true,
+                    ..Delta::default()
+                })
+            ),
+        ],
+        "two runs of an empty set would agree too"
+    );
+    assert_eq!(first, run(&repo, &base, &head));
 }
 
 #[test]

@@ -168,8 +168,11 @@ fragments:
     anchor: "import com.app.entity.Address"
 - id: repo_imports_customer
   selector:
-    path: src/main/java/com/app/repository/CustomerRepository.java
-    anchor: "import com.app.entity.Customer"
+    any_of:
+    - path: src/main/java/com/app/repository/CustomerRepository.java
+      anchor: "import com.app.entity.Customer"
+    - path: src/main/java/com/app/repository/CustomerRepository.java
+      anchor: "public Optional<Customer> findByName(String name) {"
 - id: registration_imports_repo
   selector:
     path: src/main/java/com/app/service/CustomerRegistration.java

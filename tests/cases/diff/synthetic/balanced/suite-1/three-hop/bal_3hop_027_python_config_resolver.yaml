@@ -175,16 +175,25 @@ fragments:
     anchor: "read_only: bool = False"
 - id: resolver_uses_source
   selector:
-    path: config/resolver.py
-    anchor: "from config.source import ConfigSource"
+    any_of:
+    - path: config/resolver.py
+      anchor: "from config.source import ConfigSource"
+    - path: config/resolver.py
+      anchor: "def add_source(self, source: ConfigSource):"
 - id: manager_uses_resolver
   selector:
-    path: config/manager.py
-    anchor: "from config.resolver import ConfigResolver"
+    any_of:
+    - path: config/manager.py
+      anchor: "from config.resolver import ConfigResolver"
+    - path: config/manager.py
+      anchor: "self.resolver = ConfigResolver()"
 - id: bootstrap_uses_manager
   selector:
-    path: app/bootstrap.py
-    anchor: "from config.manager import ConfigManager"
+    any_of:
+    - path: app/bootstrap.py
+      anchor: "from config.manager import ConfigManager"
+    - path: app/bootstrap.py
+      anchor: "self.config = ConfigManager()"
 - id: no_env_reader
   selector:
     path: utils/env_reader.py

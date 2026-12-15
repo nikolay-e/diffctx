@@ -66,12 +66,10 @@ crates/diffctx-facts/src/facts/cache.rs	refresh	if-let-ok-no-else	if let Ok(file
 crates/diffctx-facts/src/facts/cache.rs	refresh	let-discard	let _ = file.set_modified(SystemTime::now());
 crates/diffctx-facts/src/facts/cache.rs	write	let-discard	let _ = fs::remove_file(&temp);
 crates/diffctx-facts/src/facts/config/dockerfile.rs	parse	if-let-ok-no-else	if let Ok(items) = serde_json::from_str::<Vec<String>>(&joined.join(" ")) {
-crates/diffctx-facts/src/facts/kotlin.rs	remember	if-let-ok-no-else	if let Ok(mut cache) = CACHE.lock() {
 crates/diffctx-facts/src/facts/lang/c.rs	fields	let-discard	let _ = key;
 crates/diffctx-facts/src/facts/lang/typescript.rs	scan	let-discard	let _ = returns;
 crates/diffctx-facts/src/facts/mod.rs	local_facts	if-let-ok-no-else	if let Ok(blob) = blob_oid(bytes) {
 crates/diffctx-facts/src/overlay/javascript.rs	js_facts	if-let-ok-no-else	if let Ok(mut cache) = FACTS.lock() {
-crates/diffctx-facts/src/overlay/python.rs	facts	if-let-ok-no-else	if let Ok(mut cache) = CACHE.lock() {
 crates/diffctx-facts/src/parsers/rust_tests.rs	record	if-let-ok-no-else	if let Ok(lines) = extract(tree.root_node(), text.as_bytes()) {
 crates/diffctx-facts/src/parsers/tree_sitter_strategy.rs	code_only	if-let-ok-no-else	if let Ok(mut map) = MASKS.lock() {
 crates/diffctx-facts/src/parsers/tree_sitter_strategy.rs	remember_outcome	if-let-ok-no-else	if let Ok(mut map) = OUTCOMES.lock() {

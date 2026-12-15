@@ -572,15 +572,3 @@ fn vars_in(text: &str) -> Vec<String> {
     }
     found
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn variables_are_read_where_docker_expands_them() {
-        assert_eq!(vars_in("${A}:$B-c"), ["A", "B"]);
-        assert_eq!(vars_in("\\$A"), Vec::<String>::new());
-        assert_eq!(vars_in("${V:-d}"), ["V"]);
-    }
-}

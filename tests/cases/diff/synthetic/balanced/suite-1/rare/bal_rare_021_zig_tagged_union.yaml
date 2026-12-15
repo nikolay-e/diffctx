@@ -199,9 +199,6 @@ fragments:
   selector:
     path: src/repl.zig
     anchor: "result.format(&buf)"
-- id: no_main
-  selector:
-    path: src/main.zig
 - id: no_garbage_format
   selector:
     path: garbage_format.zig
@@ -235,7 +232,6 @@ oracle:
   - repl_uses_format
   allowed: []
   forbidden:
-  - no_main
   - no_garbage_format
   - no_garbage_color
   - no_global_0

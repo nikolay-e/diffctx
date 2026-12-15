@@ -1,11 +1,13 @@
-//! The SQL cell: routines and views bound by schema and name across migrations
-//! (#459). The answers are read off the fixtures; nothing here runs diffctx to
-//! learn one.
+//! The SQL cell: routines bound by schema and name across migrations (#459).
+//! The answers are read off the fixtures; nothing here runs diffctx to learn
+//! one. Qualified calls, the search-path candidate, the decoys and the view
+//! readers are corpus cases under `tests/cases/{symbol,impact}/sql/`; what stays here is the
+//! one binding no single case holds, a name defined in two migrations.
 
 mod snapshot_fixture;
 
 use diffctx_facts::facts::{DefKey, FactsCache, LocalKey, Name};
-use diffctx_resolve::resolve::{Binding, Relation, Resolution, SqlResolver};
+use diffctx_resolve::resolve::{Binding, Resolution, SqlResolver};
 use diffctx_snapshot::snapshot::{AnalysisContext, RangeSpec, RunBudget, Side, SideTag};
 use snapshot_fixture::Repo;
 
@@ -99,95 +101,6 @@ $$;
 
 SELECT lib.refresh_book(b.album_id) FROM books b;
 ";
-
-const DECOYS: &str = "-- lib.refresh_book(x) in a comment
-SELECT 'lib.refresh_book(y)' AS s;
-SELECT other.refresh_book(1);
-CREATE TABLE refresh_book (id int);
-DROP FUNCTION IF EXISTS lib.refresh_book(uuid);
-";
-
-const VIEW: &str = "CREATE OR REPLACE VIEW lib.book_view AS
-  SELECT b.id, lib.refresh_book(b.album) AS n FROM books b;
-";
-
-const PROC: &str = "CREATE PROCEDURE lib.rebuild()
-LANGUAGE plpgsql AS $body$
-BEGIN
-  PERFORM refresh_book(NULL);
-END;
-$body$;
-";
-
-fn migrations() -> Fixture {
-    snapshot(&[
-        ("db/V1__fn.sql", FUNCTION),
-        ("db/V2__use.sql", USE),
-        ("db/V4__decoys.sql", DECOYS),
-        ("db/V5__view.sql", VIEW),
-        (
-            "db/V6__report.sql",
-            "SELECT n FROM lib.book_view WHERE n > 0;\n",
-        ),
-        ("db/V7__proc.sql", PROC),
-    ])
-}
-
-const ROUTINE: &str = "db/V1__fn.sql::lib.refresh_book";
-
-#[test]
-fn a_qualified_call_lands_on_the_routine_wherever_it_is_made() {
-    let fx = migrations();
-    let call = format!("Calls {ROUTINE}");
-    assert_eq!(
-        fx.lands("db/V2__use.sql", "refresh_book", 4),
-        [call.clone()]
-    );
-    assert_eq!(
-        fx.lands("db/V2__use.sql", "refresh_book", 8),
-        [call.clone()]
-    );
-    assert_eq!(fx.lands("db/V5__view.sql", "refresh_book", 2), [call]);
-}
-
-#[test]
-fn an_unqualified_name_against_another_schema_is_the_search_paths_to_say() {
-    let fx = migrations();
-    assert_eq!(
-        fx.lands("db/V7__proc.sql", "refresh_book", 4),
-        [format!("candidate(SearchPath) {ROUTINE}")]
-    );
-}
-
-#[test]
-fn comments_strings_declarations_and_another_schema_are_no_use() {
-    let fx = migrations();
-    let uses: Vec<&Binding> = fx
-        .head
-        .bindings()
-        .iter()
-        .filter(|b| b.file.as_str() == "db/V4__decoys.sql")
-        .collect();
-    assert_eq!(uses.len(), 1, "{uses:?}");
-    assert!(matches!(uses[0].resolution, Resolution::Unresolved { .. }));
-}
-
-#[test]
-fn a_view_is_read_by_its_readers() {
-    let fx = migrations();
-    assert_eq!(
-        fx.lands("db/V6__report.sql", "book_view", 1),
-        ["Reads db/V5__view.sql::lib.book_view"]
-    );
-    assert!(
-        fx.head
-            .bindings()
-            .iter()
-            .all(|b| b.relation != Relation::Calls
-                || !matches!(&b.resolution, Resolution::Resolved { target, .. }
-                    if fx.where_is(target).ends_with("book_view")))
-    );
-}
 
 #[test]
 fn a_redefinition_is_the_same_object_and_every_definition_is_reached() {

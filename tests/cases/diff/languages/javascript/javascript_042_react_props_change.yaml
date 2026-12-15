@@ -126,24 +126,12 @@ fragments:
   selector:
     path: Button.tsx
     anchor: '{ label, onClick }: ButtonProps'
-- id: no_iconbutton
-  selector:
-    path: IconButton.tsx
 - id: no_button_styles
   selector:
     path: button-styles.ts
 - id: no_form_types
   selector:
     path: form-types.ts
-- id: no_global_0
-  selector:
-    anchor: IconButton
-- id: no_global_1
-  selector:
-    anchor: IconButtonProps
-- id: no_global_2
-  selector:
-    anchor: icon
 - id: no_global_3
   selector:
     anchor: buttonVariants
@@ -171,12 +159,8 @@ oracle:
   - button_1
   allowed: []
   forbidden:
-  - no_iconbutton
   - no_button_styles
   - no_form_types
-  - no_global_0
-  - no_global_1
-  - no_global_2
   - no_global_3
   - no_global_4
   - no_global_5

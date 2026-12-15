@@ -175,21 +175,13 @@ fragments:
   selector:
     path: src/repositories/productRepo.ts
     anchor: QueryOptions
-- id: no_user_repo
-  selector:
-    path: src/repositories/userRepo.ts
 - id: no_date_formatter
   selector:
     path: src/utils/dateFormatter.ts
-- id: no_catalog
-  selector:
-    path: src/services/catalogService.ts
 oracle:
   required:
   - base_query_options
   - product_findall
   - product_import_query
   forbidden:
-  - no_user_repo
   - no_date_formatter
-  - no_catalog

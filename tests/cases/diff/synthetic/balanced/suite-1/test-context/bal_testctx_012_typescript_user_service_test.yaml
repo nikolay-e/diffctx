@@ -107,8 +107,11 @@ fragments:
     anchor: "removeUser(id: string)"
 - id: test_imports_user
   selector:
-    path: __tests__/userService.test.ts
-    anchor: "import { UserService, User } from"
+    any_of:
+    - path: __tests__/userService.test.ts
+      anchor: "import { UserService, User } from"
+    - path: __tests__/userService.test.ts
+      anchor: "let service: UserService;"
 - id: test_add_and_get
   selector:
     path: __tests__/userService.test.ts

@@ -192,8 +192,12 @@ def test_the_shipped_adjudicated_sets_are_decided_references():
 
 
 def test_a_type_use_and_an_import_are_labels_an_adjudicator_may_give():
-    assert adj.KIND_OF["type_use"] == "type_use" and adj.KIND_OF["import"] == "imports"
-    assert {"type_use", "import"} <= adj.DECIDED
+    rows = [row("a", "tp"), row("b", "tp")]
+    verdicts = {key("a"): verdict("a", "type_use"), key("b"): verdict("b", "import")}
+
+    out = adj.apply_to_rows(rows, verdicts)
+
+    assert [(r["from"], adj.verdict_of(r), r["kind"]) for r in out] == [("a", "tp", "type_use"), ("b", "tp", "imports")]
 
 
 def test_a_gap_in_one_search_group_abstains_that_groups_cells_only_after_adjudication_too():

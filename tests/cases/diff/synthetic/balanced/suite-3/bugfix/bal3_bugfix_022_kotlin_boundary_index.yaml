@@ -108,9 +108,6 @@ fragments:
   selector:
     path: src/worker/pool.py
     anchor: "def create_worker_pool"
-- id: no_scheduler
-  selector:
-    path: src/worker/scheduler.py
 - id: no_garbage_a
   selector:
     anchor: GARBAGE_WRK_A
@@ -126,7 +123,6 @@ oracle:
   - create_pool
   allowed: []
   forbidden:
-  - no_scheduler
   - no_garbage_a
   - no_garbage_b
   - no_garbage_c

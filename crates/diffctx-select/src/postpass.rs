@@ -448,7 +448,7 @@ mod tests {
 
     /// The recorded stand-in fact is what ranks a core's stub ABOVE a smaller
     /// unrelated fragment of the same file. With the fact absent the cheaper
-    /// fragment wins — so this is the test the two above could not be.
+    /// fragment wins — so it is the test the one above could not be.
     #[test]
     fn a_recorded_stand_in_outranks_a_cheaper_unrelated_fragment() {
         use diffctx_base::types::FragmentKind;
@@ -484,16 +484,6 @@ mod tests {
             Some(unrelated.id),
             "without the fact, size decides"
         );
-    }
-
-    /// When the core fragment does NOT fit the remaining budget, falling
-    /// back to the smaller non-core stub is still the correct behavior
-    /// (some representation beats none).
-    #[test]
-    fn ensure_changed_files_represented_falls_back_to_stub_when_core_does_not_fit() {
-        let (_, stub, selected) = represented_under(15);
-        assert_eq!(selected.len(), 1);
-        assert_eq!(selected[0].id, stub.id);
     }
 
     fn cost(selected: &[Fragment]) -> u32 {

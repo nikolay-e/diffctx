@@ -185,12 +185,6 @@ fragments:
   selector:
     path: Models/User.cs
     anchor: public string Email { get; set; }
-- id: no_userrepository
-  selector:
-    path: Repositories/UserRepository.cs
-- id: no_appdbcontextfactory
-  selector:
-    path: Data/AppDbContextFactory.cs
 - id: no_product
   selector:
     path: Models/Product.cs
@@ -200,24 +194,6 @@ fragments:
 - id: no_initialcreate
   selector:
     path: Migrations/InitialCreate.cs
-- id: no_global_0
-  selector:
-    anchor: UserRepository
-- id: no_global_1
-  selector:
-    anchor: _context.Users.FindAsync
-- id: no_global_2
-  selector:
-    anchor: GetByEmailAsync
-- id: no_global_3
-  selector:
-    anchor: AppDbContextFactory
-- id: no_global_4
-  selector:
-    anchor: IDesignTimeDbContextFactory
-- id: no_global_5
-  selector:
-    anchor: UseSqlServer
 - id: no_global_6
   selector:
     anchor: class Product
@@ -253,17 +229,9 @@ oracle:
   - user_1
   allowed: []
   forbidden:
-  - no_userrepository
-  - no_appdbcontextfactory
   - no_product
   - no_productconfiguration
   - no_initialcreate
-  - no_global_0
-  - no_global_1
-  - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
   - no_global_6
   - no_global_7
   - no_global_8

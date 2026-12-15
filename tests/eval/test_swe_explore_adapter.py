@@ -68,10 +68,12 @@ class TestGoldComesFromTrajectoriesNotThePatch:
     def test_optional_regions_are_recorded_but_not_scored(self):
         """Optional regions are one model's detours. Treating them as gold would
         penalise a tool for not reproducing another model's wandering."""
-        inst = _norm()
+        detour = [{"path": "src/optional.py", "start": 1, "end": 9}]
+        inst = _norm(ground_truth={**_row()["ground_truth"], "read_optional_regions_map": {"model-a": detour, "model-b": []}})
         assert inst is not None
         assert inst.extra["optional_region_models"] == ["model-a", "model-b"]
         assert "src/optional.py" not in inst.gold_files
+        assert all(f.path != "src/optional.py" for f in inst.gold_fragments or ())
 
 
 class TestItRefusesRatherThanInvents:

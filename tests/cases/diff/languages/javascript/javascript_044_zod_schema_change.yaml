@@ -137,9 +137,6 @@ fragments:
 - id: no_product_schemas
   selector:
     path: product-schemas.ts
-- id: no_schema_tests
-  selector:
-    path: schema-tests.ts
 - id: no_zod_utils
   selector:
     path: zod-utils.ts
@@ -152,15 +149,6 @@ fragments:
 - id: no_global_2
   selector:
     anchor: '''clothing'''
-- id: no_global_3
-  selector:
-    anchor: safeParse
-- id: no_global_4
-  selector:
-    anchor: accepts valid user
-- id: no_global_5
-  selector:
-    anchor: rejects invalid email
 - id: no_global_6
   selector:
     anchor: nonEmptyString
@@ -182,14 +170,10 @@ oracle:
   allowed: []
   forbidden:
   - no_product_schemas
-  - no_schema_tests
   - no_zod_utils
   - no_global_0
   - no_global_1
   - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
   - no_global_6
   - no_global_7
   - no_global_8

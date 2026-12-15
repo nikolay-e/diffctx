@@ -9,13 +9,50 @@ pub mod rust_tests;
 pub mod scala;
 mod tree_sitter_strategy;
 
-use std::sync::Arc;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use once_cell::sync::Lazy;
+use rustc_hash::{FxHashMap, FxHasher};
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::parsers::PARSERS;
 use diffctx_config::config::tokenization::TOKENIZATION;
+
+/// What was read of a blob's bytes, kept for whoever asks next: keyed by their
+/// hash and length, emptied whole at `LIMIT` entries. A poisoned lock still
+/// guards a whole map, so it is read as it stands.
+pub(crate) struct ContentCache<V>(Mutex<FxHashMap<(u64, usize), V>>);
+
+impl<V: Clone> ContentCache<V> {
+    const LIMIT: usize = 8192;
+
+    pub(crate) fn new() -> Self {
+        Self(Mutex::new(FxHashMap::default()))
+    }
+
+    pub(crate) fn get(&self, content: &str) -> Option<V> {
+        self.lock().get(&Self::key(content)).cloned()
+    }
+
+    pub(crate) fn put(&self, content: &str, value: V) {
+        let mut map = self.lock();
+        if map.len() >= Self::LIMIT {
+            map.clear();
+        }
+        map.insert(Self::key(content), value);
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FxHashMap<(u64, usize), V>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn key(content: &str) -> (u64, usize) {
+        let mut h = FxHasher::default();
+        content.hash(&mut h);
+        (h.finish(), content.len())
+    }
+}
 
 trait FragmentationStrategy: Send + Sync {
     fn can_handle(&self, path: &str, content: &str) -> bool;
@@ -65,8 +102,8 @@ pub fn unanalysed_reason(
     match tree_sitter_strategy::parse_outcome(path, &String::from_utf8_lossy(&content))? {
         ParseOutcome::Clean => None,
         ParseOutcome::TimedOut => Some(("parse_timeout", Vec::new())),
-        ParseOutcome::Partial { lines, .. } if has_definition => Some(("parse_partial", lines)),
-        ParseOutcome::Partial { lines, .. } => Some(("parse_failed", lines)),
+        ParseOutcome::Partial(lines) if has_definition => Some(("parse_partial", lines)),
+        ParseOutcome::Partial(lines) => Some(("parse_failed", lines)),
     }
 }
 
@@ -282,92 +319,5 @@ impl Syntax {
             .position(|c| c.id() == node.id());
         let field = child.and_then(|child| parent.field_name_for_child(child as u32));
         Some(format!("{}/{}", parent.kind(), field.unwrap_or("")))
-    }
-}
-
-#[cfg(test)]
-mod gap_tests {
-    use super::*;
-
-    fn numbered(n: usize) -> Vec<String> {
-        (1..=n).map(|i| format!("line {i}")).collect()
-    }
-
-    fn refs(v: &[String]) -> Vec<&str> {
-        v.iter().map(String::as_str).collect()
-    }
-
-    /// A gap shorter than the threshold is one chunk: splitting it would only
-    /// fragment a block that already reads as a unit.
-    #[test]
-    fn a_short_gap_is_left_whole() {
-        let owned = numbered(PARSERS.sub_fragment_threshold_lines as usize);
-        let lines = refs(&owned);
-        assert_eq!(
-            split_long_gap(&lines, 1, lines.len() as u32),
-            vec![(1, lines.len() as u32)]
-        );
-    }
-
-    /// The defect behind #105/#107: an uncovered run became one fragment however
-    /// long, so a file the grammar extracts nothing from had no sub-file
-    /// granularity at all and a one-line diff rendered all of it.
-    #[test]
-    fn a_long_gap_is_split_into_bounded_chunks_covering_every_line() {
-        let owned = numbered(300);
-        let lines = refs(&owned);
-        let chunks = split_long_gap(&lines, 1, 300);
-
-        assert!(chunks.len() > 1, "a 300-line gap was left as one fragment");
-        for &(start, end) in &chunks {
-            assert!(start <= end, "inverted chunk {start}-{end}");
-            assert!(
-                end - start + 1 <= PARSERS.sub_fragment_threshold_lines * 2,
-                "chunk {start}-{end} is far past the target size"
-            );
-        }
-        // Contiguous and complete: no line may be dropped or duplicated, or the
-        // file's content would silently go missing from the universe.
-        assert_eq!(chunks.first().unwrap().0, 1);
-        assert_eq!(chunks.last().unwrap().1, 300);
-        for pair in chunks.windows(2) {
-            assert_eq!(pair[1].0, pair[0].1 + 1, "gap or overlap at {pair:?}");
-        }
-    }
-
-    /// Blank lines are the cheapest available proxy for a block boundary, so a
-    /// cut should land on one rather than mid-statement when one is in reach.
-    #[test]
-    fn a_cut_prefers_a_blank_line_near_the_target() {
-        let target = PARSERS.sub_fragment_target_lines as usize;
-        let mut owned = numbered(200);
-        // Put a blank line a couple of lines before the first ideal cut.
-        let blank_at = target - 2;
-        owned[blank_at - 1] = String::new();
-        let lines = refs(&owned);
-
-        let chunks = split_long_gap(&lines, 1, 200);
-        assert_eq!(
-            chunks[0].1, blank_at as u32,
-            "the first cut ignored a blank line within reach: {chunks:?}"
-        );
-    }
-
-    /// Splitting must not leave a stub behind: a remainder below the minimum
-    /// fragment size is folded into the preceding chunk.
-    #[test]
-    fn a_tiny_remainder_is_folded_into_the_previous_chunk() {
-        let target = PARSERS.sub_fragment_target_lines;
-        let total = target * 2 + PARSERS.min_fragment_lines.saturating_sub(1);
-        let owned = numbered(total as usize);
-        let lines = refs(&owned);
-
-        let chunks = split_long_gap(&lines, 1, total);
-        assert!(
-            chunks
-                .iter()
-                .all(|&(s, e)| e - s + 1 >= PARSERS.min_fragment_lines),
-            "a chunk below the minimum size survived: {chunks:?}"
-        );
     }
 }

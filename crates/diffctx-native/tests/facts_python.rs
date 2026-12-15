@@ -206,6 +206,44 @@ fn an_instance_attribute_is_a_field_of_its_class_once() {
 }
 
 #[test]
+fn every_self_target_of_an_assignment_is_a_field_of_its_class() {
+    let source = "class P:
+    def __init__(self, other):
+        self.a, self.b = 1, 2
+        (self.c, self.d) = 1, 2
+        [self.e, self.f] = 1, 2
+        self.g = self.h = 0
+        self.i, (self.j, *self.k) = 1, (2, 3)
+        other.z, self.w = 1, 2
+        self.v = self.u
+        self.items[0] = 1
+";
+    let mut fields: Vec<String> = defs(&extract(source))
+        .iter()
+        .map(|d| key(&d.local))
+        .collect();
+    fields.sort();
+    let expected = [
+        "P",
+        "P.__init__",
+        "P.a",
+        "P.b",
+        "P.c",
+        "P.d",
+        "P.e",
+        "P.f",
+        "P.g",
+        "P.h",
+        "P.i",
+        "P.j",
+        "P.k",
+        "P.v",
+        "P.w",
+    ];
+    assert_eq!(fields, expected);
+}
+
+#[test]
 fn decorators_are_names_on_the_def_and_references_from_it() {
     let source = "@app.route(\"/x\")\n@functools.lru_cache\ndef f(): pass\n";
     let blob = extract(source);
@@ -501,13 +539,17 @@ fn the_main_guard_is_module_scope_and_an_entry_not_a_caller() {
 /// a name another file imports, and no definition to report a change of (fj#94).
 #[test]
 fn a_binding_in_a_loop_body_is_a_local_not_a_definition() {
-    for source in [
-        "for n in range(3):\n    b = n\n",
-        "while go():\n    c = 1\n",
-        "for n in range(3):\n    if n:\n        d = n\n",
+    for (source, bound) in [
+        ("for n in range(3):\n    b = n\n", "b"),
+        ("while go():\n    c = 1\n", "c"),
+        ("for n in range(3):\n    if n:\n        d = n\n", "d"),
     ] {
         assert_eq!(lines_of_defs(source), Vec::<String>::new(), "{source}");
-        assert!(!locals(&extract(source)).is_empty(), "{source}");
+        let blob = extract(source);
+        assert!(
+            locals(&blob).iter().any(|l| l.name.as_str() == bound),
+            "{source}"
+        );
     }
     let kept = "for n in range(3):\n    def f(): pass\n";
     assert_eq!(lines_of_defs(kept), ["Function f"]);

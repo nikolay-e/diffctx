@@ -47,30 +47,8 @@ const BUILTIN_FUNCTIONS: &[&str] = &[
     "min", "new", "panic", "print", "println", "real", "recover",
 ];
 const BUILTIN_VALUES: &[&str] = &["true", "false", "nil", "iota"];
-const BUILTIN_TYPES: &[&str] = &[
-    "any",
-    "bool",
-    "byte",
-    "comparable",
-    "complex128",
-    "complex64",
-    "error",
-    "float32",
-    "float64",
-    "int",
-    "int16",
-    "int32",
-    "int64",
-    "int8",
-    "rune",
-    "string",
-    "uint",
-    "uint16",
-    "uint32",
-    "uint64",
-    "uint8",
-    "uintptr",
-];
+const BUILTIN_TYPES: &str = "any bool byte comparable complex128 complex64 error float32 float64 \
+    int int16 int32 int64 int8 rune string uint uint16 uint32 uint64 uint8 uintptr";
 
 pub struct GoResolver {
     solved: Solved,
@@ -547,7 +525,7 @@ impl Engine<'_> {
                 None => Typed::Unknown,
             },
             None => {
-                if BUILTIN_TYPES.contains(&name) {
+                if BUILTIN_TYPES.split(' ').any(|t| t == name) {
                     return Typed::External;
                 }
                 self.find_name(f, name, Want::Type)
@@ -1209,7 +1187,7 @@ impl Engine<'_> {
         }
         if BUILTIN_FUNCTIONS.contains(&name)
             || BUILTIN_VALUES.contains(&name)
-            || BUILTIN_TYPES.contains(&name)
+            || BUILTIN_TYPES.split(' ').any(|t| t == name)
         {
             return Outcome::Unresolved(UnresolvedReason::Builtin);
         }

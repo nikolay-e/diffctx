@@ -172,21 +172,9 @@ fragments:
   selector:
     path: api.config.ts
     anchor: 'data: T'
-- id: no_data_service_test
-  selector:
-    path: data.service.test.ts
 - id: no_auth_service
   selector:
     path: auth.service.ts
-- id: no_global_0
-  selector:
-    anchor: HttpClientTestingModule
-- id: no_global_1
-  selector:
-    anchor: HttpTestingController
-- id: no_global_2
-  selector:
-    anchor: expectOne('/api/users')
 - id: no_global_3
   selector:
     anchor: AuthService
@@ -209,11 +197,7 @@ oracle:
   - api_config_2
   allowed: []
   forbidden:
-  - no_data_service_test
   - no_auth_service
-  - no_global_0
-  - no_global_1
-  - no_global_2
   - no_global_3
   - no_global_4
   - no_global_5

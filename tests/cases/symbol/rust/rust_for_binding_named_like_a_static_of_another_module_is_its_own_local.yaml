@@ -1,0 +1,45 @@
+name: rust_for_binding_named_like_a_static_of_another_module_is_its_own_local
+mode: symbol
+source: synthetic
+tags: [rust, shadowing, loop-binding, false-hedge, coverage]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "tally"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod util;
+
+      pub fn prepare(x: u32) -> u32 {
+          x
+      }
+
+      pub fn run(items: Vec<u32>) {
+          for count in items {
+              prepare(count);
+          }
+      }
+    src/util.rs: |
+      pub static count: u32 = 0;
+
+      pub fn peek() -> u32 {
+          count
+      }
+  commit_message: Add tally
+query:
+  symbol: count
+expect:
+  exact: true
+  definitions: [src/util.rs::count]
+  relations:
+    - from: src/util.rs::peek
+      to: src/util.rs::count
+      kind: reads
+      resolution: resolved
+      site: 4
+  # Another module's static is not imported here (rustc E0530 refuses a binding that
+  # shadows one in scope): the `for` binding is a new local, `prepare(count)` reads it.
+  coverage:
+    src/util.rs::count: {reads: complete}

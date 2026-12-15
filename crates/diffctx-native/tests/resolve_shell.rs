@@ -7,7 +7,7 @@
 mod snapshot_fixture;
 
 use diffctx_facts::facts::{DefKey, FactsCache};
-use diffctx_resolve::resolve::{Binding, CandidateReason, Relation, Resolution, ShellResolver};
+use diffctx_resolve::resolve::{Binding, Relation, Resolution, ShellResolver};
 use diffctx_snapshot::snapshot::{AnalysisContext, RangeSpec, RunBudget, Side, SideTag};
 use snapshot_fixture::Repo;
 
@@ -99,7 +99,7 @@ fn library_fixture() -> Vec<(&'static str, &'static str)> {
         ("scripts/standalone.sh", "fetch q\n"),
         (
             "scripts/words.sh",
-            ". ./lib.sh\n. ./my-lib.sh\necho fetch login\n# fetch it, then login\nprintf '%s\\n' \"fetch\"\nmsg=\"login\"\n",
+            ". ./lib.sh\n. ./my-lib.sh\necho fetch login\n# fetch it, then login\nprintf '%s\\n' \"fetch\"\nmsg=\"login\"\nfetch real\nlogin\n",
         ),
         ("scripts/config.sh", "source \"$CONFIG_FILE\"\nlogin\n"),
         (
@@ -139,16 +139,15 @@ fn a_script_defining_the_name_calls_its_own_and_one_that_sources_nothing_leaves_
         fixture.lands("scripts/standalone.sh", "fetch", Relation::Calls),
         [(1, "unresolved(NoBinding)".to_string())]
     );
-    // The names as words: no command of that name.
-    assert!(
-        fixture
-            .lands("scripts/words.sh", "fetch", Relation::Calls)
-            .is_empty()
+    // The names as words (lines 3-6) are no command of that name; only the two
+    // commands at the end are calls.
+    assert_eq!(
+        fixture.lands("scripts/words.sh", "fetch", Relation::Calls),
+        [(7, "fetch in scripts/lib.sh".to_string())]
     );
-    assert!(
-        fixture
-            .lands("scripts/words.sh", "login", Relation::Calls)
-            .is_empty()
+    assert_eq!(
+        fixture.lands("scripts/words.sh", "login", Relation::Calls),
+        [(8, "login in scripts/my-lib.sh".to_string())]
     );
 }
 
@@ -180,26 +179,13 @@ fn a_file_name_two_files_carry_is_ambiguous_and_a_pinned_path_is_not() {
         fixture.lands("d/pinned.sh", "helper", Relation::Calls),
         [(2, "helper in a/util.sh".to_string())]
     );
-    let ambiguous = fixture.lands("c/use.sh", "helper", Relation::Calls);
     assert_eq!(
-        ambiguous,
+        fixture.lands("c/use.sh", "helper", Relation::Calls),
         [(
             2,
             "candidate(AmbiguousModule) helper in a/util.sh | helper in b/util.sh".to_string()
         )]
     );
-    assert!(matches!(
-        fixture
-            .head
-            .bindings()
-            .iter()
-            .find(|b| b.file.as_str() == "c/use.sh" && b.relation == Relation::Calls)
-            .map(|b| &b.resolution),
-        Some(Resolution::Candidate {
-            reason: CandidateReason::AmbiguousModule,
-            ..
-        })
-    ));
 }
 
 #[test]
@@ -228,7 +214,7 @@ fn a_library_calls_what_the_scripts_that_source_it_source_beside_it() {
 }
 
 #[test]
-fn a_function_a_script_sources_a_second_time_is_the_scripts_own_and_not_the_librarys() {
+fn a_function_a_script_redefines_after_sourcing_its_library_is_the_scripts_own() {
     let fixture = open(&[
         ("lib.sh", "f() {\n  echo lib\n}\n"),
         ("a.sh", ". ./lib.sh\nf() {\n  echo mine\n}\nf\n"),
@@ -301,12 +287,19 @@ fn a_script_for_another_shell_by_shebang_or_extension_defines_nothing() {
         ("b.sh", "#!/bin/bash\ng() { :; }\n"),
         ("c.zsh", "h() { :; }\n"),
     ]);
-    assert!(
-        fixture
-            .head
-            .definitions()
-            .iter()
-            .all(|d| d.file.as_str() == "b.sh")
+    let mut defined: Vec<(String, String)> = fixture
+        .head
+        .definitions()
+        .iter()
+        .map(|d| (d.file.to_string(), d.key.local.name.to_string()))
+        .collect();
+    defined.sort();
+    assert_eq!(
+        defined,
+        [
+            ("b.sh".to_string(), "<script>".to_string()),
+            ("b.sh".to_string(), "g".to_string())
+        ]
     );
 }
 

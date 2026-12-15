@@ -58,18 +58,20 @@ fn binary_only_repo() -> TempDir {
 
 #[test]
 fn both_version_short_flags_print_the_version() {
+    // The workspace version, plus `+source` on a build that is no release.
     let tmp = code_change_repo();
+    let version = env!("CARGO_PKG_VERSION");
     for flag in ["-v", "-V", "--version"] {
         let out = run(tmp.path(), &[flag]);
-        assert!(
-            out.status.success(),
-            "{flag} exited {:?}",
-            out.status.code()
-        );
+        assert_eq!(out.status.code(), Some(0), "{flag}");
         let stdout = String::from_utf8_lossy(&out.stdout);
+        let label = stdout
+            .strip_prefix("diffctx ")
+            .and_then(|rest| rest.strip_suffix('\n'))
+            .unwrap_or_else(|| panic!("{flag} printed {stdout:?}, expected one version line"));
         assert!(
-            stdout.starts_with("diffctx "),
-            "{flag} printed {stdout:?}, expected a version line"
+            label == version || label == format!("{version}+source"),
+            "{flag} printed {label:?}, expected {version}"
         );
     }
 }
@@ -81,12 +83,20 @@ fn a_diff_with_context_exits_zero_and_reports_tokens_on_stderr() {
 
     assert_eq!(out.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("type: diff_context"), "got {stdout:?}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("tokens (o200k_base)"),
-        "expected a token summary on stderr, got {stderr:?}"
+        stdout.starts_with("schema: diffctx.context.v2\nname: "),
+        "got {stdout:?}"
     );
+    assert!(stdout.contains("type: diff_context\n"), "got {stdout:?}");
+    assert!(stdout.contains("\n      - util.py\n"), "got {stdout:?}");
+    // The one stderr line is the summary: `<n> tokens (o200k_base), <size>`.
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let (count, rest) = stderr
+        .trim_end()
+        .split_once(" tokens (o200k_base), ")
+        .unwrap_or_else(|| panic!("expected a token summary on stderr, got {stderr:?}"));
+    assert!(count.parse::<u32>().is_ok_and(|n| n > 0), "{stderr:?}");
+    assert!(!rest.contains('\n'), "{stderr:?}");
 }
 
 #[test]
@@ -96,10 +106,10 @@ fn quiet_suppresses_the_token_summary_but_keeps_the_output() {
 
     assert_eq!(out.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&out.stdout).contains("type: diff_context"));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        !stderr.contains("tokens (o200k_base)"),
-        "--quiet must silence the summary, got {stderr:?}"
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "",
+        "--quiet must silence the summary"
     );
 }
 
@@ -133,14 +143,30 @@ fn json_format_emits_parsable_json() {
     let parsed: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("stdout must be valid JSON");
     assert_eq!(parsed["type"], "diff_context");
+    assert_eq!(
+        parsed["inventory"]["changed"]["items"],
+        serde_json::json!(["util.py"])
+    );
+    let edited = parsed["fragments"]
+        .as_array()
+        .and_then(|f| f.iter().find(|f| f["role"] == "changed"))
+        .expect("a changed fragment");
+    assert_eq!(edited["symbol"], "sub", "the added function is the change");
 }
 
 #[test]
-fn unknown_format_is_a_usage_error() {
+fn an_unknown_format_is_a_usage_error_and_md_is_for_impact_only() {
     let tmp = code_change_repo();
-    let out = run(tmp.path(), &[".", "--diff", "HEAD~1..HEAD", "-f", "md"]);
-
-    assert_eq!(out.status.code(), Some(2), "clap rejects unknown formats");
+    for (format, message) in [
+        ("bogus", "invalid value 'bogus' for '--format <FORMAT>'"),
+        ("md", "--format md is only available with --mode impact"),
+    ] {
+        let out = run(tmp.path(), &[".", "--diff", "HEAD~1..HEAD", "-f", format]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{format}: {stderr}");
+        assert!(stderr.contains(message), "{format}: {stderr}");
+        assert!(out.stdout.is_empty(), "{format} wrote an artifact");
+    }
 }
 
 #[test]
@@ -153,6 +179,20 @@ fn budget_minus_one_is_unlimited_and_below_minus_one_is_a_usage_error() {
     );
     assert_eq!(unlimited.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&unlimited.stdout).contains("type: diff_context"));
+    let capped = run(
+        tmp.path(),
+        &[
+            ".",
+            "--diff",
+            "HEAD~1..HEAD",
+            "--budget",
+            "-1",
+            "-f",
+            "json",
+        ],
+    );
+    let cap = json_doc(&capped)["fit"]["cap"].as_u64().expect("fit.cap");
+    assert!(cap > 48_000, "-1 is above the auto budget's ceiling: {cap}");
 
     let invalid = run(
         tmp.path(),
@@ -218,7 +258,10 @@ fn locate_mode_emits_the_versioned_schema_with_reasons() {
     assert_eq!(doc["schema"], "diffctx.locate.v2");
     let items = doc["items"].as_array().expect("items array");
     assert!(doc.get("item_count").is_none(), "a count beside its list");
-    assert!(!items.is_empty());
+    // The added function leads: it is the change itself.
+    assert_eq!(items[0]["path"], "util.py");
+    assert_eq!(items[0]["lines"], "5-6");
+    assert_eq!(items[0]["reasons"][0]["type"], "changed");
     for item in items {
         assert!(item["path"].is_string());
         assert!(item["lines"].is_string());
@@ -230,7 +273,7 @@ fn locate_mode_emits_the_versioned_schema_with_reasons() {
         }
     }
     // No source bodies anywhere in the payload.
-    assert!(!String::from_utf8_lossy(&out.stdout).contains("def add"));
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("return a - b"));
 }
 
 #[test]
@@ -277,11 +320,21 @@ fn overflow_is_a_locate_flag() {
     );
     assert_eq!(asked.status.code(), Some(0));
     let doc = json_doc(&asked);
-    let listed = doc["overflow"]["items"].as_array().map_or(0, Vec::len) as u64;
+    let total = doc["overflow"]["total"].as_u64().expect("overflow.total");
+    let listed = doc["overflow"]["items"].as_array().expect("overflow.items");
     assert!(
-        listed <= doc["overflow"]["total"].as_u64().unwrap_or(0),
-        "{doc}"
+        total > 0,
+        "this change leaves a ranked candidate out: {doc}"
     );
+    assert_eq!(listed.len() as u64, total, "{doc}");
+
+    let counted = run(
+        tmp.path(),
+        &[".", "--diff", "HEAD~1..HEAD", "--mode", "locate", "-q"],
+    );
+    let doc = json_doc(&counted);
+    assert_eq!(doc["overflow"]["total"].as_u64(), Some(total), "{doc}");
+    assert_eq!(doc["overflow"]["items"], serde_json::json!([]));
 }
 
 /// #239: on POSIX a backslash is an ordinary filename byte. Every path that
@@ -375,10 +428,16 @@ fn a_symlink_out_of_the_repository_is_never_read_as_context() {
     .expect("write app");
     std::fs::write(repo.join("helper.py"), "def work(x):\n    return x\n").expect("write helper");
     // Tracked: committed as a link, so `ls-files` reports it and it enters the
-    // candidate universe.
+    // candidate universe; the second commit's change calls the symbol it names.
     std::os::unix::fs::symlink(outside.join("secret.py"), repo.join("tracked_link.py"))
         .expect("tracked symlink");
     commit_all(&repo, "initial");
+    std::fs::write(
+        repo.join("app.py"),
+        "from tracked_link import secret_work\n\n\ndef main():\n    return secret_work(1)\n",
+    )
+    .expect("call the tracked link");
+    commit_all(&repo, "call the link");
 
     // Untracked: the working tree carries the link plus one ordinary new file,
     // so the change set is non-empty and the untracked scan actually runs.
@@ -395,13 +454,15 @@ fn a_symlink_out_of_the_repository_is_never_read_as_context() {
     .expect("rewrite app");
 
     let outside_marker = outside.to_string_lossy().to_string();
+    // `--diff HEAD~1..HEAD` is the tracked link, `--diff HEAD` the untracked one.
     for args in [
-        vec![".", "--diff", "HEAD"],
-        vec![".", "--diff", "HEAD", "--full"],
-        vec![".", "--diff", "HEAD~1..HEAD"],
+        vec![".", "--diff", "HEAD", "-f", "json"],
+        vec![".", "--diff", "HEAD", "--full", "-f", "json"],
+        vec![".", "--diff", "HEAD~1..HEAD", "-f", "json"],
     ] {
         let out = run(&repo, &args);
         let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {text}");
         assert!(
             !text.contains("SYMLINK_ESCAPE_MARKER"),
             "{args:?} read a file outside the repository"
@@ -410,6 +471,20 @@ fn a_symlink_out_of_the_repository_is_never_read_as_context() {
             !text.contains(outside_marker.as_str()),
             "{args:?} emitted a path outside the repository:\n{text}"
         );
+        // The run was not empty: the change itself is the answer.
+        let doc = json_doc(&out);
+        assert_eq!(
+            doc["inventory"]["changed"]["items"],
+            serde_json::json!(["app.py"]),
+            "{args:?}"
+        );
+        for fragment in doc["fragments"].as_array().expect("fragments") {
+            let path = fragment["path"].as_str().expect("path");
+            assert!(
+                ["app.py", "helper.py"].contains(&path),
+                "{args:?} selected {path}"
+            );
+        }
     }
 }
 
@@ -440,18 +515,20 @@ fn full_mode_sees_untracked_files_and_owns_up_to_what_it_withholds() {
     )
     .expect("new");
 
-    let out = run(&repo, &[".", "--diff", "HEAD", "--full", "-f", "yaml"]);
+    let out = run(&repo, &[".", "--diff", "HEAD", "--full", "-f", "json"]);
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        text.contains("brand_new"),
+    let doc = json_doc(&out);
+    assert_eq!(
+        doc["inventory"]["changed"]["items"],
+        serde_json::json!(["brand_new.py", "helper.py"]),
         "--full did not see the untracked file:\n{text}"
     );
-    assert!(
-        text.contains("withheld: 1"),
+    assert_eq!(
+        doc["inventory"]["withheld"], 1,
         "--full withheld a changed file without saying so:\n{text}"
     );
     assert!(
-        !text.contains("private/conf.py"),
+        !text.contains("private"),
         "--full published a path the policy withholds:\n{text}"
     );
 }
@@ -474,7 +551,6 @@ fn an_out_of_range_parameter_is_a_usage_error() {
         ("--tau", "-inf"),
         ("--tau", "inf"),
         ("--tau", "-1"),
-        ("--budget", "-2"),
         ("--timeout", "0"),
     ] {
         let out = run(tmp.path(), &[".", "--diff", "HEAD~1..HEAD", flag, value]);
@@ -517,9 +593,11 @@ fn a_malformed_duration_names_the_duration_syntax() {
         assert!(stderr.contains("invalid duration"), "{range}: {stderr}");
         assert!(!stderr.contains("unknown revision"), "{range}: {stderr}");
     }
+    // Both fixture commits are seconds old, so the window holds them.
     let out = run(tmp.path(), &[".", "--diff", " 24h "]);
-    assert!(
-        matches!(out.status.code(), Some(0 | 4)),
+    assert_eq!(
+        out.status.code(),
+        Some(0),
         "a padded duration is still a duration: {}",
         String::from_utf8_lossy(&out.stderr)
     );
@@ -1062,7 +1140,21 @@ fn a_sibling_file_that_is_no_utf8_is_read_lossily_by_the_symbol_answer() {
         !limit_reasons(&doc).contains(&"read_failed".to_string()),
         "{doc}"
     );
-    assert!(doc.to_string().contains("outer.py"), "{doc}");
+    let local = doc["definitions"]
+        .as_array()
+        .and_then(|d| d.iter().find(|d| d["path"] == "outer.py"))
+        .unwrap_or_else(|| panic!("the Latin-1 file's local is not a definition: {doc:#}"));
+    assert_eq!(local["local_of"]["enclosing"], "outer.py::outer", "{doc:#}");
+    // The same files in UTF-8 answer complete: the encoding alone must not hedge `lib.py::helper`.
+    for definition in doc["definitions"].as_array().expect("definitions") {
+        for side in ["calls", "reads"] {
+            assert_eq!(
+                definition["coverage"][side]["complete"], true,
+                "{} {side}: {doc:#}",
+                definition["path"]
+            );
+        }
+    }
 }
 
 /// `--symbol helper` given an absolute directory owes the locals of that subtree: the
@@ -1094,10 +1186,16 @@ fn a_symbol_under_an_absolute_path_owes_the_sibling_locals_inside_it() {
     let doc = json_doc(&run(
         elsewhere.path(),
         &[scope, "--symbol", "helper", "-f", "json", "-q"],
-    ))
-    .to_string();
-    assert!(doc.contains("pkg/outer.py"), "{doc}");
-    assert!(!doc.contains("other/stray.py"), "{doc}");
+    ));
+    let mut defined: Vec<&str> = doc["definitions"]
+        .as_array()
+        .expect("definitions")
+        .iter()
+        .map(|d| d["path"].as_str().expect("path"))
+        .collect();
+    defined.sort_unstable();
+    assert_eq!(defined, ["pkg/lib.py", "pkg/outer.py"], "{doc:#}");
+    assert!(!doc.to_string().contains("other/stray.py"), "{doc:#}");
 }
 
 /// A Latin-1 caller file is read lossily, as the fragmenter reads it: the impact
@@ -1209,7 +1307,12 @@ fn a_hunkless_change_is_listed_and_the_hint_stays_truthful() {
     );
     assert_eq!(doc["changes"][0]["represented"], false);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!stderr.contains("matches HEAD"), "{stderr}");
+    assert_eq!(out.status.code(), Some(4), "{stderr}");
+    assert!(
+        stderr.contains("1 changed file(s) carry no text hunk"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("working tree matches HEAD"), "{stderr}");
 }
 
 /// Budget trimming that leaves a changed file without a fragment is
@@ -1551,81 +1654,9 @@ fn only_code_whose_definitions_were_not_read_is_a_blind_spot() {
     );
 }
 
-/// #340: co-change history is read before the range's head, not before the
-/// checkout — later commits must not leak into a historical range.
-#[test]
-fn a_historical_range_ignores_history_after_its_head() {
-    let tmp = TempDir::new().expect("tempdir");
-    let repo = tmp.path();
-    init_repo(repo);
-    std::fs::write(repo.join("ledger.py"), "def post(x):\n    return x\n").expect("write");
-    std::fs::write(
-        repo.join("audit.py"),
-        "from ledger import post\n\n\ndef trail(y):\n    return post(y)\n",
-    )
-    .expect("write");
-    commit_all(repo, "base");
-    std::fs::write(repo.join("ledger.py"), "def post(x):\n    return x + 1\n").expect("write");
-    commit_all(repo, "the change");
-    let range = {
-        let out = git_command(repo)
-            .args(["rev-parse", "HEAD~1", "HEAD"])
-            .output()
-            .expect("rev-parse");
-        let revs: Vec<String> = String::from_utf8(out.stdout)
-            .unwrap()
-            .lines()
-            .map(str::to_string)
-            .collect();
-        format!("{}..{}", revs[0], revs[1])
-    };
-    let history_edges = |repo: &Path| -> usize {
-        let out = diffctx()
-            .current_dir(repo)
-            .env("DIFFCTX_TRACE_BUILDERS", "1")
-            .args([".", "--diff", &range, "--format", "json", "--quiet"])
-            .output()
-            .expect("run diffctx");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stderr)
-            .lines()
-            .filter(|l| l.starts_with("builder history"))
-            .filter_map(|l| {
-                l.rsplit(", ")
-                    .next()?
-                    .strip_suffix(" edges")?
-                    .parse::<usize>()
-                    .ok()
-            })
-            .sum()
-    };
-    assert_eq!(history_edges(repo), 0);
-    for i in 0..6 {
-        std::fs::write(
-            repo.join("ledger.py"),
-            format!("def post(x):\n    return x + {i}\n"),
-        )
-        .expect("write");
-        std::fs::write(
-            repo.join("audit.py"),
-            format!("from ledger import post\n\n\ndef trail(y):\n    return post(y) + {i}\n"),
-        )
-        .expect("write");
-        commit_all(repo, "later, together");
-    }
-    assert_eq!(
-        history_edges(repo),
-        0,
-        "commits after the range's head reached its co-change graph"
-    );
-}
-
-/// #340: a range's own commits do not vouch for its files, and history that
-/// does links the two files once, representative to representative.
+/// #340: a range's own commits do not vouch for its files, history that does
+/// links the two files once, representative to representative, and history
+/// after the range's head is no part of it.
 #[test]
 fn co_change_reads_history_before_the_range_and_links_files_once() {
     let tmp = TempDir::new().expect("tempdir");
@@ -1691,13 +1722,31 @@ fn co_change_reads_history_before_the_range_and_links_files_once() {
         (1..=2).contains(&linked),
         "one file pair is one edge (each way at most), not every fragment pair: {linked}"
     );
+    // History after the range's head is no part of its co-change graph: the
+    // same range answers the same once more commits touch the pair.
+    let head = git_command(repo)
+        .args(["rev-parse", "HEAD~1", "HEAD"])
+        .output()
+        .expect("rev-parse");
+    let revs = String::from_utf8(head.stdout).expect("utf-8");
+    let range = revs.lines().collect::<Vec<_>>().join("..");
+    for i in 7..=12 {
+        std::fs::write(repo.join("ledger.py"), ledger(i)).expect("write");
+        std::fs::write(repo.join("audit.py"), audit(i)).expect("write");
+        commit_all(repo, "later, together");
+    }
+    assert_eq!(
+        history_edges(&range),
+        linked,
+        "commits after the range's head reached its co-change graph"
+    );
 }
 
-/// #296, #327: under a tight budget the rewritten functions are placed whole
-/// once every changed file has its witness, not left as one-line stubs while
-/// the budget goes to one-line constants.
+/// #296, #327: a budget that holds the whole change shows each rewritten function whole, not as a
+/// one-line stub beside the constants. `locate` is no witness: its budget counts the few tokens of
+/// an item list, which the same change fits at any size here.
 #[test]
-fn rewritten_functions_are_placed_whole_before_the_budget_goes_elsewhere() {
+fn rewritten_functions_are_placed_whole_when_the_budget_holds_the_change() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     init_repo(repo);
@@ -1726,46 +1775,34 @@ fn rewritten_functions_are_placed_whole_before_the_budget_goes_elsewhere() {
     commit_all(repo, "base");
     std::fs::write(repo.join("worker.py"), file(1, "//")).expect("write");
     commit_all(repo, "change");
-    let out = diffctx()
-        .current_dir(repo)
-        .args([
+    let out = run(
+        repo,
+        &[
             ".",
             "--diff",
             "HEAD~1..HEAD",
-            "--mode",
-            "locate",
             "--budget",
-            "900",
+            "1500",
+            "-f",
+            "json",
             "-q",
-        ])
-        .output()
-        .expect("run diffctx");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+        ],
     );
-    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("locate json");
-    let spans: Vec<(String, String)> = doc["items"]
+    let doc = json_doc(&out);
+    // Hand count: 30 constants (1-30), two blank lines, `step` is 3 + 14 + 1 = 18 lines, two blanks, `push`.
+    let functions: Vec<(&str, &str)> = doc["fragments"]
         .as_array()
-        .expect("items")
+        .expect("fragments")
         .iter()
-        .map(|i| {
+        .filter(|f| f["kind"] == "function")
+        .map(|f| {
             (
-                i["symbol"].as_str().unwrap_or("").to_string(),
-                i["lines"].as_str().unwrap_or("").to_string(),
+                f["symbol"].as_str().unwrap_or_default(),
+                f["lines"].as_str().unwrap_or_default(),
             )
         })
         .collect();
-    for name in ["step", "push"] {
-        let (_, lines) = spans
-            .iter()
-            .find(|(s, _)| s == name)
-            .unwrap_or_else(|| panic!("{name} missing: {spans:?}"));
-        let (a, b) = lines.split_once('-').expect("range");
-        let len = b.parse::<u32>().unwrap() - a.parse::<u32>().unwrap() + 1;
-        assert!(len > 10, "{name} placed as {lines}, a stub: {spans:?}");
-    }
+    assert_eq!(functions, [("step", "33-50"), ("push", "53-70")], "{doc:#}");
 }
 
 /// #308, #326: an added module is one hunk over every fragment in it, locals
@@ -2087,19 +2124,28 @@ fn a_migration_is_not_a_generated_file_and_protoc_output_still_is() {
         .output()
         .expect("run diffctx");
     let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
-    let class = |p: &str| {
-        doc["changes"]
-            .as_array()
-            .expect("changes")
-            .iter()
-            .find(|c| c["path"] == p)
-            .map(|c| c["class"].as_str().unwrap_or("").to_string())
-            .unwrap_or_default()
-    };
-    assert_ne!(class("app/migrations/0002_add.py"), "generated", "{doc}");
-    assert_eq!(class("app/msg.pb.go"), "generated", "{doc}");
-    assert_ne!(class("app/core.py"), "generated", "{doc}");
-    assert_eq!(class("app/thrift_types.py"), "generated", "{doc}");
+    // `content` is the schema's "hand-written, multi-line or otherwise substantive".
+    let classes: Vec<(&str, &str)> = doc["changes"]
+        .as_array()
+        .expect("changes")
+        .iter()
+        .map(|c| {
+            (
+                c["path"].as_str().unwrap_or_default(),
+                c["class"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        classes,
+        [
+            ("app/core.py", "content"),
+            ("app/migrations/0002_add.py", "content"),
+            ("app/msg.pb.go", "generated"),
+            ("app/thrift_types.py", "generated"),
+        ],
+        "{doc}"
+    );
 }
 
 /// `A..B` is read from the fork point: `HEAD..HEAD~1` holds no commit of its own. The exit stays 4
@@ -2108,14 +2154,16 @@ fn a_migration_is_not_a_generated_file_and_protoc_output_still_is() {
 #[test]
 fn an_empty_range_says_it_changes_nothing_and_exits_four() {
     let tmp = code_change_repo();
-    let out = run(tmp.path(), &[".", "--diff", "HEAD..HEAD~1", "-q"]);
-    assert_eq!(out.status.code(), Some(4));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("the range changes nothing: both ends hold the same files"),
-        "{stderr}"
-    );
-    assert!(!stderr.contains("clean working tree"), "{stderr}");
+    for range in ["HEAD..HEAD~1", "HEAD..HEAD", "HEAD...HEAD"] {
+        let out = run(tmp.path(), &[".", "--diff", range, "-q"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(4), "{range}: {stderr}");
+        assert!(
+            stderr.contains("the range changes nothing: both ends hold the same files"),
+            "{range}: {stderr}"
+        );
+        assert!(!stderr.contains("clean working tree"), "{range}: {stderr}");
+    }
 }
 
 /// An impact run that analysed nothing is an empty diff like the other modes: exit 4, with the
@@ -2143,9 +2191,26 @@ fn an_impact_of_a_change_nothing_calls_exits_zero() {
     let tmp = code_change_repo();
     let out = run(
         tmp.path(),
-        &[".", "--diff", "HEAD~1..HEAD", "--mode", "impact", "-q"],
+        &[
+            ".",
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "json",
+        ],
     );
     assert_eq!(out.status.code(), Some(0), "{out:?}");
+    // `sub` is new and nothing calls it: the file is analysed, no definition is listed.
+    let doc = json_doc(&out);
+    assert_eq!(
+        doc["inventory"]["changed"]["items"],
+        serde_json::json!(["util.py"]),
+        "{doc}"
+    );
+    assert_eq!(doc["definitions"], serde_json::json!([]), "{doc}");
 }
 
 /// A binary-only change is listed in `inventory.changed`, so it is analysed: impact exits 0 (pack
@@ -2168,10 +2233,9 @@ fn a_binary_only_impact_is_analysed_and_exits_zero() {
     );
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let doc = json_doc(&out);
-    assert!(
-        doc["inventory"]["changed"]["items"]
-            .to_string()
-            .contains("blob.bin"),
+    assert_eq!(
+        doc["inventory"]["changed"]["items"],
+        serde_json::json!(["blob.bin"]),
         "{doc}"
     );
 }
@@ -2237,20 +2301,22 @@ fn a_symbol_path_is_read_from_the_given_path() {
         std::fs::write(repo.join(p), c).unwrap();
     }
     commit_all(repo, "base");
-    let symbol = |dir: &Path, path: &str, query: &str| {
+    let defined = |dir: &Path, path: &str, query: &str| {
         let out = diffctx()
             .current_dir(dir)
-            .args([path, "--symbol", query, "-f", "md", "-q"])
+            .args([path, "--symbol", query, "-f", "json", "-q"])
             .output()
             .expect("run diffctx");
-        String::from_utf8_lossy(&out.stdout).into_owned()
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+        doc["definitions"]
+            .as_array()
+            .expect("definitions")
+            .iter()
+            .map(|d| d["path"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
     };
-    assert!(symbol(&repo.join("src"), ".", "a.rs:build").contains("src/a.rs::build"));
-    let sub = symbol(repo, "sub/", "x.py:f");
-    assert!(
-        sub.contains("sub/x.py::f") && !sub.contains("other/x.py"),
-        "{sub}"
-    );
+    assert_eq!(defined(&repo.join("src"), ".", "a.rs:build"), ["src/a.rs"]);
+    assert_eq!(defined(repo, "sub/", "x.py:f"), ["sub/x.py"]);
 }
 
 /// #122: a run brings a contiguous window of 16 of the token cache's 256
@@ -2475,7 +2541,15 @@ fn an_unreadable_file_is_a_disclosed_loss_not_the_end_of_the_run() {
         String::from_utf8_lossy(&out.stderr)
     );
     let doc = json_doc(&out);
-    let limits = doc["coverage"]["limits"].to_string();
-    assert!(limits.contains("read_failed"), "{doc:#}");
+    assert_eq!(
+        doc["coverage"]["limits"],
+        serde_json::json!(["read_failed"]),
+        "{doc:#}"
+    );
+    assert_eq!(
+        doc["coverage"]["unanalysed"]["items"],
+        serde_json::json!([{"path": "refund.py", "language": "python", "reason": "unreadable"}]),
+        "{doc:#}"
+    );
     assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
 }

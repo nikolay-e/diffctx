@@ -67,10 +67,12 @@ fn flask_and_fastapi_routes_state_their_verb_and_path() {
 
 #[test]
 fn a_method_of_an_object_the_file_does_not_take_from_a_framework_is_no_route() {
+    // `cli` is the control: the same file is read, and only the framework's own
+    // decorator makes an entry.
     let found = python(
-        "import functools\n\ncache = functools.lru_cache\n\n\n@cache.get(\"/items\")\ndef read():\n    pass\n",
+        "import click\nimport functools\n\ncache = functools.lru_cache\n\n\n@cache.get(\"/items\")\ndef read():\n    pass\n\n\n@click.group()\ndef cli():\n    pass\n",
     );
-    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(found, ["Command cli click - cli"]);
 }
 
 #[test]

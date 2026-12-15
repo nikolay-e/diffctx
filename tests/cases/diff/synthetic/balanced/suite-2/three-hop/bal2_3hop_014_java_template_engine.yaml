@@ -177,8 +177,11 @@ fragments:
     anchor: "import com.app.template.Variable"
 - id: renderer_imports_context
   selector:
-    path: src/main/java/com/app/template/TemplateRenderer.java
-    anchor: "import com.app.template.TemplateContext"
+    any_of:
+    - path: src/main/java/com/app/template/TemplateRenderer.java
+      anchor: "import com.app.template.TemplateContext"
+    - path: src/main/java/com/app/template/TemplateRenderer.java
+      anchor: "private final TemplateContext context;"
 - id: page_imports_renderer
   selector:
     path: src/main/java/com/app/web/PageController.java

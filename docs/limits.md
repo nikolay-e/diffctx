@@ -157,13 +157,6 @@ the hedge, unless its entry names no case.
   interface; `declare module "./core"` and a path or scoped specifier are joined
   (`resolver_ts_module_augmentation_of_a_changed_interface_is_listed`, G2.8).
 
-- **A minified, content-hashed build output is parsed as source** (gh#1120): a bundle committed under
-  `site/assets/` and rebuilt under a new hashed name lists every function in it as a changed
-  definition, so a large bundle makes the run slow and the answer long. The impact path recognises no
-  generated or minified file among the changed ones; the context path's generated-file rule is not
-  applied here (`ts_content_hashed_minified_bundle_rebuilt_under_a_new_name_is_not_parsed_as_source`
-  stays red).
-
 ## SQL
 
 - **A SQL call inside a host-language string is a textual match**: `SELECT lib.refresh_book(?)` in a Java

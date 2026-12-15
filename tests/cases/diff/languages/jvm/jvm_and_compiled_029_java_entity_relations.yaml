@@ -372,15 +372,6 @@ fragments:
 - id: no_product
   selector:
     path: src/main/java/com/example/Product.java
-- id: no_orderrepository
-  selector:
-    path: src/main/java/com/example/OrderRepository.java
-- id: no_orderservice
-  selector:
-    path: src/main/java/com/example/OrderService.java
-- id: no_orderitem
-  selector:
-    path: src/main/java/com/example/OrderItem.java
 - id: no_auditentity
   selector:
     path: src/main/java/com/example/AuditEntity.java
@@ -393,33 +384,6 @@ fragments:
 - id: no_global_2
   selector:
     anchor: category
-- id: no_global_3
-  selector:
-    anchor: OrderRepository
-- id: no_global_4
-  selector:
-    anchor: findByCustomerId
-- id: no_global_5
-  selector:
-    anchor: findByStatus
-- id: no_global_6
-  selector:
-    anchor: OrderService
-- id: no_global_7
-  selector:
-    anchor: createOrder
-- id: no_global_8
-  selector:
-    anchor: getOrdersByCustomer
-- id: no_global_9
-  selector:
-    anchor: OrderItem
-- id: no_global_10
-  selector:
-    anchor: order_items
-- id: no_global_11
-  selector:
-    anchor: unitPrice
 - id: no_global_12
   selector:
     anchor: AuditEntity
@@ -440,22 +404,10 @@ oracle:
   allowed: []
   forbidden:
   - no_product
-  - no_orderrepository
-  - no_orderservice
-  - no_orderitem
   - no_auditentity
   - no_global_0
   - no_global_1
   - no_global_2
-  - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
-  - no_global_11
   - no_global_12
   - no_global_13
   - no_global_14

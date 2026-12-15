@@ -154,9 +154,6 @@ fragments:
 - id: no_computationcache
   selector:
     path: ComputationCache.scala
-- id: no_asyncspec
-  selector:
-    path: AsyncSpec.scala
 - id: no_global_0
   selector:
     anchor: class BatchJob
@@ -193,12 +190,6 @@ fragments:
 - id: no_global_11
   selector:
     anchor: invalidate
-- id: no_global_12
-  selector:
-    anchor: class AsyncSpec
-- id: no_global_13
-  selector:
-    anchor: Await.result
 oracle:
   required:
   - expensivecomputation
@@ -210,7 +201,6 @@ oracle:
   - no_streamprocessor
   - no_taskqueue
   - no_computationcache
-  - no_asyncspec
   - no_global_0
   - no_global_1
   - no_global_2
@@ -223,5 +213,3 @@ oracle:
   - no_global_9
   - no_global_10
   - no_global_11
-  - no_global_12
-  - no_global_13

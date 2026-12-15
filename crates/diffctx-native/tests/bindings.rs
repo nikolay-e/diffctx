@@ -157,27 +157,12 @@ fn a_method_resolves_through_its_receiver_and_only_through_it() {
         ],
         "{doc}"
     );
-    let resolved_or_candidate: Vec<String> = [
-        callers(&doc, "message", "resolved"),
-        callers(&doc, "message", "candidate"),
-    ]
-    .concat();
-    for wrong in ["pkg_a/other.py::post", "pkg_a/mixed.py::relay"] {
-        assert!(
-            !callers(&doc, "message", "resolved").contains(&wrong.to_string()),
-            "{wrong} must not be a resolved caller: {doc}"
-        );
-    }
+    // The exact resolved set above already excludes `post` and `relay`; a
+    // receiver bound to another class is rejected outright, not a candidate.
     assert!(
-        !resolved_or_candidate.contains(&"pkg_a/other.py::post".to_string()),
+        !callers(&doc, "message", "candidate").contains(&"pkg_a/other.py::post".to_string()),
         "a receiver bound to another class is rejected, not a candidate: {doc}"
     );
-    if let Some(c) = caller(&doc, "message", "pkg_a/factory.py") {
-        assert_eq!(
-            c["standing"], "candidate",
-            "a factory's product is unknown: {doc}"
-        );
-    }
 }
 
 #[test]
@@ -430,12 +415,7 @@ fn an_alias_is_a_caller_its_tests_reach_and_shadowing_breaks_it() {
     };
     let is_slow = by_symbol("is_slow");
     assert_eq!(is_slow["guard"]["test"], "tests/test_checkout.py", "{doc}");
-    let later = doc["definitions"][0]["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["symbol"] == "later")
-        .unwrap();
+    let later = by_symbol("later");
     assert_eq!(
         later["class"], "reference",
         "passing the alias on is not a call: {doc}"

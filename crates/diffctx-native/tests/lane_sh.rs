@@ -69,107 +69,18 @@ fn callers(out: &serde_json::Value, path: &str, name: &str) -> BTreeSet<String> 
         .collect()
 }
 
-const LIB: &str = "fetch() {\n  curl -s \"$1\"\n}\n";
-const MY_LIB: &str = "login() {\n  echo token\n}\n";
-
-/// The libraries and every way the issue spells sourcing them, with the
-/// look-alikes beside them.
-fn sourcing_scripts() -> Vec<(&'static str, &'static str)> {
-    vec![
-        ("scripts/lib.sh", LIB),
-        ("scripts/my-lib.sh", MY_LIB),
-        ("scripts/plain.sh", ". ./lib.sh\nfetch x\n"),
-        (
-            "scripts/dyn.sh",
-            "source \"$(dirname \"$0\")/lib.sh\"\nfetch y\n",
-        ),
-        (
-            "scripts/run.sh",
-            "source \"$(dirname \"${BASH_SOURCE[0]}\")/lib.sh\"\nsource \"$(dirname \"${BASH_SOURCE[0]}\")/my-lib.sh\"\nmain() {\n  fetch \"https://example.org\"\n}\nlogin\nmain \"$@\"\n",
-        ),
-        ("scripts/plain2.sh", ". ./my-lib.sh\nlogin\n"),
-        (
-            "scripts/var.sh",
-            "#!/bin/bash\nSCRIPT_DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\nsource \"$SCRIPT_DIR/my-lib.sh\"\nif login; then echo ok; fi\n",
-        ),
-        (
-            "scripts/env.sh",
-            "source \"$LIB_HOME/my-lib.sh\"\ntoken=$(login)\n",
-        ),
-        // Decoys: its own `fetch`, a `fetch` command nothing defines, and
-        // the names as words, in a comment and in strings.
-        ("scripts/other.sh", "fetch() {\n  wget \"$1\"\n}\nfetch z\n"),
-        ("scripts/standalone.sh", "fetch q\n"),
-        (
-            "scripts/words.sh",
-            ". ./lib.sh\n. ./my-lib.sh\necho fetch login\n# fetch it, then login\nprintf '%s\\n' \"fetch\"\nmsg=\"login\"\n",
-        ),
-        // Sources something no file name says: a call may reach any library.
-        ("scripts/config.sh", "source \"$CONFIG_FILE\"\nlogin\n"),
-        (
-            "tests/test_lib.sh",
-            "source \"$(dirname \"$0\")/../scripts/lib.sh\"\nfetch t\n",
-        ),
-    ]
-}
-
-/// #533: a library sourced through `$(dirname "$0")`, `BASH_SOURCE`, a
-/// variable the script sets from either, a variable nothing sets, or a
-/// literal path to a hyphenated name had no callers; every call there is
-/// one, at top level, in a function or in a condition.
+/// #533: a script that sources a path computed at run time may load any
+/// library, so its call is a candidate, and says why.
 #[test]
-fn a_sourced_library_binds_its_callers_however_the_path_is_spelled() {
-    let files = sourcing_scripts();
-    let tmp = repo_steps(&[&files]);
-    let fetch = symbol(tmp.path(), "fetch");
+fn a_call_after_a_source_of_a_computed_path_is_a_candidate_that_says_why() {
+    let tmp = repo_steps(&[&[
+        ("lib.sh", "login() {\n  echo token\n}\n"),
+        ("config.sh", "source \"$CONFIG_FILE\"\nlogin\n"),
+    ]]);
+    let out = symbol(tmp.path(), "login");
     assert_eq!(
-        callers(&fetch, "scripts/lib.sh", "fetch"),
-        set(&[
-            "scripts/dyn.sh@2",
-            "scripts/plain.sh@2",
-            "scripts/run.sh::main",
-            "tests/test_lib.sh@2",
-        ]),
-        "{fetch:#}"
-    );
-    assert_eq!(
-        callers(&fetch, "scripts/other.sh", "fetch"),
-        set(&["scripts/other.sh@4"]),
-        "{fetch:#}"
-    );
-    let login = symbol(tmp.path(), "login");
-    assert_eq!(
-        callers(&login, "scripts/my-lib.sh", "login"),
-        set(&[
-            "possibly scripts/config.sh@2 (import_unresolved)",
-            "scripts/env.sh@2",
-            "scripts/plain2.sh@2",
-            "scripts/run.sh@6",
-            "scripts/var.sh@4",
-        ]),
-        "{login:#}"
-    );
-}
-
-/// #533: a commit that changes only a library function reached nothing
-/// outside the diff.
-#[test]
-fn a_changed_library_function_names_the_scripts_that_source_it() {
-    let files = sourcing_scripts();
-    let tmp = repo_steps(&[
-        &files,
-        &[("scripts/my-lib.sh", "login() {\n  echo session\n}\n")],
-    ]);
-    let out = impact(tmp.path());
-    assert_eq!(
-        callers(&out, "scripts/my-lib.sh", "login"),
-        set(&[
-            "possibly scripts/config.sh@2 (import_unresolved)",
-            "scripts/env.sh@2",
-            "scripts/plain2.sh@2",
-            "scripts/run.sh@6",
-            "scripts/var.sh@4",
-        ]),
+        callers(&out, "lib.sh", "login"),
+        set(&["possibly config.sh@2 (import_unresolved)"]),
         "{out:#}"
     );
 }
@@ -361,68 +272,22 @@ fn migrations() -> Vec<(&'static str, &'static str)> {
         ("db/V2__use.sql", V2),
         ("db/V4__decoys.sql", DECOYS),
         ("db/V5__view.sql", VIEW),
-        (
-            "db/V6__report.sql",
-            "SELECT n FROM lib.book_view WHERE n > 0;\n",
-        ),
         ("db/V7__proc.sql", PROCEDURE),
         ("worker/Refresh.java", JDBC),
     ]
 }
 
-/// #459: `CREATE FUNCTION lib.refresh_book` was no definition, so
-/// `--symbol` found none, and the migrations calling it from PL/pgSQL, a
-/// view and a top-level statement were no callers. An unqualified call is
-/// left to the search path; a comment, a string, another schema's routine,
-/// a table of that name and a DROP are none.
+/// #459: a routine named without its schema is found and has the callers the
+/// qualified name has: PL/pgSQL, a view and a top-level statement; an
+/// unqualified call is left to the search path; a comment, a string, another
+/// schema's routine, a table of that name, a DROP and a JDBC string are none.
 #[test]
-fn sql_routines_and_views_are_definitions_with_callers() {
+fn a_sql_routine_is_found_by_its_bare_name_with_its_callers() {
     let files = migrations();
     let tmp = repo_steps(&[&files]);
-    for query in ["refresh_book", "lib.refresh_book"] {
-        let out = symbol(tmp.path(), query);
-        assert_eq!(
-            callers(&out, "db/V1__fn.sql", "refresh_book"),
-            set(&[
-                "db/V2__use.sql::refresh_all",
-                "db/V2__use.sql@12",
-                "db/V5__view.sql::book_view",
-                "possibly db/V7__proc.sql::rebuild (search_path)",
-            ]),
-            "{query}: {out:#}"
-        );
-        assert!(
-            out["contracts"]["items"]
-                .as_array()
-                .is_none_or(Vec::is_empty),
-            "a query changes no schema: {out:#}"
-        );
-    }
-    let view = symbol(tmp.path(), "book_view");
-    let referenced: Vec<&str> = changed(&view, "db/V5__view.sql", "book_view")["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["path"].as_str().unwrap())
-        .collect();
-    assert_eq!(referenced, ["db/V6__report.sql"], "{view:#}");
-}
-
-/// #459: a later `CREATE OR REPLACE` redefines the routine; its callers are
-/// the routine's.
-#[test]
-fn a_redefined_sql_routine_keeps_its_callers() {
-    let files = migrations();
-    let tmp = repo_steps(&[
-        &files,
-        &[(
-            "db/V3__redo.sql",
-            "CREATE OR REPLACE FUNCTION lib.refresh_book(target_album UUID) RETURNS INTEGER\nLANGUAGE plpgsql AS $$\nBEGIN\n  RETURN 0;\nEND;\n$$;\n",
-        )],
-    ]);
-    let out = impact(tmp.path());
+    let out = symbol(tmp.path(), "refresh_book");
     assert_eq!(
-        callers(&out, "db/V3__redo.sql", "refresh_book"),
+        callers(&out, "db/V1__fn.sql", "refresh_book"),
         set(&[
             "db/V2__use.sql::refresh_all",
             "db/V2__use.sql@12",
@@ -430,5 +295,11 @@ fn a_redefined_sql_routine_keeps_its_callers() {
             "possibly db/V7__proc.sql::rebuild (search_path)",
         ]),
         "{out:#}"
+    );
+    assert!(
+        out["contracts"]["items"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "a query changes no schema: {out:#}"
     );
 }

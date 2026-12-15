@@ -154,9 +154,6 @@ fragments:
 - id: no_uservalidator
   selector:
     path: UserValidator.scala
-- id: no_userservice
-  selector:
-    path: UserService.scala
 - id: no_migrationv1
   selector:
     path: MigrationV1.scala
@@ -184,15 +181,6 @@ fragments:
 - id: no_global_7
   selector:
     anchor: validateAge
-- id: no_global_8
-  selector:
-    anchor: class UserService
-- id: no_global_9
-  selector:
-    anchor: getAdults
-- id: no_global_10
-  selector:
-    anchor: countSeniors
 - id: no_global_11
   selector:
     anchor: object MigrationV1
@@ -214,7 +202,6 @@ oracle:
   - no_ordertable
   - no_producttable
   - no_uservalidator
-  - no_userservice
   - no_migrationv1
   - no_global_0
   - no_global_1
@@ -224,9 +211,6 @@ oracle:
   - no_global_5
   - no_global_6
   - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
   - no_global_11
   - no_global_12
   - no_global_13

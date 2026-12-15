@@ -998,8 +998,7 @@ mod tests {
         t
     }
 
-    /// What only the tree gets right: an import inside a block comment is
-    /// not an import, and the regex reader cannot know that.
+    /// An import inside a block comment is not an import.
     #[test]
     fn a_commented_out_import_is_not_an_import_on_the_tree_path() {
         let src = "/*\nimport ghost.Gone\n*/\nimport real.Thing\n";
@@ -1008,14 +1007,6 @@ mod tests {
             .map(|i| i.prefix)
             .collect();
         assert_eq!(tree, vec!["real".to_string()]);
-        let regex: Vec<String> = parse_scala_imports_regex(src)
-            .into_iter()
-            .map(|i| i.prefix)
-            .collect();
-        assert!(
-            regex.contains(&"ghost".to_string()),
-            "the fallback still sees it: {regex:?}"
-        );
     }
 
     #[test]
@@ -1028,15 +1019,12 @@ mod tests {
     }
 
     #[test]
-    fn scala_import_captures_the_class_not_a_truncated_prefix() {
+    fn scala_wildcard_and_brace_imports_resolve_selectors() {
         let imp = parse_one("repo.UserRepository");
         assert_eq!(imp.prefix, "repo");
         assert_eq!(imp.selectors, vec!["UserRepository".to_string()]);
         assert!(!imp.wildcard);
-    }
 
-    #[test]
-    fn scala_wildcard_and_brace_imports_resolve_selectors() {
         let w = parse_one("com.foo._");
         assert_eq!(w.prefix, "com.foo");
         assert!(w.wildcard && w.selectors.is_empty());
@@ -1070,6 +1058,13 @@ mod tests {
         let braced = parse_one("a.{B as C, D}");
         assert_eq!(braced.prefix, "a");
         assert_eq!(braced.selectors, vec!["B".to_string(), "D".to_string()]);
+
+        // Any whitespace splits the rename, not only a single space.
+        let spaced = parse_one("a.b.Conf  as  Config");
+        assert_eq!(spaced.prefix, "a.b");
+        assert_eq!(spaced.selectors, vec!["Conf".to_string()]);
+        let tabbed = parse_one("a.{B\tas\tC, D}");
+        assert_eq!(tabbed.selectors, vec!["B".to_string(), "D".to_string()]);
     }
 
     #[test]
@@ -1082,15 +1077,6 @@ mod tests {
             "import inside the join window was lost: {prefixes:?}"
         );
         assert!(prefixes.contains(&"d"), "{prefixes:?}");
-    }
-
-    #[test]
-    fn scala3_rename_splits_on_any_whitespace() {
-        let top = parse_one("a.b.Conf  as  Config");
-        assert_eq!(top.prefix, "a.b");
-        assert_eq!(top.selectors, vec!["Conf".to_string()]);
-        let braced = parse_one("a.{B\tas\tC, D}");
-        assert_eq!(braced.selectors, vec!["B".to_string(), "D".to_string()]);
     }
 
     #[test]

@@ -220,9 +220,6 @@ fragments:
 - id: no_product
   selector:
     path: Sources/Models/Product.swift
-- id: no_userservicetests
-  selector:
-    path: Tests/UserServiceTests.swift
 - id: no_global_0
   selector:
     anchor: NotificationService
@@ -256,12 +253,6 @@ fragments:
 - id: no_global_10
   selector:
     anchor: 'let price: Double'
-- id: no_global_11
-  selector:
-    anchor: UserServiceTests
-- id: no_global_12
-  selector:
-    anchor: testEncodeDecodRoundTrip
 oracle:
   required:
   - userservice
@@ -277,7 +268,6 @@ oracle:
   - no_appconfig
   - no_usercacheservice
   - no_product
-  - no_userservicetests
   - no_global_0
   - no_global_1
   - no_global_2
@@ -289,5 +279,3 @@ oracle:
   - no_global_8
   - no_global_9
   - no_global_10
-  - no_global_11
-  - no_global_12

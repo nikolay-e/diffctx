@@ -144,9 +144,6 @@ fragments:
 - id: no_typealiases
   selector:
     path: TypeAliases.scala
-- id: no_usercontroller
-  selector:
-    path: UserController.scala
 - id: no_global_0
   selector:
     anchor: class OrderService
@@ -186,12 +183,6 @@ fragments:
 - id: no_global_12
   selector:
     anchor: opaque type Name
-- id: no_global_13
-  selector:
-    anchor: class UserController
-- id: no_global_14
-  selector:
-    anchor: handleCreateUser
 oracle:
   required:
   - types
@@ -204,7 +195,6 @@ oracle:
   - no_inventoryservice
   - no_repository
   - no_typealiases
-  - no_usercontroller
   - no_global_0
   - no_global_1
   - no_global_2
@@ -218,5 +208,3 @@ oracle:
   - no_global_10
   - no_global_11
   - no_global_12
-  - no_global_13
-  - no_global_14

@@ -4,7 +4,7 @@
 // the fixtures, never from running diffctx.
 
 use diffctx_snapshot::snapshot::workspace::{RootOrigin, WorkspaceModel};
-use diffctx_snapshot::snapshot::{AnalysisContext, RunBudget, open, resolve};
+use diffctx_snapshot::snapshot::{AnalysisContext, Loss, RunBudget, open, resolve};
 use tempfile::TempDir;
 
 mod support;
@@ -434,9 +434,18 @@ fn a_manifest_the_model_cannot_read_leaves_dependencies_open() {
         !m.may_reference("b/y.py", "a/x.py"),
         "a readable project still cannot reach into a project it does not declare"
     );
+    let mut unread: Vec<&str> = m
+        .losses()
+        .iter()
+        .filter_map(|loss| match loss {
+            Loss::ManifestUnread { path, .. } => Some(path.as_str()),
+            _ => None,
+        })
+        .collect();
+    unread.sort_unstable();
     assert_eq!(
-        m.losses().len(),
-        2,
+        unread,
+        ["a/pyproject.toml", "c/package.json"],
         "each unreadable manifest is named; one read by design as not modelled (`setup.py`, `Gemfile`) lost nothing"
     );
 }

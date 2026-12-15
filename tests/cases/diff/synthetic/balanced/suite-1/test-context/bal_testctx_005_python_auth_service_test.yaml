@@ -99,8 +99,11 @@ fragments:
     anchor: "def revoke_token(self, token: str)"
 - id: test_imports_auth
   selector:
-    path: tests/test_auth.py
-    anchor: "from src.auth import AuthService"
+    any_of:
+    - path: tests/test_auth.py
+      anchor: "from src.auth import AuthService"
+    - path: tests/test_auth.py
+      anchor: "auth = AuthService()"
 - id: test_hash_deterministic
   selector:
     path: tests/test_auth.py

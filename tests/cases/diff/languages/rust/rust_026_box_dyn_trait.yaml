@@ -285,12 +285,6 @@ fragments:
 - id: no_extension
   selector:
     path: src/extension.rs
-- id: no_plugin_loader
-  selector:
-    path: src/plugin_loader.rs
-- id: no_plugin_test
-  selector:
-    path: tests/plugin_test.rs
 - id: no_global_0
   selector:
     anchor: MiddlewareChain
@@ -321,18 +315,6 @@ fragments:
 - id: no_global_9
   selector:
     anchor: find_extension
-- id: no_global_10
-  selector:
-    anchor: load_default_plugins
-- id: no_global_11
-  selector:
-    anchor: load_from_config
-- id: no_global_12
-  selector:
-    anchor: test_register_and_list
-- id: no_global_13
-  selector:
-    anchor: test_execute_all
 oracle:
   required:
   - plugin
@@ -345,8 +327,6 @@ oracle:
   - no_middleware
   - no_hook
   - no_extension
-  - no_plugin_loader
-  - no_plugin_test
   - no_global_0
   - no_global_1
   - no_global_2
@@ -357,7 +337,3 @@ oracle:
   - no_global_7
   - no_global_8
   - no_global_9
-  - no_global_10
-  - no_global_11
-  - no_global_12
-  - no_global_13

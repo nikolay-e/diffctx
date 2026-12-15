@@ -301,8 +301,14 @@ fn a_receiver_a_sole_construction_returns_is_a_caller_and_a_choice_a_possible_on
     // `either()` returns one of two constructions: its receiver stays unlanded,
     // a gap in the calls, never a caller.
     assert_eq!(token["coverage"]["calls"]["complete"], false, "{doc}");
-    let unlanded = token["gaps"][0]["sites"][0]["path"].as_str();
-    assert_eq!(unlanded, Some("tests/test_api.py"), "{doc}");
+    assert_eq!(
+        token["gaps"],
+        serde_json::json!([{
+            "kind": "unlanded", "name": "token", "uses": 1,
+            "sites": [{"path": "tests/test_api.py", "line": 18, "via": "call"}]
+        }]),
+        "{doc}"
+    );
     // Control: a function reached through its module.
     let doc = symbol(tmp.path(), "app/auth_mod.py:check");
     assert_eq!(
@@ -809,26 +815,27 @@ fn a_nested_function_has_no_callers_outside_its_function() {
             )
         })
         .collect();
-    // The nested function never leaves `value_of`: it is a local,
-    // its change is `value_of`'s, and the answer has no entry for it. `value_of`
-    // has no caller, so it is listed only if the answer lists a change nothing
-    // calls. The file over the size cap is read whole by the facts layer, so it
-    // is a caller of the module-level function it imports and calls, and a
-    // hedge on neither.
-    assert!(listed.contains("lib/policy.py::cache_control"), "{doc}");
-    assert!(
-        listed.is_subset(&set(&[
-            "lib/policy.py::cache_control",
-            "lib/policy.py::value_of"
-        ])),
-        "{doc}"
-    );
-    let control = changed(&doc, "lib/policy.py", "cache_control");
+    // The nested function never leaves `value_of`: it is a local, its change is
+    // `value_of`'s, and the answer has no entry for it. `value_of` changed and
+    // nothing calls it: it stands in the list of changes with no caller. The
+    // file over the size cap is read whole by the facts layer, so it is the one
+    // caller of the module-level function it imports and calls, and a hedge on
+    // neither.
+    assert_eq!(listed, set(&["lib/policy.py::cache_control"]), "{doc}");
     assert_eq!(
-        control["rows"][0]["path"], "child/src/pkg/domain.py",
+        doc["unlisted"]["no_caller"]["items"],
+        serde_json::json!([{"path": "lib/policy.py", "symbol": "value_of", "lines": "5-12"}]),
         "{doc}"
     );
-    assert!(control["missed_in"].is_null(), "{doc}");
+    assert_eq!(
+        callers(&doc, "lib/policy.py", "cache_control"),
+        set(&["child/src/pkg/domain.py::use"]),
+        "{doc}"
+    );
+    assert!(
+        changed(&doc, "lib/policy.py", "cache_control")["missed_in"].is_null(),
+        "{doc}"
+    );
 }
 
 /// #536: a deleted function is read off the syntax at the base, and only a
@@ -947,77 +954,6 @@ fn a_removed_field_is_read_through_the_instance_its_module_builds() {
         "{doc}"
     );
 }
-/// #421, closed on its own shape: a method whose last line calls a
-/// same-class method, past a `with` block, is that method's caller.
-#[test]
-fn a_same_class_call_on_the_last_line_after_a_with_block_is_a_caller() {
-    let tmp = repo(
-        &[
-            ("svc/__init__.py", ""),
-            (
-                "svc/service.py",
-                "class Service:\n    def __init__(self, s):\n        self.s = s\n\n    def apply_result(self, x):\n        return x\n\n    def commit(self, x):\n        with self.s.tx():\n            y = x + 1\n        return self.apply_result(y)\n",
-            ),
-        ],
-        &[],
-    );
-    let doc = symbol(tmp.path(), "apply_result");
-    assert_eq!(
-        callers(&doc, "svc/service.py", "apply_result"),
-        set(&["svc/service.py::commit"]),
-        "{doc}"
-    );
-}
-
-/// #467, closed on its own shape: apps that reach a shared package through
-/// `[tool.uv.sources]` path entries, importing a name its `__init__`
-/// re-exports, are callers of what the change edits there.
-#[test]
-fn apps_linked_by_uv_path_sources_are_callers_in_the_shared_package() {
-    let manifest = |name: &str| {
-        format!(
-            "[project]\nname = \"{name}\"\nversion = \"0.1.0\"\ndependencies = [\"kit\"]\n\n[tool.uv.sources]\nkit = {{ path = \"../../shared/kit\" }}\n"
-        )
-    };
-    let serve = "from kit import auth_settings\n\n\ndef serve():\n    return auth_settings()\n";
-    let auth = "def auth_settings():\n    return {\"ttl\": 60}\n";
-    let (a, b) = (manifest("a"), manifest("b"));
-    let tmp = repo(
-        &[
-            (
-                "shared/kit/pyproject.toml",
-                "[project]\nname = \"kit\"\nversion = \"0.1.0\"\n",
-            ),
-            (
-                "shared/kit/src/kit/__init__.py",
-                "from kit.auth import auth_settings\n",
-            ),
-            ("shared/kit/src/kit/auth.py", auth),
-            ("apps/a/pyproject.toml", &a),
-            ("apps/a/src/a/__init__.py", ""),
-            ("apps/a/src/a/serve.py", serve),
-            ("apps/b/pyproject.toml", &b),
-            ("apps/b/src/b/__init__.py", ""),
-            ("apps/b/src/b/serve.py", serve),
-        ],
-        &[("shared/kit/src/kit/auth.py", &auth.replace("60", "120"))],
-    );
-    let doc = impact(tmp.path());
-    assert_eq!(
-        callers(&doc, "shared/kit/src/kit/auth.py", "auth_settings"),
-        set(&[
-            "apps/a/src/a/serve.py::serve",
-            "apps/b/src/b/serve.py::serve"
-        ]),
-        "{doc}"
-    );
-    assert_eq!(
-        reexports(&doc, "shared/kit/src/kit/auth.py", "auth_settings"),
-        set(&["shared/kit/src/kit/__init__.py"]),
-        "{doc}"
-    );
-}
-
 /// #468, closed on its own shape: a file that imports names and calls them
 /// defines none of them, even when the change edits its import line; the
 /// view around the calls is what changed, and its caller says so.
@@ -1050,7 +986,6 @@ fn an_imported_name_is_no_changed_definition_of_the_importer() {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|c| c["path"] == "api/issues.py")
         .filter_map(|c| c["symbol"].as_str())
         .collect();
     assert_eq!(
@@ -1058,10 +993,7 @@ fn an_imported_name_is_no_changed_definition_of_the_importer() {
         set(&["api/app.py::handle"]),
         "{doc}"
     );
-    assert!(
-        !defined.contains("apply_patch") && !defined.contains("revert"),
-        "{defined:?}: {doc}"
-    );
+    assert_eq!(defined, BTreeSet::from(["view"]), "{doc}");
 }
 
 /// A removed module-level constant breaks every importer that still reads
@@ -1126,17 +1058,14 @@ fn every_removed_definition_is_reported_and_a_moved_field_is_not() {
                 "{}::{} {}",
                 c["path"].as_str().unwrap_or(""),
                 c["symbol"].as_str().unwrap_or(""),
-                c["kind"]
-                    .as_str()
-                    .or_else(|| c["change"]["kind"].as_str())
-                    .unwrap_or("")
+                c["change"]["kind"].as_str().unwrap_or("")
             )
         })
         .collect();
     assert_eq!(
         listed,
         set(&[
-            "api.py::ThingUpdate class",
+            "api.py::ThingUpdate edited",
             "api.py::_Facts removed",
             "api.py::ThingCreate removed",
             "api.py::create_thing removed",

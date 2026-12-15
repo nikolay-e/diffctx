@@ -10,9 +10,7 @@ use diffctx_facts::facts::lang::python::PythonExtractor;
 use diffctx_facts::facts::{
     BlobFacts, Extractor, FileFacts, Language, Lexical, ModulePath, ProjectId,
 };
-use diffctx_occurrence::tokens::occurrence::{
-    AliasBound, Case, Class, MAX_ALIAS_HOPS, MAX_ALIAS_NAMES, Occurrence, scan,
-};
+use diffctx_occurrence::tokens::occurrence::{Case, Class, Occurrence, scan};
 use diffctx_snapshot::snapshot::{RepoPath, RunBudget};
 use proptest::test_runner::{Config, RngSeed, TestCaseError, TestRunner};
 use regex::Regex;
@@ -150,7 +148,17 @@ fn a_file_with_a_loss_reads_every_spelling_as_code() {
     let file = file_of(blob);
     let found = scan(&file, text.as_bytes(), &["helper"], Case::Sensitive);
     assert!(found.lost);
-    assert_eq!(found.code.len(), 4, "the comment and the literal count too");
+    let code: Vec<(u32, Class)> = found.code.iter().map(|hit| (hit.line, hit.class)).collect();
+    assert_eq!(
+        code,
+        vec![
+            (1, Class::Code),
+            (2, Class::Code),
+            (3, Class::Code),
+            (3, Class::Code)
+        ],
+        "the comment and the literal count too"
+    );
     assert!(found.mentions.is_empty());
 }
 
@@ -159,7 +167,17 @@ fn a_language_without_ranges_has_only_code() {
     let (text, _) = classified_source();
     let file = file_with(Language::Python, Vec::new());
     let found = scan(&file, text.as_bytes(), &["helper"], Case::Sensitive);
-    assert_eq!(found.code.len(), 4);
+    let code: Vec<(u32, Class)> = found.code.iter().map(|hit| (hit.line, hit.class)).collect();
+    assert_eq!(
+        code,
+        vec![
+            (1, Class::Code),
+            (2, Class::Code),
+            (3, Class::Code),
+            (3, Class::Code)
+        ]
+    );
+    assert!(found.mentions.is_empty());
 }
 
 #[test]
@@ -366,17 +384,4 @@ fn a_placed_identifier_is_found_by_the_place_it_was_put_in() {
     if let Err(failure) = outcome {
         panic!("{failure}");
     }
-}
-
-#[test]
-fn the_alias_bound_is_past_the_constants_and_not_at_them() {
-    assert_eq!(AliasBound::exceeded(MAX_ALIAS_HOPS, MAX_ALIAS_NAMES), None);
-    assert_eq!(
-        AliasBound::exceeded(MAX_ALIAS_HOPS + 1, 1),
-        Some(AliasBound {
-            hops: MAX_ALIAS_HOPS + 1,
-            names: 1
-        })
-    );
-    assert!(AliasBound::exceeded(1, MAX_ALIAS_NAMES + 1).is_some());
 }

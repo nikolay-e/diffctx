@@ -226,13 +226,15 @@ fn the_index_imports_decide_the_binding_not_the_disk() {
         "from shop.legacy import total\n\n\ndef refund(cart):\n    return -total(cart)\n",
     );
     let staged = impact(repo, "staged");
-    assert!(
-        callers(&staged, "total").contains(&"shop/refund.py::refund".to_string()),
+    assert_eq!(
+        callers(&staged, "total"),
+        ["shop/checkout.py::charge", "shop/refund.py::refund"],
         "the index's refund.py imports shop.pricing: {staged}"
     );
     let disk = impact(repo, "HEAD");
-    assert!(
-        !callers(&disk, "total").contains(&"shop/refund.py::refund".to_string()),
+    assert_eq!(
+        callers(&disk, "total"),
+        ["shop/checkout.py::charge"],
         "the working tree's refund.py imports shop.legacy: {disk}"
     );
 }
@@ -251,9 +253,21 @@ fn staged_deletes_and_renames_are_what_stale_references_search() {
         doc["inventory"]["deleted"]["items"],
         serde_json::json!(["shop/billing.py"])
     );
-    let stale = doc["stale"]["items"].to_string();
-    assert!(
-        stale.contains("Dockerfile"),
+    let stale: Vec<(&str, u64, &str)> = doc["stale"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["path"].as_str().unwrap(),
+                s["line"].as_u64().unwrap(),
+                s["target"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        stale,
+        [("Dockerfile", 1, "shop/billing.py")],
         "the index's Dockerfile still names the deleted file; the disk's does not: {doc}"
     );
 }
@@ -276,9 +290,9 @@ fn the_first_commit_is_reviewed_against_the_empty_tree() {
         );
         git(repo, &["add", "-A"]);
         let doc = impact(repo, "staged");
-        let files = doc["inventory"]["changed"]["items"].to_string();
-        assert!(
-            files.contains("lib.py") && files.contains("app.py"),
+        assert_eq!(
+            doc["inventory"]["changed"]["items"],
+            serde_json::json!(["app.py", "lib.py"]),
             "{format:?}: {doc}"
         );
         assert!(
@@ -471,14 +485,11 @@ fn a_staged_rename_and_mode_change_are_read_in_every_mode() {
         let mut args = vec![".", "--diff", "staged", "-q", "-f", "json"];
         args.extend_from_slice(mode);
         let doc = json_of(repo, &args);
-        let changed: Vec<&str> = doc["inventory"]["changed"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|v| v.as_str())
-            .collect();
-        assert!(!changed.contains(&"shop/billing.py"), "{mode:?}: {doc}");
-        assert!(changed.contains(&"shop/checkout.py"), "{mode:?}: {doc}");
+        assert_eq!(
+            doc["inventory"]["changed"]["items"],
+            serde_json::json!(["shop/checkout.py", "shop/invoicing.py"]),
+            "{mode:?}: {doc}"
+        );
     }
 }
 
@@ -502,14 +513,15 @@ fn full_over_a_range_never_shows_a_deleted_or_renamed_away_body() {
     );
     let text = doc.to_string();
     assert!(!text.contains("def invoice"), "deleted body shown: {text}");
-    let paths: Vec<&str> = doc["fragments"]
+    let mut paths: Vec<&str> = doc["fragments"]
         .as_array()
         .unwrap()
         .iter()
         .filter_map(|f| f["path"].as_str())
         .collect();
-    assert!(!paths.contains(&"shop/checkout.py"), "{paths:?}");
-    assert!(!paths.contains(&"shop/billing.py"), "{paths:?}");
+    paths.sort_unstable();
+    paths.dedup();
+    assert_eq!(paths, ["shop/payment.py", "shop/pricing.py"], "{doc}");
 }
 
 /// #463: a tree its caller built (the hook's edited set) is named as the
@@ -542,7 +554,9 @@ fn a_built_tree_is_no_staged_change_and_migration_prose_no_schema() {
         "{text}"
     );
     let doc = impact(repo, &format!("HEAD..{}", tree.trim()));
-    let contracts = doc["contracts"]["items"].to_string();
-    assert!(contracts.contains("V2__users.sql"), "{doc}");
-    assert!(!contracts.contains("PLAN.md"), "{doc}");
+    assert_eq!(
+        doc["contracts"]["items"],
+        serde_json::json!([{"path": "db/migration/V2__users.sql", "kind": "schema"}]),
+        "{doc}"
+    );
 }

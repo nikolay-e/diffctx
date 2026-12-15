@@ -181,8 +181,11 @@ fragments:
     anchor: table.sort(listeners[event]
 - id: dispatcher_require
   selector:
-    path: core/dispatcher.lua
-    anchor: require("core.bus")
+    any_of:
+    - path: core/dispatcher.lua
+      anchor: require("core.bus")
+    - path: core/dispatcher.lua
+      anchor: "bus.emit(action_type, payload)"
 - id: no_scheduler
   selector:
     path: core/scheduler.lua

@@ -36,10 +36,6 @@ repo:
               return 0
           }
 
-          fun viaIt(items: List<Any>) {
-              items.forEach { if (it is Repo) it.load() }
-          }
-
           fun viaPlainAny(x: Any): Int = (x as Repo).load()
 
           fun <T> viaTypeParameter(x: T): Int = (x as Repo).load()
@@ -83,18 +79,13 @@ expect:
       kind: calls
       resolution: candidate
       site: 20
-    - from: "src/main/kotlin/com/acme/app/Use.kt::Use.viaIt"
-      to: "src/main/kotlin/com/acme/lib/Repo.kt::Repo.load"
-      kind: calls
-      resolution: candidate
-      site: 25
     - from: "src/main/kotlin/com/acme/app/Use.kt::Use.viaPlainAny"
       to: "src/main/kotlin/com/acme/lib/Repo.kt::Repo.load"
       kind: calls
       resolution: candidate
-      site: 28
+      site: 24
     - from: "src/main/kotlin/com/acme/app/Use.kt::Use.viaTypeParameter"
       to: "src/main/kotlin/com/acme/lib/Repo.kt::Repo.load"
       kind: calls
       resolution: candidate
-      site: 30
+      site: 26

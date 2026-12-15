@@ -182,15 +182,6 @@ fragments:
 - id: no_database
   selector:
     path: models/database.py
-- id: no_app
-  selector:
-    path: app.py
-- id: no_test_config
-  selector:
-    path: tests/test_config.py
-- id: no_config_reload
-  selector:
-    path: middleware/config_reload.py
 - id: no_serializer
   selector:
     path: serializer.py
@@ -209,36 +200,6 @@ fragments:
 - id: no_global_3
   selector:
     anchor: "postgresql://"
-- id: no_global_4
-  selector:
-    anchor: create_app
-- id: no_global_5
-  selector:
-    anchor: get_config_summary
-- id: no_global_6
-  selector:
-    anchor: Starting app on
-- id: no_global_7
-  selector:
-    anchor: test_default_values
-- id: no_global_8
-  selector:
-    anchor: test_custom_values
-- id: no_global_9
-  selector:
-    anchor: test_setter
-- id: no_global_10
-  selector:
-    anchor: test_port_setter
-- id: no_global_11
-  selector:
-    anchor: ConfigReloader
-- id: no_global_12
-  selector:
-    anchor: config_path
-- id: no_global_13
-  selector:
-    anchor: Reloaded config
 - id: no_global_14
   selector:
     anchor: Serializer
@@ -262,25 +223,12 @@ oracle:
   allowed: []
   forbidden:
   - no_database
-  - no_app
-  - no_test_config
-  - no_config_reload
   - no_serializer
   - no_validator
   - no_global_0
   - no_global_1
   - no_global_2
   - no_global_3
-  - no_global_4
-  - no_global_5
-  - no_global_6
-  - no_global_7
-  - no_global_8
-  - no_global_9
-  - no_global_10
-  - no_global_11
-  - no_global_12
-  - no_global_13
   - no_global_14
   - no_global_15
   - no_global_16

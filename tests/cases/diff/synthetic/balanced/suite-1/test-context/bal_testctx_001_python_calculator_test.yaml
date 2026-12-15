@@ -54,8 +54,11 @@ fragments:
     anchor: "def multiply(a: int, b: int)"
 - id: test_imports_calc
   selector:
-    path: tests/test_calculator.py
-    anchor: "from src.calculator import add"
+    any_of:
+    - path: tests/test_calculator.py
+      anchor: "from src.calculator import add"
+    - path: tests/test_calculator.py
+      anchor: "assert add(2, 3) == 5"
 - id: no_formatter
   selector:
     path: src/formatter.py

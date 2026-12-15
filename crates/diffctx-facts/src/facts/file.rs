@@ -1,6 +1,7 @@
 //! The facts of one file of one snapshot: the blob's facts, found in the cache or
 //! extracted, bound to the path, project and module the workspace gives it.
 
+use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::facts::blob::blob_oid;
@@ -15,6 +16,25 @@ use diffctx_snapshot::snapshot::{
 
 /// An extensionless file is read for a shebang only up to this size.
 const SHEBANG_FILE_BYTES: u64 = 1 << 20;
+
+/// A tool's bundle, told by content: a hashed or unmarked name is one too.
+pub(crate) fn is_minified(path: &str, content: &[u8]) -> bool {
+    const MEAN_LINE_BYTES: usize = 200;
+    let lines = content.iter().filter(|&&b| b == b'\n').count().max(1);
+    let name = path.to_ascii_lowercase();
+    [".js", ".mjs", ".cjs", ".css"]
+        .iter()
+        .any(|e| name.ends_with(e))
+        && content.len() > MEAN_LINE_BYTES * lines
+}
+
+/// The text a file's fact spans index: other encodings are read lossily, so not the file's bytes.
+pub fn text_of_facts(read: &Bytes) -> Bytes {
+    match String::from_utf8_lossy(read) {
+        Cow::Borrowed(_) => read.clone(),
+        Cow::Owned(text) => Bytes::from(text.into_bytes()),
+    }
+}
 
 /// The facts of `path` on one side of the range.
 ///
@@ -91,21 +111,17 @@ pub fn facts_of(
             let Some(read) = load(reader, path, &mut bytes)? else {
                 return Ok(None);
             };
-            // Text in another encoding is read lossily, as the fragmenter reads
-            // it, not refused by the extractors that want UTF-8. Its offsets are
-            // not the bytes': every byte is then code, the safe side.
-            let lossy = std::str::from_utf8(&read).is_err();
-            let text = if lossy {
-                String::from_utf8_lossy(&read).into_owned().into_bytes()
+            let seen = text_of_facts(&read);
+            let mut extracted = if is_minified(path.as_str(), &seen) {
+                let mut unread = BlobFacts::new(language);
+                unread.unsupported();
+                unread
             } else {
-                Vec::new()
+                catch_unwind(AssertUnwindSafe(|| extractor.extract(&seen, &ctx.run)))
+                    .unwrap_or_else(|_| BlobFacts::failed(language))
             };
-            let seen: &[u8] = if lossy { &text } else { &read };
-            let mut extracted =
-                catch_unwind(AssertUnwindSafe(|| extractor.extract(seen, &ctx.run)))
-                    .unwrap_or_else(|_| BlobFacts::failed(language));
             extracted.in_source_order();
-            if lossy {
+            if seen != read {
                 extracted.lexical.clear();
             }
             cache.put(&key, extracted)

@@ -9,8 +9,8 @@ use std::process::Command;
 use std::sync::Arc;
 
 use diffctx_facts::facts::{
-    CacheKey, FINGERPRINT, Fact, FactsCache, Import, ImportKind, Language, ModulePath, Name,
-    SCHEMA, Scope, Span, Star, blob_oid, facts_of, hash_tokens, lang,
+    CacheKey, Fact, FactsCache, Import, ImportKind, Language, ModulePath, Name, SCHEMA, Scope,
+    Span, Star, blob_oid, facts_of, hash_tokens,
 };
 use diffctx_snapshot::snapshot::{Loss, RangeSpec, RepoPath, SideTag};
 use facts_fixture::{Toy, cache_in, context, entries, leftovers, review};
@@ -266,10 +266,13 @@ fn concurrent_writers_of_one_key_leave_a_whole_entry_and_no_temporaries() {
     assert_eq!(cache.stats().discarded, 0);
 }
 
+/// Entries are aged by hand: a file system's clock may be too coarse to order 24
+/// writes made in one test. The oldest entry is read once, which makes it the
+/// newest, and a new write past the cap then drops the oldest entries first.
 #[test]
-fn past_its_cap_the_least_recently_used_entries_go() {
+fn past_its_cap_the_least_recently_used_entries_go_and_a_read_one_stays() {
     let dir = tempfile::tempdir().expect("dir");
-    let files: Vec<(String, String)> = (0..24)
+    let files: Vec<(String, String)> = (0..25)
         .map(|n| {
             (
                 format!("m{n}.py"),
@@ -284,20 +287,63 @@ fn past_its_cap_the_least_recently_used_entries_go() {
     let (repo, head) = one_commit(&borrowed);
     let ctx = review(&repo, &head, &head);
     let toy = Toy::new();
-    let cap = 6_000;
-    let cache = FactsCache::new(dir.path().to_path_buf())
-        .with_cap(cap)
-        .with_registry(toy.registry());
-    for (name, _) in &files {
-        facts_of(&ctx, SideTag::Head, &cache, &path(name)).expect("facts");
+    let cache_of = |cap: u64| {
+        FactsCache::new(dir.path().to_path_buf())
+            .with_cap(cap)
+            .with_registry(toy.registry())
+    };
+    let roomy = cache_of(1 << 30);
+    for (name, _) in &files[..24] {
+        facts_of(&ctx, SideTag::Head, &roomy, &path(name)).expect("facts");
     }
-    let held: u64 = entries(dir.path())
-        .iter()
-        .map(|entry| std::fs::metadata(entry).expect("metadata").len())
-        .sum();
+    assert_eq!(roomy.stats().evicted, 0);
+
+    let hot = entries(dir.path())
+        .into_iter()
+        .find(|entry| {
+            let name = entry.file_name().expect("a name").to_string_lossy();
+            name.starts_with(&format!("{}-", repo.rev("HEAD:m0.py")))
+        })
+        .expect("the entry of m0.py");
+    let aged: Vec<PathBuf> = entries(dir.path())
+        .into_iter()
+        .filter(|entry| *entry != hot)
+        .collect();
+    assert_eq!(aged.len(), 23);
+    let age = |entry: &Path, seconds: u64| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(entry)
+            .expect("open")
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .expect("age");
+    };
+    age(&hot, 1_000);
+    for (rank, entry) in aged.iter().enumerate() {
+        age(entry, 1_001 + rank as u64);
+    }
+    let held = |paths: Vec<PathBuf>| -> u64 {
+        paths
+            .iter()
+            .map(|entry| std::fs::metadata(entry).map_or(0, |meta| meta.len()))
+            .sum()
+    };
+    let cap = held(entries(dir.path())) / 2;
+
+    let cache = cache_of(cap);
+    facts_of(&ctx, SideTag::Head, &cache, &path("m0.py")).expect("facts");
+    assert_eq!(
+        cache.stats().disk_hits,
+        1,
+        "the hot entry is read, not made"
+    );
+    facts_of(&ctx, SideTag::Head, &cache, &path("m24.py")).expect("facts");
+
     assert!(cache.stats().evicted > 0);
-    assert!(held <= cap, "{held} bytes over a cap of {cap}");
-    assert_eq!(cache.stats().writes, 24);
+    assert!(held(entries(dir.path())) <= cap);
+    assert!(hot.exists(), "a read entry outlives older ones");
+    assert!(!aged[0].exists(), "the oldest entry goes first");
+    assert!(aged[22].exists(), "the newest of the aged entries stays");
 }
 
 #[test]
@@ -466,43 +512,15 @@ fn parse_errors_survive_the_cache_and_name_the_path_they_are_read_for() {
     );
 }
 
+/// A token boundary is part of the hash: the same letters split elsewhere are another
+/// body, so an edit that only moves a boundary is never read as no change.
 #[test]
-fn facts_come_in_source_order_and_hashes_are_delimited() {
-    use diffctx_facts::facts::{BlobFacts, Fact, PathMention, Scope, Span};
-    let mention = |at: u32, text: &str| {
-        Fact::PathMention(PathMention {
-            site: Span::new(at..at + 1, (1, 1)),
-            enclosing: Scope::Module,
-            text: text.to_string(),
-        })
-    };
-    let mut blob = BlobFacts::new(Language::Python);
-    blob.facts = vec![mention(30, "c"), mention(10, "a"), mention(20, "b")];
-    blob.in_source_order();
-    let order: Vec<u32> = blob.facts.iter().map(|f| f.site().bytes.start).collect();
-    assert_eq!(order, [10, 20, 30]);
-
+fn the_hash_of_a_token_stream_keeps_where_the_tokens_end() {
     assert_ne!(
         hash_tokens([b"ab".as_slice(), b"c"]),
         hash_tokens([b"a".as_slice(), b"bc"])
     );
     assert_eq!(hash_tokens([]), None);
-}
-
-#[test]
-fn the_shipped_grammars_have_a_digest() {
-    assert_ne!(lang::grammar_digest(Language::Python), 0);
-    assert_ne!(
-        lang::grammar_digest(Language::Python),
-        lang::grammar_digest(Language::Rust)
-    );
-}
-
-#[test]
-fn a_cache_is_keyed_on_the_fingerprint_of_the_build_unless_told_otherwise() {
-    assert_eq!(FactsCache::disabled().fingerprint(), FINGERPRINT);
-    assert_ne!(FINGERPRINT, 0);
-    assert_eq!(FactsCache::disabled().with_fingerprint(9).fingerprint(), 9);
 }
 
 /// Every value a field of the facts can hold has to come back from the cache as

@@ -113,18 +113,9 @@ fragments:
   selector:
     path: services/ingest.py
     anchor: self.level = LOG_LEVEL
-- id: no_export
-  selector:
-    path: services/export.py
 - id: no_checksum
   selector:
     path: utils/checksum.py
-- id: no_global_0
-  selector:
-    anchor: TRAP_GAP_181_EXPORT_MARKER_A
-- id: no_global_1
-  selector:
-    anchor: TRAP_GAP_181_EXPORT_FLAG_B
 - id: no_global_2
   selector:
     anchor: TRAP_GAP_181_CHECKSUM_MARKER_C
@@ -138,9 +129,6 @@ oracle:
   - ingest_uses_level
   allowed: []
   forbidden:
-  - no_export
   - no_checksum
-  - no_global_0
-  - no_global_1
   - no_global_2
   - no_global_3

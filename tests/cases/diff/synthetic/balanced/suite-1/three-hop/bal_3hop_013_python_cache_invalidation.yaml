@@ -141,8 +141,11 @@ fragments:
     anchor: "def touch(self)"
 - id: store_uses_entry
   selector:
-    path: cache/store.py
-    anchor: "from cache.entry import CacheEntry"
+    any_of:
+    - path: cache/store.py
+      anchor: "from cache.entry import CacheEntry"
+    - path: cache/store.py
+      anchor: "self.entries: dict[str, CacheEntry] = {}"
 - id: manager_uses_store
   selector:
     path: cache/manager.py
