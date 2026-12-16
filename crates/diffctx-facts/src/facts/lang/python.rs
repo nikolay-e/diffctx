@@ -56,7 +56,7 @@ mod namespace;
 const MAX_DEPTH: u16 = 256;
 /// How deep a path expression is evaluated; past it the file says so (gh#1118 read
 /// three `.parent`s past an earlier cut of 8 as a failed file).
-pub const PATH_DEPTH: u8 = 32;
+pub(crate) const PATH_DEPTH: u8 = 32;
 const DESTRUCTURING: &str = "pattern_list tuple_pattern list_pattern list_splat_pattern \
     as_pattern_target parenthesized_expression expression_list tuple list";
 const POLL_EVERY: usize = 256;
