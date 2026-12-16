@@ -99,6 +99,8 @@ pub struct Changed {
     pub delta: Option<Delta>,
     /// `moved` or `renamed`, when the pairing says so.
     pub origin: Option<&'static str>,
+    /// The parameters that tell it from its module's other definitions of its name.
+    pub(crate) overload: Option<String>,
 }
 
 impl Changed {

@@ -45,10 +45,6 @@ const MAX_BLAMED_SYMBOLS: usize = 50;
 /// Call sites named per file in the text form before the rest fold into a
 /// count.
 const MAX_CALLERS_SHOWN_PER_FILE: usize = 3;
-
-/// Contracts are a list of facts the reader can grep for; past this many the
-/// list is the diff's own `pub` lines read back.
-const MAX_CONTRACTS: usize = 12;
 /// A declaration longer than this many lines before its body opens is
 /// compared on its first lines only.
 const MAX_SIGNATURE_LINES: usize = 12;

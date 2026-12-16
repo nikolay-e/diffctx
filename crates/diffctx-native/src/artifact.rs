@@ -139,7 +139,7 @@ fn budget_note(pack: &DiffContextOutput) -> Option<String> {
     let fit = pack.fit.as_ref()?;
     let needed = fit.least?;
     Some(format!(
-        "(budget too small: the least this artifact can say takes {needed} tokens, over the {} asked; `--budget {needed}` or a larger one delivers it without this note)",
+        "(budget too small: the least this artifact can say takes {needed} tokens, over the {} asked; a budget of {needed} or more (--budget, budget_tokens) delivers it without this note)",
         fit.cap
     ))
 }

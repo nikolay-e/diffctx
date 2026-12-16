@@ -9,6 +9,21 @@ carries a `calls` or `reads` gap (`unlanded`, `not_traced`), a "possibly called 
 role, never an empty list. Each limit below is pinned by a case under `tests/cases/` that asserts
 the hedge, unless its entry names no case.
 
+## How to read a hedge
+
+None of these lines is an error, and none asks for a change. Each says where the answer stops being
+proof, so that an empty list is not read as "nothing uses it".
+
+| The answer says | It means | What to do |
+|---|---|---|
+| `N caller(s) outside the diff` | calls and uses proved to be of this definition, in code the change did not touch | read them: these can break |
+| `(M in the file of the definition)` | that many of them sit in the changed definition's own file | |
+| `callers not resolved: ...` | there may be more callers than listed, for the reason that follows | check by hand when the change is breaking |
+| `possibly called from F:L` | the call at `F:L` has the name; which definition it reaches is not proved | open the line |
+| `N use(s) of X that may be of another X` | the name is used, and more than one definition can be meant | search the name when the change is breaking |
+| `named only textually`, `a textual match` | the word is there, in a string, a comment or a file that is not analysed | usually nothing |
+| `name:lines (N caller(s))` in a list of omitted definitions | the answer's budget ended: that many callers were found and are not shown | ask with a larger budget (`--budget`, `budget_tokens`) |
+
 ## Python
 
 - **A function stored in a dict and called through a subscript** (`d["run"]()`, a `d1 | d2` or
@@ -67,7 +82,7 @@ the hedge, unless its entry names no case.
   (`s3_py_definition_in_a_pyw_file_is_answered_by_the_heuristic_model`).
 - **A dict key or JSON field read is no symbol kind**: `--symbol tone` answers the function named `tone`;
   the Python files that spell the key are named as "a textual match, not a resolved binding", the
-  definition's calls and reads stay `unaccounted` ("2 file(s) of its interaction group not read ...
+  definition's calls and reads stay `unaccounted` ("2 file(s) that may use it not followed ...
   finding none does not mean there are none"), and no row calls them readers of the key. A JS file that
   reads `.tone` is not named at all, only counted by that hedge
   (`gh482_dict_key_reader_is_a_textual_match_of_the_function_of_that_name`; the target case
@@ -98,11 +113,6 @@ the hedge, unless its entry names no case.
   calls `sub.price()`) leaves the call a gap (`unlanded`, `not_traced`), named "possibly called from" the
   test file, not a caller and not a test link
   (`gh704_sole_implementor_called_through_a_subinterface_is_an_unlanded_gap`, gh#704).
-- **A possible call through an interface-typed receiver is printed twice.** When a field or parameter typed
-  by an interface calls the changed implementor's method, the one site is named in the definition's gap
-  ("possibly called from ...") and again as the possible-caller row. Each print says "possibly"; the count
-  of possible callers is the rows', not the prints'
-  (`gh728_possible_call_through_an_interface_receiver_is_hedged`, gh#728).
 - **A class method that wins over an interface default** is still listed with the default: the answer
   names the default as a resolved caller although the class method is what runs. An extra row, never a
   missing one; no case pins it.
@@ -110,9 +120,8 @@ the hedge, unless its entry names no case.
 ## Kotlin
 
 - **A file the gap names as an unbound language can be one that is read.** A test naming a class by its
-  qualified-name string is listed as a textual match, never a caller; the gap beside it says "in a
-  language no cell binds to this definition" although Kotlin is bound there. The reason is wrong, the
-  hedge ("finding none does not mean there are none") is not
+  qualified-name string is listed as a textual match, never a caller; the gap beside it says "named
+  there in a string or from another language", and which of the two it is stays unsaid
   (`gh705_test_naming_a_class_by_its_fqn_string_is_listed`, gh#705).
 
 ## Go
@@ -200,10 +209,16 @@ the hedge, unless its entry names no case.
 
 ## Config, data and web
 
-- **A read in YAML is hedged in the words of a receiver** (gh#336): a Prometheus rule test's `alertname:`
-  is a read of the alert no binding settles; the answer says "a read of `.Name` through a receiver the
-  binding model cannot type", though YAML has no receiver. The wrong word is the reason's; the rule test
-  is not linked as a test and the reads stay unlanded
+- **The readers of a generated type outside this tree are not searched** (gh#494): a change that edits a
+  generated file, or a definition that uses a type from one, names that file as the contract. The schema
+  it is generated from and the other repositories that read it are not looked up, so an empty caller
+  list says nothing of them. Only a file that says it is generated counts, by its header or by
+  `@Generated(...)`
+  (`gh494_a_mapper_filling_a_generated_type_names_its_source_as_the_contract`,
+  `gh494_a_reader_of_a_generated_type_names_its_source_as_the_contract`).
+- **A read in YAML is hedged, not linked** (gh#336): a Prometheus rule test's `alertname:`
+  is a read of the alert the answer calls one "that may be of another `Name`"; the rule test is not
+  linked as a test and the reads stay unlanded
   (`config_alert_read_in_a_rule_test_is_a_hedged_read`, `fj183_alert_rule_test_reads_are_unlanded`,
   `gh336_prometheus_alert_rule_test_read_is_unlanded`) (fj#183).
 - **A workflow template reference in an Argo CronWorkflow is not followed**: the answer says "1 not

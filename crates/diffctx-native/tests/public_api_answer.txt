@@ -412,7 +412,6 @@ decide::gap::Reason::Changed variant Changed
 decide::gap::Reason::Failed variant Failed
 decide::gap::Reason::Manifest variant Manifest
 decide::gap::Reason::NoExtractor variant NoExtractor
-decide::gap::Reason::NoGroup variant NoGroup
 decide::gap::Reason::NotRead variant NotRead
 decide::gap::Reason::OtherLanguage variant OtherLanguage
 decide::gap::Reason::ReadFailed variant ReadFailed
@@ -594,7 +593,6 @@ impact::output::ImpactOutput.deleted_modules_omitted field usize
 impact::output::ImpactOutput.empty field bool
 impact::output::ImpactOutput.entry_unlisted field Vec<String>
 impact::output::ImpactOutput.index_tree field Option<String>
-impact::output::ImpactOutput.key_files_unsearched field usize
 impact::output::ImpactOutput.key_searches field Vec<KeySearch>
 impact::output::ImpactOutput.layout_only field Vec<String>
 impact::output::ImpactOutput.layout_only_omitted field usize

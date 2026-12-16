@@ -377,6 +377,7 @@ pub(super) fn removed_definitions(
             path: path_at_base.clone(),
             symbol: Some(name.clone()),
             kind: "removed_api",
+            overload: None,
         });
         out.push((
             ChangedSymbol {

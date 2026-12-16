@@ -499,7 +499,8 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
         }
         _ if !changed_files.is_empty() => format!(
             "{} changed file(s) carry no text hunk (a mode change, a submodule pointer, a binary \
-             or a '-diff' attribute); they are listed in inventory.changed",
+             or a '-diff' attribute) or were left unread (over the size cap, not parsed); they are \
+             listed in inventory.changed",
             changed_files.len()
         ),
         _ if diff_ref == "HEAD" => match working_tree_is_clean(root) {

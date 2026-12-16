@@ -97,7 +97,10 @@ impl Cell {
         uses.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.standing == b.standing);
         if let Some(basis) = &changed.basis {
             for u in uses.iter_mut().filter(|u| !u.also_changed) {
-                let candidate = matches!(u.standing, Standing::Candidate(_));
+                let candidate = match u.standing {
+                    Standing::Candidate(reason) => Some(reason),
+                    Standing::Resolved => None,
+                };
                 let runtime = self.runtime_annotation(u);
                 u.folded = fold::rule(basis, u.relation, candidate, runtime);
             }

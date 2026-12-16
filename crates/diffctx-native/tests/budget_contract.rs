@@ -362,6 +362,10 @@ fn check_markdown(shape: &Shape, whole: &Whole, text: &str, at: &str) {
         .split_once(" Omitted: ")
         .unwrap_or_else(|| panic!("{at}: the first omitted name stays\n{text}"));
     let items: Vec<&str> = names.split(", ").collect();
+    assert!(
+        entry.contains("(--budget, budget_tokens)") && !names.contains(" (0)"),
+        "{at}: the budget is named for both callers, and a number says what it counts\n{text}"
+    );
     let more = items
         .last()
         .and_then(|last| {

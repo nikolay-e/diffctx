@@ -47,7 +47,7 @@ mod reach;
 mod search;
 
 /// The reasons a candidate row carries in the answer.
-const UNTYPED_RECEIVER: &str = "receiver_unresolved";
+pub(crate) const UNTYPED_RECEIVER: &str = "receiver_unresolved";
 
 const AMBIGUOUS_MODULE: &str = "ambiguous_module";
 

@@ -333,23 +333,19 @@ fn a_java_receiver_typed_by_its_field_resolves_among_same_named_methods() {
         callers(&doc, path, "toDto"),
         [
             format!("{svc}::details resolved"),
+            format!("{svc}::viaInterface candidate"),
             format!("{svc}::viaLocal resolved"),
             format!("{svc}::viaThis resolved"),
         ]
     );
-    // The call through the interface is a `Dispatch` candidate of the resolver;
-    // the fold table folds a candidate of a body-only change into a count, which
-    // still names it.
-    let folded = changed(&doc, path, "toDto")["folded"].as_array().unwrap();
-    assert_eq!(folded.len(), 1, "{folded:?}");
-    assert_eq!(folded[0]["rule"], "untyped-receiver");
-    assert_eq!(
-        folded[0]["count"],
-        serde_json::json!({"n": 1, "exact": false})
-    );
-    let example = &folded[0]["examples"][0];
-    assert_eq!(example["path"], svc, "{folded:?}");
-    assert_eq!(example["symbol"], "viaInterface", "{folded:?}");
+    // The call through the interface is listed as a possible caller with its reason:
+    // its receiver has a type, so no rule folds it as an untyped one.
+    let row = changed(&doc, path, "toDto");
+    assert!(row.get("folded").is_none(), "{row:#}");
+    let through = (row["rows"].as_array().unwrap().iter())
+        .find(|r| r["symbol"] == "viaInterface")
+        .unwrap();
+    assert_eq!(through["reason"], "dispatch", "{through:#}");
     let details = changed(&doc, path, "toDto")["rows"]
         .as_array()
         .unwrap()

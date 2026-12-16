@@ -11,6 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::answer::render::raw_place;
 use crate::decide::cells::Cells;
+use crate::decide::changed::Changed;
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
@@ -199,10 +200,16 @@ impl<'a> Impact<'a> {
     }
 
     pub(super) fn core_place(&self, core: &Fragment) -> String {
-        let state = self.state;
+        self.told_apart(core, None)
+    }
+
+    /// The same, with its parameters where others of its holder share the name.
+    pub(super) fn told_apart(&self, core: &Fragment, def: Option<&Changed>) -> String {
+        let overload = def.and_then(|d| d.overload.as_deref()).unwrap_or("");
+        let symbol = (core.symbol_name.as_ref()).map(|name| format!("{name}{overload}"));
         raw_place(
-            &rel(state, core.path()),
-            core.symbol_name.as_deref(),
+            &rel(self.state, core.path()),
+            symbol.as_deref(),
             &lines_of(&core.id),
         )
     }

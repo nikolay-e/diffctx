@@ -941,7 +941,7 @@ fn a_package_reexport_reaches_the_defining_module() {
         "importing another name from the package is not a reference: {md}"
     );
     assert!(
-        md.contains("1 read(s) of `Steps` no binding in scope settles (reports/summary.py:5)"),
+        md.contains("1 read(s) of `Steps` that may be of another `Steps` (reports/summary.py:5)"),
         "the unbound `Steps` stays a named read, worded as the bare name it is: {md}"
     );
 }
@@ -1535,6 +1535,48 @@ fn an_unread_file_is_never_said_to_name_the_definition() {
         md.contains("  - src/test/java/demo/BigBaseTest.java (over the size cap)"),
         "{md}"
     );
+}
+
+/// gh#872: a shared test base of several thousand lines is read whole, so the one
+/// that calls the changed method is named with its line and the one that never spells
+/// it is not listed as a file where a caller may hide.
+#[test]
+fn a_test_base_of_thousands_of_lines_is_read_not_listed_as_a_possible_caller() {
+    let base = |name: &str, call: &str| {
+        let mut text = format!("package demo;\npublic class {name} {{\n");
+        for i in 0..9_000 {
+            text.push_str(&format!("    void helper{i}() {{ int a{i} = {i}; }}\n"));
+        }
+        text.push_str(call);
+        text.push_str("}\n");
+        text
+    };
+    let svc = |k: u32| {
+        format!(
+            "package demo;\npublic class Svc {{\n    public int compute(int x) {{ return x + {k}; }}\n}}\n"
+        )
+    };
+    let calls = base(
+        "CallingBaseTest",
+        "    void t() { new Svc().compute(1); }\n",
+    );
+    let silent = base("SilentBaseTest", "");
+    assert!(silent.len() > 300_000);
+    let tmp = repo(
+        &[
+            ("src/main/java/demo/Svc.java", &svc(1)),
+            ("src/test/java/demo/CallingBaseTest.java", &calls),
+            ("src/test/java/demo/SilentBaseTest.java", &silent),
+        ],
+        &[("src/main/java/demo/Svc.java", &svc(2))],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        md.contains("called from src/test/java/demo/CallingBaseTest.java::t (9003-9003)"),
+        "{md}"
+    );
+    assert!(!md.contains("SilentBaseTest"), "{md}");
+    assert!(!md.contains("size cap"), "{md}");
 }
 
 fn over_the_size_cap(code: &str) -> String {
@@ -4628,7 +4670,7 @@ fn every_changed_class_appears_with_callers_or_as_an_omitted_stub() {
     );
     assert!(md.contains("--budget"), "{md}");
     assert!(md.contains("  - called from "), "{md}");
-    assert!(md.contains(".py::C") && md.contains(" (3)"), "{md}");
+    assert!(md.contains(":1-2 (3 caller(s))"), "{md}");
 }
 
 /// A removed definition whose pairing with the head is ambiguous (two new classes
@@ -5681,7 +5723,7 @@ fn a_key_search_over_many_changed_configs_is_capped_and_counts_the_rest() {
     );
     assert!(
         md.contains(
-            "(key search capped: the keys and values of 14 changed config(s) were not all searched)"
+            "(key search capped: not every key and value changed in 19 file(s) was searched: cfg/svc_01.yaml, cfg/svc_02.yaml and 17 more)"
         ),
         "{md}"
     );
@@ -5720,7 +5762,7 @@ fn a_renamed_name_spelled_by_too_many_files_is_said_to_be_left_out_of_the_search
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
     assert!(
         md.contains(
-            "(key search capped: the keys and values of 1 changed config(s) were not all searched)"
+            "(key search capped: not every key and value changed in 1 file(s) was searched: docker-compose.yml)"
         ),
         "{md}"
     );
@@ -6562,6 +6604,48 @@ fn a_candidate_folds_under_the_untyped_receiver_and_stays_counted() {
         "{md}"
     );
     assert!(!md.contains("not affected (untyped-receiver)"), "{md}");
+    assert!(header(&md).contains("1 possible"), "{md}");
+}
+
+/// A call through the interface of the only implementation (gh#704, gh#873): the row says
+/// it goes through a supertype and names the test behind it, once, never as a receiver
+/// nothing types.
+#[test]
+fn a_call_through_an_interface_is_listed_once_with_its_test() {
+    let body = |of: &str| {
+        format!(
+            "package a;\n\npublic class Impl implements Api {{\n    @Override\n    public String provide(String in) {{\n        return {of};\n    }}\n}}\n"
+        )
+    };
+    let (base, head) = (body("in"), body("in.trim()"));
+    let path = "src/main/java/a/Impl.java";
+    let tmp = repo(
+        &[
+            (
+                "src/main/java/a/Api.java",
+                "package a;\n\npublic interface Api {\n    String provide(String in);\n}\n",
+            ),
+            (path, &base),
+            (
+                "src/main/java/a/Caller.java",
+                "package a;\n\npublic class Caller {\n    private final Api provider;\n\n    Caller(Api provider) {\n        this.provider = provider;\n    }\n\n    String run(String v) {\n        return provider.provide(v);\n    }\n}\n",
+            ),
+            (
+                "src/test/java/a/CallerTest.java",
+                "package a;\n\nclass CallerTest {\n    @Test\n    void runs() {\n        new Caller(new Impl()).run(\"x\");\n    }\n}\n",
+            ),
+        ],
+        &[(path, &head)],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        md.contains(
+            "possibly called from src/main/java/a/Caller.java::run (10-12) (through a supertype) \u{2014} reachable from tests: src/test/java/a/CallerTest.java::runs"
+        ),
+        "{md}"
+    );
+    assert_eq!(md.matches("Caller.java").count(), 1, "{md}");
+    assert!(!md.contains("untyped receiver"), "{md}");
     assert!(header(&md).contains("1 possible"), "{md}");
 }
 
@@ -8459,7 +8543,7 @@ fn a_lost_file_limits_the_search_more_than_a_candidate_or_a_file_of_another_lang
     let md = impact_markdown_under(tmp.path(), &[("DIFFCTX_TEST_LOSS", "read_failed:0")]);
     assert!(
         md.contains(
-            "callers not resolved: 1 file(s) of its interaction group not read: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
+            "callers not resolved: 1 file(s) that may use it not followed: a read failed (app.py), so finding none does not mean there are none; 2 other limit(s)"
         ),
         "{md}"
     );
@@ -8504,4 +8588,53 @@ fn a_family_whose_cell_could_not_be_resolved_is_named_as_not_searched() {
         )
     });
     assert!(named, "no struck read lost the Python cell");
+}
+
+/// gh#1122: three overloads printed one name and three line numbers; the parameters
+/// tell them apart, and a name its holder has once stays as it was.
+#[test]
+fn overloads_are_told_apart_by_their_parameters() {
+    let mapper = |suffix: &str, made: &str| {
+        format!(
+            "package a;\n\npublic class Mapper {{\n    public String toData(String name) {{\n        return name{suffix};\n    }}\n\n    public {made} toData(String name, int count) {{\n        return name + count{suffix};\n    }}\n\n    public String only(String name) {{\n        return name{suffix};\n    }}\n}}\n"
+        )
+    };
+    let (before, after) = (mapper("", "String"), mapper(" + \"!\"", "Object"));
+    let tmp = repo(
+        &[("src/Mapper.java", before.as_str())],
+        &[("src/Mapper.java", after.as_str())],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    for head in [
+        "src/Mapper.java::toData(String name) (4-6)",
+        "src/Mapper.java::toData(String name, int count) (8-10)",
+        "src/Mapper.java::only (12-14)",
+        "public_api src/Mapper.java::toData(String name, int count)",
+    ] {
+        assert!(md.contains(head), "{head}\n{md}");
+    }
+}
+
+/// gh#1126: a caller beside the definition is outside the diff and inside its file:
+/// the header says how many of the count are.
+#[test]
+fn the_header_says_how_many_callers_sit_in_the_file_of_the_definition() {
+    let module =
+        |n: u32| format!("def base():\n    return {n}\n\n\ndef near():\n    return base()\n");
+    let (before, after) = (module(1), module(2));
+    let tmp = repo(
+        &[
+            ("m.py", before.as_str()),
+            (
+                "far.py",
+                "from m import base\n\n\ndef far():\n    return base()\n",
+            ),
+        ],
+        &[("m.py", after.as_str())],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        md.contains("2 caller(s) outside the diff (1 in the file of the definition)"),
+        "{md}"
+    );
 }

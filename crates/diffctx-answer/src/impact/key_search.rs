@@ -1,5 +1,7 @@
 //! The keys a config change touched and who reads them: operations, typed readers and collection reads.
 
+use std::collections::BTreeSet;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::decide::cells::Cells;
@@ -182,7 +184,7 @@ const MAX_KEY_NEEDLES: usize = 96;
 /// touched in a file outside code (#686, #609, Forgejo #109), and the files
 /// the typed key table ties to it. The textual match is a search: a term too
 /// common to witness a reader is not searched, a search past its caps leaves
-/// the rest of the configs unsearched (the last count returned), and a file
+/// files not searched whole (their paths are returned), and a file
 /// none of whose terms could be searched stays `content_untraced`.
 pub(super) fn key_references(
     state: &ScoredState,
@@ -193,12 +195,12 @@ pub(super) fn key_references(
     Vec<PathReference>,
     usize,
     Vec<KeySearch>,
-    usize,
+    BTreeSet<String>,
     Vec<UnanalysedFile>,
     Vec<StaleReference>,
 ) {
     if !state.run.check() {
-        return (Vec::new(), 0, Vec::new(), 0, Vec::new(), Vec::new());
+        return Default::default();
     }
     let typed = typed_readers(state, untraced);
     // A record a change adds to a directory of records is read by what reads
@@ -239,7 +241,7 @@ pub(super) fn key_references(
         .collect();
     candidates.sort_by(|a, b| (a.2.len(), a.1).cmp(&(b.2.len(), b.1)));
     let mut searched: FxHashSet<String> = FxHashSet::default();
-    let mut unsearched = 0;
+    let mut unsearched = BTreeSet::new();
     let mut chosen: Vec<(usize, String, Vec<String>)> = Vec::new();
     for (index, path, mut words, mut readers) in candidates {
         words.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -248,11 +250,12 @@ pub(super) fn key_references(
                 .run
                 .note(diffctx_snapshot::resource::LimitReason::CandidateLimit);
             words.truncate(MAX_KEY_TERMS_PER_FILE);
+            unsearched.insert(path.clone());
         }
         let fresh = words.iter().filter(|w| !searched.contains(*w)).count();
         if searched.len() + fresh > MAX_KEY_NEEDLES {
             if readers.is_empty() {
-                unsearched += 1;
+                unsearched.insert(path.clone());
                 continue;
             }
             words.clear();
@@ -379,7 +382,7 @@ pub(super) fn key_references(
         // A term too many files spell witnesses no reader: the answer says the
         // search left it out, it never reads as nothing spelling it.
         if !too_common.is_empty() {
-            unsearched += 1;
+            unsearched.insert(target.clone());
         }
         if searchable.is_empty() {
             continue;

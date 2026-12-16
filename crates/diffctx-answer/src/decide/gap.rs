@@ -111,7 +111,7 @@ impl Gap {
 impl std::fmt::Display for Gap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Candidates { uses, .. } => write!(f, "{uses} use(s) no binding settles"),
+            Self::Candidates { uses, .. } => write!(f, "{uses} use(s) that may be of another definition of the name"),
             Self::Unpaired => f.write_str("its two sides of the range pair ambiguously"),
             Self::BaseUnresolved { reason } => {
                 write!(f, "the base side of the range was not resolved ({reason})")
@@ -135,8 +135,8 @@ impl std::fmt::Display for Gap {
                 detail,
             } => {
                 match files {
-                    0 => f.write_str("no file of its interaction group was read: ")?,
-                    n => write!(f, "{n} file(s) of its interaction group not read: ")?,
+                    0 => f.write_str("no file that may use it was read: ")?,
+                    n => write!(f, "{n} file(s) that may use it not followed: ")?,
                 }
                 write!(f, "{reason}")?;
                 detail.iter().try_for_each(|d| write!(f, " ({d})"))
@@ -172,12 +172,9 @@ impl std::fmt::Display for Gap {
                 write!(f, "{files} file(s) read a path computed at run time")
             }
             Self::UnreadDirectories { directories, total } => {
-                write!(f, "{total} untracked director(y/ies) not read: ")?;
-                f.write_str(&directories.join(", "))?;
-                match total.saturating_sub(directories.len()) {
-                    0 => Ok(()),
-                    more => write!(f, " and {more} more"),
-                }
+                let (shown, more) = (directories.len(), total.saturating_sub(directories.len()));
+                let named = first_of(directories, shown, more);
+                write!(f, "{total} untracked director(y/ies) not read: {named}")
             }
             Self::NameUnsearched => f.write_str(
                 "its name is too short or too common to search as text: a script, a template or a string that spells it was not looked for",
@@ -191,9 +188,13 @@ pub(crate) const MAX_PATHS_NAMED: usize = 10;
 
 /// The paths a gap is about, the first `MAX_PATHS_NAMED` by name, then a count.
 pub(crate) fn named_paths(paths: &[String]) -> String {
-    let shown = paths.iter().take(MAX_PATHS_NAMED);
-    let shown = shown.map(String::as_str).collect::<Vec<_>>().join(", ");
-    match paths.len().saturating_sub(MAX_PATHS_NAMED) {
+    first_of(paths, MAX_PATHS_NAMED, 0)
+}
+
+/// The first `cap` names, then how many more there are, `omitted` elsewhere among them.
+pub(crate) fn first_of(names: &[String], cap: usize, omitted: usize) -> String {
+    let shown = names[..names.len().min(cap)].join(", ");
+    match names.len().saturating_sub(cap) + omitted {
         0 => shown,
         more => format!("{shown} and {more} more"),
     }
@@ -206,12 +207,11 @@ pub(crate) fn write_passed_as_value(
     to: &[String],
 ) -> std::fmt::Result {
     f.write_str("passed as a value to ")?;
-    let shown: Vec<String> = to.iter().take(3).map(|name| format!("`{name}`")).collect();
-    match (shown.as_slice(), to.len().saturating_sub(3)) {
-        ([], _) => f.write_str("a callee the text does not name"),
-        (_, 0) => f.write_str(&shown.join(", ")),
-        (_, more) => write!(f, "{} and {more} more", shown.join(", ")),
+    if to.is_empty() {
+        return f.write_str("a callee the text does not name");
     }
+    let names: Vec<String> = to.iter().map(|name| format!("`{name}`")).collect();
+    f.write_str(&first_of(&names, 3, 0))
 }
 
 /// Why a file of a definition's interaction group is not accounted for.
@@ -232,8 +232,6 @@ pub enum Reason {
     /// The file is of the group, spells a name, and no cell binds names to this
     /// definition's language.
     OtherLanguage,
-    /// The definition is in no group, or its group holds no file.
-    NoGroup,
 }
 
 impl Reason {
@@ -241,7 +239,7 @@ impl Reason {
     /// answer: one that was lost or not read is, one only in a language no cell
     /// binds is counted in the gap and never listed as a use.
     pub const fn lists_the_file(self) -> bool {
-        !matches!(self, Self::OtherLanguage | Self::NoGroup)
+        !matches!(self, Self::OtherLanguage)
     }
 
     /// How an unanalysed-file row of the answer states the reason: its own
@@ -252,7 +250,7 @@ impl Reason {
             Self::TooLarge => "too_large",
             Self::Unparsed | Self::Failed | Self::Ambiguous => "parse_failed",
             Self::NoExtractor => "no_grammar",
-            Self::OtherLanguage | Self::NoGroup => "not_traced",
+            Self::OtherLanguage => "not_traced",
         }
     }
 }
@@ -269,8 +267,7 @@ impl std::fmt::Display for Reason {
             Self::Failed => "the extractor failed",
             Self::Ambiguous => "a changed definition has more than one counterpart",
             Self::Manifest => "a manifest above it could not be read",
-            Self::OtherLanguage => "in a language no cell binds to this definition",
-            Self::NoGroup => "in no group of languages",
+            Self::OtherLanguage => "named there in a string or from another language",
         })
     }
 }

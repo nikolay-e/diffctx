@@ -217,6 +217,7 @@ impl Cell {
                         stale: vec![d.key.clone()],
                         unpaired,
                         public,
+                        overload: self.overload(SideTag::Base, file, &d.key)?,
                         ..Changed::default()
                     };
                     // A class that lost its constructor or a field is changed like
@@ -344,7 +345,9 @@ impl Cell {
                     // Its lines moved as they were, but to another holder: other code reaches it now.
                     let rehomed = matches!(change, DefChange::Changed { origin: Origin::Moved { from }, .. }
                         if from.local.container != d.key.local.container);
+                    let overload = self.overload(SideTag::Head, &def.file, &d.key)?;
                     for mut changed in self.report_as(def, how, stale, unpaired, true) {
+                        changed.overload.clone_from(&overload);
                         changed.basis.clone_from(&basis);
                         changed.not_layout = decorated.contains(&d.key) || unaccounted || rehomed;
                         changed.api =
@@ -941,6 +944,21 @@ impl Cell {
     ) -> Result<Option<Def>> {
         Ok(facts_of(&self.ctx, side, &self.cache, file)?
             .and_then(|facts| facts.defs().find(|d| d.local == key.local).cloned()))
+    }
+
+    /// The parameters of a definition whose name others of its holder share.
+    fn overload(&self, side: SideTag, file: &RepoPath, key: &DefKey) -> Result<Option<String>> {
+        let Some(facts) = facts_of(&self.ctx, side, &self.cache, file)? else {
+            return Ok(None);
+        };
+        let (name, holder) = (&key.local.name, &key.local.container);
+        let twins: Vec<&Def> = (facts.defs())
+            .filter(|d| d.local.name == *name && d.local.container == *holder)
+            .collect();
+        let own = (twins.iter()).find(|d| twins.len() > 1 && d.local == key.local);
+        Ok(own
+            .and_then(|d| d.signature.as_deref())
+            .and_then(|s| fold::written_parameters(s, name.as_str())))
     }
 
     /// The module's default export when it changed its form and nothing else: `export

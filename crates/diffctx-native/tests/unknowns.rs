@@ -715,7 +715,7 @@ fn names_too_common_to_trace_fold_into_one_line() {
     );
     let md = impact_markdown(tmp.path());
     assert!(
-        md.contains("- 8 changed definition(s) with names too common to trace by name (scala has no binding model here"),
+        md.contains("- 8 changed definition(s) with names too common to trace by name (scala names are not resolved here"),
         "{md}"
     );
     assert!(!md.contains("callers not resolved: `make`"), "{md}");
@@ -752,7 +752,7 @@ fn a_name_in_forty_modules_is_folded_before_any_definition_is_searched() {
     let tmp = repo(&files, &[]);
     let md = symbol_markdown(tmp.path(), "run");
     assert!(
-        md.contains("- 40 changed definition(s) with names too common to trace by name (ruby has no binding model here"),
+        md.contains("- 40 changed definition(s) with names too common to trace by name (ruby names are not resolved here"),
         "{md}"
     );
     assert!(!md.contains("named only textually"), "{md}");

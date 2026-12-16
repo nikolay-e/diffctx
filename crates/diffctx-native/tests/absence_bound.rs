@@ -98,7 +98,7 @@ fn an_absence_names_the_bound_of_its_languages_tier() {
     let doc = impact_json(ruby.path());
     assert!(doc["summary"].get("bound").is_none(), "{doc:#}");
     let md = impact(ruby.path(), "md");
-    assert!(md.contains("no binding model reads ruby"), "{md}");
+    assert!(md.contains("names in ruby are not resolved"), "{md}");
     assert!(!md.contains("heuristic model"), "{md}");
 }
 

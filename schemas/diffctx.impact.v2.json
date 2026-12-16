@@ -773,11 +773,6 @@
           "description": "The file is of the group, spells a name, and no cell binds names to this\ndefinition's language.",
           "type": "string",
           "const": "other_language"
-        },
-        {
-          "description": "The definition is in no group, or its group holds no file.",
-          "type": "string",
-          "const": "no_group"
         }
       ]
     },
@@ -965,6 +960,13 @@
         },
         "origin": {
           "description": "`moved` or `renamed`, when the pairing says so.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overload": {
+          "description": "Its parameters, when other definitions of its holder share the name.",
           "type": [
             "string",
             "null"
@@ -1643,6 +1645,13 @@
         },
         "kind": {
           "type": "string"
+        },
+        "overload": {
+          "description": "Its parameters, when other definitions of its holder share the name.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2035,10 +2044,16 @@
           "minimum": 0
         },
         "keys_unsearched": {
-          "description": "Changed configs whose keys and values the capped text search left out.",
+          "description": "Changed files whose keys and values the capped text search left out, all or some.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "keys_unsearched_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

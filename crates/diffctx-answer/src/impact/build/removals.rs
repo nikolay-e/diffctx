@@ -73,6 +73,7 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
                 path: sym.path.clone(),
                 symbol: entry.symbol(),
                 kind: "removed_api",
+                overload: entry.overload.clone(),
             });
             Some((sym, contract))
         }));
