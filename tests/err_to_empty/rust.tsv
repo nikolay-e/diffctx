@@ -1,5 +1,6 @@
 # path	function	form	code; a multiset, read both ways by tests/test_err_to_empty.py
 crates/diffctx-answer/src/answer/render.rs	callers_phrase	let-discard	let _ = write!(
+crates/diffctx-answer/src/answer/render.rs	callers_phrase	let-discard	let _ = write!(phrase, ", callers unresolved for {files}");
 crates/diffctx-answer/src/answer/render.rs	callers_phrase	let-discard	let _ = write!(phrase, ", callers unresolved for {unresolved_names}");
 crates/diffctx-answer/src/answer/render.rs	header	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/answer/render.rs	header	let-discard	let _ = writeln!(
@@ -36,8 +37,8 @@ crates/diffctx-answer/src/impact/text.rs	write_definition	let-discard	let _ = wr
 crates/diffctx-answer/src/impact/text.rs	write_definition	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/impact/text.rs	write_definition	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/impact/text.rs	write_definition	let-discard	let _ = writeln!(
+crates/diffctx-answer/src/impact/text.rs	write_definition	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/impact/text.rs	write_definition	let-discard	let _ = writeln!(out, " - no call found in the analysed scope");
-crates/diffctx-answer/src/impact/text.rs	write_definition	let-discard	let _ = writeln!(out, " - no reference found in the analysed scope");
 crates/diffctx-answer/src/impact/text.rs	write_deleted_modules	let-discard	let _ = writeln!(
 crates/diffctx-answer/src/impact/text.rs	write_deleted_modules	let-discard	let _ = writeln!(out, "- {} more deleted module(s)", modules.omitted());
 crates/diffctx-answer/src/impact/text.rs	write_folded	let-discard	let _ = writeln!(
