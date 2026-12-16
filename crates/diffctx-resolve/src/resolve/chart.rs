@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     Binding, CandidateReason, Evidence, EvidenceKind, Relation, Resolution, UnresolvedReason,
+    unresolved,
 };
 use diffctx_facts::facts::config::{Resolved, SourcePointer, UseOf, directory_of};
 use diffctx_facts::facts::{DefKey, DefKind, Fact, FileFacts, Language, Name};
@@ -212,9 +213,7 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
                             });
                         }
                         if found.is_empty() {
-                            found.push(Resolution::Unresolved {
-                                reason: UnresolvedReason::NoMatch,
-                            });
+                            found.push(unresolved(UnresolvedReason::NoMatch));
                         }
                         found
                     };
@@ -242,9 +241,7 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
                         .get(&(root, used.name.as_str()))
                         .map_or(&[][..], Vec::as_slice);
                     let resolution = match found {
-                        [] => Resolution::Unresolved {
-                            reason: UnresolvedReason::NoBinding,
-                        },
+                        [] => unresolved(UnresolvedReason::NoBinding),
                         [only] => Resolution::Resolved {
                             target: (*only).clone(),
                             evidence: Evidence::new(EvidenceKind::SameScope),

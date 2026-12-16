@@ -112,18 +112,15 @@ impl Engine<'_> {
         members.sort_unstable();
         members.dedup();
         for member in members.into_iter().filter(|m| self.reachable(f, *m)) {
-            out.push(Binding {
-                file: self.path_of(f).clone(),
-                site: r.site.clone(),
-                from: r.enclosing.clone(),
-                relation: self.relation_of(r.use_kind, Some(member)),
-                name: r.name.clone(),
-                resolution: Resolution::Resolved {
+            out.push(Binding::of(
+                self.path_of(f),
+                r,
+                self.relation_of(r.use_kind, Some(member)),
+                Resolution::Resolved {
                     target: self.ix.defs[member].key.clone(),
                     evidence: Evidence::new(EvidenceKind::SelfReceiver),
                 },
-                entry_guard: false,
-            });
+            ));
         }
     }
 }

@@ -39,18 +39,15 @@ use super::jvm::{
     is_extension, package_len, relation_for,
 };
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, is_callable, plain_relation, unresolved,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, is_callable, plain_relation, unresolved,
 };
 use diffctx_facts::facts::{
-    DefKey, DefKind, Disambig, Fact, FactsCache, FileFacts, Language, Name, Receiver, Ref, Scope,
-    UseKind, Visibility, expired,
+    DefKey, DefKind, Disambig, Fact, FactsCache, FileFacts, Language, Name, Receiver, Ref, UseKind,
+    Visibility, expired,
 };
 use diffctx_snapshot::snapshot::{AnalysisContext, Result, SideTag, WorkspaceModel};
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// members; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// Supertype hops followed to find an inherited member, and links of a chain of
 /// values typed by one another.
 const MAX_DEPTH: usize = 6;

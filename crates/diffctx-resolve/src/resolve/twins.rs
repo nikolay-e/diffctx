@@ -2,8 +2,8 @@
 //! in their indexes, not in how they read a candidate list or a reach, or in what a name lands on.
 
 use super::index::{DefRec, Path};
-use super::{CandidateReason, Evidence, EvidenceKind, UnresolvedReason};
-use diffctx_facts::facts::{DefKey, DefKind, Name, Ref, Span};
+use super::{CandidateReason, Evidence, EvidenceKind, MAX_CANDIDATES, UnresolvedReason};
+use diffctx_facts::facts::{DefKey, DefKind, Name, Ref, Span, UseKind};
 use std::collections::HashMap;
 
 /// A type a value has, for the engines that follow a value to its type's methods.
@@ -100,6 +100,129 @@ pub(super) struct Hit<E> {
     pub entity: E,
     pub kind: EvidenceKind,
     pub through: Vec<usize>,
+}
+
+/// What a use of `r` on a value nothing types lands on: the `methods` of that name the file
+/// `fits`, while they are few enough to say something. Where no type of the repository has one,
+/// a call is the standard library's or a dependency's: no function is called with method syntax.
+pub(super) fn untyped(
+    methods: Option<&Vec<usize>>,
+    r: &Ref,
+    fits: impl Fn(&usize) -> bool,
+) -> Outcome {
+    let Some(methods) = methods else {
+        return Outcome::Unresolved(if r.use_kind == UseKind::Call {
+            UnresolvedReason::External
+        } else {
+            UnresolvedReason::UntypedRead
+        });
+    };
+    let mut targets: Vec<usize> = methods.iter().copied().filter(fits).collect();
+    targets.sort_unstable();
+    targets.dedup();
+    match targets.len() {
+        0 => Outcome::Unresolved(UnresolvedReason::NoCandidates),
+        n if n > MAX_CANDIDATES => Outcome::Unresolved(UnresolvedReason::TooManyCandidates),
+        _ => Outcome::Candidates(targets, CandidateReason::UntypedReceiver),
+    }
+}
+
+/// Every definition of an index, as the answer names it.
+macro_rules! definitions_of {
+    ($ix:expr) => {
+        (($ix.defs).iter())
+            .map(|rec| Definition::of(&$ix.files[rec.file].facts.path, &rec.key, &rec.def))
+            .collect()
+    };
+}
+
+/// What a reference of the Go and Rust engines binds. An engine says where a chain starts and
+/// how many of its names that takes (`chain_from`), the member a type holds (`link`) and the
+/// type that has (`value_type`); `CONSTRUCTED` and `CALLABLE` are the kinds a call makes a
+/// value of and an argument hands on, `WALKS_DYN` whether an interface's members are followed.
+macro_rules! chained_engine_methods {
+    () => {
+        /// A name handed on is a function passed by name, or a plain read of a constant or a
+        /// field in an argument position.
+        fn relation_of(&self, kind: UseKind, target: Option<usize>) -> Relation {
+            match (kind, target.map(|t| self.ix.defs[t].def.kind)) {
+                (UseKind::Call, Some(k)) if CONSTRUCTED.contains(&k) => Relation::Instantiates,
+                (UseKind::PassAsValue, Some(k)) if !CALLABLE.contains(&k) => Relation::Reads,
+                _ => plain_relation(kind),
+            }
+        }
+
+        fn landed(&self, f: usize, outcome: Outcome) -> (Resolution, Option<usize>) {
+            let resolution = match outcome {
+                Outcome::Found(d, kind) if self.reachable(f, d) => {
+                    return (self.resolved(d, kind), Some(d));
+                }
+                Outcome::Found(..) => unresolved(UnresolvedReason::OutsideProject),
+                Outcome::Candidates(mut ids, reason) => {
+                    ids.retain(|d| self.reachable(f, *d));
+                    if ids.is_empty() {
+                        unresolved(UnresolvedReason::NoCandidates)
+                    } else {
+                        self.candidates(&ids, reason)
+                    }
+                }
+                Outcome::Unresolved(reason) => unresolved(reason),
+            };
+            (resolution, None)
+        }
+
+        fn bind_chain(&self, f: usize, r: &Ref, out: &mut Vec<Binding>) {
+            let reads = self.chain_reads(f, r);
+            if reads.is_empty() {
+                return;
+            }
+            let sites = twins::qualifier_sites(self.text(f).as_deref(), r);
+            for (index, name, resolution) in reads {
+                out.push(Binding {
+                    site: sites[index].clone(),
+                    name,
+                    ..Binding::of(self.path_of(f), r, Relation::Reads, resolution)
+                });
+            }
+        }
+
+        /// The members a chain passes through on its way to its last name are read:
+        /// `x.Request.URL` reads the field `Request`. Where nothing types the value each is an
+        /// untyped read like the last name; a type the repository does not hold says nothing of
+        /// ours. A member its type lacks is the line a removal strands: it is bound to nothing,
+        /// as the last name is.
+        fn chain_reads(&self, f: usize, r: &Ref) -> Vec<(usize, Name, Resolution)> {
+            let mut reads = Vec::new();
+            let Some((mut at, skip, said)) = self.chain_from(f, r) else {
+                return reads;
+            };
+            for (index, field) in r.qualifier.iter().enumerate().skip(skip) {
+                match at {
+                    Typed::Dyn(_) if !WALKS_DYN => break,
+                    Typed::External => break,
+                    Typed::Def(t) | Typed::Dyn(t) => {
+                        let Some((m, how)) = self.link(t, field, said) else {
+                            let lacks = unresolved(UnresolvedReason::NoMember);
+                            reads.push((index, field.clone(), lacks));
+                            break;
+                        };
+                        if self.ix.defs[m].def.kind != DefKind::Field {
+                            break;
+                        }
+                        if self.reachable(f, m) {
+                            reads.push((index, field.clone(), self.resolved(m, how)));
+                        }
+                        at = self.value_type(m);
+                    }
+                    Typed::Unknown => {
+                        let untyped = unresolved(UnresolvedReason::UntypedRead);
+                        reads.push((index, field.clone(), untyped));
+                    }
+                }
+            }
+            reads
+        }
+    };
 }
 
 /// What a resolved or candidate resolution names, for the engines that keep an index of definitions.
@@ -264,14 +387,11 @@ macro_rules! jvm_engine_methods {
                 };
                 let resolution = self.overrides(id);
                 if said || !matches!(resolution, Resolution::Unresolved { .. }) {
+                    let file = &self.ix.files[rec.file].facts.path;
+                    let name = &rec.def.local.name;
                     bindings.push(Binding {
-                        file: self.ix.files[rec.file].facts.path.clone(),
-                        site: rec.def.name_span.clone(),
-                        from: Scope::Def(rec.key.local.clone()),
-                        relation: Relation::Overrides,
-                        name: rec.def.local.name.clone(),
-                        resolution,
-                        entry_guard: false,
+                        from: $crate::resolve::Scope::Def(rec.key.local.clone()),
+                        ..Binding::declared(file, &rec.def, Relation::Overrides, name, resolution)
                     });
                 }
             }
@@ -280,13 +400,7 @@ macro_rules! jvm_engine_methods {
                 .defs
                 .iter()
                 .filter(|rec| !self.ix.files[rec.file].foreign && rec.def.local == rec.key.local)
-                .map(|rec| Definition {
-                    file: self.ix.files[rec.file].facts.path.clone(),
-                    key: rec.key.clone(),
-                    kind: rec.def.kind,
-                    span: rec.def.span.clone(),
-                    name_span: rec.def.name_span.clone(),
-                })
+                .map(|rec| Definition::of(&self.ix.files[rec.file].facts.path, &rec.key, &rec.def))
                 .collect();
             (definitions, bindings, stopped)
         }
@@ -898,15 +1012,7 @@ macro_rules! jvm_engine_methods {
                 UseKind::TypeUse => self.type_use(f, &scope, r),
                 _ => self.value_use(f, &scope, r),
             };
-            out.push(Binding {
-                file: file.facts.path.clone(),
-                site: r.site.clone(),
-                from: r.enclosing.clone(),
-                relation,
-                name: r.name.clone(),
-                resolution,
-                entry_guard: false,
-            });
+            out.push(Binding::of(&file.facts.path, r, relation, resolution));
         }
 
         /// What the member overrides in its supertypes; a supertype the file cannot reach may be any type of that name.

@@ -26,7 +26,7 @@ use super::solved::{Gathered, before_deadline, gather_of, reader_of};
 use super::twins::{self, Outcome, Typed};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason,
+    UnresolvedReason, plain_relation, unresolved,
 };
 use diffctx_facts::facts::FileFacts;
 use diffctx_facts::facts::{
@@ -44,10 +44,16 @@ mod lookup;
 
 use lookup::{Children, GlobWalks, Guards, ImportsIndex, Items, Locals};
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// methods; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// How far a chain of types may feed one another.
+const CONSTRUCTED: &[DefKind] = &[DefKind::Struct, DefKind::EnumMember];
+const CALLABLE: &[DefKind] = &[
+    DefKind::Function,
+    DefKind::Method,
+    DefKind::Struct,
+    DefKind::EnumMember,
+    DefKind::Macro,
+];
+const WALKS_DYN: bool = false;
 const MAX_DEPTH: usize = 6;
 /// How many re-exports and globs a name may pass through.
 const MAX_HOPS: usize = 8;
@@ -768,18 +774,7 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        let definitions = self
-            .ix
-            .defs
-            .iter()
-            .map(|rec| Definition {
-                file: self.path_of(rec.file).clone(),
-                key: rec.key.clone(),
-                kind: rec.def.kind,
-                span: rec.def.span.clone(),
-                name_span: rec.def.name_span.clone(),
-            })
-            .collect();
+        let definitions = definitions_of!(self.ix);
         let mut owned = Vec::new();
         for (t, rec) in self.ix.defs.iter().enumerate() {
             if !matches!(
@@ -1382,40 +1377,8 @@ impl<'a> Engine<'a> {
 
     // ---- references
 
-    fn relation_of(&self, kind: UseKind, target: Option<usize>) -> Relation {
-        let constructor = target.is_some_and(|t| {
-            matches!(
-                self.ix.defs[t].def.kind,
-                DefKind::Struct | DefKind::EnumMember
-            )
-        });
-        match kind {
-            UseKind::Call if constructor => Relation::Instantiates,
-            UseKind::Call | UseKind::Decorate => Relation::Calls,
-            UseKind::Read => Relation::Reads,
-            UseKind::Write => Relation::Writes,
-            UseKind::TypeUse => Relation::TypeUses,
-            // A name handed on is a function passed by name, or a plain read of
-            // a constant or a field in an argument position.
-            UseKind::PassAsValue => match target {
-                Some(t) if !self.is_callable(t) => Relation::Reads,
-                _ => Relation::PassesAsValue,
-            },
-            UseKind::Instantiate => Relation::Instantiates,
-            UseKind::Override => Relation::Overrides,
-        }
-    }
-
-    fn is_callable(&self, d: usize) -> bool {
-        matches!(
-            self.ix.defs[d].def.kind,
-            DefKind::Function
-                | DefKind::Method
-                | DefKind::Struct
-                | DefKind::EnumMember
-                | DefKind::Macro
-        )
-    }
+    ground_methods!();
+    chained_engine_methods!();
 
     fn reference(&self, f: usize, r: &Ref, out: &mut Vec<Binding>) {
         if r.receiver == Receiver::SelfType
@@ -1428,23 +1391,7 @@ impl<'a> Engine<'a> {
             && r.use_kind != UseKind::Override
             && !r.name.as_str().ends_with('!')
         {
-            let reads = self.chain_reads(f, r);
-            let sites = if reads.is_empty() {
-                Vec::new()
-            } else {
-                twins::qualifier_sites(self.text(f).as_deref(), r)
-            };
-            for (index, name, resolution) in reads {
-                out.push(Binding {
-                    file: self.path_of(f).clone(),
-                    site: sites[index].clone(),
-                    from: r.enclosing.clone(),
-                    relation: Relation::Reads,
-                    name,
-                    resolution,
-                    entry_guard: false,
-                });
-            }
+            self.bind_chain(f, r, out);
         }
         // `Type::name` and `Enum::Variant` also use the type they are written
         // through.
@@ -1467,14 +1414,11 @@ impl<'a> Engine<'a> {
                         .cloned()
                         .unwrap_or_else(|| r.name.clone());
                     let sites = twins::qualifier_sites(self.text(f).as_deref(), r);
+                    let resolution = self.def_resolution(f, d, EvidenceKind::ModuleAttribute);
                     out.push(Binding {
-                        file: self.path_of(f).clone(),
                         site: sites[r.qualifier.len() - 1].clone(),
-                        from: r.enclosing.clone(),
-                        relation: Relation::Reads,
                         name: last,
-                        resolution: self.def_resolution(f, d, EvidenceKind::ModuleAttribute),
-                        entry_guard: false,
+                        ..Binding::of(self.path_of(f), r, Relation::Reads, resolution)
                     });
                 }
             }
@@ -1482,55 +1426,11 @@ impl<'a> Engine<'a> {
     }
 
     fn bind(&self, f: usize, r: &Ref, out: &mut Vec<Binding>) {
-        let outcome = self.outcome(f, r);
-        let (resolution, target) = match outcome {
-            Outcome::Found(d, kind) => {
-                if !self.reachable(f, d) {
-                    (
-                        Resolution::Unresolved {
-                            reason: UnresolvedReason::OutsideProject,
-                        },
-                        None,
-                    )
-                } else {
-                    (
-                        Resolution::Resolved {
-                            target: self.ix.defs[d].key.clone(),
-                            evidence: Evidence::new(kind),
-                        },
-                        Some(d),
-                    )
-                }
-            }
-            Outcome::Candidates(ids, reason) => {
-                let ids: Vec<usize> = ids.into_iter().filter(|d| self.reachable(f, *d)).collect();
-                if ids.is_empty() {
-                    (
-                        Resolution::Unresolved {
-                            reason: UnresolvedReason::NoCandidates,
-                        },
-                        None,
-                    )
-                } else {
-                    (
-                        Resolution::Candidate {
-                            targets: ids.iter().map(|d| self.ix.defs[*d].key.clone()).collect(),
-                            reason,
-                        },
-                        None,
-                    )
-                }
-            }
-            Outcome::Unresolved(reason) => (Resolution::Unresolved { reason }, None),
-        };
+        let (resolution, target) = self.landed(f, self.outcome(f, r));
+        let relation = self.relation_of(r.use_kind, target);
         out.push(Binding {
-            file: self.path_of(f).clone(),
-            site: r.site.clone(),
-            from: r.enclosing.clone(),
-            relation: self.relation_of(r.use_kind, target),
             name: Name::new(r.name.as_str().trim_end_matches('!')),
-            resolution,
-            entry_guard: false,
+            ..Binding::of(self.path_of(f), r, relation, resolution)
         });
     }
 
@@ -1747,66 +1647,22 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// The fields a chain passes through on its way to its last name are read:
-    /// `e.request.url` reads the field `request`. Where nothing types the value
-    /// each is an untyped read like the last name; a type the repository does
-    /// not hold and a trait object say nothing of ours. A member its type lacks
-    /// is the line a removal strands: it is bound to nothing, as the last name is.
-    fn chain_reads(&self, f: usize, r: &Ref) -> Vec<(usize, Name, Resolution)> {
+    fn chain_from(&self, f: usize, r: &Ref) -> Option<(Typed, usize, EvidenceKind)> {
+        let untyped = (r.receiver == Receiver::Unknown).then_some((
+            Typed::Unknown,
+            1,
+            EvidenceKind::SameScope,
+        ));
         let site = self.site(f, scope_path(&r.enclosing));
-        let (mut at, skip, evidence) = match self.chain_start(&site, r, &r.receiver) {
-            Some(start) => start,
-            None if r.receiver == Receiver::Unknown => (Typed::Unknown, 1, EvidenceKind::SameScope),
-            None => return Vec::new(),
-        };
-        let fields = r.qualifier.get(skip..).unwrap_or(&[]);
-        let mut reads = Vec::new();
-        for (i, field) in fields.iter().enumerate() {
-            let index = skip + i;
-            match at {
-                Typed::Def(t) => {
-                    let found = self.member_named(t, field);
-                    let Some(m) = found.filter(|m| self.ix.defs[*m].def.kind == DefKind::Field)
-                    else {
-                        if found.is_none() {
-                            reads.push((
-                                index,
-                                field.clone(),
-                                Resolution::Unresolved {
-                                    reason: UnresolvedReason::NoMember,
-                                },
-                            ));
-                        }
-                        break;
-                    };
-                    if self.reachable(f, m) {
-                        reads.push((
-                            index,
-                            field.clone(),
-                            Resolution::Resolved {
-                                target: self.ix.defs[m].key.clone(),
-                                evidence: Evidence::new(evidence),
-                            },
-                        ));
-                    }
-                    at = self.field_type(m, 0);
-                }
-                Typed::Dyn(_) | Typed::External => break,
-                Typed::Unknown => {
-                    reads.extend(fields[i..].iter().enumerate().map(|(at, name)| {
-                        (
-                            index + at,
-                            name.clone(),
-                            Resolution::Unresolved {
-                                reason: UnresolvedReason::UntypedRead,
-                            },
-                        )
-                    }));
-                    break;
-                }
-            }
-        }
-        reads
+        self.chain_start(&site, r, &r.receiver).or(untyped)
+    }
+
+    fn link(&self, t: usize, name: &Name, said: EvidenceKind) -> Option<(usize, EvidenceKind)> {
+        Some((self.member_named(t, name)?, said))
+    }
+
+    fn value_type(&self, m: usize) -> Typed {
+        self.field_type(m, 0)
     }
 
     /// The struct a capitalised name stands for as a value, as `Unit` does for a
@@ -1908,41 +1764,14 @@ impl<'a> Engine<'a> {
     /// type the file names.
     fn untyped_outcome(&self, site: &Site, r: &Ref) -> Outcome {
         let file = &self.ix.files[site.file];
-        let Some(all) = self.ix.methods.get(&r.name) else {
-            // No `impl` of the repository has a method of this name: the call is
-            // the standard library's or a dependency's (`items.join(..)` beside a
-            // free function `join`), and a free function is never called with
-            // method syntax.
-            return if r.use_kind == UseKind::Call {
-                Outcome::Unresolved(UnresolvedReason::External)
-            } else {
-                Outcome::Unresolved(UnresolvedReason::UntypedRead)
-            };
-        };
-        let mut targets: Vec<usize> = all
-            .iter()
-            .copied()
-            .filter(|m| self.reachable(site.file, *m))
-            .filter(|m| self.visible_from(*m, site))
-            .filter(|m| {
-                let rec = &self.ix.defs[*m];
-                rec.file == site.file
-                    || rec
-                        .rest
-                        .first()
-                        .is_some_and(|owner| file.names.contains(owner))
-                    || self.trait_named(site.file, *m)
-            })
-            .collect();
-        targets.sort_unstable();
-        targets.dedup();
-        if targets.is_empty() {
-            return Outcome::Unresolved(UnresolvedReason::NoCandidates);
-        }
-        if targets.len() > MAX_CANDIDATES {
-            return Outcome::Unresolved(UnresolvedReason::TooManyCandidates);
-        }
-        Outcome::Candidates(targets, CandidateReason::UntypedReceiver)
+        twins::untyped(self.ix.methods.get(&r.name), r, |m| {
+            let rec = &self.ix.defs[*m];
+            self.reachable(site.file, *m)
+                && self.visible_from(*m, site)
+                && (rec.file == site.file
+                    || (rec.rest.first()).is_some_and(|owner| file.names.contains(owner))
+                    || self.trait_named(site.file, *m))
+        })
     }
 
     /// Whether `file` names the trait of the impl that holds method `m`: a trait's
@@ -2011,14 +1840,10 @@ impl<'a> Engine<'a> {
                         file,
                         evidence: Evidence::new(EvidenceKind::StarImport),
                     },
-                    None => Resolution::Unresolved {
-                        reason: UnresolvedReason::MissingModule,
-                    },
+                    None => unresolved(UnresolvedReason::MissingModule),
                 },
                 Some(Ent::Def(d)) => self.def_resolution(f, d, EvidenceKind::StarImport),
-                Some(Ent::External | Ent::Builtin) => Resolution::Unresolved {
-                    reason: UnresolvedReason::External,
-                },
+                Some(Ent::External | Ent::Builtin) => unresolved(UnresolvedReason::External),
                 None => Resolution::Unresolved {
                     reason: self.unresolved_head(&site, &head),
                 },
@@ -2036,13 +1861,9 @@ impl<'a> Engine<'a> {
                         file,
                         evidence: Evidence::new(EvidenceKind::ImportedName),
                     },
-                    None => Resolution::Unresolved {
-                        reason: UnresolvedReason::MissingModule,
-                    },
+                    None => unresolved(UnresolvedReason::MissingModule),
                 },
-                Some(Ent::External | Ent::Builtin) => Resolution::Unresolved {
-                    reason: UnresolvedReason::External,
-                },
+                Some(Ent::External | Ent::Builtin) => unresolved(UnresolvedReason::External),
                 None => Resolution::Unresolved {
                     reason: self.unresolved_head(&site, &segs),
                 },
@@ -2052,16 +1873,7 @@ impl<'a> Engine<'a> {
     }
 
     fn def_resolution(&self, f: usize, d: usize, kind: EvidenceKind) -> Resolution {
-        if self.reachable(f, d) {
-            Resolution::Resolved {
-                target: self.ix.defs[d].key.clone(),
-                evidence: Evidence::new(kind),
-            }
-        } else {
-            Resolution::Unresolved {
-                reason: UnresolvedReason::OutsideProject,
-            }
-        }
+        self.landed(f, Outcome::Found(d, kind)).0
     }
 
     /// Why a path found nothing: the crate it starts at is not the

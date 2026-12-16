@@ -27,8 +27,8 @@ use super::index::{DefRec, Path, dir_of, join, scope_path};
 use super::solved::{Gathered, before_deadline, computers_of, gather, reader_of};
 use super::twins;
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, plain_relation,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, plain_relation,
 };
 use diffctx_base::paths::normalize_lexical;
 use diffctx_facts::facts::{
@@ -43,9 +43,6 @@ use diffctx_snapshot::snapshot::{
 
 mod overrides;
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// members; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// How far a chain of inferred types may feed one another.
 const MAX_DEPTH: usize = 6;
 /// How many re-exporting modules a name may pass through.
@@ -1030,18 +1027,7 @@ impl<'a> Engine<'a> {
         self.merged_interfaces(&mut bindings);
         self.overrides(&mut bindings);
         reads_inside_exports_are_the_export(&mut bindings);
-        let definitions = self
-            .ix
-            .defs
-            .iter()
-            .map(|rec| Definition {
-                file: self.ix.files[rec.file].facts.path.clone(),
-                key: rec.key.clone(),
-                kind: rec.def.kind,
-                span: rec.def.span.clone(),
-                name_span: rec.def.name_span.clone(),
-            })
-            .collect();
+        let definitions = definitions_of!(self.ix);
         (definitions, bindings)
     }
 
@@ -1845,9 +1831,7 @@ impl<'a> Engine<'a> {
                 Lookup::Untyped | Lookup::Any => reads.push((
                     first + at,
                     name.clone(),
-                    Resolution::Unresolved {
-                        reason: UnresolvedReason::UntypedRead,
-                    },
+                    super::unresolved(UnresolvedReason::UntypedRead),
                 )),
                 Lookup::Absent(reason) if reason.is_ours() => {
                     reads.push((first + at, name.clone(), Resolution::Unresolved { reason }))
@@ -2368,18 +2352,19 @@ impl<'a> Engine<'a> {
         for target in 0..self.ix.defs.len() {
             for &merged in self.augmented_by(target) {
                 let rec = &self.ix.defs[merged];
-                out.push(Binding {
-                    file: self.path_of(rec.file).clone(),
-                    site: rec.def.name_span.clone(),
-                    from: Scope::Def(rec.def.local.clone()),
-                    relation: Relation::TypeUses,
-                    name: rec.def.local.name.clone(),
-                    resolution: Resolution::Candidate {
-                        targets: vec![self.ix.defs[target].key.clone()],
-                        reason: CandidateReason::Overloaded,
-                    },
-                    entry_guard: false,
-                });
+                let file = self.path_of(rec.file);
+                let name = &rec.def.local.name;
+                let resolution = Resolution::Candidate {
+                    targets: vec![self.ix.defs[target].key.clone()],
+                    reason: CandidateReason::Overloaded,
+                };
+                out.push(Binding::declared(
+                    file,
+                    &rec.def,
+                    Relation::TypeUses,
+                    name,
+                    resolution,
+                ));
             }
         }
     }
@@ -3469,9 +3454,7 @@ impl<'a> Engine<'a> {
                     evidence: Evidence::new(kind),
                 }
             }
-            None => Resolution::Unresolved {
-                reason: UnresolvedReason::NoBinding,
-            },
+            None => super::unresolved(UnresolvedReason::NoBinding),
         }
     }
 
@@ -3484,9 +3467,7 @@ impl<'a> Engine<'a> {
                         evidence,
                     }
                 } else {
-                    Resolution::Unresolved {
-                        reason: UnresolvedReason::OutsideProject,
-                    }
+                    super::unresolved(UnresolvedReason::OutsideProject)
                 }
             }
             Entity::Module(g) => Resolution::Module {
@@ -3497,12 +3478,8 @@ impl<'a> Engine<'a> {
                 targets: ids.iter().map(|id| self.ix.defs[*id].key.clone()).collect(),
                 reason: CandidateReason::ImportUnresolved,
             },
-            Entity::External => Resolution::Unresolved {
-                reason: UnresolvedReason::External,
-            },
-            _ => Resolution::Unresolved {
-                reason: UnresolvedReason::Opaque,
-            },
+            Entity::External => super::unresolved(UnresolvedReason::External),
+            _ => super::unresolved(UnresolvedReason::Opaque),
         }
     }
 
@@ -3590,9 +3567,7 @@ impl<'a> Engine<'a> {
                     evidence: Evidence::through(EvidenceKind::SameScope, self.paths(&through)),
                 }
             }
-            None => Resolution::Unresolved {
-                reason: UnresolvedReason::NoBinding,
-            },
+            None => super::unresolved(UnresolvedReason::NoBinding),
             Some(_) => return,
         };
         out.push(Binding {

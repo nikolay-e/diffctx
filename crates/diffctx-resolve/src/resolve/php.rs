@@ -38,8 +38,8 @@ use std::rc::Rc;
 use super::index::{self, Path, dir_of, normalise, scope_path};
 use super::solved::{Gathered, gather, reader_of};
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, is_callable, is_value, unresolved,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, is_callable, is_value, unresolved,
 };
 use diffctx_facts::facts::lang::php::PROPERTIES;
 use diffctx_facts::facts::{
@@ -50,9 +50,6 @@ use diffctx_snapshot::snapshot::{
     AnalysisContext, Bytes, Loss, RepoPath, Result, SideTag, Stage, WorkspaceModel,
 };
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// members; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// Supertype hops followed to find an inherited member, and links of a chain of
 /// values typed by one another.
 const MAX_DEPTH: usize = 6;
@@ -738,18 +735,7 @@ impl<'w> Engine<'w> {
                 self.require(f, require, &mut bindings);
             }
         }
-        let definitions = self
-            .ix
-            .defs
-            .iter()
-            .map(|rec| Definition {
-                file: self.ix.files[rec.file].facts.path.clone(),
-                key: rec.key.clone(),
-                kind: rec.def.kind,
-                span: rec.def.span.clone(),
-                name_span: rec.def.name_span.clone(),
-            })
-            .collect();
+        let definitions = definitions_of!(self.ix);
         (definitions, bindings, stopped)
     }
 

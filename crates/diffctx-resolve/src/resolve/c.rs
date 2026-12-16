@@ -33,8 +33,8 @@ use std::rc::Rc;
 use super::index::{Path, dir_of, join, normalise};
 use super::solved::{Gathered, gather, reader_of};
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, is_callable, unresolved,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, is_callable, unresolved,
 };
 use diffctx_facts::facts::{
     Def, DefKey, DefKind, Disambig, Fact, FactsCache, FileFacts, ImportKind, Language, LocalKey,
@@ -58,8 +58,6 @@ const BUILD_FILES: &[&str] = &[
     "BUILD.bazel",
 ];
 
-/// A call through a pointer is a candidate for at most this many functions.
-const MAX_CANDIDATES: usize = 24;
 /// Links of a chain of members typed by one another, and of typedefs.
 const MAX_DEPTH: usize = 6;
 
@@ -643,18 +641,7 @@ impl<'w> Engine<'w> {
                 self.include_binding(f, at, include, &mut bindings);
             }
         }
-        let definitions = self
-            .ix
-            .defs
-            .iter()
-            .map(|rec| Definition {
-                file: self.ix.files[rec.file].facts.path.clone(),
-                key: rec.key.clone(),
-                kind: rec.def.kind,
-                span: rec.def.span.clone(),
-                name_span: rec.def.name_span.clone(),
-            })
-            .collect();
+        let definitions = definitions_of!(self.ix);
         (definitions, bindings, stopped)
     }
 
@@ -880,14 +867,8 @@ impl<'w> Engine<'w> {
 
     fn reference(&self, f: usize, r: &Ref, out: &mut Vec<Binding>) {
         let name = r.name.as_str();
-        let make = |relation: Relation, resolution: Resolution| Binding {
-            file: self.ix.files[f].facts.path.clone(),
-            site: r.site.clone(),
-            from: r.enclosing.clone(),
-            relation,
-            name: r.name.clone(),
-            resolution,
-            entry_guard: false,
+        let make = |relation: Relation, resolution: Resolution| {
+            Binding::of(&self.ix.files[f].facts.path, r, relation, resolution)
         };
         if self.ix.files[f].cpp {
             self.cpp_reference(f, r, out, &make);

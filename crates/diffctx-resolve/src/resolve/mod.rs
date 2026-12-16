@@ -64,7 +64,7 @@ pub use swift::SwiftResolver;
 pub use terraform::TerraformResolver;
 pub use typescript::TypeScriptResolver;
 
-use diffctx_facts::facts::{DefKey, DefKind, Name, Scope, Span, UseKind};
+use diffctx_facts::facts::{Def, DefKey, DefKind, Name, Ref, Scope, Span, UseKind};
 use diffctx_snapshot::snapshot::RepoPath;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -138,6 +138,10 @@ pub const USES: [Relation; 6] = [
     Relation::Writes,
     Relation::PassesAsValue,
 ];
+
+/// A call through an untyped receiver is a candidate for at most this many methods; past it
+/// the list says nothing a reader could use.
+const MAX_CANDIDATES: usize = 24;
 
 fn plain_relation(use_kind: UseKind) -> Relation {
     match use_kind {
@@ -387,6 +391,38 @@ pub struct Binding {
 }
 
 impl Binding {
+    /// What the reference `r` of `file` lands on.
+    fn of(file: &RepoPath, r: &Ref, relation: Relation, resolution: Resolution) -> Self {
+        Self {
+            file: file.clone(),
+            site: r.site.clone(),
+            from: r.enclosing.clone(),
+            relation,
+            name: r.name.clone(),
+            resolution,
+            entry_guard: false,
+        }
+    }
+
+    /// What the declaration `def` of `file` says of a definition named `name`.
+    fn declared(
+        file: &RepoPath,
+        def: &Def,
+        relation: Relation,
+        name: &Name,
+        resolution: Resolution,
+    ) -> Self {
+        Self {
+            file: file.clone(),
+            site: def.name_span.clone(),
+            from: Scope::Def(def.local.clone()),
+            relation,
+            name: name.clone(),
+            resolution,
+            entry_guard: false,
+        }
+    }
+
     /// The definitions the binding may land on, resolved or candidate.
     pub fn targets(&self) -> Vec<&DefKey> {
         match &self.resolution {
@@ -405,4 +441,16 @@ pub struct Definition {
     pub kind: DefKind,
     pub span: Span,
     pub name_span: Span,
+}
+
+impl Definition {
+    fn of(file: &RepoPath, key: &DefKey, def: &Def) -> Self {
+        Self {
+            file: file.clone(),
+            key: key.clone(),
+            kind: def.kind,
+            span: def.span.clone(),
+            name_span: def.name_span.clone(),
+        }
+    }
 }
