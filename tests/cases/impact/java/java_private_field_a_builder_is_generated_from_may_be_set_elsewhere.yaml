@@ -36,7 +36,9 @@ repo:
   commit_message: Widen the total
 expect:
   changed: ['src/a/Order.java::Order.total']
-  discloses: true
-  partial:
-    src/a/Order.java::Order.total:
-      calls: not_traced
+  relations:
+  - from: src/b/Orders.java::Orders.one
+    to: src/a/Order.java::Order.total
+    kind: calls
+    resolution: resolved
+    site: 7
