@@ -6,9 +6,15 @@
 
 use std::path::Path;
 
-use rustc_hash::FxHashSet;
+use diffctx_snapshot::snapshot as snap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{Fnv, SEEN_TTL, Silence, file_safe, git_checked, mark_seen_with, seen_headline};
+use super::pending::PENDING_TTL;
+use super::transcript::successor;
+use super::{
+    Fnv, Record, SEEN_TTL, Silence, Trace, commit_move, file_safe, git_checked, is_rebase_step,
+    mark_seen_with, marker, seen_headline, session_key,
+};
 
 /// A commit a session's hook took as its line's is no other session's: the
 /// marker names the session, so a background line of another one that could
@@ -20,11 +26,94 @@ fn claim(oid: &str, session: Option<&str>) {
     }
 }
 
-pub(super) fn claimed_by_another(oid: &str, session: Option<&str>) -> bool {
-    let session = file_safe(session);
-    !session.is_empty()
-        && seen_headline(&format!("claim-{oid}"), SEEN_TTL)
-            .is_some_and(|by| !by.is_empty() && by != session)
+/// Whether the session `by` is the trace's: the same one, or one it resumed,
+/// whose transcript names its successor (gh#1226). Every claim is an unknown
+/// session's own: a doubt needs its evidence.
+fn is_own(by: &str, trace: &Trace) -> bool {
+    let session = file_safe(trace.session.as_deref());
+    let mut seen = FxHashSet::default();
+    let mut at = by.to_string();
+    while !session.is_empty() && at != session {
+        let next = trace
+            .transcript
+            .as_deref()
+            .and_then(|own| successor(&own.with_file_name(format!("{at}.jsonl"))));
+        match next {
+            Some(next) if seen.insert(at) => at = next,
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// The moves of `entries` in `tree` that another call made: one another
+/// session claimed and, when this call's own text commits nothing there, one
+/// any call claimed or a call still running says it commits (gh#1224, gh#926).
+/// Of two lines that both name a commit the first answered has it, but a
+/// background line waits for the other's answer.
+pub(super) fn foreign(
+    record: &Record,
+    tree: &Path,
+    entries: &[snap::ReflogEntry],
+    late: bool,
+    trace: &mut Trace,
+) -> FxHashSet<String> {
+    let named = record.commits.iter().any(|t| t == tree);
+    let mut left = None;
+    let mut found = FxHashSet::default();
+    for entry in entries {
+        if commit_move(&entry.action).is_none() && !is_rebase_step(&entry.action) {
+            continue;
+        }
+        let oid = entry.new.to_string();
+        if let Some(by) = seen_headline(&format!("claim-{oid}"), SEEN_TTL) {
+            if !named || !is_own(&by, trace) {
+                found.insert(oid);
+            }
+        } else if (!named || late)
+            && *left.get_or_insert_with(|| left_to_another(tree, named, late, trace))
+        {
+            if !late {
+                let (old, tree) = (&entry.old, tree.display());
+                trace.left = Some(format!(
+                    "diffctx did not review {old}..{oid}, which landed in {tree} during this call: another call still running commits there by its own text, and is answered with it. If this call made it, run `diffctx {tree} --diff {old}..{oid} --mode impact`."
+                ));
+            }
+            found.insert(oid);
+        }
+    }
+    found
+}
+
+/// Whether an unanswered call says in its text that it commits in `tree`: one
+/// still running, or another session's background line, which yields to a line
+/// that names the commit itself.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the hook's own records: a directory that cannot be listed leaves the commit to this call, which reviews it"
+)]
+fn left_to_another(tree: &Path, named: bool, late: bool, trace: &Trace) -> bool {
+    let own = session_key("", trace.session.as_deref());
+    let Some(Ok(calls)) = marker("").map(std::fs::read_dir) else {
+        return false;
+    };
+    calls.flatten().any(|call| {
+        let key = call.file_name().to_string_lossy().into_owned();
+        let (running, mine) = (key.starts_with("before-"), key.ends_with(&own));
+        let asked = if running {
+            !(late && mine)
+        } else {
+            key.starts_with("pending") && !named && !mine
+        };
+        // A record alone, or a background line's list of them.
+        let records = seen_headline(&key, PENDING_TTL)
+            .filter(|_| asked)
+            .map(|text| if running { format!("[{text}]") } else { text });
+        records.is_some_and(|text| {
+            serde_json::from_str::<Vec<Record>>(&text)
+                .is_ok_and(|found| found.iter().any(|r| r.commits.iter().any(|t| t == tree)))
+        })
+    })
 }
 
 /// `oids` claimed by id, and their patches claimed, for the session.
@@ -50,9 +139,13 @@ pub(super) fn claim_made(root: &Path, oids: &[String], session: Option<&str>) {
 pub(super) fn made_by(
     root: &Path,
     oids: &[String],
-    session: &str,
+    trace: &Trace,
 ) -> Result<FxHashSet<String>, Silence> {
-    let owns = |marker: String| seen_headline(&marker, SEEN_TTL).is_some_and(|by| by == session);
+    let mut known: FxHashMap<String, bool> = FxHashMap::default();
+    let mut owns = |marker: String| {
+        seen_headline(&marker, SEEN_TTL)
+            .is_some_and(|by| *known.entry(by).or_insert_with_key(|by| is_own(by, trace)))
+    };
     let (by_id, rest): (Vec<&String>, Vec<&String>) =
         oids.iter().partition(|oid| owns(format!("claim-{oid}")));
     let mut made: FxHashSet<String> = by_id.into_iter().cloned().collect();
