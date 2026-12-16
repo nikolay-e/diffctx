@@ -677,7 +677,11 @@ fn is_bare_reference(node: &Node) -> bool {
         "lambda_expression" => field == Some("body"),
         "enhanced_for_statement" => field == Some("value"),
         "instanceof_expression" => field == Some("left"),
-        "method_reference" => parent.named_child(0).is_some_and(|c| c.id() == node.id()),
+        // `T::new` runs a constructor: `T` is no use of the type itself.
+        "method_reference" => {
+            parent.named_child(0).is_some_and(|c| c.id() == node.id())
+                && !parent.children(&mut cursor).any(|c| c.kind() == "new")
+        }
         "argument_list"
         | "binary_expression"
         | "unary_expression"

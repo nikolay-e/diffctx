@@ -45,6 +45,9 @@ repo:
         }
       }
 expect:
+  # Audited.save overriding Base.save is a true relation the case does not pin:
+  # the decoy is the call through the subclass.
+  exact: false
   relations:
   - {from: "src/main/java/a/Shop.java::Shop.through", to: "src/main/java/a/Base.java::Base.save", kind: calls, site: 5}
   decoys:

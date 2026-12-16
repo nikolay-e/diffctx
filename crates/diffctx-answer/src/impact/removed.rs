@@ -476,6 +476,8 @@ pub(super) fn dead_modules(
         importers.dedup();
         // A definition whose name a file outside what reads it spells, or that was
         // never searched as text, keeps its row: the module's line has no room for it.
+        // So does a route whose client requests it by key: that reaches the handler
+        // without an import.
         let global = cell.names_are_global();
         let unnamed = |c: &ChangedSymbol| {
             global
@@ -485,9 +487,12 @@ pub(super) fn dead_modules(
         };
         let keeps_row = |c: &ChangedSymbol| {
             unnamed(c)
-                || c.callers
-                    .iter()
-                    .any(|k| k.evidence != "candidate" || global || importers.contains(&k.path))
+                || c.callers.iter().any(|k| {
+                    k.evidence != "candidate"
+                        || global
+                        || importers.contains(&k.path)
+                        || k.reason == Some(super::cells::KEY_MATCH)
+                })
                 || !c.missed_in.is_empty()
                 || c.coverage.all().gaps().iter().any(|gap| {
                     *gap == decide::gap::Gap::NameUnsearched
