@@ -85,13 +85,7 @@ impl Default for ScoringResult {
 }
 
 pub fn create_scoring_strategy(config: &PipelineConfig) -> Box<dyn ScoringStrategy> {
-    match config.scoring {
-        ScoringMode::Ego => Box::new(EgoGraphScoring::new(config.ego_depth)),
-        ScoringMode::Ppr => Box::new(PPRScoring::new(config.ppr_alpha)),
-        ScoringMode::Bm25 => Box::new(BM25Scoring),
-        ScoringMode::Rrf => Box::new(RrfFusionScoring::new(config.ego_depth)),
-        ScoringMode::Pit => Box::new(PitFusionScoring::new(config.ego_depth)),
-    }
+    Box::new(config.clone())
 }
 
 pub trait ScoringStrategy: Send + Sync {
@@ -108,17 +102,7 @@ pub trait ScoringStrategy: Send + Sync {
     ) -> ScoringResult;
 }
 
-struct PPRScoring {
-    pub alpha: f64,
-}
-
-impl PPRScoring {
-    fn new(alpha: f64) -> Self {
-        Self { alpha }
-    }
-}
-
-impl ScoringStrategy for PPRScoring {
+impl ScoringStrategy for PipelineConfig {
     fn score_and_filter(
         &self,
         all_fragments: &[Fragment],
@@ -129,13 +113,50 @@ impl ScoringStrategy for PPRScoring {
         _discovered_paths: Option<&FxHashSet<Arc<str>>>,
         ctx: &diffctx_snapshot::resource::RunContext,
     ) -> ScoringResult {
-        let skip_expensive = all_fragments.len() > LIMITS.skip_expensive_threshold;
-        let t_graph = Instant::now();
-        let capped = edges::collect_capped_edges(all_fragments, repo_root, skip_expensive, ctx);
-        let seeds = lift_to_files(all_fragments, core_ids);
-        let (admissible_files, declared_admissible_files) = admission(&capped, &seeds);
-        let g = graph::build_graph_capped(capped);
-        let graph_build_ms = t_graph.elapsed().as_secs_f64() * 1000.0;
+        let input = ScoringInput {
+            all_fragments,
+            core_ids,
+            hunks,
+            repo_root,
+            seed_weights,
+            ctx,
+        };
+        let (ego_depth, alpha) = (self.ego_depth, self.ppr_alpha);
+        match self.scoring {
+            ScoringMode::Ego => EgoGraphScoring { ego_depth }.score(input),
+            ScoringMode::Ppr => PPRScoring { alpha }.score(input),
+            ScoringMode::Bm25 => BM25Scoring.score(input),
+            ScoringMode::Rrf => RrfFusionScoring { ego_depth }.score(input),
+            ScoringMode::Pit => PitFusionScoring { ego_depth }.score(input),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ScoringInput<'a> {
+    all_fragments: &'a [Fragment],
+    core_ids: &'a FxHashSet<FragmentId>,
+    hunks: &'a [DiffHunk],
+    repo_root: Option<&'a Path>,
+    seed_weights: Option<&'a FxHashMap<FragmentId, f64>>,
+    ctx: &'a diffctx_snapshot::resource::RunContext,
+}
+
+struct PPRScoring {
+    alpha: f64,
+}
+
+impl PPRScoring {
+    fn score(&self, input: ScoringInput) -> ScoringResult {
+        let ScoringInput {
+            all_fragments,
+            core_ids,
+            hunks,
+            seed_weights,
+            ctx,
+            ..
+        } = input;
+        let (g, _, admitted) = typed_graph(input);
         let ppr = personalized_pagerank(
             &g,
             core_ids,
@@ -159,27 +180,19 @@ impl ScoringStrategy for PPRScoring {
         let filtered = finish_scoring(all_fragments, core_ids, &rel_scores, &g);
 
         ScoringResult {
-            admissible_files,
-            declared_admissible_files,
             rel_scores,
             filtered_fragments: filtered,
             graph: g,
-            graph_build_ms,
             ppr_truncated: ppr.truncated,
             ppr_forward_pushes: ppr.forward_pushes,
             ppr_backward_pushes: ppr.backward_pushes,
+            ..admitted
         }
     }
 }
 
 struct EgoGraphScoring {
-    pub max_depth: usize,
-}
-
-impl EgoGraphScoring {
-    fn new(max_depth: usize) -> Self {
-        Self { max_depth }
-    }
+    ego_depth: usize,
 }
 
 /// The cores at 1.0 plus, for each core that is not its file's
@@ -221,25 +234,34 @@ fn admission(
     (naming, declared)
 }
 
-impl ScoringStrategy for EgoGraphScoring {
-    fn score_and_filter(
-        &self,
-        all_fragments: &[Fragment],
-        core_ids: &FxHashSet<FragmentId>,
-        _hunks: &[DiffHunk],
-        repo_root: Option<&Path>,
-        _seed_weights: Option<&FxHashMap<FragmentId, f64>>,
-        _discovered_paths: Option<&FxHashSet<Arc<str>>>,
-        ctx: &diffctx_snapshot::resource::RunContext,
-    ) -> ScoringResult {
-        let skip_expensive = all_fragments.len() > LIMITS.skip_expensive_threshold;
-        let t_graph = Instant::now();
-        let capped = edges::collect_capped_edges(all_fragments, repo_root, skip_expensive, ctx);
-        let seeds = lift_to_files(all_fragments, core_ids);
-        let (admissible_files, declared_admissible_files) = admission(&capped, &seeds);
-        let g = graph::build_graph_capped(capped);
-        let graph_build_ms = t_graph.elapsed().as_secs_f64() * 1000.0;
-        let mut rel_scores = g.ego_graph_weighted(&seeds, self.max_depth);
+/// The typed graph of the input, the seeds admission walked from, and a result
+/// holding what was admitted and how long the graph took.
+fn typed_graph(input: ScoringInput) -> (Graph, FxHashMap<FragmentId, f64>, ScoringResult) {
+    let fragments = input.all_fragments;
+    let skip_expensive = fragments.len() > LIMITS.skip_expensive_threshold;
+    let started = Instant::now();
+    let capped = edges::collect_capped_edges(fragments, input.repo_root, skip_expensive, input.ctx);
+    let seeds = lift_to_files(fragments, input.core_ids);
+    let (admissible_files, declared_admissible_files) = admission(&capped, &seeds);
+    let graph = graph::build_graph_capped(capped);
+    let admitted = ScoringResult {
+        admissible_files,
+        declared_admissible_files,
+        graph_build_ms: started.elapsed().as_secs_f64() * 1000.0,
+        ..Default::default()
+    };
+    (graph, seeds, admitted)
+}
+
+impl EgoGraphScoring {
+    fn score(&self, input: ScoringInput) -> ScoringResult {
+        let ScoringInput {
+            all_fragments,
+            core_ids,
+            ..
+        } = input;
+        let (g, seeds, admitted) = typed_graph(input);
+        let mut rel_scores = g.ego_graph_weighted(&seeds, self.ego_depth);
 
         let diff_idents: FxHashSet<String> = all_fragments
             .iter()
@@ -265,30 +287,23 @@ impl ScoringStrategy for EgoGraphScoring {
         let filtered = finish_scoring(all_fragments, core_ids, &rel_scores, &g);
 
         ScoringResult {
-            admissible_files,
-            declared_admissible_files,
             rel_scores,
             filtered_fragments: filtered,
             graph: g,
-            graph_build_ms,
-            ..Default::default()
+            ..admitted
         }
     }
 }
 
 struct BM25Scoring;
 
-impl ScoringStrategy for BM25Scoring {
-    fn score_and_filter(
-        &self,
-        all_fragments: &[Fragment],
-        core_ids: &FxHashSet<FragmentId>,
-        _hunks: &[DiffHunk],
-        _repo_root: Option<&Path>,
-        _seed_weights: Option<&FxHashMap<FragmentId, f64>>,
-        _discovered_paths: Option<&FxHashSet<Arc<str>>>,
-        _ctx: &diffctx_snapshot::resource::RunContext,
-    ) -> ScoringResult {
+impl BM25Scoring {
+    fn score(&self, input: ScoringInput) -> ScoringResult {
+        let ScoringInput {
+            all_fragments,
+            core_ids,
+            ..
+        } = input;
         let query_tokens: Vec<String> = all_fragments
             .iter()
             .filter(|f| core_ids.contains(&f.id))
@@ -389,17 +404,7 @@ impl ScoringStrategy for BM25Scoring {
 /// fuses on ranks only, so neither component's score scale can dominate
 /// the other, which is exactly the failure the weighted mixture had.
 struct RrfFusionScoring {
-    pub ego_depth: usize,
-    pub k: f64,
-}
-
-impl RrfFusionScoring {
-    fn new(ego_depth: usize) -> Self {
-        Self {
-            ego_depth,
-            k: RRF.k,
-        }
-    }
+    ego_depth: usize,
 }
 
 /// A component's ballot: the fragments it admitted, ordered by its own score.
@@ -471,35 +476,9 @@ struct FusionComponents {
     lexical_admitted: FxHashSet<FragmentId>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_fusion_components(
-    ego_depth: usize,
-    all_fragments: &[Fragment],
-    core_ids: &FxHashSet<FragmentId>,
-    hunks: &[DiffHunk],
-    repo_root: Option<&Path>,
-    seed_weights: Option<&FxHashMap<FragmentId, f64>>,
-    discovered_paths: Option<&FxHashSet<Arc<str>>>,
-    ctx: &diffctx_snapshot::resource::RunContext,
-) -> FusionComponents {
-    let ego = EgoGraphScoring::new(ego_depth).score_and_filter(
-        all_fragments,
-        core_ids,
-        hunks,
-        repo_root,
-        seed_weights,
-        discovered_paths,
-        ctx,
-    );
-    let lexical = BM25Scoring.score_and_filter(
-        all_fragments,
-        core_ids,
-        hunks,
-        repo_root,
-        seed_weights,
-        discovered_paths,
-        ctx,
-    );
+fn run_fusion_components(ego_depth: usize, input: ScoringInput) -> FusionComponents {
+    let ego = EgoGraphScoring { ego_depth }.score(input);
+    let lexical = BM25Scoring.score(input);
     let ego_admitted: FxHashSet<FragmentId> = ego
         .filtered_fragments
         .iter()
@@ -562,34 +541,21 @@ fn assemble_fusion_result(
     }
 }
 
-impl ScoringStrategy for RrfFusionScoring {
-    fn score_and_filter(
-        &self,
-        all_fragments: &[Fragment],
-        core_ids: &FxHashSet<FragmentId>,
-        hunks: &[DiffHunk],
-        repo_root: Option<&Path>,
-        seed_weights: Option<&FxHashMap<FragmentId, f64>>,
-        discovered_paths: Option<&FxHashSet<Arc<str>>>,
-        ctx: &diffctx_snapshot::resource::RunContext,
-    ) -> ScoringResult {
-        let c = run_fusion_components(
-            self.ego_depth,
+impl RrfFusionScoring {
+    fn score(&self, input: ScoringInput) -> ScoringResult {
+        let ScoringInput {
             all_fragments,
             core_ids,
-            hunks,
-            repo_root,
-            seed_weights,
-            discovered_paths,
-            ctx,
-        );
+            ..
+        } = input;
+        let c = run_fusion_components(self.ego_depth, input);
         let rel_scores = fuse_reciprocal_ranks(
             &[
                 (&c.ego.rel_scores, &c.ego_admitted),
                 (&c.lexical.rel_scores, &c.lexical_admitted),
             ],
             core_ids,
-            self.k,
+            RRF.k,
         );
         assemble_fusion_result(c, rel_scores, all_fragments, core_ids)
     }
@@ -615,22 +581,7 @@ impl ScoringStrategy for RrfFusionScoring {
 /// rank highly is more trustworthy than either alone — and it is additive and
 /// small so it breaks ties rather than deciding the ranking.
 struct PitFusionScoring {
-    pub ego_depth: usize,
-    pub blend: f64,
-    pub agreement_bonus: f64,
-    pub agreement_top_k: usize,
-}
-
-impl PitFusionScoring {
-    fn new(ego_depth: usize) -> Self {
-        let cfg = &*PIT;
-        Self {
-            ego_depth,
-            blend: cfg.blend,
-            agreement_bonus: cfg.agreement_bonus,
-            agreement_top_k: cfg.agreement_top_k,
-        }
-    }
+    ego_depth: usize,
 }
 
 /// Empirical-CDF position in `[0, 1]` for every admitted, positively-scored
@@ -789,38 +740,25 @@ fn quantile_map_to(
     out
 }
 
-impl ScoringStrategy for PitFusionScoring {
-    fn score_and_filter(
-        &self,
-        all_fragments: &[Fragment],
-        core_ids: &FxHashSet<FragmentId>,
-        hunks: &[DiffHunk],
-        repo_root: Option<&Path>,
-        seed_weights: Option<&FxHashMap<FragmentId, f64>>,
-        discovered_paths: Option<&FxHashSet<Arc<str>>>,
-        ctx: &diffctx_snapshot::resource::RunContext,
-    ) -> ScoringResult {
-        let c = run_fusion_components(
-            self.ego_depth,
+impl PitFusionScoring {
+    fn score(&self, input: ScoringInput) -> ScoringResult {
+        let ScoringInput {
             all_fragments,
             core_ids,
-            hunks,
-            repo_root,
-            seed_weights,
-            discovered_paths,
-            ctx,
-        );
+            ..
+        } = input;
+        let c = run_fusion_components(self.ego_depth, input);
         let (ego_pct, ego_top) = percentiles(
             &c.ego.rel_scores,
             &c.ego_admitted,
             core_ids,
-            self.agreement_top_k,
+            PIT.agreement_top_k,
         );
         let (lex_pct, lex_top) = percentiles(
             &c.lexical.rel_scores,
             &c.lexical_admitted,
             core_ids,
-            self.agreement_top_k,
+            PIT.agreement_top_k,
         );
 
         let mut rel_scores: FxHashMap<FragmentId, f64> = FxHashMap::default();
@@ -835,9 +773,9 @@ impl ScoringStrategy for PitFusionScoring {
             // fragment.
             let e = ego_pct.get(fid).copied().unwrap_or(0.0);
             let l = lex_pct.get(fid).copied().unwrap_or(0.0);
-            let mut score = self.blend * e + (1.0 - self.blend) * l;
+            let mut score = PIT.blend * e + (1.0 - PIT.blend) * l;
             if ego_top.contains(fid) && lex_top.contains(fid) {
-                score += self.agreement_bonus;
+                score += PIT.agreement_bonus;
             }
             rel_scores.insert(fid.clone(), score);
         }

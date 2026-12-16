@@ -357,11 +357,7 @@ fn build_diff_context<'py>(
     let mode =
         ScoringMode::from_str(scoring_mode).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let path = Path::new(root_dir);
-    let range = if diff_range.is_empty() {
-        None
-    } else {
-        Some(diff_range)
-    };
+    let range = (!diff_range.is_empty()).then_some(diff_range);
 
     let start = std::time::Instant::now();
     let mut output = detach_guarded(py, || {
@@ -407,11 +403,7 @@ fn compute_scored_state(
     let mode =
         ScoringMode::from_str(scoring_mode).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let path = Path::new(root_dir);
-    let range = if diff_range.is_empty() {
-        None
-    } else {
-        Some(diff_range)
-    };
+    let range = (!diff_range.is_empty()).then_some(diff_range);
     let state = detach_guarded(py, || {
         pipeline::compute_scored_state(path, range, &[], alpha, mode, timeout)
     })?;
@@ -601,11 +593,7 @@ fn get_raw_diff_text(
     timeout: u64,
     paths: Vec<String>,
 ) -> PyResult<(String, usize, Vec<&'static str>)> {
-    let range = if diff_range.is_empty() {
-        None
-    } else {
-        Some(diff_range)
-    };
+    let range = (!diff_range.is_empty()).then_some(diff_range);
     let (text, r) = detach_guarded(py, || {
         pipeline::raw_diff_text(Path::new(root_dir), range, &paths, timeout)
     })?;

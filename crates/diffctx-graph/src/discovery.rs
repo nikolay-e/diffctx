@@ -362,7 +362,7 @@ impl DiscoveryStrategy for TestFileDiscovery {
 }
 
 pub struct BM25Discovery {
-    pub top_k: usize,
+    top_k: usize,
 }
 
 impl BM25Discovery {
@@ -831,21 +831,21 @@ mod tests {
         assert_eq!(BM25Discovery::new(2).discover(&ctx).len(), 2);
     }
 
+    struct Fixed(&'static str, Vec<&'static str>);
+    impl DiscoveryStrategy for Fixed {
+        fn discover(&self, ctx: &DiscoveryContext) -> Vec<PathBuf> {
+            self.1.iter().map(|p| ctx.root_dir.join(p)).collect()
+        }
+        fn name(&self) -> &'static str {
+            self.0
+        }
+    }
+
     /// The ensemble is the only caller in production, and it is what hides a
     /// dead channel: if one strategy stops returning anything the others still
     /// produce results, so recall drops with no error anywhere.
     #[test]
     fn ensemble_deduplicates_across_strategies_and_preserves_first_hit_order() {
-        struct Fixed(&'static str, Vec<&'static str>);
-        impl DiscoveryStrategy for Fixed {
-            fn discover(&self, ctx: &DiscoveryContext) -> Vec<PathBuf> {
-                self.1.iter().map(|p| ctx.root_dir.join(p)).collect()
-            }
-            fn name(&self) -> &'static str {
-                self.0
-            }
-        }
-
         let ctx = CtxBuilder::new().build();
         let ensemble = EnsembleDiscovery::new(vec![
             Box::new(Fixed("first", vec!["a.py", "b.py"])),
@@ -868,16 +868,6 @@ mod tests {
     /// deserves it".
     #[test]
     fn the_ensemble_records_which_strategy_first_surfaced_each_path() {
-        struct Fixed(&'static str, Vec<&'static str>);
-        impl DiscoveryStrategy for Fixed {
-            fn discover(&self, ctx: &DiscoveryContext) -> Vec<PathBuf> {
-                self.1.iter().map(|p| ctx.root_dir.join(p)).collect()
-            }
-            fn name(&self) -> &'static str {
-                self.0
-            }
-        }
-
         let ctx = CtxBuilder::new().build();
         let ensemble = EnsembleDiscovery::new(vec![
             Box::new(Fixed("structural", vec!["a.py", "b.py"])),

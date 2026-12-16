@@ -1089,35 +1089,36 @@ impl<'a> Reading<'a> {
         self.shadowed(at, spelled, at).map(Witness::Local)
     }
 
-    /// The object of `name.member` whose member's binding resolves to the subject: the object
-    /// is the read that binding states, never a second, unplaced use.
+    /// The object of `name.member` or `name.a.member` whose binding resolves to the subject: the
+    /// object is the read that binding states, never a second, unplaced use.
     fn member_object(&self, occurrence: &Occurrence) -> Option<Claim> {
         if !MEMBER_OBJECTS.iter().any(|f| f.has(self.file.language())) {
             return None;
         }
-        let rest = &self.text[occurrence.bytes.end as usize..];
-        let skipped = rest.len() - rest.trim_ascii_start().len();
-        let member = rest.trim_ascii_start().strip_prefix(b".")?;
-        let gap = member.len() - member.trim_ascii_start().len();
-        let length = member
-            .trim_ascii_start()
-            .iter()
-            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_' || **b == b'$')
-            .count();
-        let start = occurrence.bytes.end as usize + skipped + 1 + gap;
-        let at = (
-            occurrence.file.clone(),
-            u32::try_from(start).ok()?,
-            u32::try_from(start + length).ok()?,
-        );
-        self.view
-            .at(&at)
-            .find_map(|binding| match &binding.resolution {
-                Resolution::Resolved { target, .. } if *target == self.subject.key => Some(
-                    Claim::new(Some(binding.relation), Outcome::Ours, Basis::Resolved),
-                ),
-                _ => None,
-            })
+        let mut end = occurrence.bytes.end as usize;
+        loop {
+            let rest = self.text[end..].trim_ascii_start();
+            let rest = rest.strip_prefix(b"?").unwrap_or(rest);
+            let member = rest.strip_prefix(b".")?.trim_ascii_start();
+            let length = (member.iter())
+                .take_while(|b| b.is_ascii_alphanumeric() || b"_$".contains(b))
+                .count();
+            let start = self.text.len() - member.len();
+            end = start + length;
+            let at = (
+                occurrence.file.clone(),
+                u32::try_from(start).ok()?,
+                u32::try_from(end).ok()?,
+            );
+            let ours = self.view.at(&at).find(|binding| {
+                matches!(&binding.resolution,
+                    Resolution::Resolved { target, .. } if *target == self.subject.key)
+            });
+            if let Some(binding) = ours {
+                let relation = Some(binding.relation);
+                return Some(Claim::new(relation, Outcome::Ours, Basis::Resolved));
+            }
+        }
     }
 
     /// A call of a bare name that a local of that name holds at the call (`let read = |p| …;

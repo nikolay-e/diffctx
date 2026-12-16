@@ -1,0 +1,28 @@
+name: dockerfile_unnamed_stage_is_no_stage_of_another_file
+mode: impact
+source: fj#341
+tags: [dockerfile, scope, gh#1041]
+repo:
+  initial_files:
+    s/Dockerfile: |
+      FROM alpine:3 AS b
+      RUN echo hi
+      FROM alpine:3
+      RUN echo a
+    o/Dockerfile: |
+      FROM alpine:3 AS b
+      RUN true 2>&1
+      FROM scratch
+      COPY --from=1 /x /y
+  changed_files:
+    s/Dockerfile: |
+      FROM alpine:3 AS b
+      RUN echo hi
+      FROM alpine:3
+      RUN echo a
+      RUN echo more
+  commit_message: Say more
+expect:
+  changed: ['s/Dockerfile::1']
+  callers: {'s/Dockerfile::1': []}
+  decoys: {'s/Dockerfile::1': [o/Dockerfile]}

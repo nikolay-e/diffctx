@@ -1757,11 +1757,6 @@ pub fn compute_scored_state_anchored(
 
     let t_parse_discovered = Instant::now();
 
-    let discovered_path_set: FxHashSet<Arc<str>> = discovered_files
-        .iter()
-        .chain(&named_files)
-        .map(|p| Arc::from(p.to_string_lossy().as_ref()))
-        .collect();
     let ScoredFragments {
         all_fragments,
         core_ids,
@@ -1776,7 +1771,7 @@ pub fn compute_scored_state_anchored(
         &diff_text,
         &config,
         Some(root_dir.as_path()),
-        (!reverse_references).then_some(&discovered_path_set),
+        !reverse_references,
         &run,
     );
     let t_tokenization = t_parse_discovered + Duration::from_secs_f64(tokenization_ms / 1000.0);
@@ -1984,7 +1979,7 @@ pub struct ScoredFragments {
 /// One heavy phase for every caller: the product pipeline arrives here from
 /// git and discovery, the corpus harness from an in-memory repository (#149,
 /// #232). `repo_root` is `None` for the harness — the strategies that need a
-/// filesystem do without one there. `ranked_among` is `None` for an answer read
+/// filesystem do without one there. `ranked` is false for an answer read
 /// off the resolver's bindings: it reads no token count, score, need or edge.
 pub fn score_from_fragments(
     mut all_fragments: Vec<Fragment>,
@@ -1992,7 +1987,7 @@ pub fn score_from_fragments(
     diff_text: &str,
     config: &PipelineConfig,
     repo_root: Option<&Path>,
-    ranked_among: Option<&FxHashSet<Arc<str>>>,
+    ranked: bool,
     run: &diffctx_snapshot::resource::RunContext,
 ) -> ScoredFragments {
     let t0 = Instant::now();
@@ -2009,7 +2004,7 @@ pub fn score_from_fragments(
         needs: Vec::new(),
         tokenization_ms: 0.0,
     };
-    if ranked_among.is_none() {
+    if !ranked {
         return scored;
     }
     assign_token_counts(&mut scored.all_fragments);
@@ -2024,7 +2019,7 @@ pub fn score_from_fragments(
         hunks,
         repo_root,
         Some(&seed_weights),
-        ranked_among,
+        None,
         run,
     );
 

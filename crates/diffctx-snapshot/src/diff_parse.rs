@@ -233,6 +233,23 @@ impl DiffNames {
     }
 }
 
+/// The path of a name git lists, `None` for one outside the checkout:
+/// lexical `root.join(p)`, never the canonical target: `canonicalize()` on a
+/// symlink returns what it POINTS AT, so an untracked `evil -> /etc/shadow`
+/// entered the changed-file list under an absolute out-of-root path. That
+/// breaks three things at once — the path stops naming an object in the
+/// repository, the ignore and secret policies are then applied to the wrong
+/// name, and the working-tree line counter reads outside the checkout.
+///
+/// Containment is checked lexically and NOT by canonicalising: these names
+/// need not exist on disk. A deleted file is gone by definition and a bare
+/// clone has no working tree, so an existence test empties both lists. The
+/// symlink itself is caught where the file is actually read.
+fn inside(repo_root: &Path, p: &str) -> Option<PathBuf> {
+    diffctx_base::paths::contains_lexically(Path::new(p))
+        .then(|| diffctx_base::paths::repo_join(repo_root, p))
+}
+
 pub fn diff_names(
     repo_root: &Path,
     diff_range: Option<&str>,
@@ -245,21 +262,7 @@ pub fn diff_names(
         pathspec,
     )?;
     let parts: Vec<&str> = output.split('\0').collect();
-    // Lexical `root.join(p)`, never the canonical target: `canonicalize()` on a
-    // symlink returns what it POINTS AT, so an untracked `evil -> /etc/shadow`
-    // entered the changed-file list under an absolute out-of-root path. That
-    // breaks three things at once — the path stops naming an object in the
-    // repository, the ignore and secret policies are then applied to the wrong
-    // name, and the working-tree line counter reads outside the checkout.
-    //
-    // Containment is checked lexically and NOT by canonicalising: these names
-    // need not exist on disk. A deleted file is gone by definition and a bare
-    // clone has no working tree, so an existence test empties both lists. The
-    // symlink itself is caught where the file is actually read.
-    let inside = |p: &str| {
-        diffctx_base::paths::contains_lexically(Path::new(p))
-            .then(|| diffctx_base::paths::repo_join(repo_root, p))
-    };
+    let inside = |p: &str| inside(repo_root, p);
     let mut names = DiffNames::default();
     let mut i = 0;
     while i < parts.len() {
@@ -298,26 +301,13 @@ pub fn diff_names(
 
 pub fn get_untracked_files(repo_root: &Path, pathspec: &[String]) -> Result<Vec<PathBuf>> {
     let parts = untracked(repo_root, pathspec)?.names;
-    // Lexical `root.join(p)`, never the canonical target: `canonicalize()` on a
-    // symlink returns what it POINTS AT, so an untracked `evil -> /etc/shadow`
-    // entered the changed-file list under an absolute out-of-root path. That
-    // breaks three things at once — the path stops naming an object in the
-    // repository, the ignore and secret policies are then applied to the wrong
-    // name, and the working-tree line counter reads outside the checkout.
-    //
-    // Containment is checked lexically and NOT by canonicalising: these names
-    // need not exist on disk. A deleted file is gone by definition and a bare
-    // clone has no working tree, so an existence test empties both lists. The
-    // symlink itself is caught where the file is actually read.
-    //
     // An untracked nested repository is reported as one directory entry
     // (`vendor/nested/`, trailing slash): it is not a file of this
     // repository and has no content to fragment, so it is not a change.
     Ok(parts
         .iter()
         .filter(|p| !p.ends_with('/'))
-        .filter(|p| diffctx_base::paths::contains_lexically(std::path::Path::new(p)))
-        .map(|p| diffctx_base::paths::repo_join(repo_root, p))
+        .filter_map(|p| inside(repo_root, p))
         .collect())
 }
 

@@ -1,0 +1,30 @@
+name: rs_constant_captured_by_a_format_string_is_read
+mode: impact
+source: gh#865
+tags: [rust, macro, format-string]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "d"
+      version = "0.1.0"
+      edition = "2021"
+    src/guard.rs: |
+      pub const GUARD: &str = "old";
+    src/main.rs: |
+      mod guard;
+      use guard::GUARD;
+      fn script() -> String {
+          format!("#!/bin/sh\n{GUARD:>4}")
+      }
+      fn main() {
+          println!("{}", script());
+      }
+  changed_files:
+    src/guard.rs: |
+      pub const GUARD: &str = "new";
+  commit_message: Change the guard
+expect:
+  changed: ['src/guard.rs::GUARD']
+  relations:
+  - {from: 'src/main.rs::script', to: 'src/guard.rs::GUARD', kind: reads, resolution: resolved, site: 4}

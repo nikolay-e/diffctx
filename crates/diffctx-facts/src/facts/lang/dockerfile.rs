@@ -59,7 +59,7 @@ impl Extractor for DockerfileExtractor {
     }
 }
 
-/// The keywords whose words Docker expands variables in.
+/// The keywords whose words Docker expands variables in, or the shell `RUN` starts.
 const EXPANDING: &[&str] = &[
     "FROM",
     "ARG",
@@ -72,6 +72,7 @@ const EXPANDING: &[&str] = &[
     "LABEL",
     "VOLUME",
     "STOPSIGNAL",
+    "RUN",
 ];
 
 /// Commands that run the file named after them.

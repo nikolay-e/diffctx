@@ -602,6 +602,7 @@ fn reachable_files(
 #[cfg(test)]
 mod fallback_gate_tests {
     use super::*;
+    use diffctx_snapshot::resource::RunContext;
     use rustc_hash::FxHashSet as Set;
     use std::sync::Arc;
 
@@ -637,12 +638,7 @@ mod fallback_gate_tests {
             frag("proj/u1.xyz", "zzcommonzz here\n", &["zzcommonzz"]),
             frag("proj/u2.xyz", "zzcommonzz there\n", &["zzcommonzz"]),
         ];
-        let capped = collect_capped_edges(
-            &fragments,
-            None,
-            false,
-            &diffctx_snapshot::resource::RunContext::unbounded(),
-        );
+        let capped = collect_capped_edges(&fragments, None, false, &RunContext::unbounded());
         assert!(
             has_fallback_pair(&capped, "u1.xyz", "u2.xyz"),
             "fallback must still connect files no dedicated builder covers"
@@ -701,6 +697,14 @@ mod fallback_gate_tests {
         })
     }
 
+    fn capped_of(files: &[(&str, &str)], ctx: &RunContext) -> CappedEdges {
+        let fragments: Vec<Fragment> = files
+            .iter()
+            .flat_map(|(p, content)| diffctx_facts::parsers::fragment_file(Arc::from(*p), content))
+            .collect();
+        collect_capped_edges(&fragments, None, false, ctx)
+    }
+
     /// A typed key link is a parsed relation like an import: the files it
     /// joins keep no tags edge on top of it, which is the same noise as a
     /// duplicated import edge (#131) on the files that had no import channel.
@@ -718,16 +722,7 @@ mod fallback_gate_tests {
             ("notes/a.xyz", "zzsharedzz here\n"),
             ("notes/b.xyz", "zzsharedzz there\n"),
         ];
-        let fragments: Vec<Fragment> = files
-            .iter()
-            .flat_map(|(p, content)| diffctx_facts::parsers::fragment_file(Arc::from(*p), content))
-            .collect();
-        let capped = collect_capped_edges(
-            &fragments,
-            None,
-            false,
-            &diffctx_snapshot::resource::RunContext::unbounded(),
-        );
+        let capped = capped_of(&files, &RunContext::unbounded());
         let categories = |a: &str, b: &str| -> std::collections::BTreeSet<&'static str> {
             let path = |idx: u32| capped.idx_to_node[idx as usize].path.clone();
             capped
@@ -762,16 +757,7 @@ mod fallback_gate_tests {
             ("svc/worker/Dockerfile", "FROM python:3.12\n"),
             ("svc/worker/.env.example", "ZZSINKURL=http://b\n"),
         ];
-        let fragments: Vec<Fragment> = files
-            .iter()
-            .flat_map(|(p, content)| diffctx_facts::parsers::fragment_file(Arc::from(*p), content))
-            .collect();
-        let capped = collect_capped_edges(
-            &fragments,
-            None,
-            false,
-            &diffctx_snapshot::resource::RunContext::unbounded(),
-        );
+        let capped = capped_of(&files, &RunContext::unbounded());
         assert!(
             !has_fallback_pair(&capped, "svc/api/.env.example", "svc/worker/.env.example"),
             "the table ruled on this pair"
@@ -792,16 +778,9 @@ mod fallback_gate_tests {
         );
         let constant = ("tools/loadtest.py", "ZZSINKHOST = \"http://localhost:9\"\n");
         let key_match = |files: &[(&str, &str)]| {
-            let fragments: Vec<Fragment> = files
-                .iter()
-                .flat_map(|(p, content)| {
-                    diffctx_facts::parsers::fragment_file(Arc::from(*p), content)
-                })
-                .collect();
-            let ctx = diffctx_snapshot::resource::RunContext::unbounded();
+            let ctx = RunContext::unbounded();
             ctx.set_changed_lines(diffctx_base::changed_lines::ChangedLines::from_diff(diff));
-            let capped = collect_capped_edges(&fragments, None, false, &ctx);
-            has_fallback_pair(&capped, "svc/app.env", "tools/loadtest.py")
+            has_fallback_pair(&capped_of(files, &ctx), "svc/app.env", "tools/loadtest.py")
         };
         assert!(
             key_match(&[env, constant]),
@@ -848,7 +827,7 @@ mod fallback_gate_tests {
             &fragments,
             Some(repository.path()),
             false,
-            &diffctx_snapshot::resource::RunContext::unbounded(),
+            &RunContext::unbounded(),
         );
         assert!(
             !has_fallback_pair(&capped, "proj/a.rb", "proj/e.rb"),
@@ -881,7 +860,7 @@ mod fallback_gate_tests {
             &fragments,
             Some(repository.path()),
             false,
-            &diffctx_snapshot::resource::RunContext::unbounded(),
+            &RunContext::unbounded(),
         );
         let node = |idx: u32| &capped.idx_to_node[idx as usize];
         let name = |idx: u32| {
@@ -961,6 +940,7 @@ mod knife_tests {
 #[cfg(test)]
 mod naming_merge_tests {
     use super::*;
+    use diffctx_snapshot::resource::RunContext;
     use rustc_hash::FxHashSet as Set;
     use std::sync::Arc;
 
@@ -996,12 +976,8 @@ mod naming_merge_tests {
 
     fn naming_of(builders: Vec<(&'static str, Box<dyn EdgeBuilder>)>) -> bool {
         let fragments = vec![frag("proj/a.py"), frag("proj/b.py")];
-        let capped = collect_capped_edges_from(
-            builders,
-            &fragments,
-            None,
-            &diffctx_snapshot::resource::RunContext::unbounded(),
-        );
+        let capped =
+            collect_capped_edges_from(builders, &fragments, None, &RunContext::unbounded());
         assert_eq!(capped.edges.len(), 1, "one merged pair expected");
         capped.edges[0].naming
     }

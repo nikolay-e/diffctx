@@ -8,7 +8,6 @@ core::identify_core_fragments fn ( hunks: &[DiffHunk], all_fragments: &[Fragment
 discovery mod
 discovery::BM25Discovery impl DiscoveryStrategy for BM25Discovery
 discovery::BM25Discovery struct
-discovery::BM25Discovery.top_k field usize
 discovery::BM25Discovery::new fn (top_k: usize) -> Self
 discovery::DefaultDiscovery impl DiscoveryStrategy for DefaultDiscovery
 discovery::DefaultDiscovery struct
@@ -60,10 +59,8 @@ graph::CsrGraph.indices field Vec<u32>
 graph::CsrGraph.indptr field Vec<u32>
 graph::CsrGraph.n field usize
 graph::CsrGraph.node_to_idx field FxHashMap<FragmentId, u32>
-graph::CsrGraph.out_weight_sum field Vec<f64>
 graph::CsrGraph.weights field Vec<f64>
 graph::EdgeCapStats struct derive(Clone, Default)
-graph::EdgeCapStats.edges_after_cap field usize
 graph::EdgeCapStats.edges_before_cap field usize
 graph::EdgeCapStats.edges_dropped_by_cap field usize
 graph::EdgeCapStats.emissions_by_category field Vec<(EdgeCategory, u64, u64)>
@@ -71,17 +68,14 @@ graph::EdgeCapStats.max_out_edges_per_node field usize
 graph::EdgeCapStats.nodes_capped field usize
 graph::Graph struct
 graph::Graph.cap_stats field EdgeCapStats
-graph::Graph::categorized_edge_count fn (&self) -> usize
 graph::Graph::edge_category fn (&self, src: &FragmentId, dst: &FragmentId) -> Option<EdgeCategory>
 graph::Graph::edge_count fn (&self) -> usize
-graph::Graph::ego_graph_weighted fn ( &self, seeds: &FxHashMap<FragmentId, f64>, radius: usize, ) -> FxHashMap<FragmentId, f64>
 graph::Graph::for_each_categorized_edge fn <F: FnMut(&FragmentId, &FragmentId, EdgeCategory)>( &self, f: F, )
 graph::Graph::for_each_forward_neighbor fn <F: FnMut(&FragmentId, f64)>( &self, node: &FragmentId, mut f: F, )
 graph::Graph::forward_edge_weight fn (&self, src: &FragmentId, dst: &FragmentId) -> Option<f64>
 graph::Graph::fwd_csr fn (&self) -> Option<&CsrGraph>
 graph::Graph::new fn () -> Self
 graph::Graph::node_count fn (&self) -> usize
-graph::Graph::to_csr fn (&self) -> &(CsrGraph, CsrGraph)
 graph::build_graph_capped fn (capped: CappedEdges) -> Graph
 keytable mod
 keytable use self::definitions::defined_names
@@ -132,6 +126,5 @@ scoring::file_admission_enabled fn () -> bool
 token_corpus mod
 token_corpus::DocTokens struct
 token_corpus::DocTokens.term_counts field FxHashMap<String, u32>
-token_corpus::DocTokens.total_len field u32
 token_corpus::TokenCorpus struct
 token_corpus::TokenCorpus.docs field Vec<(PathBuf, DocTokens)>

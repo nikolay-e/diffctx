@@ -147,6 +147,20 @@ pub enum Reason {
     Embedded,
 }
 
+impl Reason {
+    /// Whether nothing but the spelling ties the occurrence to the definition: a member or a
+    /// module the resolver looked into and found wanting may have held it before the range.
+    const fn by_name_alone(&self) -> bool {
+        use UnresolvedReason::{NoCandidates, UntypedRead};
+        matches!(
+            self,
+            Self::Unexplained
+                | Self::BasisUnverified
+                | Self::Unresolved(UntypedRead | NoCandidates)
+        )
+    }
+}
+
 /// The row of the contract that gave an outcome: the debug line prints it. A
 /// `not_ours` carries its row as its [`Witness`], so none can be made without one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

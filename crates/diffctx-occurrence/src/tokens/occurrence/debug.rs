@@ -13,13 +13,16 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::alias::alias_use;
+use super::rows::CONFINED;
 use super::{
     Account, Accounted, Alias, AliasScope, Basis, Class, Entry, Implicit, Known, Occurrence,
     Outcome, Reason, Unread, ValuePlace, Verdict, View, Witness, admitted, callee_of,
     close_aliases, entered, implicit_kinds, outcomes, value_use,
 };
 use crate::tokens::{Names, TokenIndex};
-use diffctx_facts::facts::{DefKind, FactsCache, FileFacts, Name, facts_of, text_of_facts};
+use diffctx_facts::facts::{
+    DefKind, Fact, FactsCache, FileFacts, Name, Visibility, facts_of, text_of_facts,
+};
 use diffctx_resolve::resolve::{Definition, Relation, USES, UnresolvedReason};
 use diffctx_resolve::vocabulary::family::{Family, Group};
 use diffctx_snapshot::snapshot::{AnalysisContext, Loss, RepoPath, SideTag};
@@ -89,6 +92,12 @@ pub(super) fn quoted(text: &[u8], bytes: &std::ops::Range<u32>) -> bool {
     let (start, end) = (bytes.start as usize, bytes.end as usize);
     let open = start.checked_sub(1).and_then(|at| text.get(at));
     open.is_some_and(|quote| b"\"'`".contains(quote)) && text.get(end) == open
+}
+
+/// Whether an import binds `name`, or takes it under another.
+fn binds(fact: &Fact, name: &Name) -> bool {
+    matches!(fact, Fact::Import(import) if import.default.as_ref() == Some(name)
+        || import.names.iter().any(|(own, alias)| own == name || alias.as_ref() == Some(name)))
 }
 
 fn label(definition: &Definition) -> String {
@@ -325,6 +334,7 @@ impl Shadow<'_> {
         if let Some(ledger) = &mut found.identity {
             ledger.name(name, scope);
         }
+        let alone = OnceCell::new();
         for file in self.spelling(name) {
             if matches!(scope, Some(AliasScope::File(only)) if *only != file) {
                 continue;
@@ -361,11 +371,28 @@ impl Shadow<'_> {
                     (facts.losses().into_iter().next()).unwrap_or_else(|| self.unread(&file));
                 found.unread.entry(file).or_insert(loss);
             }
+            let confined = (CONFINED.iter()).find(|row| {
+                scope.is_none()
+                    && row.0 == self.family
+                    && facts.path != definition.file
+                    && self.family.has(facts.language())
+                    && !facts.blob.facts.iter().any(|fact| binds(fact, name))
+                    && *alone.get_or_init(|| self.confined(definition, row.1, row.2))
+            });
             for mut entry in done.entries {
-                if other_project && matches!(entry.outcome, Outcome::Candidate(_)) {
-                    entry.outcome = Outcome::NotOurs {
-                        witness: Witness::OtherProject(definition.file.clone()),
-                    };
+                let witness = match &entry.outcome {
+                    Outcome::Candidate(_) if other_project => {
+                        Some(Witness::OtherProject(definition.file.clone()))
+                    }
+                    Outcome::Candidate(reason)
+                        if confined.is_some_and(|row| !row.1 || reason.by_name_alone()) =>
+                    {
+                        Some(Witness::OtherModule(facts.path.clone()))
+                    }
+                    _ => None,
+                };
+                if let Some(witness) = witness {
+                    entry.outcome = Outcome::NotOurs { witness };
                     entry.basis = Basis::Witnessed;
                 }
                 let through = scope
@@ -546,6 +573,43 @@ impl Shadow<'_> {
     fn facts_of(&self, file: &RepoPath) -> Option<&FileFacts> {
         let at = self.files.partition_point(|facts| facts.path < *file);
         self.files.get(at).filter(|facts| facts.path == *file)
+    }
+
+    /// Whether only the file of `definition` can name it (a row of `CONFINED`), on either side of
+    /// the change. A private name its file also writes as a property may be read off the object.
+    fn confined(&self, definition: &Definition, private: bool, kept: &str) -> bool {
+        let Some((home, text)) = self.read(&definition.file) else {
+            return false;
+        };
+        let local = &definition.key.local;
+        let hidden = |facts: &FileFacts| {
+            let mut same = facts.defs().filter(|def| def.local == *local);
+            same.all(|def| def.visibility == Visibility::Private)
+        };
+        let name = local.name.as_str();
+        let word =
+            |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphanumeric() || b"_$".contains(b));
+        let property = |at: usize| {
+            let (before, after) = (&text[..at], &text[at + name.len()..]);
+            let (open, close) = (before.trim_ascii_end(), after.trim_ascii_start());
+            let is = |byte: Option<&u8>, of: &[u8]| byte.is_some_and(|b| of.contains(b));
+            at != definition.name_span.bytes.start as usize
+                && ![before.last(), after.first()].into_iter().any(word)
+                && (is(open.last(), b".\"'`")
+                    || is(close.first(), b":")
+                    || is(open.last(), b"{,") && is(close.first(), b",}"))
+        };
+        if !private {
+            return !text[definition.span.bytes.start as usize..].starts_with(kept.as_bytes());
+        }
+        let base = facts_of(self.ctx, SideTag::Base, self.cache, &definition.file);
+        let module = |fact| matches!(fact, &Fact::Import(_) | &Fact::Export(_));
+        local.container.is_empty()
+            && !home.path.as_str().contains(".d.")
+            && home.blob.facts.iter().any(module)
+            && hidden(home)
+            && base.is_ok_and(|base| base.is_none_or(|base| hidden(&base)))
+            && !(0..text.len()).any(|at| text[at..].starts_with(name.as_bytes()) && property(at))
     }
 
     fn read(&self, file: &RepoPath) -> Option<(&FileFacts, Arc<[u8]>)> {

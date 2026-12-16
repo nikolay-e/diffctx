@@ -1,0 +1,27 @@
+name: ts_object_key_spelled_as_a_star_is_no_computed_name
+mode: impact
+source: fj#388
+tags: [typescript, object-key]
+repo:
+  initial_files:
+    src/geometry.ts: |
+      export const LIMIT = 3;
+      export function area(n: number): number {
+        return n * LIMIT;
+      }
+    src/chords.ts: |
+      export const CHORDS: Record<string, string> = {
+        "+": "3M 4L",
+        "*": "3L 4M",
+      };
+  changed_files:
+    src/geometry.ts: |
+      export const LIMIT = 4;
+      export function area(n: number): number {
+        return n * LIMIT;
+      }
+  commit_message: Raise the limit
+expect:
+  changed: ['src/geometry.ts::LIMIT']
+  relations:
+  - {from: 'src/geometry.ts::area', to: 'src/geometry.ts::LIMIT', kind: reads, resolution: resolved}

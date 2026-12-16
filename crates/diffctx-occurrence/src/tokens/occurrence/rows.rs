@@ -28,6 +28,14 @@ pub(super) const MEMBER_OBJECTS: &[Family] = &[Family::TypeScript];
 /// import, entry or run-time load holds an object of a class the importer chain never touches.
 pub(super) const ISOLATED_MODULES: &[Family] = &[Family::Python];
 
+/// Families where a definition may be one only its own file can name, as (family, only a private
+/// one at the top of a module, the keyword whose names leave the file): an `ARG` or a stage of a
+/// Dockerfile, whose `ENV` an image built from it keeps, and what an ES module does not export.
+pub(super) const CONFINED: &[(Family, bool, &str)] = &[
+    (Family::Dockerfile, false, "ENV"),
+    (Family::TypeScript, true, ""),
+];
+
 /// Calls that run or load code no import states, by the name called.
 pub(super) const RUNS_CODE: &[&str] = &[
     "eval",

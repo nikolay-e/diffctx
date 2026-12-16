@@ -193,6 +193,18 @@ pub(super) fn scala_imports(text: &str) -> Vec<Import> {
         .collect()
 }
 
+/// The names behind the `@` lines a definition opens with.
+fn annotations_above(content: &str) -> impl Iterator<Item = &str> {
+    content
+        .lines()
+        .map(str::trim_start)
+        .take_while(|l| l.is_empty() || l.starts_with('@'))
+        .filter_map(|l| {
+            let named = l.strip_prefix('@')?;
+            named.split(|c: char| c == '(' || c.is_whitespace()).next()
+        })
+}
+
 /// What an annotation of the JVM definition says of who calls it: a framework
 /// entry point, its package a framework's, or an annotation of the name an
 /// entry point has whose package the file does not settle as a framework's
@@ -205,20 +217,10 @@ pub(super) fn jvm_entry_point(
 ) -> Option<String> {
     let written: Vec<(Option<String>, String)> = match annotations {
         Some(names) => names.iter().map(|n| (None, n.clone())).collect(),
-        None => f
-            .content
-            .lines()
-            .map(str::trim_start)
-            .take_while(|l| l.is_empty() || l.starts_with('@'))
-            .filter_map(|l| {
-                let name = l
-                    .strip_prefix('@')?
-                    .split(|c: char| c == '(' || c.is_whitespace())
-                    .next()?;
-                Some(match name.rsplit_once('.') {
-                    Some((package, name)) => (Some(package.to_string()), name.to_string()),
-                    None => (None, name.to_string()),
-                })
+        None => annotations_above(&f.content)
+            .map(|name| match name.rsplit_once('.') {
+                Some((package, name)) => (Some(package.to_string()), name.to_string()),
+                None => (None, name.to_string()),
             })
             .collect(),
     };
@@ -389,22 +391,14 @@ pub(super) fn is_program_main(core: &Fragment) -> bool {
 
 pub(super) fn registering_decorator(f: &Fragment, file: &[&Fragment]) -> Option<String> {
     let of = |content: &str| {
-        content
-            .lines()
-            .map(str::trim_start)
-            .take_while(|l| l.is_empty() || l.starts_with('@'))
-            .filter_map(|l| {
-                let name = l
-                    .strip_prefix('@')?
-                    .split(|c: char| c == '(' || c.is_whitespace())
-                    .next()?;
+        annotations_above(content)
+            .find(|name| {
                 let last = name.rsplit('.').next().unwrap_or(name);
-                (!name.is_empty()
+                !name.is_empty()
                     && !SHAPING_DECORATORS.contains(&last)
-                    && !name.starts_with("pytest."))
-                .then(|| name.to_string())
+                    && !name.starts_with("pytest.")
             })
-            .next()
+            .map(str::to_string)
     };
     of(&f.content).or_else(|| enclosing_class(f, file).and_then(|c| of(&c.content)))
 }

@@ -59,7 +59,7 @@ const MAX_DEPTH: usize = 6;
 
 /// The name a reference whose name is not written takes: what no definition is
 /// called, so the cell matches it against every definition it could reach.
-pub const DYNAMIC: &str = "*";
+pub const DYNAMIC: &str = "\0*";
 
 const DYNAMIC_CALLERS: &[&str] = &[
     "call_user_func",
