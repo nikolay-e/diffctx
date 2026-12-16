@@ -665,3 +665,24 @@ def test_a_tsconfig_that_cannot_be_read_is_left_exactly_as_it_was(tmp_path: Path
     runners.cover_everything(tmp_path)
 
     assert (tmp_path / runners.REPO_CONFIG).read_text() == unreadable
+
+
+def test_the_build_container_writes_as_the_runner_so_the_runner_can_delete_the_snapshot_afterwards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    launcher = tmp_path / "scip-java"
+    launcher.write_bytes(b"#!/bin/sh\n")
+    monkeypatch.setattr(runners, "tool_path", lambda tool: launcher)
+    monkeypatch.setattr(runners, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(runners, "in_container", lambda: False)
+    monkeypatch.setattr(runners.shutil, "which", lambda name: "/usr/bin/docker")
+    ctx = context(tmp_path, "java", name="maven")
+    ctx.tree.mkdir()
+    (ctx.tree / "pom.xml").write_text("")
+
+    command = runners.plan_java(ctx).command
+
+    assert command is not None
+    assert command[command.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}"
+    assert f"HOME={runners.CONTAINER_HOME}" in command and f"{runners.CONTAINER_HOME}:mode=1777" in command
+    assert not any(arg.endswith("/root/.m2") for arg in command)

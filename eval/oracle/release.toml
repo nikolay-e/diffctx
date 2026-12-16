@@ -59,7 +59,7 @@ evidence = "oracle.json"
 scope_is = "full"
 set_is = "corpus"
 budgets = ["default", "uncapped"]
-required = ["safety.incomplete_complete", "safety.not_ours_by_place", "safety.false_fold", "coverage.indexed_share", "coverage.measured_share"]
+required = ["safety.incomplete_complete", "safety.not_ours_by_place", "safety.false_fold", "coverage.indexed_share", "coverage.measured_share", "coverage.answered_groups_without_cells"]
 zero = ["safety.silent_loss"]
 zero_uncapped = ["safety.missing_uncapped"]
 

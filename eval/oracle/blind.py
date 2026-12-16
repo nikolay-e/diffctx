@@ -138,7 +138,15 @@ def verdict(joined: dict) -> list[dict]:
             {"count": totals["incomplete_complete"], "basis": COUNTING_BASIS, "listing": []} if totals["counted"] else None
         ),
         "silent_loss": (
-            {"answers": totals["answers"], "missing": totals["missing"], "silent": totals["silent"]}
+            {
+                "answers": totals["answers"],
+                "missing": totals["missing"],
+                "silent": totals["silent"],
+                "groups": [
+                    {"language": k[0], "mode": k[1], "answers": g["answers"], "cells": g["cells"]}
+                    for k, g in joined["groups"].items()
+                ],
+            }
             if totals["answers"]
             else None
         ),

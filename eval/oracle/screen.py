@@ -22,7 +22,6 @@ import argparse
 import datetime
 import json
 import os
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -69,7 +68,7 @@ def screen_repo(corpus: Corpus, repo: Repo, git_dir: Path) -> dict:
         if not result.ok:
             failed.append({"sha": snapshot, "reason": reason_of(result, tree)})
             timed_out = timed_out or result.reason == TIMED_OUT
-        shutil.rmtree(tree, ignore_errors=True)
+        gitrepo.remove_tree(tree)
         if timed_out or over_tolerance(len(failed), len(snapshots)):
             break  # a timeout repeats, and the failures already past the tolerance cannot be undone by what is left
     outcome = COMPLETE

@@ -1,5 +1,8 @@
+import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 import gitrepo
 
@@ -121,3 +124,41 @@ def test_export_tree_skips_a_symlink_out_of_the_tree_and_keeps_the_rest(tmp_path
     assert not (tree / "abs").is_symlink() and not (tree / "abs").exists()
     assert not (tree / "escape").is_symlink()
     assert (tree / "alias").is_symlink() and (tree / "alias").readlink() == Path("m.py")
+
+
+def lock_directory(tree: Path) -> Path:
+    """What a container running as root leaves in a snapshot: a directory whose files this process cannot delete."""
+    locked = tree / "build" / "classes"
+    locked.mkdir(parents=True)
+    (locked / "A.class").write_bytes(b"\xca\xfe")
+    locked.chmod(0o555)
+    return locked
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can delete what it likes")
+def test_a_tree_that_cannot_be_deleted_raises_and_is_never_exported_again_as_a_husk(tmp_path: Path):
+    first, _ = make_repo(tmp_path / "repo")
+    git_dir = tmp_path / "repo" / ".git"
+    tree = gitrepo.export_tree(git_dir, first, tmp_path / "trees" / first)
+    lock_directory(tree)
+    try:
+        with pytest.raises(OSError):
+            gitrepo.remove_tree(tree)
+
+        again = gitrepo.export_tree(git_dir, first, tmp_path / "trees" / first)
+
+        assert (again / "m.py").read_text() == "a = 1\n"
+        assert not (again / "build").exists()
+    finally:
+        for husk in (tmp_path / "trees").glob("*.removing/build/classes"):
+            husk.chmod(0o755)
+
+
+def test_removing_a_tree_that_is_not_there_is_nothing_and_a_removed_one_leaves_no_trace(tmp_path: Path):
+    gitrepo.remove_tree(tmp_path / "absent")
+    (tmp_path / "t" / "src").mkdir(parents=True)
+    (tmp_path / "t" / "src" / "a.py").write_text("x = 1\n")
+
+    gitrepo.remove_tree(tmp_path / "t")
+
+    assert list(tmp_path.iterdir()) == []

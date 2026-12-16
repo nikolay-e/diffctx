@@ -336,3 +336,45 @@ def test_a_definition_the_answer_states_moved_is_paid_by_identity_in_a_measured_
     lost = [d["target"] for d in row["definitions"]]
     assert "a.py::run" not in lost
     assert "c.py::run" in lost
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can delete what it likes")
+def test_a_snapshot_the_run_cannot_delete_stops_the_run_and_is_not_read_as_the_next_budgets_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo_dir, env=gitrepo.git_env(), check=True)
+    shas = []
+    for number in range(2):
+        commit(repo_dir, {"A.java": f"class A {{ int f() {{ return {number}; }} }}\n"}, f"c{number}")
+        shas.append(subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True, text=True).stdout.strip())
+    monkeypatch.setattr(measure, "CACHE", tmp_path / "cache")
+    trees = tmp_path / "cache" / "trees" / "t"
+    head = gitrepo.export_tree(repo_dir / ".git", shas[1], trees / shas[1])
+    gitrepo.export_tree(repo_dir / ".git", shas[0], trees / shas[0])
+    locked = head / "build" / "classes"
+    locked.mkdir(parents=True)
+    (locked / "A.class").write_bytes(b"\xca\xfe")
+    locked.chmod(0o555)
+    try:
+        with pytest.raises(OSError):
+            measure.drop_trees(repo_dir / ".git", "t", shas[1])
+
+        again = gitrepo.export_tree(repo_dir / ".git", shas[1], trees / shas[1])
+
+        assert (again / "A.java").is_file()
+    finally:
+        for husk in trees.glob("*.removing/build/classes"):
+            husk.chmod(0o755)
+
+
+def test_a_tree_that_holds_none_of_the_changed_files_is_refused_and_one_that_holds_some_is_not(tmp_path: Path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "A.java").write_text("class A {}\n")
+
+    measure.require_sources(tmp_path, ["src/A.java", "src/Gone.java"])
+    measure.require_sources(tmp_path, [None])
+    measure.require_sources(tmp_path, [])
+    with pytest.raises(RuntimeError, match="holds none of the 2 files"):
+        measure.require_sources(tmp_path / "emptied", ["src/A.java", "src/B.java"])

@@ -273,3 +273,22 @@ def test_the_counters_tally_each_relation_as_absence_answers_false_absences_and_
     assert (tally["python", "reads"]["absences"], tally["python", "reads"]["false_absences"]) == (2, 2)
     assert (tally["python", "calls"]["truth"], tally["python", "calls"]["tp"]) == (8, 4)  # two modes, two repositories
     assert not [secret for secret in SECRETS if secret in markdown + json.dumps(document)]
+
+
+def test_a_blind_round_that_scored_nothing_of_a_language_it_was_answered_for_is_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    counters = blind_round(tmp_path, monkeypatch)
+    for file in counters.iterdir():
+        part = json.loads(file.read_text())
+        part["groups"] = [{**g, "cells": 0} if g["mode"] == "impact" else g for g in part["groups"]]
+        file.write_text(json.dumps(part))
+
+    status, document, markdown = gate(tmp_path, counters, capsys)
+
+    bare = [
+        line for line in document["budgets"]["default"]["verdict"] if line["gate"] == "coverage.answered_groups_without_cells"
+    ]
+    assert status == 1
+    assert [(line["source"], line["status"]) for line in bare] == [("python impact", "not measured")]
+    assert "python impact" in markdown

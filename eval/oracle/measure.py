@@ -13,7 +13,6 @@ import json
 import os
 import random
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -319,11 +318,21 @@ class RepoRun:
     stopped: str = ""
 
 
+def require_sources(tree: Path, paths: list[str | None]) -> None:
+    """An exported tree holds the files the commit changed. One that holds none of them was emptied after its export:
+    read as is, it has no definitions and no cells, and the run would report no loss on it."""
+    wanted = [path for path in paths if path]
+    if wanted and not any(os.path.lexists(tree / path) for path in wanted):
+        raise RuntimeError(f"{tree} holds none of the {len(wanted)} files the commit changes: an emptied tree is not measured")
+
+
 def prepare(run: RepoRun, base: str, sha: str, record: dict) -> Prepared | None:
     """Both snapshots indexed and the changed definitions found; None, with the reason, when an index is unusable."""
+    changes = gitrepo.diff_changes(run.git_dir, base, sha)
     indexed = {}
     for side, commit in (("base", base), ("head", sha)):
         tree = gitrepo.export_tree(run.git_dir, commit, CACHE / "trees" / run.repo.name / commit)
+        require_sources(tree, [c.old_path if side == "base" else c.new_path for c in changes])
         result = index_snapshot(run.corpus, run.repo, commit, tree, install=run.install, retry_failed=run.retry_failed)
         indexed[side] = (tree, result)
         keep_failure_log(result, run.repo, commit, side, run.sink.out / "stderr")
@@ -339,7 +348,6 @@ def prepare(run: RepoRun, base: str, sha: str, record: dict) -> Prepared | None:
     for side, (tree, result) in indexed.items():
         assert result.path is not None
         snapshots[side] = Snapshot(tree, read_index(result.path), run.repo.language)
-    changes = gitrepo.diff_changes(run.git_dir, base, sha)
     changed = changed_definitions(
         changes,
         snapshots["base"].definitions,
@@ -470,7 +478,7 @@ def drop_trees(git_dir: Path, repo: str, sha: str) -> None:
     for commit in (sha, gitrepo.parent_of(git_dir, sha)):
         if commit:
             for leftover in (commit, f"{commit}.partial"):
-                shutil.rmtree(CACHE / "trees" / repo / leftover, ignore_errors=True)
+                gitrepo.remove_tree(CACHE / "trees" / repo / leftover)
 
 
 def measure_repo(run: RepoRun, count: int) -> tuple[int, int]:

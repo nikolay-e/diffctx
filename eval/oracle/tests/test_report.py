@@ -713,3 +713,31 @@ def test_seven_measured_answers_and_three_errors_over_ten_admissible_inputs_are_
 
     assert (lane["commits_measured"], lane["commits_total"], lane["measured_share"]) == (7, 10, 0.7)
     assert (row["commits_measured"], row["commits_excluded"]) == (7, 3)
+
+
+def answered_lines(path: Path, cells: list[dict]) -> dict[tuple[str, str], dict]:
+    """The verdict of a run whose one impact answer, in java, lost nothing."""
+    path.mkdir()
+    run = run_with(path / "run", cells, silent=[loss_row("a", [], language="java")])
+    assert report.main(["--run", str(run), "--out", str(path / "out")]) == 0
+    lines = json.loads((path / "out" / "report.json").read_text())["verdict"]
+    return {(line["gate"], line["source"]): line for line in lines}
+
+
+def test_answers_with_no_cell_behind_them_are_not_measured_however_clean_their_zeros_read(tmp_path: Path):
+    bare = [line for (gate, _), line in answered_lines(tmp_path / "bare", [cell(truth=1, tp=1)]).items()
+            if gate == "coverage.answered_groups_without_cells"]  # fmt: skip
+
+    assert [(line["source"], line["status"], line["value"]) for line in bare] == [("java impact", "not measured", 1)]
+    assert "1 answers and no cell" in bare[0]["detail"]
+    zeros = answered_lines(tmp_path / "zeros", [cell(truth=1, tp=1)])
+    assert zeros[("safety.silent_loss", "oracle answers")]["value"] == 0  # the all-clear this gate refuses to let stand
+    stopped = [text for text in report.gate_failures(list(zeros.values())) if "answered_groups_without_cells" in text]
+    assert len(stopped) == 1 and "java impact" in stopped[0]
+
+
+def test_answers_with_cells_in_their_language_and_mode_pass_the_coverage_gate(tmp_path: Path):
+    lines = answered_lines(tmp_path / "cells", [cell(truth=1, tp=1, language="java")])
+
+    [line] = [line for (gate, _), line in lines.items() if gate == "coverage.answered_groups_without_cells"]
+    assert (line["status"], line["value"]) == ("pass", 0)

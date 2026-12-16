@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 from dataclasses import dataclass
@@ -53,12 +54,29 @@ def skip_links_out_of_tree(member: tarfile.TarInfo, dest: str) -> tarfile.TarInf
         return None
 
 
+def remove_tree(path: Path) -> None:
+    """Delete `path` entirely or raise; never leaves a half-deleted tree under its name.
+
+    A container that built as root leaves files this process cannot delete, and a deletion that skips them keeps the
+    directories around them: a tree with its sources gone, which a later export would take for the snapshot. The tree
+    is renamed away first, so what survives a failed deletion is not at `path` and is deleted, or raises, next time.
+    """
+    if not path.exists() and not path.is_symlink():
+        return
+    doomed = path.with_name(path.name + ".removing")
+    if doomed.exists():
+        shutil.rmtree(doomed)
+    path.rename(doomed)
+    shutil.rmtree(doomed)
+
+
 def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
     """The files of `sha` without a checkout: no hooks, no filters, no symlink out of `dest`."""
     if dest.exists():
         return dest
     partial = dest.with_name(dest.name + ".partial")
-    partial.mkdir(parents=True, exist_ok=True)
+    remove_tree(partial)
+    partial.mkdir(parents=True)
     with subprocess.Popen(
         ["git", *HARDENING, "--git-dir", str(git_dir), "archive", "--format=tar", sha],
         env=git_env(),

@@ -11,12 +11,12 @@ import argparse
 import json
 import os
 import pwd
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import blind
+import gitrepo
 import jvmtoolchains
 from corpus import CACHE, load_corpus
 from indexing import setup_tools
@@ -101,7 +101,7 @@ def index_lane(repos: list[str], env: dict[str, str], script: Path = INDEXSHARE)
         if done.returncode != 0:
             print(f"FAILED index {repo}", flush=True)
             failed = 1
-        shutil.rmtree(CACHE / "trees", ignore_errors=True)
+        gitrepo.remove_tree(CACHE / "trees")
     print(f"=== index lane done, failed={failed} ===", flush=True)
     return failed
 
@@ -139,7 +139,7 @@ def run_lane(
                 print(f"FAILED {budget} {repo}", flush=True)
                 failed = 1
             for scratch in ("trees", "repos"):
-                shutil.rmtree(CACHE / scratch, ignore_errors=True)
+                gitrepo.remove_tree(CACHE / scratch)
         if counters is not None and (target / "run.json").exists():
             counters.mkdir(parents=True, exist_ok=True)
             (counters / f"{budget}-{lane}.json").write_text(json.dumps(blind.counters(target), sort_keys=True), encoding="utf-8")

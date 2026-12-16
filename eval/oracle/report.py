@@ -218,17 +218,20 @@ def _unverified_reasons(answer: dict) -> list[str]:
     return reasons
 
 
-def silent_loss_report(answers: list[dict], budget: int | None = None) -> dict | None:
+def silent_loss_report(answers: list[dict], budget: int | None = None, cells: list[dict] = ()) -> dict | None:
     """The silent-loss rows of a run per (language, mode) and every missing definition, with the answer's `unnamed_omitted`
     beside it; None where the run kept no such rows. `budget` is the run's; the report keeps it beside `missing` so a count is
-    never read without the budget that made it. A row with an `unverified` reason or a count-only cover proves no zero."""
+    never read without the budget that made it. A row with an `unverified` reason or a count-only cover proves no zero.
+    Each group carries the `cells` the run scored in it: answers with no cell behind them measured nothing."""
     if not answers:
         return None
     groups: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    scored = Counter((cell["language"], cell["mode"]) for cell in cells)
     listing = []
     unverified: Counter = Counter()
     for answer in answers:
         total = groups[(answer["language"], answer["mode"])]
+        total["cells"] = scored[(answer["language"], answer["mode"])]
         covered = _covered_by_count(answer)
         for field in ("missing", "unnamed_omitted", "silent"):
             total[field] += answer[field]
@@ -391,6 +394,16 @@ def ac5_totals(path: Path) -> dict:
 Observation = tuple[str, object, str]  # source, value, what the number is made of
 
 
+def answered_without_cells(groups: list[dict]) -> list[Observation]:
+    """A language and mode the engine answered for and the oracle scored nothing of: its tree held no definitions, so
+    the zeros beside it (missing, silent, false fold) count nothing. One line for each such group, else one passing line."""
+    bare = [g for g in groups if g["answers"] and not g.get("cells")]
+    return [
+        (f"{g['language']} {g['mode']}", g["answers"], f"{g['answers']} answers and no cell: nothing was scored against them")
+        for g in bare
+    ] or [("answered groups", 0, f"{len(groups)} groups, each with cells")]
+
+
 def observations(report: dict, states: list[cellstate.CellState], gates: dict[str, Threshold]) -> dict[str, list[Observation]]:
     """What this run measured for each gate; a gate with no entry here had no input."""
     seen: dict[str, list[Observation]] = defaultdict(list)
@@ -415,6 +428,7 @@ def observations(report: dict, states: list[cellstate.CellState], gates: dict[st
             detail = f"{found['missing']} definitions missing from {found['answers']} answers at the uncapped budget"
             detail += f"; {found.get('cap_hit')} answers hit a cap" * bool(found.get("cap_hit"))
             seen["safety.missing_uncapped"].append(("oracle answers", found["missing"], detail))
+    seen["coverage.answered_groups_without_cells"] += answered_without_cells((report.get("silent_loss") or {}).get("groups", []))
     for row in report["index_completeness"]:
         seen["coverage.indexed_share"].append(
             (row["repo"], row["indexed_share"], f"{row['indexed_ok']}/{row['snapshots']} snapshots indexed")
@@ -829,7 +843,7 @@ def build(
     report = {
         "scip": scip,
         "incomplete_complete": incomplete_complete_report(scip, relations),
-        "silent_loss": silent_loss_report(read_json_lines(run / "silent_loss.jsonl"), load_run(str(run)).budget),
+        "silent_loss": silent_loss_report(read_json_lines(run / "silent_loss.jsonl"), load_run(str(run)).budget, cells),
         "index_completeness": completeness_rows(optional("indexes.jsonl"), optional("commits.jsonl")),
         "lanes": lane_rows(optional("commits.jsonl"), repo_languages()),
         "unmapped_definitions": len(optional("unmapped.jsonl")),
