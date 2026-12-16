@@ -224,7 +224,7 @@ proof, so that an empty list is not read as "nothing uses it".
   followed, callers unresolved" and lists the file as unanalysed; the referenced template is not named
   (`config_argo_workflow_template_ref_is_not_followed`, gh#689).
 - **A new manifest the kustomization does not list is not flagged**: the answer says "1 not followed, no
-  caller found outside the diff in the analysed files"; it does not say the manifest is missing from the
+  caller found outside the diff in the analysed files (heuristic model)"; it does not say the manifest is missing from the
   kustomization (`gh638_new_manifest_missing_from_kustomization_is_not_flagged`, gh#638).
 - **A new data record is compared with its siblings only when there are two or more of the same
   extension**: with a single sibling there is no schema and the answer says "1 not followed"; only

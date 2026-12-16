@@ -86,11 +86,7 @@ fn write_answer(out: &mut String, a: &Answer) {
             let _ = writeln!(
                 out,
                 "No resolved static callers outside the diff in the analysed scope{}.",
-                if a.tally.bound == Some(Bound::Model) {
-                    " (heuristic model)"
-                } else {
-                    ""
-                }
+                a.tally.model_note()
             );
         }
         // What the claim stands on is shown: the definitions only the range's own

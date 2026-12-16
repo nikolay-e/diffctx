@@ -233,6 +233,12 @@ pub struct Tally {
 }
 
 impl Tally {
+    pub(crate) fn model_note(&self) -> &'static str {
+        (self.bound == Some(Bound::Model))
+            .then_some(" (heuristic model)")
+            .unwrap_or_default()
+    }
+
     pub fn of(doc: &ImpactV2) -> Self {
         let defs = &doc.definitions;
         let rows = || defs.iter().flat_map(|d| d.rows.iter());
@@ -357,9 +363,9 @@ fn named_dropped(doc: &ImpactV2) -> (usize, usize) {
 
 /// The weakest backing of the files the answer's counts and absences are stated
 /// about: the definitions whose search was whole, with callers or without, listed
-/// or apart. A claim the answer makes of several languages is only as strong as the
-/// weakest, and a language no tier names is never stronger than the model: one
-/// resolved caller does not lift the bound.
+/// or apart, and every changed file a tier names. A claim the answer makes of
+/// several languages is only as strong as the weakest, and a language no tier names
+/// is never stronger than the model: one resolved caller does not lift the bound.
 fn bound_of(doc: &ImpactV2) -> Option<Bound> {
     let listed = (doc.definitions.iter())
         .filter(|d| d.complete())
@@ -368,9 +374,13 @@ fn bound_of(doc: &ImpactV2) -> Option<Bound> {
         .filter(|d| !d.incomplete)
         .map(|d| d.def.path.as_str());
     let apart = (doc.unlisted.no_caller.items.iter()).map(|u| u.def.path.as_str());
+    let changed = (doc.inventory.changed.items.iter())
+        .map(String::as_str)
+        .filter(|p| absence_of(p) > Some(Absence::Never));
     let weakest = listed
         .chain(shed)
         .chain(apart)
+        .chain(changed)
         .filter_map(absence_of)
         .min()?;
     Some(if weakest == Absence::Stated {

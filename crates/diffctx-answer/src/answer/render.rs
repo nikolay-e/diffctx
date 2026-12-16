@@ -275,8 +275,9 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         // such, never counted as callers-free.
         let mut p = match callers {
             0 => format!(
-                "no caller found before the run stopped ({})",
-                reason_names(&stops)
+                "no caller found before the run stopped ({}){}",
+                reason_names(&stops),
+                tally.model_note()
             ),
             n => format!(
                 "{n} caller(s){scope}{folded_note} found before the run stopped ({})",
@@ -295,16 +296,31 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         format!("callers unresolved for {unresolved_names}")
     } else {
         // A count of nothing is an absence: said as one only with the scope whole.
+        let model = tally.model_note();
+        let files: Vec<_> = (doc.coverage.unanalysed.items.iter())
+            .map(|f| format!("`{}`", DisplayPath(&f.path)))
+            .collect();
+        let files_left_out = doc.coverage.unanalysed.total - files.len();
         match (tally.callers.basis, callers) {
-            (Basis::Unread, 0) if scope.ends_with("analysed files") => {
-                format!("no caller found{scope}")
+            // No tier names the changed files, and no definition stands for them:
+            // the files the answer read as text, never a data file or a document.
+            (Basis::Unread, 0)
+                if tally.bound.is_none() && tally.listed == 0 && !files.is_empty() =>
+            {
+                format!(
+                    "callers unresolved for {}",
+                    first_of(&files, 3, files_left_out)
+                )
             }
-            (Basis::Unread, 0) => format!("no caller found{scope} in the analysed scope"),
+            (Basis::Unread, 0) if scope.ends_with("analysed files") => {
+                format!("no caller found{scope}{model}")
+            }
+            (Basis::Unread, 0) => format!("no caller found{scope} in the analysed scope{model}"),
             // A count without its witness is the least there are: said as that.
             (Basis::Unread, n) => format!("at least {n} caller(s){scope}{folded_note}"),
-            // Whole over the model, whatever the count: the qualifier is the basis's.
-            (Basis::Bounded, n) => format!("{n} caller(s){scope}{folded_note} (heuristic model)"),
-            (Basis::Searched, n) => format!("{n} caller(s){scope}{folded_note}"),
+            (Basis::Bounded | Basis::Searched, n) => {
+                format!("{n} caller(s){scope}{folded_note}{model}")
+            }
         }
     };
     if open > 0 && !only_open {

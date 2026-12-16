@@ -102,6 +102,77 @@ fn an_absence_names_the_bound_of_its_languages_tier() {
     assert!(!md.contains("heuristic model"), "{md}");
 }
 
+/// The bound follows the changed file's tier, not what became of its search: a file
+/// not followed or a definition the search left open still has its zero read as the
+/// model's finding, in the JSON and in every line of the text that states one.
+#[test]
+fn a_tier_two_orphan_states_the_model_bound_however_its_search_ended() {
+    let orphans = [
+        (
+            "deploy/users.yaml",
+            "kind: ConfigMap\nmetadata:\n  name: orphan\ndata:\n  retries: \"@\"\n",
+        ),
+        ("web/index.html", "<div id=\"orphan\">@</div>\n"),
+        (
+            "infra/main.tf",
+            "variable \"orphan\" {\n  type    = number\n  default = @\n}\n",
+        ),
+        (
+            "Dockerfile",
+            "FROM alpine\nARG ORPHAN=@\nRUN echo $ORPHAN\n",
+        ),
+    ];
+    for (path, template) in orphans {
+        let tree = repo(
+            &[(path, &template.replace('@', "1"))],
+            &[(path, &template.replace('@', "2"))],
+        );
+        let doc = impact_json(tree.path());
+        assert_eq!(doc["summary"]["callers"]["n"], 0, "{path}: {doc:#}");
+        assert_eq!(doc["summary"]["bound"], "model", "{path}: {doc:#}");
+        let md = impact(tree.path(), "md");
+        for line in md.lines().filter(|l| {
+            ["no caller found", "0 caller(s)", "nothing calls them"]
+                .iter()
+                .any(|claim| l.contains(claim))
+        }) {
+            assert!(line.contains("(heuristic model)"), "{path}: {md}");
+        }
+    }
+}
+
+/// A file no tier names has no absence to state, however its search ended: a changed
+/// definition outside any tracked one, or a file not followed, names the file as
+/// unresolved and no line says that nothing calls it.
+#[test]
+fn a_tier_three_orphan_claims_no_absence_however_its_search_ended() {
+    let claim = regex::Regex::new(r"no (static )?callers? found|0 caller\(s\)|nothing calls them")
+        .expect("regex");
+    let orphans = [
+        (
+            "lib/users.ex",
+            "defmodule Users do\n  def orphan(i), do: i + @\nend\n",
+        ),
+        ("conf/app.toml", "[orphan]\nretries = @\n"),
+    ];
+    for (path, template) in orphans {
+        let tree = repo(
+            &[(path, &template.replace('@', "1"))],
+            &[(path, &template.replace('@', "2"))],
+        );
+        let doc = impact_json(tree.path());
+        assert!(doc["summary"].get("bound").is_none(), "{path}: {doc:#}");
+        let md = impact(tree.path(), "md");
+        assert!(
+            md.contains(&format!("callers unresolved for `{path}`")),
+            "{path}: {md}"
+        );
+        for line in md.lines().filter(|l| claim.is_match(l)) {
+            panic!("{path}: {line}\n{md}");
+        }
+    }
+}
+
 /// The bound is the answer's basis, not a property of an empty list: one resolved
 /// caller leaves the count a model finding, in the words and in the JSON.
 #[test]
