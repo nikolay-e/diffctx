@@ -745,7 +745,9 @@ pub fn tail(out: &mut String, a: &Answer) {
     named_listed(
         out,
         a,
-        &format!("Named by a changed key or value outside the diff ({TEXTUAL_MATCH}):"),
+        &format!(
+            "Named by a changed key, value or bare file name outside the diff ({TEXTUAL_MATCH}):"
+        ),
         &doc.named.by_key,
         usize::MAX,
         |r| {

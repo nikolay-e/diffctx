@@ -256,19 +256,13 @@ proof, so that an empty list is not read as "nothing uses it".
 
 - **A changed value is searched as text fragments, and each hit is labelled a textual match**: a version
   bump `2.0.0rc1` to `2.0.0rc2` is searched as `0rc1`, so a workflow's example `1.0.0rc1` is listed under
-  "Named by a changed key or value outside the diff (a textual match, not a resolved binding)", and its
+  "Named by a changed key, value or bare file name outside the diff (a textual match, not a resolved binding)", and its
   comment line under "spelling a word the change took out [prose]"
   (`fj165_version_bump_is_searched_as_a_fragment_and_labelled_a_textual_match`, fj#165). An image tag is
   already searched whole (`config_changed_image_tag_is_searched_whole_not_as_version_fragments`).
 - **A multi-word value is searched word by word**: "ArgoCD applications" names a script that spells
   `ArgoCD`, labelled a textual match (`gh746_words_of_a_changed_multi_word_value_are_searched_as_text`,
   gh#746).
-- **A Jinja filter call in a removed `when:` is searched as text**: `default(true)` names the `when:` of an
-  unrelated task, labelled a textual match
-  (`gh748_jinja_filter_call_of_a_removed_when_is_searched_as_text`, gh#748).
-- **Words removed from a YAML block scalar are searched as names**: a document that spells `Most` or
-  `useless` is listed under "spelling a word the change took out [prose]", never as a reader
-  (`gh916_words_removed_from_a_yaml_block_scalar_are_searched_as_names`, gh#916).
 
 ## Prose
 

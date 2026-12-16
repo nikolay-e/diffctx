@@ -8638,3 +8638,32 @@ fn the_header_says_how_many_callers_sit_in_the_file_of_the_definition() {
         "{md}"
     );
 }
+
+/// fj#379: a bare file name on a command line names a changed file by path only where its
+/// directory is stated (beside it, in a `cd`, in a `working-directory`); elsewhere it is a word.
+#[test]
+fn a_bare_file_name_is_a_path_only_where_its_directory_is_stated() {
+    let tmp = repo(
+        &[
+            ("scripts/rotate.sh", "echo one\n"),
+            ("scripts/all.sh", "bash rotate.sh\n"),
+            ("ops/stated.sh", "cd scripts && bash rotate.sh\n"),
+            ("ops/unstated.sh", "bash rotate.sh\n"),
+        ],
+        &[("scripts/rotate.sh", "echo two\n")],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    let listed = |by: &str| -> Vec<String> {
+        let mut paths: Vec<String> = (doc["named"][by]["items"].as_array().into_iter().flatten())
+            .filter_map(|row| row["path"].as_str().map(str::to_string))
+            .collect();
+        paths.sort();
+        paths
+    };
+    assert_eq!(
+        listed("by_path"),
+        ["ops/stated.sh", "scripts/all.sh"],
+        "{doc}"
+    );
+    assert_eq!(listed("by_key"), ["ops/unstated.sh"], "{doc}");
+}

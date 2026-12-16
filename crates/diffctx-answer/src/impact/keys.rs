@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+pub(super) mod changed;
+
 use super::ScoredState;
 use super::carried::{Strings, names_in_carried_code};
 use super::removed::noted_or_default;
@@ -169,8 +171,17 @@ fn assignment(token: &str) -> Option<(&str, &str)> {
 /// gives `up{job="a"}`, `url=http://db:5432/app` gives `http://db:5432/app`.
 pub(super) fn value_phrases(line: &str) -> Vec<String> {
     fn collect(text: &str, depth: usize, out: &mut Vec<String>) {
+        let mut piped = false;
         for raw in split_tokens(text) {
             let token = trim_flow(raw);
+            // `enable | default(true)`: a template's filter is its vocabulary (gh#748).
+            let filter = std::mem::replace(&mut piped, raw == "|")
+                && token
+                    .split_once('(')
+                    .is_some_and(|(name, _)| name.chars().all(word_char));
+            if filter {
+                continue;
+            }
             let inner = quoted(token).or_else(|| assignment(token).map(|(_, value)| value));
             match inner {
                 Some(inner) if depth < 2 => collect(inner, depth + 1, out),
@@ -1172,7 +1183,9 @@ impl LiteralNames {
                 let mut sniffed: rustc_hash::FxHashMap<&str, bool> =
                     rustc_hash::FxHashMap::default();
                 for (path, line, text) in state.run.bounded(&grepped.rows) {
-                    if set_aside(path, text, shape == Shape::Handler) {
+                    if set_aside(path, text, shape == Shape::Handler)
+                        || super::unanalysed::platform_words(state, path, *line, text)
+                    {
                         continue;
                     }
                     let reading = Reading::of(path);

@@ -1,0 +1,28 @@
+name: fj391_a_jsx_closing_tag_is_no_second_call
+mode: symbol
+source: fj#391
+issue_state: open
+tags: [typescript, tsx, textual]
+repo:
+  initial_files:
+    src/Row.tsx: |
+      import type { ReactNode } from "react";
+      export function Row({ children }: { children: ReactNode }) {
+        return <dl>{children}</dl>;
+      }
+    src/Page.tsx: |
+      import { Row } from "./Row";
+      export function Page() {
+        return (
+          <Row>
+            <dt>a</dt>
+          </Row>
+        );
+      }
+query:
+  symbol: Row
+expect:
+  definitions: [src/Row.tsx::Row]
+  relations:
+  - {from: src/Page.tsx::Page, to: src/Row.tsx::Row, kind: instantiates, site: 4}
+  exact: true

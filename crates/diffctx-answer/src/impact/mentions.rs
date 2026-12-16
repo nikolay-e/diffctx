@@ -180,6 +180,13 @@ const COMMAND_KEYS: &[&str] = &[
     "exec:",
 ];
 
+/// Whether a config's `key` holds a command line.
+pub(super) fn takes_a_command(key: &str) -> bool {
+    COMMAND_KEYS
+        .iter()
+        .any(|k| k.strip_suffix(':') == Some(key))
+}
+
 fn on_a_command_line(path: &str, text: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     let shell_like = matches!(
@@ -868,32 +875,15 @@ pub(super) fn named_by_path(
         let hit = Spellings::tokens(path, &spelled)
             .into_iter()
             .find_map(|token| {
-                targets
-                    .iter()
-                    .find(|t| {
-                        let unique = basenames.get(&basename_of(t)) == Some(&1);
-                        *t != path
-                            && matches!(
-                                spellings.naming(
-                                    &token,
-                                    path,
-                                    t,
-                                    unique,
-                                    &root,
-                                    &tree,
-                                    Reader::Content
-                                ),
-                                Some(
-                                    Naming::FullPath
-                                        | Naming::RelativePath
-                                        | Naming::UniqueBasename
-                                        | Naming::Installed
-                                )
-                            )
-                    })
-                    .map(|t| (t, token))
+                targets.iter().filter(|t| *t != path).find_map(|t| {
+                    let unique = basenames.get(&basename_of(t)) == Some(&1);
+                    let named = (spellings)
+                        .naming(&token, path, t, unique, &root, &tree, Reader::Content)
+                        .filter(|named| *named != Naming::Module)?;
+                    Some((t, token.clone(), named))
+                })
             });
-        let Some((target, token)) = hit else {
+        let Some((target, token, named)) = hit else {
             continue;
         };
         // A mapping key spelled as a bare filename (`alerts.yaml: |`) labels a
@@ -924,11 +914,13 @@ pub(super) fn named_by_path(
         {
             continue;
         }
+        let by_word = named == Naming::UniqueBasename
+            && !states_directory(&source, &state.root_dir, path, target);
         candidates.push(PathReference {
             path: path.clone(),
             line: *line,
             target: target.clone(),
-            key: None,
+            key: by_word.then_some(token),
             class,
         });
     }
@@ -1042,6 +1034,31 @@ pub(super) fn named_by_path(
 fn names_a_file_elsewhere(token: &str, referrer: &str, target: &str) -> bool {
     let dir = |p: &str| p.rsplit_once('/').map_or("", |(d, _)| d).to_string();
     !token.contains('/') && token == basename_of(target) && dir(referrer) != dir(target)
+}
+
+/// Whether `referrer` spells the directory of `target` (a `cd scripts`, a
+/// `working-directory:`, a `COPY scripts/ .`), so that its bare file name is that
+/// file's; without it the name alone is a word that may be any file's (fj#379).
+fn states_directory(
+    source: &diffctx_snapshot::source::Source,
+    root: &Path,
+    referrer: &str,
+    target: &str,
+) -> bool {
+    let Some((dir, _)) = target.rsplit_once('/') else {
+        return true;
+    };
+    let text = source.read_to_string(&root.join(referrer));
+    text.is_some_and(|text| {
+        PATH_TOKEN.find_iter(&text).any(|token| {
+            let spelled = token.as_str().trim_start_matches(['.', '/']);
+            let spelled = spelled.trim_end_matches(['.', '/']);
+            !spelled.is_empty()
+                && dir
+                    .strip_suffix(spelled)
+                    .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+        })
+    })
 }
 
 /// A run of characters a path or a module name is spelled with.
