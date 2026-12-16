@@ -62,6 +62,7 @@ tests/test_edge_cases.py
 tests/test_epoch_push.py
 tests/test_errors.py
 tests/test_excluded_changes_visibility.py
+tests/test_gate_evidence.py
 tests/test_git_env_gate.py
 tests/test_ignore.py
 tests/test_latency_accounting.py

@@ -167,7 +167,7 @@ fn a_tier_three_orphan_claims_no_absence_however_its_search_ended() {
             md.contains(&format!("callers unresolved for `{path}`")),
             "{path}: {md}"
         );
-        for line in md.lines().filter(|l| claim.is_match(l)) {
+        if let Some(line) = md.lines().find(|l| claim.is_match(l)) {
             panic!("{path}: {line}\n{md}");
         }
     }

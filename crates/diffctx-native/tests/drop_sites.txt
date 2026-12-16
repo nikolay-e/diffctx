@@ -47,7 +47,6 @@ cap | diffctx-answer/src/impact.rs:IMPACT_TOKEN_CAP | axis budget
 cap | diffctx-answer/src/impact.rs:MAX_BLAMED_SYMBOLS | -
 cap | diffctx-answer/src/impact.rs:MAX_CALLERS_SHOWN_PER_FILE | -
 cap | diffctx-answer/src/impact.rs:MAX_CHANGED_FILES_LISTED | -
-cap | diffctx-answer/src/impact.rs:MAX_CONTRACTS | -
 cap | diffctx-answer/src/impact.rs:MAX_DEFINITIONS | -
 cap | diffctx-answer/src/impact.rs:MAX_REMOVED_HITS_PER_FILE | -
 cap | diffctx-answer/src/impact.rs:MAX_REMOVED_NAMES_TRACED | -
