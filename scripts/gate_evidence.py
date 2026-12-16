@@ -62,6 +62,8 @@ LABELS_ENV = re.compile(r"^\s*LABELS: *(\[.*\])")
 MUTATION_ROW = re.compile(r"^\|\s*(\w+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*$")
 HOOK_LINE_MIN_FIELDS = 11
 ERROR_PREFIX = "error:"
+IDENTITY_ARTIFACT = "identity-report"
+ACCOUNT_RECORDED = ("use", "declaration", "not_ours", "gap")
 REPORT_ARTIFACT = re.compile(r"oracle-(?:report|blind)-.+")
 
 
@@ -201,7 +203,31 @@ def identity_b(run: dict[str, Any], github: Github) -> dict[str, Any]:
         evidence["cases"] = sum(cases for cases, _, _ in per_language.values())
         evidence["without_account"] = sum(missing for _, missing, _ in per_language.values())
         evidence["violations"] = sum(violations for _, _, violations in per_language.values())
+    remainder = account_remainder(github, run)
+    if remainder is not None:
+        evidence["remainder"] = remainder
     return evidence
+
+
+def account_remainder(github: Github, run: dict[str, Any]) -> int | None:
+    """The matches no use, declaration, not-ours or gap records, summed over the `account` lines of the run's identity report.
+
+    No artifact, no account line or a line that does not parse or lacks a count is no reading: None, never 0.
+    """
+    with tempfile.TemporaryDirectory(prefix="identity-") as scratch:
+        if not artifact_dir(github, run, IDENTITY_ARTIFACT, Path(scratch)):
+            return None
+        remainder, accounts = 0, 0
+        for path in sorted(Path(scratch).rglob("*.jsonl")):
+            for line in path.read_text("utf-8").splitlines():
+                try:
+                    row = json.loads(line)
+                    if row["identity"] == "account":
+                        remainder += row["matches"] - sum(row[key] for key in ACCOUNT_RECORDED)
+                        accounts += 1
+                except (ValueError, KeyError, TypeError):
+                    return None
+    return remainder if accounts else None
 
 
 def hook_property_verdict(job: dict[str, Any], raw: str) -> dict[str, Any] | None:

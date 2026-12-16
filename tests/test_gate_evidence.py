@@ -8,6 +8,7 @@ else, the log parsing, the checks of a round, the hashes and the files written, 
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import importlib.util
 import io
@@ -15,6 +16,7 @@ import json
 import stat
 import subprocess
 import sys
+import tomllib
 import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -46,6 +48,18 @@ def _load():
 
 
 gate = _load()
+
+
+def _load_judge():
+    spec = importlib.util.spec_from_file_location("release_gate", ROOT / "scripts" / "release_gate.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_gate"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+judge = _load_judge()
+POLICY = tomllib.loads((ROOT / "eval" / "oracle" / "release.toml").read_text(encoding="utf-8"))
 
 
 def ci_run() -> dict[str, Any]:
@@ -179,12 +193,30 @@ class TestCi:
         assert as_json(written(tmp_path, "ci", FakeGithub(run)), "ci.json")["failed"] == 1
 
 
+def account(matches: int, use: int = 0, declaration: int = 0, not_ours: int = 0, gap: int = 0) -> str:
+    row = {"identity": "account", "case": "c", "matches": matches, "use": use, "declaration": declaration}
+    row |= {"not_ours": not_ours, "gap": gap, "remainder": matches - use - declaration - not_ours - gap}
+    return json.dumps(row) + "\n"
+
+
+def violation() -> str:
+    return json.dumps({"identity": "violation", "case": "c", "kind": "k"}) + "\n"
+
+
+def identity_evidence(tmp_path: Path, artifacts: dict[str, Any]) -> dict[str, Any]:
+    return as_json(written(tmp_path, "identity-b", FakeGithub(ci_run(), artifacts=artifacts)), "identity_b.json")
+
+
+def judged_remainder(evidence: dict[str, Any]) -> Any:
+    return next(row for row in judge.judged_rows("identity_b", POLICY["identity_b"], evidence, {}) if row.check == "remainder")
+
+
 class TestIdentityB:
     def test_the_identity_job_gives_its_result_line_and_the_sum_of_its_languages(self, tmp_path):
         evidence = as_json(written(tmp_path, "identity-b", FakeGithub(ci_run())), "identity_b.json")
         assert (evidence["rc"], evidence["passed"], evidence["failed"], evidence["violations"]) == (0, 17, 0, 0)
         assert evidence["cases"] == 1139 and evidence["without_account"] == 87
-        assert "remainder" not in evidence, "no CI line carries the remainder: the gate must not read it as 0"
+        assert "remainder" not in evidence, "a run without its identity report has no reading: the gate must not read it as 0"
 
     def test_a_failed_job_has_rc_one(self, tmp_path):
         run = ci_run()
@@ -207,6 +239,44 @@ class TestIdentityB:
         )
         evidence = as_json(written(tmp_path, "identity-b", FakeGithub(ci_run(), {"Identity corpus": log})), "identity_b.json")
         assert evidence["violations"] == 2
+
+    def test_the_remainder_is_what_the_matches_leave_unrecorded_summed_over_the_accounts(self, tmp_path):
+        report = account(matches=5, use=3, declaration=1) + account(matches=4, use=2, gap=1, not_ours=1) + violation()
+        evidence = identity_evidence(tmp_path, {"identity-report": {"identity-report.jsonl": report}})
+        assert evidence["remainder"] == 1
+
+    def test_a_report_that_accounts_for_every_match_has_remainder_zero_and_the_judge_passes_it(self, tmp_path):
+        report = account(matches=5, use=3, declaration=1, gap=1) + account(matches=2, not_ours=2)
+        evidence = identity_evidence(tmp_path, {"identity-report": {"identity-report.jsonl": report}})
+        assert evidence["remainder"] == 0
+        assert judged_remainder(evidence).verdict == judge.GREEN
+
+    def test_a_remainder_the_accounts_leave_is_red(self, tmp_path):
+        report = account(matches=5, use=3) + account(matches=2)
+        evidence = identity_evidence(tmp_path, {"identity-report": {"identity-report.jsonl": report}})
+        assert evidence["remainder"] == 4
+        assert judged_remainder(evidence).verdict == judge.RED
+
+    def test_a_run_without_the_report_artifact_is_not_measured_not_zero(self, tmp_path):
+        evidence = identity_evidence(tmp_path, {})
+        assert "remainder" not in evidence
+        assert judged_remainder(evidence).verdict == judge.UNMEASURED
+
+    @pytest.mark.parametrize(
+        "report",
+        [
+            account(matches=5, use=5)[:-40],
+            account(matches=5, use=5) + '{"identity": "acc',
+            account(matches=5, use=5) + "\n",
+            "",
+            violation(),
+            json.dumps({"identity": "account", "matches": 5}) + "\n",
+        ],
+        ids=["truncated", "truncated-last", "blank-line", "empty", "no-account", "missing-counts"],
+    )
+    def test_a_report_that_cannot_be_read_whole_is_not_measured_not_zero(self, tmp_path, report):
+        evidence = identity_evidence(tmp_path, {"identity-report": {"identity-report.jsonl": report}})
+        assert "remainder" not in evidence
 
 
 class TestDoors:
@@ -1310,3 +1380,64 @@ class TestCommandLineRounds:
         assert (data["tier_table_sha"], data["readme_mismatch"], data["cells"]) == (sha, 0, [])
         assert (data["phrasing_checks"], data["unconditional_absences"]) == (4, 0)
         assert data["reads"]["binary"]["build"] == sha
+
+
+ACCEPTED = {
+    "ci": {"jobs", "failed", "unfinished"},
+    "identity_b": {"rc", "passed", "failed", "violations", "remainder"},
+    "mutations": {"rc", "killed"},
+    "scip_oracle": {"scope", "set"},
+    "holdout": {"first_run", "scope", "held_out", "set"},
+    "doors": {"hook_property_bash3", "hook_property_bash5", "door_parity_mismatches"},
+    "channel_parity": {"channels", "mismatched"},
+    "soak": {"partial_deadline", "partial_limit", "mcp_calls", "mcp_failures", "delivery_breaks", "per_repo"},
+}
+
+
+class TestTheJudgeReadsWhatTheCollectorWrites:
+    """Each file the collector writes is judged by the real judge over the policy of `release.toml`: every field the policy
+    reads is written: none of its rows says "not measured"."""
+
+    def collected(self, name: str, tmp_path: Path) -> dict[str, Any]:
+        green = FakeGithub(ci_run())
+        if name == "scip_oracle":
+            return as_json(written(tmp_path, "oracle", FakeGithub(oracle_run(), plan_log(), MEASURED)), "oracle.json")
+        if name == "holdout":
+            return as_json(written(tmp_path, "holdout", TestHoldout().github()), "holdout.json")
+        if name == "mutations":
+            github = FakeGithub(TestMutations().run(), artifacts=VERDICT)
+            return as_json(written(tmp_path, "mutations", github), "mutations.json")
+        if name == "channel_parity":
+            log = (FIXTURES / "channel_parity.log").read_text("utf-8")
+            github = FakeGithub(TestChannelParity().run(), TestChannelParity().logs(log))
+            return as_json(written(tmp_path, "channel-parity", github), "channel_parity.json")
+        if name == "soak":
+            hooks = tmp_path / "hook-runs.log"
+            hooks.write_text(
+                "\n".join([hook_line(T0, "shown", "/r"), hook_line(T0 + 100, "shown", "/r")]) + "\n", encoding="utf-8"
+            )
+            mcp_log(tmp_path / "mcp", "one", mcp_row(T0 + 1, connected()), mcp_row(T0 + 2, CALL), mcp_row(T0 + 3, DONE))
+            options = argparse.Namespace(log=[hooks], version=V, mcp_logs=[tmp_path / "mcp"])
+            return gate.soak_files(options, SHA)["soak.json"]
+        if name == "identity_b":
+            green = FakeGithub(ci_run(), artifacts={"identity-report": {"identity-report.jsonl": account(matches=3, use=3)}})
+        return as_json(written(tmp_path, name.replace("_", "-"), green), f"{name}.json")
+
+    def rows(self, name: str, data: dict[str, Any]) -> dict[str, Any]:
+        return {row.check: row for row in judge.judged_rows(name, POLICY[name], data, {})}
+
+    @pytest.mark.parametrize("name", sorted(ACCEPTED))
+    def test_the_judge_accepts_what_the_collector_wrote_and_leaves_no_row_unmeasured(self, name, tmp_path):
+        rows = self.rows(name, self.collected(name, tmp_path))
+        unmeasured = {check for check, row in rows.items() if row.verdict == judge.UNMEASURED}
+        assert not unmeasured
+        assert {check for check, row in rows.items() if row.verdict == judge.GREEN} >= ACCEPTED[name]
+
+    @pytest.mark.parametrize("name", sorted(ACCEPTED))
+    def test_the_judge_refuses_each_field_the_collector_wrote_once_it_is_removed(self, name, tmp_path):
+        data = self.collected(name, tmp_path)
+        measured = [check for check, row in self.rows(name, data).items() if row.verdict != judge.UNMEASURED]
+        assert measured
+        for field in measured:
+            removed = {key: value for key, value in data.items() if key != field}
+            assert self.rows(name, removed)[field].verdict == judge.UNMEASURED, field

@@ -731,6 +731,7 @@ jobs:
         env:
           PLATFORM: ${{ needs.plan.outputs.platform }}
           LANGUAGES: ${{ needs.plan.outputs.identity_languages }}
+          DIFFCTX_IDENTITY_REPORT: ${{ github.workspace }}/identity-report.jsonl
         run: |
           set -o pipefail
           unset DIFFCTX_HOOK_BIN
@@ -742,6 +743,15 @@ jobs:
           cargo test --locked -p diffctx --test identity_corpus -- \
             --ignored --nocapture ${groups[@]+"${groups[@]}"} 2>&1 \
             | tee "$RUNNER_TEMP/identity.log"
+
+      - name: Upload the account lines
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: identity-report
+          path: identity-report.jsonl
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Summarize the groups
         if: always()
