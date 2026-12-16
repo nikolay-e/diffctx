@@ -13,7 +13,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::alias::alias_use;
-use super::rows::CONFINED;
+use super::rows::{CONFINED, Confined};
 use super::{
     Account, Accounted, Alias, AliasScope, Basis, Class, Entry, Implicit, Known, Occurrence,
     Outcome, Reason, Unread, ValuePlace, Verdict, View, Witness, admitted, callee_of,
@@ -382,7 +382,7 @@ impl Shadow<'_> {
                     && facts.path != definition.file
                     && self.family.has(facts.language())
                     && !facts.blob.facts.iter().any(|fact| binds(fact, name))
-                    && *alone.get_or_init(|| self.confined(definition, row.1, row.2))
+                    && *alone.get_or_init(|| self.confined(definition, row.1))
             });
             for mut entry in done.entries {
                 let witness = match &entry.outcome {
@@ -390,7 +390,19 @@ impl Shadow<'_> {
                         Some(Witness::OtherProject(definition.file.clone()))
                     }
                     Outcome::Candidate(reason)
-                        if confined.is_some_and(|row| !row.1 || reason.by_name_alone()) =>
+                        if confined.is_some_and(|row| match row.1 {
+                            Confined::AllBut(_) => true,
+                            Confined::TopLevel => reason.by_name_alone(),
+                            // A builder generated from a private field is called by its name.
+                            Confined::Member => {
+                                reason.by_name_alone()
+                                    && (definition.kind != DefKind::Field
+                                        || matches!(
+                                            entry.relation,
+                                            Some(Relation::Reads | Relation::Writes)
+                                        ))
+                            }
+                        }) =>
                     {
                         Some(Witness::OtherModule(facts.path.clone()))
                     }
@@ -582,7 +594,7 @@ impl Shadow<'_> {
 
     /// Whether only the file of `definition` can name it (a row of `CONFINED`), on either side of
     /// the change. A private name its file also writes as a property may be read off the object.
-    fn confined(&self, definition: &Definition, private: bool, kept: &str) -> bool {
+    fn confined(&self, definition: &Definition, what: Confined) -> bool {
         let Some((home, text)) = self.read(&definition.file) else {
             return false;
         };
@@ -604,16 +616,19 @@ impl Shadow<'_> {
                     || is(close.first(), b":")
                     || is(open.last(), b"{,") && is(close.first(), b",}"))
         };
-        if !private {
+        if let Confined::AllBut(kept) = what {
             return !text[definition.span.bytes.start as usize..].starts_with(kept.as_bytes());
         }
         let base = facts_of(self.ctx, SideTag::Base, self.cache, &definition.file);
         let module = |fact| matches!(fact, &Fact::Import(_) | &Fact::Export(_));
-        local.container.is_empty()
+        let private = hidden(home) && base.is_ok_and(|base| base.is_none_or(|base| hidden(&base)));
+        if what == Confined::Member {
+            return private && !local.container.is_empty();
+        }
+        private
+            && local.container.is_empty()
             && !home.path.as_str().contains(".d.")
             && home.blob.facts.iter().any(module)
-            && hidden(home)
-            && base.is_ok_and(|base| base.is_none_or(|base| hidden(&base)))
             && !(0..text.len()).any(|at| text[at..].starts_with(name.as_bytes()) && property(at))
     }
 

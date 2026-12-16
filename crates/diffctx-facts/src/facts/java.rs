@@ -677,6 +677,7 @@ fn is_bare_reference(node: &Node) -> bool {
         "lambda_expression" => field == Some("body"),
         "enhanced_for_statement" => field == Some("value"),
         "instanceof_expression" => field == Some("left"),
+        "method_reference" => parent.named_child(0).is_some_and(|c| c.id() == node.id()),
         "argument_list"
         | "binary_expression"
         | "unary_expression"

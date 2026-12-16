@@ -28,12 +28,24 @@ pub(super) const MEMBER_OBJECTS: &[Family] = &[Family::TypeScript];
 /// import, entry or run-time load holds an object of a class the importer chain never touches.
 pub(super) const ISOLATED_MODULES: &[Family] = &[Family::Python];
 
-/// Families where a definition may be one only its own file can name, as (family, only a private
-/// one at the top of a module, the keyword whose names leave the file): an `ARG` or a stage of a
-/// Dockerfile, whose `ENV` an image built from it keeps, and what an ES module does not export.
-pub(super) const CONFINED: &[(Family, bool, &str)] = &[
-    (Family::Dockerfile, false, "ENV"),
-    (Family::TypeScript, true, ""),
+/// What only its own file can name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Confined {
+    /// Every definition but those this keyword opens.
+    AllBut(&'static str),
+    /// A private one at the top of a module.
+    TopLevel,
+    /// A private member of a class.
+    Member,
+}
+
+/// Families where a definition may be one only its own file can name: an `ARG` or a stage of a
+/// Dockerfile, whose `ENV` an image built from it keeps, what an ES module does not export, and
+/// what a class keeps private.
+pub(super) const CONFINED: &[(Family, Confined)] = &[
+    (Family::Dockerfile, Confined::AllBut("ENV")),
+    (Family::TypeScript, Confined::TopLevel),
+    (Family::Java, Confined::Member),
 ];
 
 /// Calls that run or load code no import states, by the name called.
