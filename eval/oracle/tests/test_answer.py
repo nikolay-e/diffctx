@@ -20,7 +20,18 @@ class Resolve:
         return f"{path}::span:{lines}"
 
 
-V2_ONLY = ("named", "deleted", "named_spans", "renamed", "moved", "also_changed_named")
+V2_ONLY = (
+    "named",
+    "deleted",
+    "named_spans",
+    "renamed",
+    "moved",
+    "also_changed_named",
+    "unnamed_by_set",
+    "omitted_definitions",
+    "duplicate_named",
+    "unreadable",
+)
 
 
 def normal(value):
@@ -357,3 +368,24 @@ def test_the_v2_form_of_a_v1_answer_is_scored_as_the_v1_form_is(case):
     newer = what_the_scorer_sees(parse_answer(to_v2(case["answer"]), Resolve()))
 
     assert newer == older
+
+
+def test_a_v1_answer_never_says_what_only_the_v2_listings_can_say():
+    parsed = parse_answer({"changed": [], "layout_only_omitted": 4}, Resolve())
+
+    assert (parsed.unnamed_omitted, parsed.unnamed_by_set, parsed.omitted_definitions, parsed.unreadable) == (4, {}, [], [])
+
+
+def test_a_v2_answer_keeps_each_listings_remainder_apart_and_the_names_the_cap_shed_in_order():
+    shed = {"def": {"path": "a.py", "symbol": "g", "lines": "5-6"}}
+    parsed = parse_answer(
+        v2(omitted={"definitions": {"total": 3, "items": [shed, shed]}}, unlisted={"no_caller": {"total": 2, "items": []}}),
+        Resolve(),
+    )
+
+    assert (parsed.unnamed_by_set, parsed.omitted_definitions, parsed.duplicate_named) == (
+        {"omitted": 1, "no_caller": 2},
+        ["a.py::g"] * 2,
+        ["a.py::g"],
+    )
+    assert parsed.unreadable == [] and parse_answer({"schema": V2}, Resolve()).unreadable == ["no `definitions` list"]

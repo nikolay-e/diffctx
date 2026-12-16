@@ -16,6 +16,7 @@ incomplete_complete_max = 0        # an answer complete for a definition and rel
 not_ours_by_place_max = 0          # a truth site the engine ruled `not_ours` or `declaration`
 false_fold_max = 0                 # a folded row the truth says the change affects
 silent_loss = "read"               # a changed definition with no entry, fold row or omitted record
+missing_uncapped = "read"          # a changed definition missing from an answer at the uncapped budget: no cap shed it
 
 [measurability]
 # A cell is measured when the 95 % interval of its paired difference is at most this wide, and a measured cell

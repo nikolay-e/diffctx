@@ -6,7 +6,7 @@ from pathlib import Path
 
 import gitrepo
 from changed import changed_definitions
-from compare import make_resolver, missing_definition, parse_answer, unlisted_named
+from compare import make_resolver, missing_definition, moved_payments, parse_answer, unlisted_named
 from enclosure import uncovered
 from measure import Prepared
 from scipindex import Index
@@ -52,7 +52,10 @@ def silent_candidates(prepared: Prepared, definitions: list[dict], **extra) -> t
     data = {"schema": SCHEMA, "definitions": definitions, **extra}
     resolve = make_resolver(prepared.head.definitions, prepared.base.definitions)
     answer, filed = parse_answer(data, resolve), unlisted_named(data, resolve)
-    scored = [(item, missing_definition(item.target, answer, filed)) for item in prepared.changed if item.status != "layout"]
+    paid = moved_payments(prepared.changed, answer)
+    scored = [
+        (item, missing_definition(item.target, answer, filed, paid)) for item in prepared.changed if item.status != "layout"
+    ]
     return [r["target"] for _, r in scored if r], [r["target"] for r in uncovered(scored, answer, filed, prepared)]
 
 
@@ -125,7 +128,70 @@ def test_a_renamed_entry_accounts_for_one_removed_definition_of_its_file_and_no_
     before, after = silent_candidates(prepared, [entry("m.py", "new_name", "1-2", origin="renamed")])
 
     assert sorted(before) == ["m.py::gone", "m.py::old_name"]
-    assert len(after) == 1  # one of the two removals is the rename, the other is lost
+    assert after == ["m.py::gone"]  # the nearest name is the rename; the other removal is lost
+
+
+def test_a_renamed_entry_pays_the_removal_of_its_own_kind_and_shape_before_the_nearest_name(tmp_path: Path):
+    base = "def read_item(x):\n    return x + 1\n\n\ndef write_item(x):\n    return x * 2\n"
+    head = "def read_items(x):\n    return x * 2\n\n\ndef other(x):\n    return x * 2\n"  # two heads of write_item's shape
+    prepared = a_range(tmp_path, {"m.py": base}, {"m.py": head}, "python")
+
+    before, after = silent_candidates(prepared, [entry("m.py", "read_items", "1-2", origin="renamed")])
+
+    assert sorted(before) == ["m.py::other", "m.py::read_item", "m.py::write_item"]
+    assert sorted(after) == [
+        "m.py::other",
+        "m.py::read_item",
+    ]  # write_item has the entry's shape and pays, not the nearer read_item
+
+
+def test_each_renamed_entry_pays_one_removal_and_a_tie_goes_to_the_first_key(tmp_path: Path):
+    base = "def old_a():\n    return 1\n\n\ndef old_b():\n    return 2\n\n\ndef old_c():\n    return 3\n"
+    head = "def new():\n    return 4\n\n\ndef also():\n    return 5\n"
+    prepared = a_range(tmp_path, {"m.py": base}, {"m.py": head}, "python")
+    one = [entry("m.py", "new", "1-2", origin="renamed")]
+    two = [*one, entry("m.py", "also", "5-6", origin="renamed")]
+
+    assert sorted(silent_candidates(prepared, one)[1]) == ["m.py::also", "m.py::old_b", "m.py::old_c"]  # no name is near: old_a
+    assert silent_candidates(prepared, list(reversed(two)))[1] == ["m.py::old_c"]
+    assert silent_candidates(prepared, two) == silent_candidates(prepared, list(reversed(two)))
+
+
+def test_a_renamed_entry_of_another_file_pays_no_removal_of_this_one(tmp_path: Path):
+    base = {"m.py": "def old_name():\n    return 1\n"}
+    head = {"m.py": "def other():\n    return 2\n"}
+    prepared = a_range(tmp_path, base, head, "python")
+
+    before, after = silent_candidates(prepared, [entry("n.py", "new_name", "1-2", origin="renamed")])
+
+    assert after == before == ["m.py::old_name", "m.py::other"]  # nothing is paid, the added `other` is unnamed too
+
+
+def three_classes_with_help(*, argument_keeps_it: bool) -> dict[str, str]:
+    def klass(name: str, member: str) -> str:
+        return f"class {name}:\n{member}"
+
+    help_of = lambda text: f"    def help(self):\n        return {text!r}\n"  # noqa: E731
+    argument = klass("Argument", help_of("a") if argument_keeps_it else "    pass\n")
+    return {"m.py": "\n\n".join([argument, klass("Command", help_of("c")), klass("Parameter", help_of("p"))])}
+
+
+def test_a_removed_member_is_never_paid_for_by_a_same_named_member_of_another_class(tmp_path: Path):
+    """click: `Argument.help` removed while `Command.help` and `Parameter.help` changed; no entry of theirs speaks for it."""
+    prepared = a_range(
+        tmp_path,
+        three_classes_with_help(argument_keeps_it=True),
+        {"m.py": three_classes_with_help(argument_keeps_it=False)["m.py"].replace("'c'", "'cc'").replace("'p'", "'pp'")},
+        "python",
+    )
+    siblings = [entry("m.py", "Command.help", "6-7"), entry("m.py", "Parameter.help", "10-11")]
+    moved = [{**e, "change": {"kind": "edited", "origin": "moved"}} for e in siblings]
+
+    lost = ["m.py::Argument", "m.py::Argument.help"]  # the shell that lost its member is unnamed too
+
+    assert [sorted(side) for side in silent_candidates(prepared, siblings)] == [lost, lost]
+    assert [sorted(side) for side in silent_candidates(prepared, moved)] == [lost, lost]
+    assert silent_candidates(prepared, list(reversed(siblings))) == silent_candidates(prepared, siblings)
 
 
 def test_a_loss_no_grain_explains_stays_silent(tmp_path: Path):

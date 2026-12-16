@@ -7,7 +7,8 @@ answer names the change in a finer or a coarser definition than the oracle's:
 * a container added or removed whole is named by naming it or by naming every member; the members and the shell go with it;
 * a container whose changed lines all lie in members the answer names, or whose own tokens are the same on both sides,
   changed nothing beyond them: its members are judged one by one;
-* an `origin: renamed` entry accounts for one removed definition of its file, the old name going unstated.
+* an `origin: renamed` entry accounts for one removed definition of its file, the old name going unstated: the one of its
+  kind and shape, then of the nearest name, then the first by key.
 
 Nothing here names a definition the answer never mentions: a definition whose enclosing function, whole container or
 member the answer also leaves out stays lost.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from difflib import SequenceMatcher
 from typing import Protocol
 
 import syntax
@@ -129,12 +131,25 @@ class _Cover:
                     if self.whole_container_named(i) or self.whole_with_every_member_named(i):
                         self.covered.add(i)
                         changing = True
-        budget = dict(self.answer.renamed)
-        for i in lost:
-            path = self.items[i].target.path
-            if i not in self.covered and self.items[i].status == "removed" and budget.get(path, 0) > 0:
-                budget[path] -= 1
-                self.covered.add(i)
+        for path, entries in sorted(self.answer.renamed.items()):
+            for key in sorted(entries):
+                self.pay_a_rename(path, key, lost)
+
+    def pay_a_rename(self, path: str, key: str, lost: list[int]) -> None:
+        unpaid = [
+            i for i in lost if i not in self.covered and self.items[i].status == "removed" and self.items[i].target.path == path
+        ]
+        if not unpaid:
+            return
+        arrival = next((d for d in self.scope.head.definitions(path) if d.key == key), None)
+        new_name = arrival.name if arrival else key.rpartition("::")[2].split("@")[0].rpartition(".")[2]
+
+        def rank(i: int) -> tuple[bool, float, str]:
+            old = self.items[i].target
+            same = arrival is not None and (old.kind, old.shape_hash) == (arrival.kind, arrival.shape_hash)
+            return (not same, -SequenceMatcher(None, old.name, new_name).ratio(), old.key)
+
+        self.covered.add(min(unpaid, key=rank))
 
 
 def _changed_ranges(changes: list[FileChange], path: str, head: Definition) -> list[tuple[float, float]]:
