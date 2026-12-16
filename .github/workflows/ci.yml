@@ -5,10 +5,10 @@ name: diffctx CI
   pull_request:
     branches: ['**']
   push:
-    # A push to probe/** rehearses the checks on a branch of its own.
+    # A probe branch rehearses through its draft PR; a push run beside it
+    # would repeat a subset of the same jobs for the same commit.
     branches:
       - main
-      - 'probe/**'
   # The full macOS set: a schedule runs only the default branch's file, so main
   # has the cron; a dispatch with full: true runs it on any other branch.
   schedule:
