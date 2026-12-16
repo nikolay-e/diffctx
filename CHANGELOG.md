@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   those children of a monorepo instead of the whole range. A call that passes
   its deadline names the scoped CLI form (`diffctx <child1> <child2> --diff
   <range> --mode impact`) instead of leaving the tool as the only way out.
+- `diffctx.impact.v2` gives a changed definition and a contract an
+  `overload` (its parameters) when other definitions of its holder share the
+  name, and `coverage.keys_unsearched_in` names the files the capped key
+  search left out.
 
 ### Changed
 
@@ -92,6 +96,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `budget_tokens` defaults to none, so each mode's own default applies as at
   the command line: 2 000 for impact, the auto budget for locate and pack (the
   tool said 8 000 for all three). The raw diff counts against `max_tokens`.
+- In `diffctx.impact.v2`, `coverage.keys_unsearched` counts every changed
+  file whose keys and values the capped text search left out, in whole or in
+  part, not only configs.
 
 ### Removed
 
@@ -104,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CLI flags `--diff-ref` and `--budget-tokens` (MCP argument spellings of
   `--diff` and `--budget`) exit 2 and name the flag to use. The MCP tool's
   `diff_ref` and `budget_tokens` arguments are unchanged.
+- The `diffctx.impact.v2` unaccounted-file reason `no_group`: a definition
+  in no group is said in the hedge's plain sentence instead.
 
 ### Fixed
 
