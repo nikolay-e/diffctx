@@ -24,7 +24,7 @@ pub(super) fn unmade_commits(
     range: &str,
     entries: &[snap::ReflogEntry],
     foreign: &FxHashSet<String>,
-    trace: &Trace,
+    trace: &mut Trace,
 ) -> Result<Vec<String>, Silence> {
     if file_safe(trace.session.as_deref()).is_empty() {
         return Ok(Vec::new());
@@ -35,7 +35,7 @@ pub(super) fn unmade_commits(
         .map(|e| e.new.to_string())
         .filter(|oid| !foreign.contains(oid))
         .collect();
-    claim_made(root, &made, trace.session.as_deref());
+    claim_made(root, &made, trace);
     let Some(listing) = git_checked(
         root,
         &["log", "-n", "500", "--format=%H %h %s", range, "--"],

@@ -67,7 +67,7 @@ pub(super) fn foreign(
         }
         let oid = entry.new.to_string();
         if let Some(by) = seen_headline(&format!("claim-{oid}"), SEEN_TTL) {
-            if !named || !is_own(&by, trace) {
+            if !trace.claimed.contains(&oid) && (!named || !is_own(&by, trace)) {
                 found.insert(oid);
             }
         } else if (!named || late)
@@ -117,11 +117,12 @@ fn left_to_another(tree: &Path, named: bool, late: bool, trace: &Trace) -> bool 
 }
 
 /// `oids` claimed by id, and their patches claimed, for the session.
-pub(super) fn claim_made(root: &Path, oids: &[String], session: Option<&str>) {
+pub(super) fn claim_made(root: &Path, oids: &[String], trace: &mut Trace) {
+    let session = file_safe(trace.session.as_deref());
     for oid in oids {
-        claim(oid, session);
+        claim(oid, trace.session.as_deref());
+        trace.claimed.insert(oid.clone());
     }
-    let session = file_safe(session);
     if session.is_empty() {
         return;
     }

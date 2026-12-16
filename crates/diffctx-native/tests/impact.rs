@@ -3950,7 +3950,7 @@ fn a_stopped_run_sheds_the_definitions_it_never_searched_in_one_step() {
 }
 
 /// The definitions the facts layer reports that no fragment stands for (the
-/// fields of one struct) are traced one at a time, and one more poll lets one
+/// stages of one Dockerfile) are traced one at a time, and one more poll lets one
 /// more of them be traced: the loop had none, so a run stopped before it traced
 /// them all. Counted in definitions traced, not timed.
 #[test]
@@ -3958,16 +3958,12 @@ fn a_stopped_run_traces_one_more_definition_per_poll() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     init_repo(repo);
-    for wide in ["i32", "i64"] {
-        let fields: String = (0..60)
-            .map(|i| format!("    pub f{i:02}: {wide},\n"))
+    for round in 1..=2 {
+        let stages: String = (0..60)
+            .map(|i| format!("FROM alpine:3.20 AS s{i:02}\nRUN echo {round}\n\n"))
             .collect();
-        write(
-            repo,
-            "src/config.rs",
-            &format!("pub struct Config {{\n{fields}}}\n"),
-        );
-        commit_all(repo, "config");
+        write(repo, "Dockerfile", &stages);
+        commit_all(repo, "stages");
     }
     let sweep = support::sweep_polls(
         |n| profiled(repo, "HEAD~1..HEAD", n, "impact.traced_apart"),

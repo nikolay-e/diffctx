@@ -707,7 +707,7 @@ fn landed(
     let (Some((end, verb)), Some(start)) = (last, start) else {
         return Ok(found);
     };
-    claim_made(root, &ours[1..], trace.session.as_deref());
+    claim_made(root, &ours[1..], trace);
     // A push of the commit the line made reviews it already.
     if let Some(tip) = &published {
         if ancestor_of(&repo, &end, tip)? {
@@ -1132,8 +1132,7 @@ struct Prepared {
     /// Delivered earlier for exactly this identity, on an inspection or by a
     /// manual run: a command recording it gets a one-line reminder (#346).
     shown: Option<Delivered>,
-    /// Untracked directories of a pending change that the collapsed read of
-    /// the checkout left unread: the answer names them.
+    /// Untracked directories of a pending change the collapsed read left unread.
     unread: Vec<String>,
 }
 
@@ -1153,9 +1152,10 @@ struct Trace {
     range: Option<String>,
     /// Why a one-line answer was given in place of a review, for the log.
     noted: Option<Silence>,
-    /// What landed during the call and was left to the one whose text commits
-    /// it, as the answer says it.
+    /// What landed during the call and was left to the call whose text commits it.
     left: Option<String>,
+    /// The commits this call took as its own: the same id in another work tree is its too.
+    claimed: FxHashSet<String>,
     /// The call's `PreToolUse` record was found.
     recorded: bool,
     /// The run analysed a change, or tried to: what the soak counts as a
