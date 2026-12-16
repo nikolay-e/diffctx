@@ -236,7 +236,7 @@ impl Tally {
     pub(crate) fn model_note(&self) -> &'static str {
         (self.bound == Some(Bound::Model))
             .then_some(" (heuristic model)")
-            .unwrap_or_default()
+            .unwrap_or("")
     }
 
     pub fn of(doc: &ImpactV2) -> Self {

@@ -901,19 +901,27 @@ def tier_repo(root: Path, readme: str = README, vocabulary: str = VOCABULARY) ->
 
 
 def fake_binary(path: Path, build: str, honest: bool = True) -> Path:
-    """A `diffctx` that answers every question with no callers: with the model qualifier and bound, or without."""
+    """A `diffctx` that answers every question with no callers: with the model qualifier and bound, or without.
+
+    The answers live in a Python script, run through `sys.executable` by a launcher the platform can start: a shell
+    script on POSIX, a `.cmd` on Windows (CreateProcess runs neither a shebang nor an extensionless file). The launcher is returned.
+    """
     md = "no callers found (heuristic model)" if honest else "no callers found"
     bound = "model" if honest else "none"
-    path.write_text(
-        "#!/bin/sh\n"
-        "for last; do :; done\n"
-        'if [ "$last" = json ]; then\n'
-        f'  printf \'%s\' \'{{"provenance":{{"engine":{{"build":"{build}"}}}},"summary":{{"callers":{{"n":0}},"bound":"{bound}"}}}}\'\n'
-        "else\n"
-        f"  printf '%s\\n' '{md}'\n"
-        "fi\n",
+    answers = {
+        "json": json.dumps({"provenance": {"engine": {"build": build}}, "summary": {"callers": {"n": 0}, "bound": bound}}),
+        "md": md + "\n",
+    }
+    script = path.with_name(path.name + ".py")
+    script.write_text(
+        f'import sys\nANSWERS = {answers!r}\nsys.stdout.write(ANSWERS["json" if sys.argv[-1] == "json" else "md"])\n',
         encoding="utf-8",
     )
+    if sys.platform == "win32":
+        launcher = path.with_suffix(".cmd")
+        launcher.write_bytes(f'@"{sys.executable}" -I "{script}" %*\r\n'.encode())
+        return launcher
+    path.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{script}" "$@"\n', encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
 
@@ -1316,8 +1324,8 @@ class TestReads:
     def test_the_policy_is_named_by_sha256_from_the_tree_the_collector_lives_in(self, tmp_path, monkeypatch):
         policy = tmp_path / "tree" / "eval" / "oracle"
         policy.mkdir(parents=True)
-        (policy / "release.toml").write_text("a = 1\n", encoding="utf-8")
-        (policy / "gates.toml").write_text("b = 2\n", encoding="utf-8")
+        (policy / "release.toml").write_bytes(b"a = 1\n")
+        (policy / "gates.toml").write_bytes(b"b = 2\n")
         monkeypatch.setattr(gate, "ROOT", tmp_path / "tree")
         evidence = as_json(written(tmp_path / "out", "ci", FakeGithub(ci_run())), "ci.json")
         assert evidence["reads"]["policy"] == {"release.toml": self.sha256("a = 1\n"), "gates.toml": self.sha256("b = 2\n")}
@@ -1356,7 +1364,10 @@ class TestCommandLineRounds:
     def test_a_round_of_the_commit_asked_for_is_written_under_that_commit(self, tmp_path, monkeypatch, capsys):
         self.github(monkeypatch, oracle_run(headSha=RC3))
         assert main_with(monkeypatch, tmp_path, "oracle", "--run", "1", "--sha", RC3, "--ref", "main")() == 0
-        assert (tmp_path / "evidence" / RC3 / "oracle.json").exists() and "oracle-uncapped/report.json" in capsys.readouterr().out
+        printed = {
+            Path(line).relative_to(tmp_path / "evidence" / RC3).as_posix() for line in capsys.readouterr().out.splitlines()
+        }
+        assert (tmp_path / "evidence" / RC3 / "oracle.json").exists() and "oracle-uncapped/report.json" in printed
 
     def test_an_incomplete_round_writes_nothing_and_exits_one(self, tmp_path, monkeypatch):
         self.github(monkeypatch, with_job(oracle_run(), "Report and gate", "failure"))

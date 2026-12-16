@@ -291,7 +291,7 @@ impl Cell {
                             origin: Origin::Moved { from } | Origin::Renamed { from },
                             ..
                         } => vec![from.clone()],
-                        _ => lifted.get(&d.key).cloned().unwrap_or_default(),
+                        _ => lifted.get(&d.key).map_or_else(Vec::new, Clone::clone),
                     };
                     // A definition that moved while a file still names the old
                     // path is a removal as well: what names it broke, and says so
