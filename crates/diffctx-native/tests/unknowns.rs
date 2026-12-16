@@ -1741,7 +1741,7 @@ fn a_content_entry_lists_the_calls_reading_its_collection() {
     );
     let md = impact_markdown(tmp.path());
     for listed in [
-        "0 caller(s) outside the diff, 4 read(s) by collection name",
+        "callers unresolved for `site/src/content/projects/a.md`, 4 read(s) by collection name",
         "site/src/pages/projects/[slug].astro:5 reads collection projects",
         "site/src/pages/index.astro:3 reads collection projects",
         "site/src/lib/featured.ts:5 reads collection projects",
@@ -3205,7 +3205,7 @@ fn a_definition_beside_a_withheld_file_is_never_one_nothing_calls() {
     assert!(!md.contains("No resolved static callers"), "{md}");
     assert!(
         md.contains(
-            "Changed, no caller found in the analysed scope (1 file(s) withheld by ignore rules), no static test link:\n  - app/conf.py::workers"
+            "Changed, no caller found in the analysed scope (heuristic model) (1 file(s) withheld by ignore rules), no static test link:\n  - app/conf.py::workers"
         ),
         "{md}"
     );

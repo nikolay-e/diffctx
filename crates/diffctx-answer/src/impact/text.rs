@@ -82,7 +82,9 @@ fn write_answer(out: &mut String, a: &Answer) {
     }
     let scope = doc.coverage.scope.complete();
     if doc.empty {
-        if doc.unlisted.layout_only.items.is_empty() || doc.summary.traced > 0 {
+        if (doc.unlisted.layout_only.items.is_empty() || doc.summary.traced > 0)
+            && a.unmodelled().0.is_empty()
+        {
             let _ = writeln!(
                 out,
                 "No resolved static callers outside the diff in the analysed scope{}.",
@@ -606,7 +608,11 @@ fn write_definition(out: &mut String, a: &Answer, d: &Definition, scope: bool) {
                 );
             }
             (true, false) => {
-                let _ = writeln!(out, "  - no reference found in the analysed scope");
+                let _ = writeln!(
+                    out,
+                    "  - no reference found in the analysed scope{}",
+                    a.tally.model_note()
+                );
             }
             (false, _) => {}
         }

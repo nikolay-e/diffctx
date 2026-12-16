@@ -49,7 +49,7 @@ pub(super) fn calls_word(line: &str, name: &str) -> bool {
     whole_word_at(line, name, &['$']).any(|at| line[at + name.len()..].starts_with('('))
 }
 
-pub(super) fn is_code_file(path: &str) -> bool {
+pub(crate) fn is_code_file(path: &str) -> bool {
     let ext = diffctx_base::languages::file_ext(Path::new(path));
     diffctx_config::config::extensions::CODE_EXTENSIONS.contains(ext.as_str())
 }

@@ -269,17 +269,30 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         }
     };
     let only_open = stops.is_empty() && callers == 0 && open > 0 && open == tally.listed;
+    // No zero is said of a file no tier reads (fj#499).
+    let (unmodelled, beside) = {
+        let (files, left_out, alone) = a.unmodelled();
+        let files: Vec<_> = (files.iter())
+            .map(|p| format!("`{}`", DisplayPath(p)))
+            .collect();
+        let files = (!files.is_empty()).then(|| first_of(&files, 3, left_out));
+        if alone { (files, None) } else { (None, files) }
+    };
     let mut phrase = if !stops.is_empty() {
         // A run that stopped has counted what it reached, not what there is: the
         // count is a lower bound and the definitions it never finished are named as
         // such, never counted as callers-free.
-        let mut p = match callers {
-            0 => format!(
+        let mut p = match (callers, &unmodelled) {
+            (0, Some(files)) => format!(
+                "callers unresolved for {files} before the run stopped ({})",
+                reason_names(&stops)
+            ),
+            (0, None) => format!(
                 "no caller found before the run stopped ({}){}",
                 reason_names(&stops),
                 tally.model_note()
             ),
-            n => format!(
+            (n, _) => format!(
                 "{n} caller(s){scope}{folded_note} found before the run stopped ({})",
                 reason_names(&stops)
             ),
@@ -294,24 +307,12 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         p
     } else if only_open {
         format!("callers unresolved for {unresolved_names}")
+    } else if let (0, Some(files)) = (callers, &unmodelled) {
+        format!("callers unresolved for {files}")
     } else {
         // A count of nothing is an absence: said as one only with the scope whole.
         let model = tally.model_note();
-        let files: Vec<_> = (doc.coverage.unanalysed.items.iter())
-            .map(|f| format!("`{}`", DisplayPath(&f.path)))
-            .collect();
-        let files_left_out = doc.coverage.unanalysed.total - files.len();
         match (tally.callers.basis, callers) {
-            // No tier names the changed files, and no definition stands for them:
-            // the files the answer read as text, never a data file or a document.
-            (Basis::Unread, 0)
-                if tally.bound.is_none() && tally.listed == 0 && !files.is_empty() =>
-            {
-                format!(
-                    "callers unresolved for {}",
-                    first_of(&files, 3, files_left_out)
-                )
-            }
             (Basis::Unread, 0) if scope.ends_with("analysed files") => {
                 format!("no caller found{scope}{model}")
             }
@@ -325,6 +326,9 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
     };
     if open > 0 && !only_open {
         let _ = write!(phrase, ", callers unresolved for {unresolved_names}");
+    }
+    if let Some(files) = beside {
+        let _ = write!(phrase, ", callers unresolved for {files}");
     }
     // Word matches are no callers, and no zero either: they are counted where the
     // reader looks first.
@@ -616,7 +620,8 @@ fn untested(out: &mut String, a: &Answer) {
             .map(ToString::to_string)
             .collect();
         format!(
-            "Changed, no caller found in the analysed scope ({}){link}:",
+            "Changed, no caller found in the analysed scope{} ({}){link}:",
+            a.tally.model_note(),
             why.join("; ")
         )
     };

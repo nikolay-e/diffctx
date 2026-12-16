@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use diffctx_resolve::vocabulary::{Absence, RelationKind, absence_strength};
 use serde::Deserialize;
 
 use super::model::{Class, Kind, Node, Relation, Resolution, UnknownClass};
@@ -64,6 +65,32 @@ pub(crate) struct Repo {
     pub worktree: bool,
     #[serde(default = "default_commit_message")]
     pub commit_message: String,
+}
+
+impl Repo {
+    /// No tier reads any file the change touches, a renamed directory standing as
+    /// the files under it: the answer may claim no absence of them (fj#499).
+    pub(crate) fn unmodelled(&self) -> bool {
+        let renamed = self.renamed_files.iter().flat_map(|(old, new)| {
+            let under = format!("{old}/");
+            let files: Vec<&str> = (self.initial_files.keys())
+                .filter(|p| p.starts_with(&under))
+                .map(String::as_str)
+                .collect();
+            if files.is_empty() {
+                vec![old.as_str(), new.as_str()]
+            } else {
+                files
+            }
+        });
+        let mut touched = (self.changed_files.keys().chain(self.untracked_files.keys()))
+            .chain(&self.deleted_files)
+            .map(String::as_str)
+            .chain(renamed)
+            .peekable();
+        touched.peek().is_some()
+            && touched.all(|p| absence_strength(p, RelationKind::Calls) == Absence::Never)
+    }
 }
 
 fn default_commit_message() -> String {

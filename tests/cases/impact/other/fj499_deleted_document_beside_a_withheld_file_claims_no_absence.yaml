@@ -1,0 +1,24 @@
+name: fj499_deleted_document_beside_a_withheld_file_claims_no_absence
+mode: impact
+source: fj#499
+issue_state: open
+tags:
+- tier3
+- markdown
+- withheld
+repo:
+  initial_files:
+    .diffctx/ignore: |
+      secret/
+    docs/notes.md: |
+      # Notes
+
+      Some text.
+  changed_files:
+    secret/keys.md: |
+      kept out of the run
+  deleted_files:
+  - docs/notes.md
+  commit_message: drop the notes
+expect:
+  no_negative_claims: true

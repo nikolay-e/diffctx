@@ -727,11 +727,13 @@ fn a_change_nothing_depends_on_is_empty() {
     let doc = impact(repo, "HEAD~1..HEAD");
     assert_eq!(doc["empty"], true, "{doc}");
     assert!(doc["definitions"].as_array().unwrap().is_empty());
+    // A document no tier reads has no caller to count: no absence is said of it (fj#499).
     let text = impact_markdown(repo, "HEAD~1..HEAD");
     assert!(
-        text.contains("No resolved static callers outside the diff in the analysed scope."),
+        text.contains("callers unresolved for `README.md`"),
         "{text}"
     );
+    assert!(!text.contains("No resolved static callers"), "{text}");
 }
 
 #[test]

@@ -173,6 +173,51 @@ fn a_tier_three_orphan_claims_no_absence_however_its_search_ended() {
     }
 }
 
+/// The heading of definitions nothing was found to call, the scope cut by a withheld
+/// file, carries the model bound of the header: a Go zero is the model's (fj#499).
+#[test]
+fn an_unreached_definition_beside_a_withheld_file_states_the_model_bound() {
+    let orphan =
+        |k: u32| format!("package svc\n\nfunc Orphan(id int) int {{\n\treturn id + {k}\n}}\n");
+    let tree = repo(
+        &[
+            (".diffctx/ignore", "secret/\n"),
+            ("svc/users.go", &orphan(1)),
+        ],
+        &[("svc/users.go", &orphan(2)), ("secret/s.txt", "x\n")],
+    );
+    let md = impact(tree.path(), "md");
+    let heading = md
+        .lines()
+        .find(|l| l.starts_with("Changed, no caller found"))
+        .unwrap_or_else(|| panic!("no heading\n{md}"));
+    assert!(heading.contains("(heuristic model)"), "{md}");
+}
+
+/// A deleted module no tier reads is named unresolved beside a modelled count, and
+/// the answer is never empty: a file still calls it (fj#408, fj#499).
+#[test]
+fn a_deleted_unmodelled_module_beside_a_modelled_change_is_named() {
+    let discount = |k: u32| format!("def compute_discount_total(x):\n    return x + {k}\n");
+    let tree = repo(
+        &[
+            (
+                "lib/users.ex",
+                "defmodule Users do\n  def orphan(i), do: i + 1\nend\n",
+            ),
+            ("lib/use.exs", "x = Users.orphan(1)\n"),
+            ("a.py", &discount(1)),
+        ],
+        &[],
+    );
+    support::git(tree.path(), &["rm", "-q", "lib/users.ex"]);
+    support::write(tree.path(), "a.py", &discount(2));
+    support::commit_all(tree.path(), "drop the module");
+    let md = impact(tree.path(), "md");
+    assert!(md.contains("callers unresolved for `lib/users.ex`"), "{md}");
+    assert_eq!(impact_json(tree.path())["empty"], false, "{md}");
+}
+
 /// The bound is the answer's basis, not a property of an empty list: one resolved
 /// caller leaves the count a model finding, in the words and in the JSON.
 #[test]
