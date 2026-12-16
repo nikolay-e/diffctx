@@ -96,16 +96,17 @@ impl Cell {
                     .any(|file| within_scope(&self.scope, file.as_str()))
             })
             .collect();
-        // A field that changed class and nothing else (into the subclass that
-        // inherited it, out to a new base) is the same field: the classes it
-        // moved between are what changed.
-        let moved_as_it_was = |d: &SemanticDef| {
+        // A field lifted as it was into a base this range adds is the same field:
+        // every reader still comes through the old class, and the classes are what
+        // changed. Any other holder gains a member or loses one, and says so.
+        let lifted_as_it_was = |d: &SemanticDef| {
             self.family == Family::Python
-                && matches!(&d.change, DefChange::Changed { origin: Origin::Moved { .. }, delta }
-                    if !(delta.signature || delta.body || delta.visibility || delta.decorators))
-                && self.definition(&d.key).is_some_and(|def| {
-                    DATA_MEMBERS.contains(&def.kind) && !def.key.local.container.is_empty()
-                })
+                && matches!(&d.change, DefChange::Changed { origin: Origin::Moved { from }, delta }
+                    if !(delta.signature || delta.body || delta.visibility || delta.decorators)
+                        && self.derives_from(from, &d.key))
+                && (set.defs.iter())
+                    .any(|c| matches!(c.change, DefChange::Added) && holds(&c.key, &d.key))
+                && (self.definition(&d.key)).is_some_and(|def| DATA_MEMBERS.contains(&def.kind))
         };
         // A file git renames byte for byte took its definitions along: their
         // place changed, nothing they say did (#593). The stale readers of the
@@ -126,7 +127,7 @@ impl Cell {
         };
         let python: Vec<_> = python
             .into_iter()
-            .filter(|&d| !moved_as_it_was(d) && !moved_with_its_file(d))
+            .filter(|&d| !lifted_as_it_was(d) && !moved_with_its_file(d))
             .collect();
         let moved = self.moved_declarations(&python)?;
         let python: Vec<_> = python
@@ -340,9 +341,12 @@ impl Cell {
                     // place in the surface moves with its signature, not its name.
                     let reshaped_here = reshaped.iter().any(|r| r.key == d.key);
                     let api = self.surface_moved(d, change, reshaped_here);
+                    // Its lines moved as they were, but to another holder: other code reaches it now.
+                    let rehomed = matches!(change, DefChange::Changed { origin: Origin::Moved { from }, .. }
+                        if from.local.container != d.key.local.container);
                     for mut changed in self.report_as(def, how, stale, unpaired, true) {
                         changed.basis.clone_from(&basis);
-                        changed.not_layout = decorated.contains(&d.key) || unaccounted;
+                        changed.not_layout = decorated.contains(&d.key) || unaccounted || rehomed;
                         changed.api =
                             api && changed.subjects.first().is_some_and(|s| s.key == d.key);
                         if changed.subjects.first().is_some_and(|s| s.key == d.key) {

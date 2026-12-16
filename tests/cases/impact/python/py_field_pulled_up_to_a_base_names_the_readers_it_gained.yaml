@@ -1,0 +1,51 @@
+name: py_field_pulled_up_to_a_base_names_the_readers_it_gained
+mode: impact
+source: fj#486
+tags: [python, move, fields, inheritance]
+repo:
+  initial_files:
+    params.py: |
+      class Parameter:
+          name = "p"
+
+
+      class Argument(Parameter):
+          kind = 1
+
+
+      class Option(Parameter):
+          flag = 2
+          help = None
+    page.py: |
+      from params import Argument, Option
+
+
+      def argument(a: Argument) -> str:
+          return getattr(a, "help", "") or str(a.help)
+
+
+      def option(o: Option) -> str:
+          return str(o.help)
+  changed_files:
+    params.py: |
+      class Parameter:
+          name = "p"
+          help = None
+
+
+      class Argument(Parameter):
+          kind = 1
+
+
+      class Option(Parameter):
+          flag = 2
+  commit_message: Pull help up into Parameter
+# fj#486: the base existed, so a sibling subclass gains the field with it. The
+# line moved verbatim; what it belongs to did not stay, and no layout list is
+# where it goes.
+expect:
+  removed: []
+  changed: ['params.py::Parameter.help', 'params.py::Option']
+  relations:
+  - {from: 'page.py::argument', to: 'params.py::Parameter.help', kind: reads, resolution: resolved}
+  - {from: 'page.py::option', to: 'params.py::Parameter.help', kind: reads, resolution: resolved}

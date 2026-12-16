@@ -38,15 +38,12 @@ pub(crate) struct Use {
 }
 
 /// What the occurrence accounting of a changed definition found, with what only the
-/// answer knows: the callers of what the range removed and whether any of them is
-/// stranded.
+/// answer knows: the callers of what the range removed.
 pub(crate) struct Accounting {
     pub(super) accounted: Accounted,
     /// The lines that still spell what the range removed, at the places the base
     /// resolved a use to it: its callers whatever they land on now.
     pub(super) callers: Vec<Use>,
-    /// One of them is at a place the base resolved a use to what the range removed.
-    pub(super) stranded: bool,
 }
 
 /// The uses of a definition and what covered the search for them: the one

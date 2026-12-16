@@ -266,7 +266,7 @@ impl Cell {
                 (self.taken(base, changed).into_iter()).map(|at| &base.definitions()[at])
             })
             .map(|definition| (definition, SideTag::Base));
-        let (callers, stranded) = self.stranded_uses(&view, changed);
+        let (callers, _) = self.stranded_uses(&view, changed);
         let mut written = self.shadow_written.borrow_mut();
         let known = |definition: &Definition| Known {
             dispatched: self.dispatched_via(definition).is_some(),
@@ -285,11 +285,7 @@ impl Cell {
                 .chain(removed)
                 .map(|(definition, side)| (definition, side, known(definition))),
         );
-        Accounting {
-            accounted,
-            callers,
-            stranded,
-        }
+        Accounting { accounted, callers }
     }
 
     /// Whether the range's own new lines spell the use's name in its file: they moved the use
