@@ -14,11 +14,16 @@
 # asked of that budget only.
 
 [ci]
-# `ci.yml` push run on the sha: every job of it.
+# `ci.yml` run on the sha, a push or a pull_request one with that `headSha`: every job of it, and the status checks the
+# protected branch requires (`required`, read with the owner's `gh`) each present and succeeded. A skipped job passes
+# nothing: `required_unpassed` lists the required checks that did not succeed, skipped ones included, and a push run
+# skips jobs the pull_request run runs. Other skipped jobs are named in `skipped_names`, not judged.
 evidence = "ci.json"
 jobs_min = 1
 failed_max = 0
 unfinished_max = 0
+required_min = 1
+required_unpassed_max = 0
 
 [d5_lists]
 # Counted by the script itself from the files as they are at the sha: rows that are neither blank nor comments.

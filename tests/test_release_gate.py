@@ -67,7 +67,7 @@ SMOKE_CHECKS = TABLE["smoke"]["checks"]["names_all"]
 JUDGES = TABLE["tier_phrasing"]["judges"]["names_all"]
 MANIFEST = b'{"set": "owner5", "repositories": 5}\n'
 GREEN_EVIDENCE = {
-    "ci": {"jobs": 38, "failed": 0, "unfinished": 0},
+    "ci": {"jobs": 38, "failed": 0, "unfinished": 0, "required": ["Pre-commit hooks"], "required_unpassed": []},
     "identity_b": {"rc": 0, "passed": 17, "failed": 0, "violations": 0, "remainder": 0},
     "mutations": {"rc": 0, "killed": 11, "survived": 0, "occurrence_survivors": 0, "decide_survivors": 0},
     "ext": {"judged": 12, "unresolved_false_absences": 0},
@@ -462,6 +462,18 @@ def test_fewer_killed_mutants_than_the_table_demands_is_red(gate: Setup) -> None
 def test_a_suite_with_a_nonzero_rc_is_red_whatever_else_it_says(gate: Setup, name: str) -> None:
     gate.write(name, {**GREEN_EVIDENCE[name], "rc": 101})
     assert_red(gate.run(), name, "rc")
+
+
+def test_a_ci_run_whose_required_check_did_not_succeed_is_red_however_many_jobs_were_green(gate: Setup) -> None:
+    gate.write("ci", {**GREEN_EVIDENCE["ci"], "required_unpassed": ["Lint & Type Check"], "skipped": 9})
+    assert_red(gate.run(), "ci", "required_unpassed")
+
+
+def test_a_ci_run_whose_required_checks_are_unknown_is_not_a_pass(gate: Setup) -> None:
+    gate.drop("ci", "required_unpassed")
+    code, out, rows = gate.run()
+    assert code == 1, out
+    assert any(row[0] == "ci" and row[1] == "required_unpassed" and row[5] == "NOT MEASURED" for row in rows), out
 
 
 def test_a_gate_with_no_evidence_file_is_not_measured_and_fails_the_run(gate: Setup) -> None:

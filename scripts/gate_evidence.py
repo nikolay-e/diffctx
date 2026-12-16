@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_REPO = "nikolay-e/diffctx"
+PROTECTED_BRANCH = "main"
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_FILES = ("release.toml", "gates.toml")
 ORACLE_WORKFLOW = ("oracle", ".github/workflows/oracle.yml")
@@ -137,6 +138,17 @@ class Github:
             return True
         return False if "404" in done.stderr and "No commit found" not in done.stderr else None
 
+    def required_checks(self) -> list[str] | None:
+        """The status checks the protected branch requires; None when GitHub does not answer (no network, no admin right)."""
+        endpoint = f"repos/{self.repo}/branches/{PROTECTED_BRANCH}/protection/required_status_checks"
+        done = subprocess.run(
+            ["gh", "api", endpoint, "--jq", "[.checks[].context, .contexts[]] | unique"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return None if done.returncode else json.loads(done.stdout)
+
     def runs(self, workflow: str) -> list[dict[str, Any]]:
         fields = "databaseId,conclusion,createdAt,headBranch,headSha,event,status"
         return json.loads(self._gh("run", "list", "-R", self.repo, "-w", workflow, "-L", str(RUN_LIMIT), "--json", fields))
@@ -168,15 +180,33 @@ def passed(job: dict[str, Any]) -> bool:
     return job["conclusion"] == "success"
 
 
-def ci(run: dict[str, Any], _github: Github) -> dict[str, Any]:
+def succeeded(jobs: list[dict[str, Any]], name: str) -> bool:
+    """A job of that name ran and every one of them succeeded: a missing job and a skipped one pass nothing."""
+    named = [job for job in jobs if job["name"] == name]
+    return bool(named) and all(map(passed, named))
+
+
+def ci(run: dict[str, Any], github: Github) -> dict[str, Any]:
+    """Every job of the run, and the checks the protected branch requires: each must be there and have succeeded.
+
+    A skipped job passes nothing, so a required check that was skipped (a push run skips what a pull request run
+    runs) is `required_unpassed`. Unreadable protection leaves the two required fields out: not measured, never 0.
+    """
     jobs = run["jobs"]
-    return {
+    evidence: dict[str, Any] = {
         "workflow": run["workflowName"],
+        "event": run.get("event"),
         "jobs": len(jobs),
         "failed": sum(job["conclusion"] in FAILED for job in jobs),
         "unfinished": sum(job["status"] != "completed" for job in jobs),
         "skipped": sum(job["conclusion"] == "skipped" for job in jobs),
+        "skipped_names": sorted(job["name"] for job in jobs if job["conclusion"] == "skipped"),
     }
+    required = github.required_checks()
+    if required is not None:
+        evidence["required"] = required
+        evidence["required_unpassed"] = [name for name in required if not succeeded(jobs, name)]
+    return {key: value for key, value in evidence.items() if value is not None}
 
 
 def cargo_results(lines: list[str]) -> list[tuple[str, int, int, str]]:
@@ -1040,6 +1070,8 @@ def produce(
     judged = (reading or {}).get("tier_table_sha") or sha or (run or {}).get("headSha")
     if not judged:
         raise SystemExit(f"{gate}: nothing names the commit (no run, no --sha, no readable tier table)")
+    if gate in RUN_WRITERS and sha and run["headSha"] != sha:
+        raise SystemExit(f"run {run_id} was made on {run['headSha']}, not on {sha}")
     if gate == "precise" and run is not None and run["headSha"] != judged:
         raise SystemExit(f"run {run_id} was made on {run['headSha']}, the tier table was read at {judged}")
     if gate in RUN_WRITERS:

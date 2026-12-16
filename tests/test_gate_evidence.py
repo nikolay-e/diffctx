@@ -76,6 +76,9 @@ CI_LOGS = {
 }
 
 
+REQUIRED = ["Identity corpus", "Rust diffctx tests (macos-latest, platform)", "plan / Plan"]
+
+
 def digest_of(files: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
@@ -90,7 +93,9 @@ class FakeGithub:
         artifacts=None,
         earlier=(),
         files: dict[str, dict[str, str]] | None = None,
+        required: list[str] | None = None,
     ) -> None:
+        self.required = REQUIRED if required is None else required
         self.runs_by_id = {run.get("databaseId", 1): run}
         self.run_json = run
         self.logs = logs if logs is not None else {name: (FIXTURES / file).read_text("utf-8") for name, file in CI_LOGS.items()}
@@ -144,6 +149,9 @@ class FakeGithub:
     def has_file(self, sha: str, path: str) -> bool | None:
         return None if sha not in self.files else path in self.files[sha]
 
+    def required_checks(self) -> list[str] | None:
+        return self.required
+
     def runs(self, workflow: str) -> list[dict[str, Any]]:
         return [{k: v for k, v in r.items() if k != "jobs"} for r in self.earlier]
 
@@ -178,6 +186,9 @@ class TestCi:
             "failed": 0,
             "unfinished": 0,
             "skipped": 1,
+            "skipped_names": ["Class test"],
+            "required": REQUIRED,
+            "required_unpassed": [],
         }
 
     def test_a_failed_job_and_an_unfinished_one_are_counted_and_a_skipped_one_is_neither(self, tmp_path):
@@ -191,6 +202,43 @@ class TestCi:
         run = ci_run()
         job(run, "Identity corpus")["conclusion"] = "cancelled"
         assert as_json(written(tmp_path, "ci", FakeGithub(run)), "ci.json")["failed"] == 1
+
+    def judged(self, evidence: dict[str, Any]) -> dict[str, Any]:
+        return {row.check: row.verdict for row in judge.judged_rows("ci", POLICY["ci"], evidence, {})}
+
+    def test_a_required_check_that_was_skipped_is_unpassed_and_red_while_another_skipped_job_is_only_named(self, tmp_path):
+        run = ci_run()
+        job(run, "Identity corpus")["conclusion"] = "skipped"
+        evidence = as_json(written(tmp_path, "ci", FakeGithub(run)), "ci.json")
+        assert evidence["required_unpassed"] == ["Identity corpus"]
+        assert evidence["skipped_names"] == ["Class test", "Identity corpus"]
+        assert self.judged(evidence)["required_unpassed"] == judge.RED
+
+    def test_all_required_checks_succeeded_and_a_skipped_job_outside_them_is_green(self, tmp_path):
+        evidence = as_json(written(tmp_path, "ci", FakeGithub(ci_run())), "ci.json")
+        assert evidence["skipped"] == 1
+        assert set(self.judged(evidence).values()) == {judge.GREEN}
+
+    def test_a_required_check_with_no_job_in_the_run_is_unpassed(self, tmp_path):
+        evidence = as_json(written(tmp_path, "ci", FakeGithub(ci_run(), required=[*REQUIRED, "Lint & Type Check"])), "ci.json")
+        assert evidence["required_unpassed"] == ["Lint & Type Check"]
+
+    def test_protection_that_cannot_be_read_leaves_the_required_fields_out_and_the_judge_says_not_measured(self, tmp_path):
+        github = FakeGithub(ci_run())
+        github.required = None
+        evidence = as_json(written(tmp_path, "ci", github), "ci.json")
+        assert "required" not in evidence and "required_unpassed" not in evidence
+        assert self.judged(evidence)["required_unpassed"] == judge.UNMEASURED
+
+    def test_a_pull_request_run_of_the_sha_is_read_and_names_its_event(self, tmp_path):
+        run = {**ci_run(), "event": "pull_request"}
+        files = written(tmp_path, "ci", FakeGithub(run), sha=SHA)
+        evidence = as_json(files, "ci.json")
+        assert (evidence["event"], evidence["sha"], evidence["required_unpassed"]) == ("pull_request", SHA, [])
+
+    def test_a_run_of_another_commit_than_the_one_asked_for_is_refused(self, tmp_path):
+        with pytest.raises(SystemExit, match="was made on"):
+            written(tmp_path, "ci", FakeGithub(ci_run()), sha="d" * 40)
 
 
 def account(matches: int, use: int = 0, declaration: int = 0, not_ours: int = 0, gap: int = 0) -> str:
@@ -1394,7 +1442,7 @@ class TestCommandLineRounds:
 
 
 ACCEPTED = {
-    "ci": {"jobs", "failed", "unfinished"},
+    "ci": {"jobs", "failed", "unfinished", "required", "required_unpassed"},
     "identity_b": {"rc", "passed", "failed", "violations", "remainder"},
     "mutations": {"rc", "killed"},
     "scip_oracle": {"scope", "set"},
