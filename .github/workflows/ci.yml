@@ -679,6 +679,19 @@ jobs:
           DIFFCTX_CLASS_SHARD: ${{ matrix.class_shard }}
         run: scripts/cargo-test-suites.sh "$PART"
 
+      # A hang ends only at the job's timeout, and twice the runner then found the
+      # git_faults binary alone, with no diffctx or git under it (fj#505): say
+      # where each test process is blocked and which descriptors it holds.
+      - name: Name what the cancelled run left blocked
+        if: cancelled()
+        run: |
+          pids=$(pgrep -d, -f '/target/|diffctx|git') || true
+          [ -z "$pids" ] || ps -o pid,ppid,pgid,stat,etime,command -p "$pids"
+          for pid in $(pgrep -f '/target/'); do
+            lsof -p "$pid" 2>/dev/null | grep -E 'FIFO|PIPE' || true
+            sample "$pid" 2 2>/dev/null | sed -n '1,120p' || true
+          done
+
       # Release ships an Intel-Mac binary cross-built on this arm64 image; the
       # first build of it must not be the release itself. The platform part does it.
       - name: Cross-build the Intel-Mac binary and run it under Rosetta
