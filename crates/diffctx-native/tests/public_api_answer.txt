@@ -677,7 +677,7 @@ impact::output::Unknown::LocalOf variant LocalOf { name: String, enclosing: Stri
 impact::output::Unknown::NotModelled variant NotModelled { language: &'static str }
 impact::output::Unknown::Omitted variant Omitted { needs: u32, count: usize, incomplete: usize, }
 impact::output::Unknown::Overridable variant Overridable { via: String }
-impact::output::Unknown::Uncovered variant Uncovered { why: String }
+impact::output::Unknown::Uncovered variant Uncovered
 impact::output::Unknown::Unfinished variant Unfinished { stops: Vec<diffctx_snapshot::resource::LimitReason>, }
 impact::output::Unknown::Unpaired variant Unpaired { name: String }
 impact::output::Unknown::Untracked variant Untracked { name: String }

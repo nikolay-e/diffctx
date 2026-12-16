@@ -22,8 +22,8 @@ use super::modules::ModuleRes;
 use super::solved::{Gathered, before_deadline, computers_of, gather, reader_of};
 use super::twins;
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, plain_relation,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, plain_relation,
 };
 use diffctx_facts::facts::lang::python::is_dotted_name;
 use diffctx_facts::facts::{
@@ -67,9 +67,6 @@ fn maybe_ids(entities: &[Entity]) -> Vec<usize> {
     ids
 }
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// methods; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// How far a chain of inferred types may feed one another.
 const MAX_DEPTH: usize = 6;
 /// How many re-exporting modules a name may pass through.

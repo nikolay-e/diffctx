@@ -9,7 +9,9 @@
 use diffctx_facts::facts::{DefKind, Language};
 use diffctx_resolve::resolve::Relation;
 
-use crate::decide::cell::UNTYPED_RECEIVER;
+/// The reason a candidate row carries when only a name links it, through a receiver
+/// nothing types: the one candidate reason `rule` folds.
+pub(crate) const UNTYPED_RECEIVER: &str = "receiver_unresolved";
 
 /// Why a row is folded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

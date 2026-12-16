@@ -35,6 +35,8 @@ use diffctx_snapshot::resource::LimitReason;
 
 use diffctx_snapshot::snapshot::{AnalysisContext, Bytes, ChangeKind, Loss, RepoPath, SideTag};
 
+use crate::fold::UNTYPED_RECEIVER;
+
 use super::changed::{Changed, How, Hunks};
 use super::gap::{Gap, Reason};
 use super::losses::{Losses, stopped_by};
@@ -45,9 +47,6 @@ mod changes;
 mod construction;
 mod reach;
 mod search;
-
-/// The reasons a candidate row carries in the answer.
-pub(crate) const UNTYPED_RECEIVER: &str = "receiver_unresolved";
 
 const AMBIGUOUS_MODULE: &str = "ambiguous_module";
 
