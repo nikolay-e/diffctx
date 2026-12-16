@@ -273,7 +273,7 @@ fn an_inline_test_is_a_test_link_not_an_untested_caller() {
         md.lines()
             .next()
             .unwrap_or("")
-            .ends_with("5 caller(s) (heuristic model), 1 caller(s) without a static test link"),
+            .ends_with("5 caller(s) (5 in the file of the definition) (heuristic model), 1 caller(s) without a static test link"),
         "{md}"
     );
     let out = run(tmp.path(), &[".", "--symbol", "poll_current", "-f", "json"]);
@@ -1055,11 +1055,23 @@ fn a_function_passed_by_name_is_a_use_with_its_test_reach() {
         md.contains("referenced from src/locate.rs::Output (1-83) — reachable from tests: tests/schema.rs::schema_is_sized via schema"),
         "{md}"
     );
+    // The new field is a definition of its own (gh#1119) that nothing reads:
+    // the one change without a test link. The struct it joins is reached by
+    // the test through `Output`, and the function handed on by name is not
+    // counted untested.
     assert!(
-        !md.lines()
+        md.lines()
             .next()
             .unwrap_or("")
-            .contains("changed definition(s) without a static test link"),
+            .ends_with(", 1 changed definition(s) without a static test link"),
+        "{md}"
+    );
+    assert_eq!(
+        listed_under(
+            &md,
+            "Changed, no static caller found among the candidates (heuristic model), no static test link"
+        ),
+        ["src/locate.rs::wide"],
         "{md}"
     );
 }

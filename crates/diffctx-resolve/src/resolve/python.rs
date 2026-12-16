@@ -1417,7 +1417,7 @@ impl<'a> Engine<'a> {
     fn class_member(&self, class: usize, name: &Name, bases_only: bool) -> Lookup {
         let members = self.class_members(class, name, bases_only);
         match self.ix.primary(&members.found) {
-            Some(id) => {
+            Some(id) if members.unbound.is_empty() => {
                 let found = &self.ix.defs[id];
                 let owner = &self.ix.defs[class];
                 let inherited = !bases_only
@@ -1429,8 +1429,11 @@ impl<'a> Engine<'a> {
                     inherited,
                 }
             }
-            None => {
-                let maybe = self.possible_members(class, &members.unbound, name);
+            _ => {
+                let mut maybe = self.possible_members(class, &members.unbound, name);
+                maybe.extend(&members.found);
+                maybe.sort_unstable();
+                maybe.dedup();
                 if !maybe.is_empty() {
                     Lookup::Maybe(maybe)
                 } else if members.opaque {
@@ -1446,7 +1449,8 @@ impl<'a> Engine<'a> {
 
     /// The members called `name` of the classes of the repository, other than
     /// `class`, named like a base nothing in its file binds: what that base is
-    /// may be any of them, so what a lookup did not find may be theirs.
+    /// may be any of them, so what a lookup found past it, or did not find, may
+    /// be theirs.
     fn possible_members(&self, class: usize, unbound: &[Name], name: &Name) -> Vec<usize> {
         let mut found: Vec<usize> = unbound
             .iter()
