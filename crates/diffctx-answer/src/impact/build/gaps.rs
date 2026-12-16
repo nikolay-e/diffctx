@@ -84,9 +84,7 @@ pub(super) fn unread(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             unresolved: Some(if untiered {
                 Unknown::NotModelled { language }
             } else {
-                Unknown::Uncovered {
-                    why: not_traced.to_string(),
-                }
+                Unknown::Uncovered
             }),
             ..ChangedSymbol::bare(
                 rel(state, core.path()),

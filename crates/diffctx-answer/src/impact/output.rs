@@ -421,9 +421,9 @@ pub enum Unknown {
     /// closure that never leaves it): not a definition of its own, its uses
     /// are the ones inside the enclosing one.
     LocalOf { name: String, enclosing: String },
-    /// A gap in the search, in words (`decide::gap::Gap`): what was not read, so that
-    /// finding no callers does not mean there are none.
-    Uncovered { why: String },
+    /// A gap in the search, named by the coverage (`decide::gap::Gap`): finding no
+    /// callers does not mean there are none.
+    Uncovered,
 }
 
 /// A test that reaches a caller: its file, the test function where one is named,

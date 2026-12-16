@@ -745,6 +745,21 @@ impl Cell {
             .collect())
     }
 
+    /// Whether a handler of `file` at the head serves the route: the one that did was
+    /// renamed or moved, and its clients still reach it.
+    pub(crate) fn serves(&self, file: &str, route: &Framework) -> Result<bool> {
+        let entries = self.framework_entries_in(SideTag::Head, &RepoPath::new(file)?)?;
+        Ok(entries.is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                entry.kind == EntryKind::Route
+                    && entry.framework.as_ref().is_some_and(|served| {
+                        served.label == route.label
+                            && (served.verb.is_none() || served.verb == route.verb)
+                    })
+            })
+        }))
+    }
+
     /// Whether the definition at the head is a function, method or class with
     /// decorators, or a field, type or variant with attributes or annotations
     /// written before it (a Go name's only decorator is its export).

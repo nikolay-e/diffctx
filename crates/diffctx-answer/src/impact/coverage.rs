@@ -130,9 +130,7 @@ pub(super) fn uncovered_symbol(
         detail: None,
     };
     ChangedSymbol {
-        unresolved: Some(Unknown::Uncovered {
-            why: gap.to_string(),
-        }),
+        unresolved: Some(Unknown::Uncovered),
         ..ChangedSymbol::bare(
             path,
             Some(name.to_string()),

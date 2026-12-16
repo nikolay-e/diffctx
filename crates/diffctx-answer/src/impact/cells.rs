@@ -271,9 +271,7 @@ pub(super) fn cell_unknown(gap: &decide::gap::Gap, name: &str) -> Unknown {
         decide::gap::Gap::Dispatched { via } => Unknown::Dispatched {
             trait_name: via.clone(),
         },
-        other => Unknown::Uncovered {
-            why: other.to_string(),
-        },
+        _ => Unknown::Uncovered,
     }
 }
 

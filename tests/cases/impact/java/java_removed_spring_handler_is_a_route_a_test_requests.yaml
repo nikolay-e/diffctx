@@ -55,6 +55,13 @@ repo:
       }
   commit_message: "sessions: drop the state endpoint"
 expect:
+  removed: [src/main/java/demo/SessionController.java::SessionController.updateState]
+  relations:
+  - from: src/test/java/demo/BoundariesIT.java::BoundariesIT.forbidden
+    to: src/main/java/demo/SessionController.java::SessionController.updateState
+    kind: calls
+    resolution: candidate
+    site: 13
   exact: false
   no_negative_claims: true
   discloses: true
