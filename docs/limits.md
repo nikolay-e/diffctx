@@ -88,6 +88,10 @@ the hedge, unless its entry names no case.
 
 ## Java
 
+- **Members Lombok and MapStruct write are read by rule, not from generated code.** `@Getter`, `@Setter`,
+  `@Data`, `@Value`, `@With`, `@Builder`, `@SuperBuilder` and MapStruct's `<Mapper>Impl` lead to the field or
+  type they come from (gh#777). `lombok.config`, a builder renamed with `builderMethodName` and its kin, a
+  `@Builder` on a constructor or method, and every other processor are not: such a call stays a possible one.
 - **A constructor reference** (`Supplier<Class> s = Class::new; s.get()`) is not an instantiation:
   the constructor keeps an open `calls` gap.
 - **A sole implementor called through a sub-interface of its interface** (`Sub extends Price`, the test

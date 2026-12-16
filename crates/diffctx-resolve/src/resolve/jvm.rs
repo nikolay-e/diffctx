@@ -462,7 +462,7 @@ fn simple_type(written: &str) -> Option<String> {
 }
 
 /// The span of the first parenthesised list of `text`.
-fn parens(text: &str) -> Option<(usize, usize)> {
+pub(super) fn parens(text: &str) -> Option<(usize, usize)> {
     let open = text.find('(')?;
     let mut depth = 0usize;
     for (i, c) in text[open..].char_indices() {
@@ -516,7 +516,7 @@ fn without_generics(text: &str) -> String {
         .collect()
 }
 
-fn capitalised(name: &str) -> String {
+pub(super) fn capitalised(name: &str) -> String {
     let mut chars = name.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
@@ -545,12 +545,12 @@ fn decapitalised(rest: &str) -> String {
 }
 
 /// The rest of `name` after `prefix` when a capital follows: `getX` gives `X`.
-fn after_prefix<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
+pub(super) fn after_prefix<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
     name.strip_prefix(prefix)
         .filter(|rest| rest.chars().next().is_some_and(char::is_uppercase))
 }
 
-fn path_of(def: &Def) -> Vec<Name> {
+pub(super) fn path_of(def: &Def) -> Vec<Name> {
     let mut path = def.local.container.clone();
     path.push(def.local.name.clone());
     path
@@ -564,7 +564,7 @@ fn annotation_value(signature: &str, marker: &str) -> Option<String> {
     Some(after[open + 1..open + 1 + close].to_string())
 }
 
-fn projected(
+pub(super) fn projected(
     original: &Def,
     key: &DefKey,
     container: Vec<Name>,

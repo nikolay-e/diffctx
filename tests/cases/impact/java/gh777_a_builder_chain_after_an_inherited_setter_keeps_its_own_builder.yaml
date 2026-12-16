@@ -1,0 +1,77 @@
+name: gh777_a_builder_chain_after_an_inherited_setter_keeps_its_own_builder
+mode: impact
+source: gh#777
+issue_state: open
+tags: [java, lombok, derived-member, builder, inheritance]
+repo:
+  initial_files:
+    src/main/java/shop/Item.java: |
+      package shop;
+
+      import lombok.experimental.SuperBuilder;
+
+      @SuperBuilder
+      public class Item {
+          private String code;
+      }
+    src/main/java/shop/Book.java: |
+      package shop;
+
+      import lombok.experimental.SuperBuilder;
+
+      @SuperBuilder(toBuilder = true)
+      public class Book extends Item {
+          private String title;
+          private int pages;
+      }
+    src/main/java/shop/Shelf.java: |
+      package shop;
+
+      public class Shelf {
+          Book fill(String title) {
+              return Book.builder()
+                  .title(title)
+                  .code("b-1")
+                  .pages(3)
+                  .build();
+          }
+
+          Object other(Label label) {
+              return label.code("x").print();
+          }
+      }
+    src/main/java/shop/Label.java: |
+      package shop;
+
+      public class Label {
+          Label code(String text) {
+              return this;
+          }
+
+          Object print() {
+              return this;
+          }
+      }
+  changed_files:
+    src/main/java/shop/Book.java: |
+      package shop;
+
+      import lombok.experimental.SuperBuilder;
+
+      @SuperBuilder(toBuilder = true)
+      public class Book extends Item {
+          private String title;
+          private long pages;
+      }
+  commit_message: "book: widen pages"
+# `code` is written by the superclass's builder, and what follows it is still a call on
+# the builder of Book.
+expect:
+  changed: [src/main/java/shop/Book.java::Book.pages]
+  relations:
+  - from: src/main/java/shop/Shelf.java::Shelf.fill
+    to: src/main/java/shop/Book.java::Book.pages
+    kind: calls
+    resolution: resolved
+    site: 8
+  exact: true

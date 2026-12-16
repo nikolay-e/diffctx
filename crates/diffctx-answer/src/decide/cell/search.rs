@@ -223,7 +223,7 @@ impl Cell {
     }
 
     /// What Kotlin and Java make of each other's names: a property is read as
-    /// `getX`, `setX`, `isX` and an accessor as the property; a top-level
+    /// `getX`, `setX`, `isX`, `withX` and an accessor as the property; a top-level
     /// declaration of `F.kt` is a member of `FKt`; the members of an `object` are
     /// reached through `INSTANCE` and `Companion`.
     fn jvm_names(
@@ -254,7 +254,11 @@ impl Cell {
         for name in own {
             if property {
                 let up = capitalised(name);
-                out.extend(["get", "set", "is"].map(|prefix| format!("{prefix}{up}")));
+                out.extend(["get", "set", "is", "with"].map(|prefix| format!("{prefix}{up}")));
+            }
+            if matches!(changed.kind, DefKind::Class | DefKind::Interface) {
+                // What MapStruct names the class it writes for a mapper.
+                out.push(format!("{name}Impl"));
             }
             for prefix in ["get", "set", "is"] {
                 if let Some(rest) = name

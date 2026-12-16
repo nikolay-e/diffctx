@@ -1,0 +1,69 @@
+name: gh777_a_test_of_the_mapper_mapstruct_writes_tests_the_mapper
+mode: impact
+source: gh#777
+issue_state: open
+tags: [java, mapstruct, derived-member, tests]
+repo:
+  initial_files:
+    src/main/java/shop/Card.java: |
+      package shop;
+
+      public class Card {}
+    src/main/java/shop/CardDto.java: |
+      package shop;
+
+      public class CardDto {}
+    src/main/java/shop/CardMapper.java: |
+      package shop;
+
+      import org.mapstruct.Mapper;
+
+      @Mapper
+      public abstract class CardMapper {
+          public abstract CardDto toDto(Card card);
+
+          public String label(Card card) {
+              return "card";
+          }
+      }
+    src/test/java/shop/CardMapperTest.java: |
+      package shop;
+
+      import org.junit.jupiter.api.Test;
+
+      class CardMapperTest {
+          private final CardMapper mapper = new CardMapperImpl();
+          private final CardMapperImpl written = new CardMapperImpl();
+
+          @Test
+          void labels() {
+              written.label(new Card());
+          }
+      }
+  changed_files:
+    src/main/java/shop/CardMapper.java: |
+      package shop;
+
+      import org.mapstruct.Mapper;
+
+      @Mapper
+      public abstract class CardMapper {
+          public abstract CardDto toDto(Card card);
+
+          public String label(Card card) {
+              return "a card";
+          }
+      }
+  commit_message: "mapper: label"
+# MapStruct writes CardMapperImpl from CardMapper: a member called on it is the mapper's
+# own.
+expect:
+  changed: [src/main/java/shop/CardMapper.java::CardMapper.label]
+  not_untested: [label]
+  relations:
+  - from: src/test/java/shop/CardMapperTest.java::CardMapperTest.labels
+    to: src/main/java/shop/CardMapper.java::CardMapper.label
+    kind: calls
+    resolution: resolved
+    site: 11
+  exact: false

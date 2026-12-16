@@ -40,6 +40,7 @@ use diffctx_snapshot::snapshot::{
     AnalysisContext, Bytes, Loss, Result, SideTag, SnapshotReader, WorkspaceModel,
 };
 
+mod derived;
 mod header;
 use header::parse_sig;
 
@@ -49,6 +50,10 @@ const MAX_CANDIDATES: usize = 24;
 /// Supertype hops followed to find an inherited member, and links of a chain of
 /// values typed by one another.
 const MAX_DEPTH: usize = 6;
+/// The written return type of a derived method that gives back what it was called on.
+const RECEIVER: &str = "this";
+/// What follows a link of a written chain that is a call.
+const CALLED: &str = "()";
 
 /// The bindings of one snapshot's Java and Kotlin files, for a Java cell: the Java
 /// definitions are its own, the Kotlin files are read through the table of
@@ -187,9 +192,14 @@ impl Index {
         let mut index = Self::default();
         for (file, defs) in jvm::read_files(files, foreign, workspace, false, jvm::kotlin_as_java) {
             let package = file.package.clone();
+            let derived = if file.foreign {
+                Vec::new()
+            } else {
+                derived::members(&file.facts)
+            };
             index.files.push(file);
             declare_packages(&mut index.packages, &package);
-            for item in defs {
+            for item in defs.into_iter().chain(derived) {
                 index.add_def(item, &package);
             }
         }
@@ -644,15 +654,23 @@ impl<'w> Engine<'w> {
             }
             return Ent::Unknown;
         }
-        match &self.chain(f, scope, before, 0) {
-            Ent::Instance(class) | Ent::Type(class) => {
-                match self.members_of(*class, callee, false, 0) {
-                    Some((ids, _)) => ids
-                        .iter()
-                        .find(|i| is_callable(self.ix.defs[**i].def.kind))
-                        .map_or(Ent::Unknown, |method| self.value_type(*method)),
-                    None => Ent::Unknown,
-                }
+        self.called(&self.chain(f, scope, before, 0), callee)
+    }
+
+    /// What the method `name` of `from` returns, when its overloads agree on it.
+    fn called(&self, from: &Ent, name: &Name) -> Ent {
+        let (Ent::Instance(class) | Ent::Type(class)) = from else {
+            return Ent::Unknown;
+        };
+        let Some((mut ids, _)) = self.members_of(*class, name, false, 0) else {
+            return Ent::Unknown;
+        };
+        ids.retain(|id| is_callable(self.ix.defs[*id].def.kind));
+        let declared = |id: usize| self.ix.defs[id].sig.declared.as_deref();
+        match ids.split_first() {
+            Some((id, _)) if declared(*id) == Some(RECEIVER) => Ent::Instance(*class),
+            Some((id, rest)) if rest.iter().all(|other| declared(*other) == declared(*id)) => {
+                self.value_type(*id)
             }
             _ => Ent::Unknown,
         }
@@ -660,6 +678,9 @@ impl<'w> Engine<'w> {
 
     /// What the first name of a chain stands for.
     fn head_entity(&self, f: usize, scope: &[Name], name: &Name, _depth: usize) -> Ent {
+        if let Some(callee) = name.as_str().strip_suffix(CALLED) {
+            return self.call_result(f, scope, &[Name::new(callee)], 0);
+        }
         for (class, instance) in self.implicit(f, scope) {
             if let Some((ids, _)) = self.members_of(class, name, !instance, 0) {
                 if let Some(id) = ids.iter().find(|i| is_value(self.ix.defs[**i].def.kind)) {
@@ -691,6 +712,9 @@ impl<'w> Engine<'w> {
     /// The next step of a chain: a field of an instance, a nested type or a
     /// static member of a type, a type of a package.
     fn step(&self, _f: usize, from: &Ent, name: &Name, _depth: usize) -> Ent {
+        if let Some(callee) = name.as_str().strip_suffix(CALLED) {
+            return self.called(from, &Name::new(callee));
+        }
         match from {
             Ent::Instance(class) | Ent::Type(class) => {
                 let statics = matches!(from, Ent::Type(_));
@@ -854,7 +878,8 @@ impl<'w> Engine<'w> {
             r.receiver,
             Receiver::None | Receiver::Module(_) | Receiver::New(_) | Receiver::SelfType
         );
-        if r.use_kind != UseKind::Call || !unanswered || !through_receiver {
+        let of_call = (r.qualifier.last()).is_some_and(|q| q.as_str().ends_with(CALLED));
+        if r.use_kind != UseKind::Call || !unanswered || !(through_receiver || of_call) {
             return found;
         }
         let mut ids: Vec<usize> = Vec::new();

@@ -267,7 +267,7 @@ macro_rules! jvm_engine_methods {
                     bindings.push(Binding {
                         file: self.ix.files[rec.file].facts.path.clone(),
                         site: rec.def.name_span.clone(),
-                        from: Scope::Def(rec.def.local.clone()),
+                        from: Scope::Def(rec.key.local.clone()),
                         relation: Relation::Overrides,
                         name: rec.def.local.name.clone(),
                         resolution,
@@ -279,7 +279,7 @@ macro_rules! jvm_engine_methods {
                 .ix
                 .defs
                 .iter()
-                .filter(|rec| !self.ix.files[rec.file].foreign)
+                .filter(|rec| !self.ix.files[rec.file].foreign && rec.def.local == rec.key.local)
                 .map(|rec| Definition {
                     file: self.ix.files[rec.file].facts.path.clone(),
                     key: rec.key.clone(),
