@@ -984,17 +984,13 @@ impl<'t> Walker<'t> {
                             "protected" => Visibility::Protected,
                             _ => Visibility::Public,
                         });
-                let signature = format!(
-                    "{} ${name}",
-                    self.signature(
-                        parameter,
-                        &[name_node]
-                            .into_iter()
-                            .chain(parameter.child_by_field_name("default_value"))
-                            .chain(self.attribute_nodes(parameter))
-                            .collect::<Vec<_>>()
-                    )
-                );
+                let default = parameter.child_by_field_name("default_value");
+                let apart: Vec<_> = [name_node]
+                    .into_iter()
+                    .chain(default)
+                    .chain(self.attribute_nodes(parameter))
+                    .collect();
+                let signature = format!("{} ${name}", self.signature(parameter, &apart));
                 let key = self.key_for(&class_cx, &name, Namespace::Value);
                 self.facts.push(Fact::Definition(Def {
                     local: key,
@@ -1004,7 +1000,7 @@ impl<'t> Walker<'t> {
                     signature: Some(signature),
                     decorators: Vec::new(),
                     visibility,
-                    body_hash: 0,
+                    body_hash: default.map_or(0, |v| hash_tree(self.bytes, v, |_| false)),
                     text_hash: hash_text(self.text(parameter).as_bytes()),
                     doc_hash: doc_hash(doc),
                     initializer: Default::default(),

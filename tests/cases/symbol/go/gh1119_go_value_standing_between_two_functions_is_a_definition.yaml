@@ -1,0 +1,22 @@
+name: gh1119_go_value_standing_between_two_functions_is_a_definition
+mode: symbol
+source: gh#1119
+issue_state: open
+tags: [go, constants, fragments]
+repo:
+  initial_files:
+    rates.go: |
+      package rates
+
+      func one() int { return 1 }
+
+      var limit = 3
+
+      func three() int { return limit }
+query:
+  symbol: limit
+expect:
+  exact: false
+  definitions: [rates.go::limit]
+  relations:
+    - {from: rates.go::three, to: rates.go::limit, kind: reads, site: 7}

@@ -314,16 +314,14 @@ impl<'a> View<'a> {
         self.stale.contains_key(&at) && !self.moved.contains(&at)
     }
 
-    /// What `key` overrides or is overridden by, transitively; not `key`.
-    fn family(&self, key: &DefKey) -> HashSet<DefKey> {
+    /// What `step` leads to from `key`, transitively; not `key`.
+    fn closure(step: &HashMap<DefKey, Vec<DefKey>>, key: &DefKey) -> HashSet<DefKey> {
         let mut found = HashSet::new();
-        for step in [&self.index.bases, &self.index.overriders] {
-            let mut queue = vec![key.clone()];
-            while let Some(at) = queue.pop() {
-                for next in step.get(&at).into_iter().flatten() {
-                    if found.insert(next.clone()) {
-                        queue.push(next.clone());
-                    }
+        let mut queue = vec![key];
+        while let Some(at) = queue.pop() {
+            for next in step.get(at).into_iter().flatten() {
+                if found.insert(next.clone()) {
+                    queue.push(next);
                 }
             }
         }
@@ -535,7 +533,10 @@ struct Reading<'a> {
     text: &'a [u8],
     subject: &'a Definition,
     case: Case,
-    family: HashSet<DefKey>,
+    /// What the subject overrides: a use resolved to one may run the subject.
+    overridden: HashSet<DefKey>,
+    /// What overrides the subject: a use resolved to one never runs the subject.
+    overriding: HashSet<DefKey>,
     /// The span of each name the file declares: how, and whether it is the
     /// subject's own.
     declared: HashMap<(u32, u32), (Basis, bool)>,
@@ -598,7 +599,8 @@ impl<'a> Reading<'a> {
             text,
             subject,
             case: Case::of(file.language()),
-            family: view.family(&subject.key),
+            overridden: View::closure(&view.index.bases, &subject.key),
+            overriding: View::closure(&view.index.overriders, &subject.key),
             declared,
             locals,
             imports,
@@ -651,7 +653,8 @@ impl<'a> Reading<'a> {
             && self.view.index.definitions.contains(subject);
         let outside = |key: &DefKey| {
             key != subject
-                && !self.family.contains(key)
+                && !self.overridden.contains(key)
+                && !self.overriding.contains(key)
                 && self.view.index.definitions.contains(key)
                 && (reason != CandidateReason::Overloaded
                     || (key.module == subject.module

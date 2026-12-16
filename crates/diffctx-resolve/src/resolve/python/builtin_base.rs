@@ -1,7 +1,8 @@
 //! The walk up a class's bases, and what a builtin base owns on it: `class
 //! Trail(list, Queue)` runs `list.append`, whatever `Queue` defines.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use super::{Engine, Entity, Members, Spec, base_names};
@@ -18,6 +19,24 @@ static TABLE: LazyLock<HashMap<&'static str, HashSet<&'static str>>> = LazyLock:
         .collect()
 });
 
+/// A class on the way of a member lookup: one of the repository, or the base at a place of a
+/// class's header that is none, which its last name tells from another.
+#[derive(Clone)]
+pub(super) enum Stop {
+    Class(usize),
+    Base(usize, usize, Option<Name>),
+}
+
+impl PartialEq for Stop {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Class(a), Self::Class(b)) => a == b,
+            (Self::Base(_, _, a), Self::Base(_, _, b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
 /// What a base does to a lookup of one name.
 enum Stand {
     /// It defines the name: no later base is reached.
@@ -29,8 +48,8 @@ enum Stand {
 }
 
 impl Engine<'_> {
-    /// The members called `name` of the first class, in breadth-first order of
-    /// its bases, that has any, and what stood in the way.
+    /// The members called `name` of the first class, in the resolution
+    /// order of its bases, that has any, and what stood in the way.
     pub(super) fn class_members(&self, class: usize, name: &Name, bases_only: bool) -> Members {
         self.members_up(class, name, bases_only, true)
     }
@@ -43,53 +62,88 @@ impl Engine<'_> {
         bases_only: bool,
         builtins_own: bool,
     ) -> Members {
-        let mut queue = VecDeque::from([class]);
-        let mut seen = HashSet::new();
         let mut members = Members::default();
-        let mut first = true;
-        while let Some(current) = queue.pop_front() {
-            if !seen.insert(current) {
-                continue;
-            }
-            if !(first && bases_only) {
-                let own = self.own_members(current, name);
-                if !own.is_empty() {
+        let order = self.order(class);
+        for (i, stop) in order.iter().enumerate().skip(usize::from(bases_only)) {
+            let (of, at, base) = match stop {
+                Stop::Class(current) => {
+                    let own = self.own_members(*current, name);
+                    if own.is_empty() {
+                        continue;
+                    }
                     members.found = own;
-                    return members;
+                    break;
+                }
+                Stop::Base(of, at, base) => (*of, *at, base),
+            };
+            let entity = &self.bases(of)[at];
+            if builtins_own {
+                match self.stand(of, at, entity, name, i + 1 < order.len()) {
+                    Stand::Owns => {
+                        members.owned = true;
+                        break;
+                    }
+                    Stand::Unknown => {
+                        members.opaque = true;
+                        break;
+                    }
+                    Stand::Passes => {}
                 }
             }
-            first = false;
-            for (at, base) in self.bases(current).iter().enumerate() {
-                if builtins_own {
-                    match self.stand(current, at, base, name) {
-                        Stand::Owns => {
-                            members.owned = true;
-                            break;
-                        }
-                        Stand::Unknown => {
-                            members.opaque = true;
-                            break;
-                        }
-                        Stand::Passes => {}
-                    }
-                }
-                match base {
-                    Entity::Class(b) => queue.push_back(*b),
-                    Entity::Builtin => {}
-                    Entity::Unknown => {
-                        members.opaque = true;
-                        members.unbound.extend(self.base_name(current, at));
-                    }
-                    _ => members.opaque = true,
-                }
+            members.opaque |= *entity != Entity::Builtin;
+            if *entity == Entity::Unknown {
+                members.unbound.extend(base.clone());
             }
         }
         members
     }
 
-    fn stand(&self, class: usize, at: usize, base: &Entity, name: &Name) -> Stand {
+    /// The class and what it inherits, in the order Python looks a member up (C3): a base
+    /// after every class that inherits it, the bases of a header in their order.
+    pub(super) fn order(&self, class: usize) -> Rc<Vec<Stop>> {
+        if let Some(known) = self.orders.borrow().get(&class) {
+            return Rc::clone(known);
+        }
+        let bases = self.bases(class);
+        let mut order = vec![Stop::Class(class)];
+        // What a class that inherits itself reads on the way round.
+        let own = Rc::new(order.clone());
+        self.orders.borrow_mut().insert(class, own);
+        let header = bases.iter().enumerate().map(|(at, base)| match base {
+            Entity::Class(base) => Stop::Class(*base),
+            _ => Stop::Base(class, at, self.base_name(class, at)),
+        });
+        let header: Vec<Stop> = header.collect();
+        let above = header.iter().map(|stop| match stop {
+            Stop::Class(base) => self.order(*base).to_vec(),
+            Stop::Base(..) => vec![stop.clone()],
+        });
+        let mut rows: Vec<Vec<Stop>> = above.collect();
+        rows.push(header);
+        loop {
+            let mut heads = rows.iter().filter_map(|row| row.first());
+            let free = |head: &&Stop| {
+                !rows
+                    .iter()
+                    .any(|row| row.iter().skip(1).any(|s| s == *head))
+            };
+            // Python refuses a header no order fits: any order does.
+            let Some(next) = heads.clone().find(free).or_else(|| heads.next()).cloned() else {
+                break;
+            };
+            for row in &mut rows {
+                row.retain(|stop| *stop != next);
+            }
+            order.push(next);
+        }
+        let order = Rc::new(order);
+        self.orders.borrow_mut().insert(class, Rc::clone(&order));
+        order
+    }
+
+    /// `later`: whether the lookup has a class to go on to.
+    fn stand(&self, class: usize, at: usize, base: &Entity, name: &Name, later: bool) -> Stand {
         let Some(row) = self.row_of(class, at, base) else {
-            let later = self.bases(class).len() > at + 1;
             return if later && *base == Entity::Builtin {
                 Stand::Unknown
             } else {

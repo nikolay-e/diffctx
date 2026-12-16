@@ -13,7 +13,7 @@ impl Reading<'_> {
         if *target == self.subject.key || self.paired(target) || self.redefined(target) {
             Claim::new(relation, Outcome::Ours, Basis::Resolved)
         } else if binding.relation != Relation::Overrides
-            && (self.family.contains(target) || self.view.stranded_at(binding))
+            && (self.overridden.contains(target) || self.view.stranded_at(binding))
         {
             Claim::candidate(relation, Reason::Dispatch)
         } else if matches!(&binding.from, Scope::Def(key) if key.ns == Namespace::Macro) {

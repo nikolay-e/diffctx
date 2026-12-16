@@ -1,0 +1,37 @@
+name: tf_nested_module_only_an_example_calls_is_read_from_outside
+mode: impact
+source: fj#245
+issue_state: open
+tags: [terraform, root-module]
+repo:
+  initial_files:
+    examples/basic/main.tf: |
+      module "vpc" {
+        source = "../../modules/vpc"
+      }
+
+      output "network" {
+        value = module.vpc.label
+      }
+    modules/vpc/main.tf: |
+      resource "null_resource" "this" {}
+    modules/vpc/outputs.tf: |
+      output "label" {
+        value = "vpc"
+      }
+  changed_files:
+    modules/vpc/outputs.tf: |
+      output "label" {
+        value = "vpc-main"
+      }
+  commit_message: "rename the label"
+expect:
+  # An example shows how another repository calls the module.
+  exact: false
+  changed: [modules/vpc/outputs.tf::output.label]
+  relations:
+    - from: examples/basic/main.tf::output.network
+      to: modules/vpc/outputs.tf::output.label
+      kind: reads
+      resolution: resolved
+  discloses: true

@@ -2104,14 +2104,8 @@ impl<'t> Walker<'t> {
                 _ => continue,
             };
             self.facts.push(Fact::Import(Import {
-                site: span(clause),
-                enclosing: cx.scope.clone(),
-                module: ModulePath::new(module.as_str()),
-                relative: 0,
-                kind: Self::import_kind(cx),
-                names: Vec::new(),
-                star: Star::None,
                 default,
+                ..Self::bare(clause, cx, &module, 0, Self::import_kind(cx))
             }));
         }
     }
@@ -2154,15 +2148,23 @@ impl<'t> Walker<'t> {
             Star::None
         };
         self.facts.push(Fact::Import(Import {
-            site: span(node),
-            enclosing: cx.scope.clone(),
-            module: ModulePath::new(module.as_str()),
-            relative,
-            kind: Self::import_kind(cx),
             names,
             star,
-            default: None,
+            ..Self::bare(node, cx, &module, relative, Self::import_kind(cx))
         }));
+    }
+
+    fn bare(at: Node<'t>, cx: &Cx, module: &str, relative: u32, kind: ImportKind) -> Import {
+        Import {
+            site: span(at),
+            enclosing: cx.scope.clone(),
+            module: ModulePath::new(module),
+            relative,
+            kind,
+            names: Vec::new(),
+            star: Star::None,
+            default: None,
+        }
     }
 
     fn computed_name(
@@ -2208,17 +2210,9 @@ impl<'t> Walker<'t> {
             }));
             return;
         };
-        let relative = text.chars().take_while(|c| *c == '.').count();
-        self.facts.push(Fact::Import(Import {
-            site: span(argument),
-            enclosing: cx.scope.clone(),
-            module: ModulePath::new(&text[relative..]),
-            relative: relative as u32,
-            kind: ImportKind::Dynamic,
-            names: Vec::new(),
-            star: Star::None,
-            default: None,
-        }));
+        let up = text.chars().take_while(|c| *c == '.').count();
+        let import = Self::bare(argument, cx, &text[up..], up as u32, ImportKind::Dynamic);
+        self.facts.push(Fact::Import(import));
     }
 
     // ---- references
@@ -2235,15 +2229,22 @@ impl<'t> Walker<'t> {
         }
     }
 
-    fn call_result(&self, head: Node<'t>) -> Receiver {
-        let callee = (head.kind() == "call")
-            .then(|| head.child_by_field_name("function"))
-            .flatten()
-            .and_then(|f| self.simple_chain(f));
-        match callee {
-            Some(parts) => Receiver::CallResult(parts.into_iter().map(Name::new).collect()),
-            None => Receiver::Unknown,
+    /// What a call is of; `super(Middle, self)`, which starts after the class it names, is
+    /// `super.Middle`.
+    fn call_result(&self, head: Node<'t>) -> Option<Receiver> {
+        let function = head.child_by_field_name("function")?;
+        let mut parts = self
+            .simple_chain(function)
+            .filter(|_| head.kind() == "call")?;
+        let arguments = head.child_by_field_name("arguments");
+        if parts == ["super"]
+            && let Some(first) = arguments.and_then(|a| a.named_child(0))
+        {
+            parts.extend(self.simple_chain(first)?);
         }
+        Some(Receiver::CallResult(
+            parts.into_iter().map(Name::new).collect(),
+        ))
     }
 
     /// A name or attribute chain as one reference: the last name, the written
@@ -2276,7 +2277,7 @@ impl<'t> Walker<'t> {
         let receiver = if named_head {
             self.receiver_of(cx, &qualifier)
         } else if qualifier.is_empty() {
-            self.call_result(head)
+            self.call_result(head).unwrap_or(Receiver::Unknown)
         } else {
             Receiver::Unknown
         };
@@ -2442,11 +2443,8 @@ impl<'t> Walker<'t> {
             // `Optional[X]` in an annotation is a generic type: a name and its
             // parameters.
             "generic_type" => {
-                let head = self.text(node.named_child(0)?);
-                let head = head.rsplit('.').next().unwrap_or(head);
-                if !matches!(head, "Optional" | "Union") {
-                    return None;
-                }
+                let head = self.text(node.named_child(0)?).rsplit('.').next();
+                matches!(head, Some("Optional" | "Union")).then_some(())?;
                 let mut cursor = node.walk();
                 let parameters = node
                     .named_children(&mut cursor)
@@ -2458,11 +2456,11 @@ impl<'t> Walker<'t> {
                 Some(())
             }
             "subscript" => {
-                let head = self.text(node.child_by_field_name("value")?);
-                let head = head.rsplit('.').next().unwrap_or(head);
-                if !matches!(head, "Optional" | "Union") {
-                    return None;
-                }
+                let head = self
+                    .text(node.child_by_field_name("value")?)
+                    .rsplit('.')
+                    .next();
+                matches!(head, Some("Optional" | "Union")).then_some(())?;
                 let mut cursor = node.walk();
                 for member in node.children_by_field_name("subscript", &mut cursor) {
                     self.alternatives(member, out)?;

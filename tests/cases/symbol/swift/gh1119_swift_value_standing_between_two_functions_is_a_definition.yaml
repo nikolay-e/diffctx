@@ -1,0 +1,22 @@
+name: gh1119_swift_value_standing_between_two_functions_is_a_definition
+mode: symbol
+source: gh#1119
+issue_state: open
+tags: [swift, constants, fragments]
+repo:
+  initial_files:
+    Rates.swift: |
+      class Rates {
+          func one() -> Int { return 1 }
+
+          static let limit = 3
+
+          func three() -> Int { return Rates.limit }
+      }
+query:
+  symbol: limit
+expect:
+  exact: false
+  definitions: [Rates.swift::Rates.limit]
+  relations:
+    - {from: Rates.swift::Rates.three, to: Rates.swift::Rates.limit, kind: reads, site: 6}

@@ -1,0 +1,68 @@
+name: py_member_lookup_takes_the_base_of_a_first_base_before_the_second_base
+mode: impact
+source: fj#364
+issue_state: open
+tags: [python, inheritance, multiple-bases, decoy]
+repo:
+  initial_files:
+    app/__init__.py: ""
+    app/queues.py: |
+      class Queue:
+          def put(self, item):
+              return item
+    app/shapes.py: |
+      from app.queues import Queue
+
+
+      class Store:
+          def put(self, item):
+              return [item]
+
+
+      class First(Store):
+          pass
+
+
+      class Second(Queue):
+          pass
+
+
+      class Both(First, Second):
+          pass
+
+
+      class Reversed(Second, First):
+          pass
+
+
+      class Shadow(First, Queue):
+          pass
+
+
+      def both():
+          return Both().put(1)
+
+
+      def turned():
+          return Reversed().put(1)
+
+
+      def shadow():
+          return Shadow().put(1)
+  changed_files:
+    app/queues.py: |
+      class Queue:
+          def put(self, item):
+              return (item,)
+  commit_message: "put answers a tuple"
+expect:
+  # Python looks `put` up in First, then Store, and only then in the second base
+  # (C3). Shadow is the shape a walk by depth gets wrong: Queue is one step away,
+  # Store two.
+  relations:
+    - from: "app/shapes.py::turned"
+      to: "app/queues.py::Queue.put"
+      kind: calls
+      resolution: resolved
+  decoys:
+    "app/queues.py::Queue.put": ["app/shapes.py::shadow", "app/shapes.py::both"]

@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::solved::{Gathered, gather_of};
+use super::solved::{Gathered, gather_of, reader_of};
 use super::{
     Binding, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved, UnresolvedReason,
 };
@@ -31,8 +31,12 @@ pub struct TerraformResolver {
     /// Module calls whose source is outside the repository.
     external: usize,
     /// The directories a module call of the repository sources: their variables
-    /// are set and their outputs read by that call.
+    /// are set and their outputs read by that call. A call an example makes of a
+    /// module outside the examples shows how another repository calls it.
     called: HashSet<String>,
+    /// The directories that keep a `README.md`: a registry offers a nested module
+    /// that has one to other repositories (fj#245).
+    documented: HashSet<String>,
 }
 
 impl TerraformResolver {
@@ -46,10 +50,16 @@ impl TerraformResolver {
         } = gather_of(ctx, side, cache, Language::Terraform)?;
         let index = Index::build(files);
         let (definitions, bindings, external, called) = Engine { ix: &index }.run();
+        let listing = cache.listing(reader_of(ctx, side))?;
+        let documented = (listing.entries.iter())
+            .filter_map(|entry| entry.path.as_str().strip_suffix("/README.md"))
+            .map(str::to_string)
+            .collect();
         Ok(Self {
             solved: Solved::new(definitions, bindings, losses, read),
             external,
             called,
+            documented,
         })
     }
 
@@ -65,10 +75,10 @@ impl TerraformResolver {
     /// sources, with or without a backend, a variable file or a lock file, none of
     /// which a module published for others keeps (fj#193); and so is the
     /// repository's root directory, the module a registry publishes, even where
-    /// the repository's own examples call it.
+    /// the repository's own examples call it, and a nested module it documents.
     pub fn is_root(&self, file: &str) -> bool {
         let dir = dir_of(file);
-        dir.is_empty() || !self.called.contains(dir)
+        dir.is_empty() || self.documented.contains(dir) || !self.called.contains(dir)
     }
 }
 
@@ -93,6 +103,10 @@ struct Index {
     by_address: HashMap<(String, Vec<Name>, Name), Vec<usize>>,
     /// The directories that hold a file.
     dirs: HashSet<String>,
+}
+
+fn in_examples(path: &str) -> bool {
+    path.split('/').any(|part| part == "examples")
 }
 
 fn dir_of(path: &str) -> &str {
@@ -165,19 +179,23 @@ impl Engine<'_> {
                 name_span: rec.name_span.clone(),
             })
             .collect();
-        let calls: Vec<Source> = self
+        let calls: Vec<(usize, Source)> = self
             .ix
             .defs
             .iter()
             .enumerate()
             .filter(|(_, rec)| rec.key.local.container.as_slice() == [Name::new("module")])
-            .map(|(at, _)| self.source_of(at))
+            .map(|(at, rec)| (rec.file, self.source_of(at)))
             .collect();
-        let external = calls.iter().filter(|s| **s == Source::Outside).count();
+        let external = (calls.iter().filter(|(_, s)| *s == Source::Outside)).count();
         let called = calls
             .into_iter()
-            .filter_map(|source| match source {
-                Source::Local(path) => Some(path),
+            .filter_map(|(f, source)| match source {
+                Source::Local(path)
+                    if in_examples(&path) || !in_examples(self.path_of(f).as_str()) =>
+                {
+                    Some(path)
+                }
                 _ => None,
             })
             .collect();

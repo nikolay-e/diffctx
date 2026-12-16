@@ -1,0 +1,22 @@
+name: gh1119_java_value_standing_between_two_functions_is_a_definition
+mode: symbol
+source: gh#1119
+issue_state: open
+tags: [java, constants, fragments]
+repo:
+  initial_files:
+    src/Rates.java: |
+      class Rates {
+          int one() { return 1; }
+
+          static final int LIMIT = 3;
+
+          int three() { return LIMIT; }
+      }
+query:
+  symbol: LIMIT
+expect:
+  exact: false
+  definitions: [src/Rates.java::Rates.LIMIT]
+  relations:
+    - {from: src/Rates.java::Rates.three, to: src/Rates.java::Rates.LIMIT, kind: reads, site: 6}

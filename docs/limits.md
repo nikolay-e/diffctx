@@ -46,9 +46,8 @@ proof, so that an empty list is not read as "nothing uses it".
   (`py_class_stored_in_a_registry_by_a_metaclass_is_a_hedge`).
 - **`type(name, bases, namespace)`** builds a class from a dict: its methods are gaps
   (`py_class_built_by_type_with_three_arguments_is_a_hedge`).
-- **`super()` in a cooperative diamond** names the next class by the instance's MRO, and
-  `super(Middle, self)` starts after a named class: both leave the base method's callers a gap
-  (`py_super_in_a_diamond_follows_the_instance_mro_is_a_hedge`, `py_two_argument_super_is_a_hedge`).
+- **`super()` in a cooperative diamond** names the next class by the instance's MRO: the base
+  method's callers are a gap (`py_super_in_a_diamond_follows_the_instance_mro_is_a_hedge`).
 - **A method called on the result of another call** (`Pipeline().add(f).run()`, fluent `return self`)
   has no receiver type: the callee's callers are a gap
   (`py_method_called_on_the_result_of_a_call_is_a_hedge`).

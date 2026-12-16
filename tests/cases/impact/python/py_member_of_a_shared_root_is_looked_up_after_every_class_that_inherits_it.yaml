@@ -1,0 +1,52 @@
+name: py_member_of_a_shared_root_is_looked_up_after_every_class_that_inherits_it
+mode: impact
+source: fj#364
+issue_state: open
+tags: [python, inheritance, multiple-bases, diamond]
+repo:
+  initial_files:
+    app/__init__.py: ""
+    app/root.py: |
+      class Root:
+          def save(self):
+              return "root"
+    app/models.py: |
+      from app.root import Root
+
+
+      class Plain(Root):
+          pass
+
+
+      class Audited(Root):
+          def save(self):
+              return "audited"
+
+
+      class Order(Plain, Audited):
+          pass
+
+
+      def store():
+          return Order().save()
+
+
+      def keep():
+          return Plain().save()
+  changed_files:
+    app/root.py: |
+      class Root:
+          def save(self):
+              return "saved"
+  commit_message: "say saved"
+expect:
+  # Order is looked up in Plain, Audited, Root: Audited answers before the root
+  # both share.
+  relations:
+    - from: "app/models.py::keep"
+      to: "app/root.py::Root.save"
+      kind: calls
+      resolution: resolved
+    - {from: "app/models.py::Audited.save", to: "app/root.py::Root.save", kind: overrides, resolution: resolved}
+  decoys:
+    "app/root.py::Root.save": ["app/models.py::store"]

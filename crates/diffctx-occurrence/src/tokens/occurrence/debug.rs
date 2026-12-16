@@ -206,8 +206,13 @@ impl Shadow<'_> {
         } else {
             admits_calls.then_some(Relation::Calls)
         };
-        let consumed_by_reading =
-            definition.kind == DefKind::Object && self.family == Family::Config;
+        let container = definition.key.local.container.first().map(Name::as_str);
+        let consumed_by_reading = match self.family {
+            Family::Config => definition.kind == DefKind::Object,
+            // A module's output: the readers the repository holds are never all of them.
+            Family::Terraform => container == Some("output"),
+            _ => false,
+        };
         let implicit = match facts_of(self.ctx, side, self.cache, &definition.file) {
             Ok(Some(home)) => home
                 .defs()

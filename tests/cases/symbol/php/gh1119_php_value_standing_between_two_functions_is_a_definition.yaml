@@ -1,0 +1,23 @@
+name: gh1119_php_value_standing_between_two_functions_is_a_definition
+mode: symbol
+source: gh#1119
+issue_state: open
+tags: [php, constants, fragments]
+repo:
+  initial_files:
+    src/Rates.php: |
+      <?php
+      class Rates {
+          function one() { return 1; }
+
+          const LIMIT = 3;
+
+          function three() { return self::LIMIT; }
+      }
+query:
+  symbol: LIMIT
+expect:
+  exact: false
+  definitions: [src/Rates.php::Rates.LIMIT]
+  relations:
+    - {from: src/Rates.php::Rates.three, to: src/Rates.php::Rates.LIMIT, kind: reads, site: 7}
