@@ -109,6 +109,7 @@ untraced_setup 60 60 60
 native_cli 35 30 36
 gap_reasons 32 4 28
 fragment_invariants 25 13 24
+definition_account 25 30 60
 facts_cache 18 19 215
 lane_ts 16 17 15
 bindings 14 24 30

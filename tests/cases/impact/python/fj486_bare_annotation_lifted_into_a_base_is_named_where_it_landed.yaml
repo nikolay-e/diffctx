@@ -1,0 +1,76 @@
+name: fj486_bare_annotation_lifted_into_a_base_is_named_where_it_landed
+mode: impact
+source: fj#486
+tags: [python, move, fields, inheritance]
+repo:
+  initial_files:
+    params.py: |
+      class Parameter:
+          name: str = "p"
+          deprecated: bool | str
+
+          def __init__(self, name):
+              self.name = name
+
+
+      class Argument(Parameter):
+          kind = 1
+
+          def __init__(self, name, help=None):
+              super().__init__(name)
+              self.help = help
+
+
+      class Option(Parameter):
+          flag = 2
+          help: str | None
+
+          def __init__(self, name, help=None):
+              super().__init__(name)
+              self.help = help
+    page.py: |
+      from params import Argument, Option
+
+
+      def argument(a: Argument) -> str:
+          return str(a.help)
+
+
+      def option(o: Option) -> str:
+          return str(o.help)
+  changed_files:
+    params.py: |
+      class Parameter:
+          name: str = "p"
+          deprecated: bool | str
+          help: str | None
+
+          def __init__(self, name, help=None):
+              self.name = name
+              self.help = help
+
+
+      class Argument(Parameter):
+          kind = 1
+
+          def __init__(self, name, help=None):
+              super().__init__(name, help)
+
+
+      class Option(Parameter):
+          flag = 2
+
+          def __init__(self, name, help=None):
+              super().__init__(name, help)
+  commit_message: Lift help into Parameter
+# fj#486, the shape of the real case: a field annotated bare on a subclass and
+# assigned in the `__init__`s moves up into the base the class already had. The
+# base's class row spans the new line, and a row that only spans it does not name
+# the field: the field must be named where it landed. The three classes stay rows:
+# Argument and Option changed their own `__init__` as well as giving the field up (a
+# class that gives a declaration up to its base changed its body, for a dataclass its
+# constructor, as py_field_pulled_up_to_a_base_names_the_readers_it_gained lists the
+# losing class), and Parameter's `__init__` gained the parameter.
+expect:
+  removed: []
+  changed: ['params.py::Parameter.help', 'params.py::Parameter', 'params.py::Argument', 'params.py::Option']
