@@ -18,17 +18,18 @@ from pathlib import Path
 import report
 from compare import COUNTING_BASIS
 from gates import load_gates
-from measure import RUN_FILE
+from merge import MANIFEST_KEYS, expected_repositories, read_manifest
 from tables import budget_label, table
 
 SCHEMA = "diffctx.oracle-blind.v1"
+BUDGETS = ("default", "uncapped")  # lane.BUDGETS: a round measures every repository at both
 RELATION_COLUMNS = ["Language", "Relation", "Absence answers", "False absences", "Truth", "Found"]
 GROUP_COLUMNS = ["Language", "Mode", "Cells", "Incomplete complete", "False fold", "Answers", "Missing", "Silent"]
 
 
 def counters(run: Path) -> dict:
     """The counters of one run directory; the rows stay where they are."""
-    meta = json.loads((run / RUN_FILE).read_text(encoding="utf-8"))
+    meta = read_manifest(run)
     groups: dict[tuple[str, str], Counter] = defaultdict(Counter)
     relations: dict[tuple[str, str], Counter] = defaultdict(Counter)
     for cell in report.read_json_lines(run / "cells.jsonl"):
@@ -54,9 +55,10 @@ def counters(run: Path) -> dict:
     repos = sorted({c["repo"] for c in commits} | {s["repo"] for s in snapshots})
     return {
         "schema": SCHEMA,
-        "engine": meta.get("engine"),
-        "budget": meta.get("budget"),
-        "fresh": bool(meta.get("fresh")),
+        "engine": meta["engine"],
+        "budget": meta["budget"],
+        "engine_args": meta["engine_args"],
+        "fresh": bool(meta["fresh"]),
         "groups": [{"language": language, "mode": mode, **dict(total)} for (language, mode), total in sorted(groups.items())],
         "relations": [
             {"language": language, "relation": kind, **dict(total)} for (language, kind), total in sorted(relations.items())
@@ -79,13 +81,34 @@ RELATION_FIELDS = ("absences", "false_absences", "truth", "tp")
 FIELDS = ("cells", "counted", "incomplete_complete", "false_fold", "answers", "missing", "silent")
 
 
-def join(parts: list[dict]) -> dict[str, dict]:
-    """The counters of every job, per budget; parts of two engines, or of a run without the fresh mark, are refused."""
+def join(parts: list[dict], expected: list[str]) -> dict[str, dict]:
+    """The counters of every job, per budget. Parts of two engines or argument sets, without the fresh mark or the
+    manifest, and a set that is not every expected repository once at every budget are refused."""
+    for part in parts:
+        absent = [key for key in MANIFEST_KEYS if key not in part]
+        if absent:
+            raise SystemExit(f"a counters file lacks {', '.join(absent)}: what measured it is unknown, so it decides nothing")
     engines = {part["engine"] for part in parts}
     if len(engines) > 1:
         raise SystemExit(f"the parts were measured by more than one engine: {sorted(map(str, engines))}")
+    arguments = {tuple(part["engine_args"]) for part in parts}
+    if len(arguments) > 1:
+        raise SystemExit(f"the parts were measured with different engine arguments: {sorted(arguments)}")
     if not all(part["fresh"] for part in parts):
         raise SystemExit("a part was not measured by an engine's own answers (no fresh mark): it decides nothing")
+    held = Counter((budget_label(part["budget"]), repo["repo"]) for part in parts for repo in part["repos"])
+    wanted = {(budget, name) for budget in BUDGETS for name in expected}
+    problems = [
+        f"{label}: {', '.join(f'{b} {r}' for b, r in sorted(pairs))}"
+        for label, pairs in (
+            ("missing", wanted - set(held)),
+            ("not in the plan", set(held) - wanted),
+            ("in more than one part", {pair for pair, count in held.items() if count > 1}),
+        )
+        if pairs
+    ]
+    if problems:
+        raise SystemExit("the counters are not the plan's: " + "; ".join(problems))
     budgets: dict[str, dict] = {}
     for part in parts:
         joined = budgets.setdefault(
@@ -168,11 +191,12 @@ def render(budgets: dict[str, dict], verdicts: dict[str, list[dict]]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="blind", description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="directory for blind.json and blind.md")
+    parser.add_argument("--plan", type=Path, required=True, help="the round's plan (`run.py plan`): the counters to expect")
     parser.add_argument("--gate", action="store_true", help="exit 1 when a threshold fails or a coverage floor is not met")
     parser.add_argument("counters", nargs="+", type=Path, help="counters files, or directories holding them")
     options = parser.parse_args(argv)
     files = sorted(f for path in options.counters for f in ([path] if path.is_file() else path.rglob("*.json")))
-    budgets = join([json.loads(f.read_text(encoding="utf-8")) for f in files])
+    budgets = join([json.loads(f.read_text(encoding="utf-8")) for f in files], expected_repositories(options.plan))
     verdicts = {label: verdict(joined) for label, joined in budgets.items()}
     options.out.mkdir(parents=True, exist_ok=True)
     document = {

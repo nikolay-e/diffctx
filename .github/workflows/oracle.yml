@@ -560,6 +560,11 @@ jobs:
           bin="$(eval/installed-wheel.sh install "$wheel" "$RUNNER_TEMP/wheel")"
           uv run --frozen --directory eval/oracle python run.py selftest --bin "$bin"
 
+      - name: Write the round's plan
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: printf '%s\n' "$MATRIX" > "$RUNNER_TEMP/plan.json"
+
       - name: Join the counters of a blind round and gate every budget
         if: needs.plan.outputs.blind == 'true'
         env:
@@ -569,7 +574,7 @@ jobs:
           mkdir -p "$OUT"
           status=0
           uv run --frozen --directory eval/oracle python run.py blind \
-            --out "$OUT/blind" --gate "$ARTIFACTS"/oracle-blind-* || status=1
+            --plan "$RUNNER_TEMP/plan.json" --out "$OUT/blind" --gate "$ARTIFACTS"/oracle-blind-* || status=1
           cat "$OUT/blind/blind.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
@@ -583,7 +588,8 @@ jobs:
           cd eval/oracle
           status=0
           for budget in default uncapped; do
-            uv run --frozen python run.py merge --out "$OUT/$budget" "$ARTIFACTS"/oracle-part-"$budget"-*
+            uv run --frozen python run.py merge --plan "$RUNNER_TEMP/plan.json" --out "$OUT/$budget" \
+              "$ARTIFACTS"/oracle-part-"$budget"-*
             flags=(--run "$OUT/$budget")
             suites="$ARTIFACTS/oracle-suites"
             if [ "$budget" = default ]; then
