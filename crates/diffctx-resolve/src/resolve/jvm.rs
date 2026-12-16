@@ -213,6 +213,15 @@ impl FileRec {
         file.package = package;
         file
     }
+
+    /// Files the definition `id` under its path.
+    pub(super) fn place(&mut self, def: &Def, id: usize) -> Path {
+        let mut path = def.local.container.clone();
+        self.children.entry(path.clone()).or_default().push(id);
+        path.push(def.local.name.clone());
+        self.by_path.entry(path.clone()).or_default().push(id);
+        path
+    }
 }
 
 /// The package and every prefix of it, as declared.
@@ -225,6 +234,48 @@ pub(super) fn declare_packages(packages: &mut HashSet<String>, package: &str) {
         prefix.push_str(segment);
         packages.insert(prefix.clone());
     }
+}
+
+/// How many segments of a dotted path come before the first capitalised one: its package.
+pub(super) fn package_len(path: &[String]) -> usize {
+    path.iter()
+        .position(|s| s.starts_with(char::is_uppercase))
+        .unwrap_or(path.len())
+}
+
+pub(super) fn is_extension(def: &Def) -> bool {
+    matches!(def.local.disambig, Some(Disambig::ImplOf(_)))
+}
+
+/// An engine's files, each with the definitions it holds: the engine's own, then the
+/// neighbour's, which `project` writes as the engine reads its own. A Swift file declares no
+/// package: its module is its target's.
+pub(super) fn read_files<'a>(
+    files: Vec<FileFacts>,
+    foreign: Vec<FileFacts>,
+    workspace: &'a WorkspaceModel,
+    swift: bool,
+    project: fn(&FileFacts) -> Vec<Projected>,
+) -> impl Iterator<Item = (FileRec, Vec<Projected>)> + 'a {
+    let own = files.into_iter().map(|facts| (facts, false));
+    let neighbours = foreign.into_iter().map(|facts| (facts, true));
+    own.chain(neighbours).map(move |(facts, neighbour)| {
+        let defs = if neighbour {
+            project(&facts)
+        } else {
+            let keyed = |def: &Def| Projected {
+                def: def.clone(),
+                key: facts.key(&def.local),
+            };
+            facts.defs().map(keyed).collect()
+        };
+        let package = if swift {
+            facts.module.as_str().to_string()
+        } else {
+            String::new()
+        };
+        (FileRec::read(facts, neighbour, workspace, package), defs)
+    })
 }
 
 /// Where the two languages read a header differently.

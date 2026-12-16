@@ -615,18 +615,7 @@ impl Index {
         });
     }
 
-    /// The definition a path names: the primary of its twins.
-    fn owner(&self, file: usize, path: &[Name]) -> Option<usize> {
-        let ids = self.files[file].by_path.get(path)?;
-        ids.iter()
-            .copied()
-            .find(|id| self.defs[*id].def.local.disambig.is_none())
-            .or_else(|| ids.first().copied())
-    }
-
-    fn file_path(&self, file: usize) -> &str {
-        self.files[file].facts.path.as_str()
-    }
+    path_index!();
 }
 
 // ---- the engine
@@ -1268,14 +1257,6 @@ impl<'w> Engine<'w> {
     }
 
     ground_methods!();
-
-    fn resolved_or_candidates(&self, ids: &[usize], how: EvidenceKind) -> Resolution {
-        match ids {
-            [one] => self.resolved(*one, how),
-            [] => unresolved(UnresolvedReason::NoBinding),
-            many => self.candidates(many, CandidateReason::Overloaded),
-        }
-    }
 
     fn value_use(&self, f: usize, scope: &[Name], r: &Ref) -> (Relation, Resolution) {
         let plain = plain_relation(r.use_kind);
