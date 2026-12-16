@@ -1,0 +1,23 @@
+name: gh1109_a_sourced_library_named_shell_by_its_shellcheck_directive_is_read
+mode: impact
+source: gh#1109
+tags: [shell, shebang, false-unread]
+repo:
+  initial_files:
+    bin/lib-env: |
+      # The environment of every tool here.
+      # shellcheck shell=bash
+      greet_user() { echo "hi $1"; }
+    bin/tool: |
+      #!/usr/bin/env bash
+      . "$(dirname "$0")/lib-env"
+      greet_user world
+  changed_files:
+    bin/lib-env: |
+      # The environment of every tool here.
+      # shellcheck shell=bash
+      greet_user() { echo "hello $1"; }
+  commit_message: greet with hello
+expect:
+  relations:
+    - {from: bin/tool, to: "bin/lib-env::greet_user", kind: calls, resolution: resolved, site: 3}

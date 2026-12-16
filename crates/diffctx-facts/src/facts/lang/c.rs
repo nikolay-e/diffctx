@@ -63,15 +63,19 @@ use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
-use super::{
-    ERROR_RANGES_KEPT, children, doc_hash, lines_of, merge_ranges, read_tree, span, through_errors,
-};
+use super::{Hugs, children, doc_hash, join_tokens, read_tree, span, through_errors, unread_lines};
 use crate::facts::{
     BlobFacts, Def, DefKind, Disambig, EntryKind, EntryPoint, Extractor, Fact, Hasher, Import,
     ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name, Namespace, Receiver, Ref,
     Scope, Span, Star, TypeName, UseKind, Visibility, expired, hash_text,
 };
 use diffctx_snapshot::snapshot::RunBudget;
+
+const HUGS: Hugs = Hugs {
+    before: &[")", "]", ",", ";", "[", "::"],
+    after: &["::", "(", "[", "*", "&", "~", "!"],
+    opens: &[("(", &[")", "*"])],
+};
 
 const MAX_DEPTH: u16 = 256;
 /// How far below a prototype its `alias(...)` call is looked for.
@@ -131,7 +135,7 @@ fn extract(text: &[u8], budget: &RunBudget, language: Language) -> BlobFacts {
         grammar,
         text,
         budget,
-        |root| error_lines(root, cpp),
+        |root| unread_lines(root, |k, _| is_item_container(k), |k| is_read(k, cpp), true),
         |root, blob| {
             walked_by!(blob, root, Walker::new(text, budget, cpp), too_deep.get());
         },
@@ -179,63 +183,6 @@ fn is_read(kind: &str, cpp: bool) -> bool {
             | "enum_specifier"
             | "linkage_specification"
     ) || (cpp && kind == "field_declaration")
-}
-
-/// The line ranges the parse could not read, merged. An error node among a
-/// file's items is read by the walk (`through_errors`): the items it holds
-/// whole are left out and its stray tokens, and any item that has an error
-/// of its own, are what stays unread. An error node anywhere else (inside a
-/// body, say) is unread whole.
-fn error_lines(root: Node, cpp: bool) -> Vec<(u32, u32)> {
-    let mut ranges = Vec::new();
-    let mut stack = vec![(root, true)];
-    while let Some((node, among_items)) = stack.pop() {
-        let mut cursor = node.walk();
-        if node.is_error() && among_items {
-            if node.child_count() == 0 {
-                ranges.push(lines_of(node));
-            }
-            for child in node.children(&mut cursor) {
-                if child.is_error() {
-                    stack.push((child, true));
-                } else if child.is_missing()
-                    || child.has_error()
-                    || !child.is_named()
-                    || !is_read(child.kind(), cpp)
-                {
-                    ranges.push(lines_of(child));
-                }
-            }
-        } else if node.is_error() || node.is_missing() {
-            ranges.push(lines_of(node));
-        } else if node.has_error() {
-            let among = is_item_container(node.kind());
-            stack.extend(node.children(&mut cursor).map(|c| (c, among)));
-        }
-    }
-    merge_ranges(ranges, ERROR_RANGES_KEPT)
-}
-
-/// Tokens of a declaration written for a reader: a space between two tokens
-/// unless one hugs the other, so equal declarations print equal.
-fn join_tokens(tokens: &[&str]) -> String {
-    let word_end = |s: &str| s.ends_with(|c: char| c.is_alphanumeric() || c == '_');
-    let mut out = String::new();
-    let mut previous: Option<&str> = None;
-    for &token in tokens {
-        if let Some(a) = previous {
-            let tight = matches!(token, ")" | "]" | "," | ";" | "[" | "::")
-                || a == "::"
-                || matches!(a, "(" | "[" | "*" | "&" | "~" | "!")
-                || (token == "(" && (word_end(a) || a == ")" || a == "*"));
-            if !tight {
-                out.push(' ');
-            }
-        }
-        out.push_str(token);
-        previous = Some(token);
-    }
-    out
 }
 
 const KEYWORDS: &[&str] = &[
@@ -900,7 +847,7 @@ impl<'t> Walker<'t> {
         while tokens.last() == Some(&";") {
             tokens.pop();
         }
-        join_tokens(&tokens)
+        join_tokens(&tokens, &HUGS)
     }
 
     #[allow(clippy::too_many_arguments)]

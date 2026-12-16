@@ -210,14 +210,13 @@ pub(super) fn unanalysed_files(state: &ScoredState, changed: &[String]) -> Vec<U
             // document or a binary has no other consumer, a schema is listed
             // as a contract and a layout edit reaches no reader; anything
             // else read as a clean zero while its readers went unsearched.
-            // An extensionless shell script is code by its shebang, and the
-            // shell model reads it (#541).
+            // An extensionless script is code by the interpreter it names (#541).
             let script = || {
                 Path::new(path).extension().is_none()
                     && source
                         .read_to_string(&state.root_dir.join(path))
                         .is_some_and(|t| {
-                            diffctx_base::languages::sniff_language(path, &t) == Some("bash")
+                            diffctx_base::languages::sniff_language(path, &t).is_some()
                         })
             };
             if !is_code_file(path) && !script() {
@@ -443,7 +442,7 @@ fn reads_a_name(path: &str) -> bool {
     !is_document(path)
         && !matches!(
             extension(path).as_str(),
-            "diff" | "patch" | "lock" | "tex" | "bib" | "txt" | "csv" | "tsv" | "log" | "svg"
+            "lock" | "tex" | "bib" | "txt" | "csv" | "tsv" | "log" | "svg"
         )
 }
 

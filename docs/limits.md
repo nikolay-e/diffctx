@@ -176,10 +176,6 @@ proof, so that an empty list is not read as "nothing uses it".
   `unaccounted` (other language); the file is no caller row
   (`sql_call_in_a_host_code_string_is_a_textual_match`; the target case
   `sql_call_in_a_host_code_string_is_a_candidate` stays red) (gh#459).
-- **T-SQL `[bracket]` quoting is not read as a name**: `--symbol order_total` for
-  `CREATE FUNCTION [dbo].[order_total]` answers "no definition found; named in 2 file(s) (a textual match,
-  not a resolved binding)" (`fj185_tsql_bracketed_function_is_a_textual_match_without_a_definition`,
-  fj#185); the MySQL backtick part is fixed.
 
 ## Other languages
 

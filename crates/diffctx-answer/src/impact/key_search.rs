@@ -79,7 +79,7 @@ fn changed_keys(
         }
     }
     let read = |line: &&str| !commented(line) && !prose.contains(line.trim());
-    let mut keys: Vec<String> = Vec::new();
+    let (mut keys, mut generated): (Vec<String>, Vec<String>) = Default::default();
     let (mut removed, mut added): (Vec<&str>, Vec<&str>) = Default::default();
     for h in state.hunk_texts.iter().filter(|h| h.path == path) {
         let old: Vec<&str> = h.removed.iter().map(String::as_str).filter(read).collect();
@@ -90,6 +90,8 @@ fn changed_keys(
         } else {
             keys.extend(old.iter().chain(&new).flat_map(|l| super::keys::terms(l)));
         }
+        let lines = old.iter().chain(&new);
+        generated.extend(lines.flat_map(|l| super::keys::changed::generated_names(path, l)));
         removed.extend(old);
         added.extend(new);
     }
@@ -107,6 +109,7 @@ fn changed_keys(
     let untouched = super::keys::untouched_terms(state, path);
     keys.retain(|k| !untouched.contains(k));
     dropped.retain(|k| !untouched.contains(k));
+    keys.append(&mut generated);
     // The names of the definitions the change sits in are untouched lines, and the
     // names a reader spells.
     if let Some(text) = head {

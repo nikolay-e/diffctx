@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use diffctx_facts::facts::lang::python::PythonExtractor;
+use diffctx_facts::facts::lang::python::{PATH_DEPTH, PythonExtractor};
 use diffctx_facts::facts::{
     BlobFacts, Def, Disambig, Export, Extractor, Fact, Import, ImportKind, Language, Local,
     LocalKey, Receiver, Ref, Scope, TypeName,
@@ -702,7 +702,7 @@ fn sys_path_edits_name_the_path_they_add() {
 fn a_path_chain_past_the_cut_is_a_loss_and_a_self_reference_is_not() {
     let deep = extract(&format!(
         "sys.path.append(Path(__file__){})\n",
-        ".parent".repeat(12)
+        ".parent".repeat(usize::from(PATH_DEPTH) + 1)
     ));
     assert!(
         deep.losses

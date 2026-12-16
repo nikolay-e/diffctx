@@ -1,0 +1,49 @@
+name: fj403_a_void_element_in_an_astro_expression_leaves_the_page_read
+mode: impact
+source: fj#403
+tags: [web, astro, false-unread]
+repo:
+  initial_files:
+    shared/auto-update.js: |
+      export function installAutoUpdate() {
+        return 1;
+      }
+
+      export function canonical(path) {
+        return path;
+      }
+    site/Base.astro: |
+      ---
+      import { canonical } from "../shared/auto-update.js";
+      const noindex = false;
+      ---
+      <html>
+        <head>
+          {noindex ? <meta name="robots" content="noindex, follow"> : <link rel="canonical" href={canonical("/")}>}
+          {noindex && <p>one<br>two <img src={canonical("/a.png")}></p>}
+          <script>
+            import { installAutoUpdate } from "../shared/auto-update.js";
+            installAutoUpdate();
+          </script>
+        </head>
+      </html>
+  changed_files:
+    shared/auto-update.js: |
+      export function installAutoUpdate() {
+        return 2;
+      }
+
+      export function canonical(path) {
+        return path + "/";
+      }
+  commit_message: both answers change
+expect:
+  discloses: false
+  relations:
+    - from: site/Base.astro
+      to: "shared/auto-update.js::installAutoUpdate"
+      kind: calls
+      resolution: resolved
+      site: 11
+    - {from: site/Base.astro, to: "shared/auto-update.js::canonical", kind: calls, resolution: resolved, site: 7}
+    - {from: site/Base.astro, to: "shared/auto-update.js::canonical", kind: calls, resolution: resolved, site: 8}

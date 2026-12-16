@@ -379,8 +379,6 @@ impl EdgeBuilder for JavaScriptEdgeBuilder {
             frontier = newly_found.into_iter().filter(|f| is_js_file(f)).collect();
         }
 
-        let mut result: Vec<PathBuf> = discovered.into_iter().collect();
-        result.sort();
-        result
+        base::sorted(discovered)
     }
 }

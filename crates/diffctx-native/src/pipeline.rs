@@ -13,6 +13,7 @@ use diffctx_answer::render::{self, DiffContextOutput};
 use diffctx_answer::run_provenance::state::{
     HeavyLatencyMs, ScoredState, SelectionOutcome, answer_paths, fragmentless_changed_files,
 };
+use diffctx_base::changed_lines::{ChangedLines, HunkText, hunk_texts};
 use diffctx_base::paths::is_lockfile_path;
 use diffctx_base::tokenizer::count_tokens;
 use diffctx_base::types::{Fragment, FragmentId, unquote_c_style};
@@ -37,6 +38,7 @@ use diffctx_snapshot::snapshot;
 use diffctx_snapshot::source::{Admitted, Source, Why};
 use diffctx_snapshot::{diff_parse, grep};
 
+mod hunks;
 mod keyword_binding;
 
 /// NaN is the case a `< 0.0` check alone misses: every comparison against it
@@ -1596,9 +1598,8 @@ pub fn compute_scored_state_anchored(
         pre_phase_ms,
     } = *data;
     run.set_head_rev(history_rev);
-    run.set_changed_lines(diffctx_base::changed_lines::ChangedLines::from_diff(
-        &diff_text,
-    ));
+    let added_whole = hunks::with_untracked(&diff_text, &untracked_files, &root_dir, &run);
+    run.set_changed_lines(ChangedLines::from_diff(&added_whole));
 
     let t0 = Instant::now();
 
@@ -1619,11 +1620,9 @@ pub fn compute_scored_state_anchored(
         .iter()
         .filter_map(|h| rel_path_string(&root_dir, Path::new(&*h.path)))
         .collect();
-    let mut hunk_texts: Vec<_> = diffctx_base::changed_lines::hunk_texts(&diff_text)
-        .into_iter()
-        .filter(|h| analysed.contains(&h.path))
-        .collect();
-    settle_layout(&root_dir, &mut hunk_texts, &run);
+    let mut hunk_texts = hunk_texts(&added_whole);
+    hunk_texts.retain(|h| analysed.contains(&h.path));
+    hunks::settle_layout(&root_dir, &mut hunk_texts, &run);
     let change_classes = classify_changes(
         &root_dir,
         &changed_files,
@@ -1869,41 +1868,6 @@ pub fn compute_scored_state_anchored(
 const MAX_COMMIT_MESSAGES: usize = 20;
 const MAX_COMMIT_MESSAGE_CHARS: usize = 2_000;
 
-/// Which runs only a formatter could have written, each changed file read
-/// as the fragmenter reads it: in chunks, the reads in order and the parses
-/// in parallel. Past the deadline a file is judged by its lines alone.
-fn settle_layout(
-    root_dir: &Path,
-    hunk_texts: &mut [diffctx_base::changed_lines::HunkText],
-    run: &diffctx_snapshot::resource::RunContext,
-) {
-    let source = run.source();
-    let mut files: Vec<&mut [diffctx_base::changed_lines::HunkText]> =
-        hunk_texts.chunk_by_mut(|a, b| a.path == b.path).collect();
-    for chunk in files.chunks_mut(rayon::current_num_threads().max(1)) {
-        let texts: Vec<Option<String>> = chunk
-            .iter()
-            .map(|runs| {
-                run.check()
-                    .then(|| {
-                        diffctx_graph::fragmentation::changed_text(
-                            &root_dir.join(&runs[0].path),
-                            root_dir,
-                            &source,
-                        )
-                    })
-                    .flatten()
-            })
-            .collect();
-        chunk
-            .par_iter_mut()
-            .zip(texts.par_iter())
-            .for_each(|(runs, text)| {
-                diffctx_facts::change_class::settle_layout(runs, text.as_deref(), &|| run.check());
-            });
-    }
-}
-
 /// The class of every changed file, keyed by its display path. Generated
 /// files are told by their header, which the first fragment of the file
 /// carries; the rest by the shape of their hunks and changed lines.
@@ -1911,7 +1875,7 @@ pub fn classify_changes(
     root_dir: &Path,
     changed_files: &[PathBuf],
     hunks: &[diffctx_base::types::DiffHunk],
-    hunk_texts: &[diffctx_base::changed_lines::HunkText],
+    hunk_texts: &[HunkText],
     fragments: &[Fragment],
 ) -> Vec<(
     String,

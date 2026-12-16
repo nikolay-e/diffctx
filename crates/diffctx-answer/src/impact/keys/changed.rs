@@ -3,6 +3,7 @@
 
 use rustc_hash::FxHashSet;
 
+use super::super::callers::extension;
 use super::super::{ScoredState, mentions};
 use super::{assignment, quoted, read_budget, split_tokens, terms, trim_flow};
 use diffctx_facts::facts::config::{Dialect, Node, Options, Value, read};
@@ -20,6 +21,45 @@ pub(in crate::impact) fn changed_terms(old: &str, new: &str) -> Vec<String> {
         fresh = vec![old, new];
     }
     fresh.into_iter().flat_map(terms).collect()
+}
+
+/// What a schema's declaration is called in the code a build generates from it and no
+/// file here holds: the element `customer-name` is read by `getCustomerName` (gh#773).
+/// Each row: the files, the declarations, what the capitalised name follows.
+const GENERATED: &[(&[&str], &[&str], &[&str])] = &[
+    (
+        &["xsd", "wsdl"],
+        &["element", "attribute"],
+        &["get", "set", "is"],
+    ),
+    (&["xsd", "wsdl"], &["complexType", "simpleType"], &[""]),
+];
+
+pub(in crate::impact) fn generated_names(path: &str, line: &str) -> Vec<String> {
+    let line = line.trim_start().trim_start_matches('<');
+    let tag = line.split(char::is_whitespace).next().unwrap_or("");
+    let tag = tag.rsplit(':').next().unwrap_or(tag);
+    let name = line
+        .split_once(" name=")
+        .and_then(|(_, rest)| rest.split(['"', '\'']).nth(1));
+    let Some(name) = name.filter(|n| n.chars().count() >= 3) else {
+        return Vec::new();
+    };
+    let joined: String = name
+        .split(|c: char| !c.is_alphanumeric())
+        .flat_map(|w| {
+            let mut rest = w.chars();
+            rest.next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .chain(rest)
+        })
+        .collect();
+    GENERATED
+        .iter()
+        .filter(|(files, tags, _)| files.contains(&extension(path).as_str()) && tags.contains(&tag))
+        .flat_map(|(.., prefixes)| prefixes.iter().map(|p| format!("{p}{joined}")))
+        .collect()
 }
 
 /// The tokens of a line, each with the key it sits under; a quoted list of words is

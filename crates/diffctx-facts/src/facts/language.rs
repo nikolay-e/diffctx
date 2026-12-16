@@ -49,8 +49,8 @@ pub enum Language {
     Sql,
 }
 
-/// How far into a file the shebang line is looked for.
-const SHEBANG_BYTES: usize = 256;
+/// How far into a file the lines that name its interpreter are looked for.
+const SCRIPT_HEAD: usize = 1024;
 
 impl Language {
     /// By the file name's extension.
@@ -121,30 +121,13 @@ impl Language {
         })
     }
 
-    /// `#!/usr/bin/env python3`, `#!/usr/bin/python`, `#! /usr/bin/env -S node`.
     pub fn from_shebang(text: &[u8]) -> Option<Self> {
-        let head = &text[..text.len().min(SHEBANG_BYTES)];
-        let line = head.split(|byte| *byte == b'\n').next()?;
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a first line that is not UTF-8 is not a shebang"
-        )]
-        let line = std::str::from_utf8(line).ok()?.strip_prefix("#!")?;
-        let mut words = line.split_whitespace();
-        let program = basename(words.next()?);
-        let interpreter = if program == "env" {
-            words.find(|word| !word.starts_with('-') && !word.contains('='))?
-        } else {
-            program
-        };
-        let interpreter = basename(interpreter);
-        if interpreter.starts_with("python") {
-            return Some(Self::Python);
-        }
-        match interpreter {
-            "node" | "nodejs" | "bun" | "deno" => Some(Self::JavaScript),
-            "ts-node" | "tsx" => Some(Self::TypeScript),
-            "bash" | "sh" | "dash" | "ash" => Some(Self::Shell),
+        let head = String::from_utf8_lossy(&text[..text.len().min(SCRIPT_HEAD)]);
+        match diffctx_base::languages::sniff_language("", &head)? {
+            "python" => Some(Self::Python),
+            "javascript" => Some(Self::JavaScript),
+            "typescript" => Some(Self::TypeScript),
+            "bash" => Some(Self::Shell),
             "zsh" | "ksh" | "fish" => Some(Self::ShellUnread),
             _ => None,
         }
@@ -198,10 +181,6 @@ fn is_values_stem(stem: &str) -> bool {
         || lower.ends_with("-values")
         || lower.ends_with(".values")
         || lower.ends_with("_values")
-}
-
-fn basename(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
 }
 
 impl fmt::Display for Language {

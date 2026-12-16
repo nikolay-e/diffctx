@@ -33,7 +33,7 @@ use rustc_hash::FxHashMap;
 use tree_sitter::Node;
 
 use super::walker::{hash_tree, nfkc_identifiers};
-use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span};
+use super::{ERROR_RANGES_KEPT, Hugs, join_tokens, lines_of, merge_ranges, read_tree, span};
 use crate::facts::framework;
 use crate::facts::lexical::listed;
 use crate::facts::{
@@ -44,10 +44,19 @@ use crate::facts::{
 };
 use diffctx_snapshot::snapshot::RunBudget;
 
+const HUGS: Hugs = Hugs {
+    before: &[")", "]", "}", ",", ":", ".", ";"],
+    after: &["(", "[", "{", ".", "*", "**", "@", "~"],
+    opens: &[("(", &[")", "]"]), ("[", &[")", "]"])],
+};
+
 mod mutations;
 mod namespace;
 
 const MAX_DEPTH: u16 = 256;
+/// How deep a path expression is evaluated; past it the file says so (gh#1118 read
+/// three `.parent`s past an earlier cut of 8 as a failed file).
+pub const PATH_DEPTH: u8 = 32;
 const DESTRUCTURING: &str = "pattern_list tuple_pattern list_pattern list_splat_pattern \
     as_pattern_target parenthesized_expression expression_list tuple list";
 const POLL_EVERY: usize = 256;
@@ -115,27 +124,6 @@ fn error_lines(root: Node) -> Vec<(u32, u32)> {
         }
     }
     merge_ranges(ranges, ERROR_RANGES_KEPT)
-}
-
-/// Tokens of a declaration written for a reader: a space between two tokens
-/// unless one hugs the other, so equal declarations print equal.
-fn join_tokens(tokens: &[&str]) -> String {
-    let word_end = |s: &str| s.ends_with(|c: char| c.is_alphanumeric() || c == '_');
-    let mut out = String::new();
-    let mut previous: Option<&str> = None;
-    for &token in tokens {
-        if let Some(a) = previous {
-            let tight = matches!(token, ")" | "]" | "}" | "," | ":" | "." | ";")
-                || matches!(a, "(" | "[" | "{" | "." | "*" | "**" | "@" | "~")
-                || (matches!(token, "(" | "[") && (word_end(a) || a == ")" || a == "]"));
-            if !tight {
-                out.push(' ');
-            }
-        }
-        out.push_str(token);
-        previous = Some(token);
-    }
-    out
 }
 
 pub fn is_dotted_name(text: &str) -> bool {
@@ -537,7 +525,7 @@ impl<'t> Walker<'t> {
             if tokens.first() == Some(&"@") {
                 tokens.remove(0);
             }
-            out.push(join_tokens(&tokens));
+            out.push(join_tokens(&tokens, &HUGS));
         }
         out
     }
@@ -1539,7 +1527,7 @@ impl<'t> Walker<'t> {
             tokens.push("->");
             self.leaf_tokens(returns, &mut tokens);
         }
-        join_tokens(&tokens)
+        join_tokens(&tokens, &HUGS)
     }
 
     // ---- emission
@@ -1591,7 +1579,7 @@ impl<'t> Walker<'t> {
         let signature = annotation.map(|t| {
             let mut tokens = vec![name, ":"];
             self.leaf_tokens(t, &mut tokens);
-            join_tokens(&tokens)
+            join_tokens(&tokens, &HUGS)
         });
         let mut body_hash = value.map_or(0, |v| hash_tree(self.bytes, v, |_| false));
         let mut text_hash = hash_text(&self.bytes[statement.start_byte()..statement.end_byte()]);
@@ -2557,7 +2545,7 @@ impl<'t> Walker<'t> {
     /// `Path(__file__).parent / "src"` is `__file__/../src`. `None` for
     /// anything the syntax cannot evaluate.
     fn path_text(&self, node: Node<'t>, depth: u8, via: &[&'t str]) -> Option<String> {
-        if depth > 8 {
+        if depth > PATH_DEPTH {
             self.too_deep.set(true);
             return None;
         }

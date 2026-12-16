@@ -337,7 +337,11 @@ pub(super) fn extension(path: &str) -> String {
 }
 
 /// A file read for its prose, whose consumers find it by its path. Not
-/// `.txt`: `requirements.txt` and `CMakeLists.txt` are read by tools.
+/// `.txt`: `requirements.txt` and `CMakeLists.txt` are read by tools. A stored
+/// patch is one: whoever applies it names its path.
 pub(super) fn is_document(path: &str) -> bool {
-    matches!(extension(path).as_str(), "md" | "markdown" | "rst" | "adoc")
+    matches!(
+        extension(path).as_str(),
+        "md" | "markdown" | "rst" | "adoc" | "diff" | "patch"
+    )
 }

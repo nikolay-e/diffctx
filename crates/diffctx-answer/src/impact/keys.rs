@@ -427,7 +427,7 @@ fn set_aside(path: &str, text: &str, documents_read: bool) -> bool {
         || diffctx_base::paths::is_lockfile_path(std::path::Path::new(path))
         || matches!(
             super::callers::extension(path).as_str(),
-            "diff" | "patch" | "lock" | "tex" | "bib" | "csv" | "tsv" | "log"
+            "lock" | "tex" | "bib" | "csv" | "tsv" | "log"
         )
 }
 

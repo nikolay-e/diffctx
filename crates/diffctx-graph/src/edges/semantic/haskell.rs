@@ -9,7 +9,7 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
 use super::super::base::{
-    self, EdgeBuilder, FragmentIndex, add_edge, add_edges_from_ids, discover_by_refs, link_by_name,
+    self, EdgeBuilder, FragmentIndex, add_edges_from_ids, discover_by_refs, link_by_name,
 };
 
 fn is_haskell_file(path: &Path) -> bool {
@@ -131,17 +131,13 @@ impl EdgeBuilder for HaskellEdgeBuilder {
             for (class_name, type_name) in &instances {
                 for name in [class_name, type_name] {
                     if let Some(dst_ids) = name_to_defs.get(name) {
-                        for dst_id in dst_ids {
-                            if dst_id != &f.id {
-                                add_edge(
-                                    &mut edges,
-                                    &f.id,
-                                    dst_id,
-                                    instance_weight,
-                                    reverse_factor,
-                                );
-                            }
-                        }
+                        add_edges_from_ids(
+                            &mut edges,
+                            &f.id,
+                            dst_ids,
+                            instance_weight,
+                            reverse_factor,
+                        );
                     }
                 }
             }

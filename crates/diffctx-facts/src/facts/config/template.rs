@@ -9,7 +9,9 @@
 //! - an action alone on its lines (a control action, an `include ... | nindent`)
 //!   becomes blanks, as a blank line is valid wherever the action stood;
 //! - an action inside a line becomes `_` of the same length, a plain scalar the
-//!   grammar can read, and the scalar it touches is marked `templated`.
+//!   grammar can read, and the scalar it touches is marked `templated`;
+//! - a `define` and its `end` at the margin become `---`: each named template
+//!   is rendered on its own, a scalar next to a mapping.
 //!
 //! The actions are kept as [`Template`] facts: their text and where they stood.
 
@@ -19,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::facts::Span;
 
+use super::helm;
 use super::syntax::LineIndex;
 
 /// One action of a template, as written.
@@ -56,6 +59,24 @@ pub(super) fn mask(text: &str) -> Masked {
             standalone,
             text: text[start..end].to_string(),
         });
+    }
+    for define in helm::analyse(&regions).defines {
+        let whole = define.span.bytes;
+        let opens = |r: &&Template| r.span.bytes.start == whole.start;
+        let opener = regions.iter().find(opens);
+        if !opener.is_some_and(|r| helm::body_of(&r.text).starts_with("define")) {
+            continue;
+        }
+        let closes = |r: &&Template| r.span.bytes.end == whole.end;
+        for edge in regions.iter().filter(|r| opens(r) || closes(r)) {
+            let (start, end) = (edge.span.bytes.start as usize, edge.span.bytes.end as usize);
+            let at_margin = start == 0 || bytes[start - 1] == b'\n';
+            if at_margin && !bytes[start..start + 3].contains(&b'\n') {
+                let action = bytes[start..end].iter_mut();
+                action.filter(|b| **b == b'_').for_each(|b| *b = b' ');
+                bytes[start..start + 3].copy_from_slice(b"---");
+            }
+        }
     }
     Masked {
         // Every action starts and ends on an ASCII delimiter and is replaced

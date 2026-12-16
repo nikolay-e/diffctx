@@ -47,13 +47,19 @@ use std::rc::Rc;
 use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
-use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span, through_errors};
+use super::{Hugs, join_tokens, read_tree, span, through_errors, unread_lines};
 use crate::facts::{
     BlobFacts, Def, DefKind, Disambig, EntryKind, EntryPoint, Export, Extractor, Fact, Import,
     ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name, Namespace, Receiver, Ref,
     Scope, Star, TypeName, UseKind, Visibility, expired,
 };
 use diffctx_snapshot::snapshot::RunBudget;
+
+const HUGS: Hugs = Hugs {
+    before: &[")", "]", ">", ",", ":", ";", "::", "?"],
+    after: &["(", "[", "<", "::", "&", "!", "'"],
+    opens: &[("(", &[")", "]"]), ("[", &[")", "]"]), ("<", &[")", "]"])],
+};
 
 mod elements;
 mod leading;
@@ -80,7 +86,7 @@ fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
         Language::Rust,
         text,
         budget,
-        error_lines,
+        |root| unread_lines(root, |_, _| true, is_whole, false),
         |root, blob| {
             let mut walker = Walker::new(text, budget);
             walker.run(root);
@@ -96,57 +102,6 @@ fn extract(text: &[u8], budget: &RunBudget) -> BlobFacts {
 /// A construct the grammar read whole, whatever lies around it.
 fn is_whole(kind: &str) -> bool {
     kind.ends_with("_item") || kind.ends_with("_declaration") || kind.ends_with("comment")
-}
-
-/// The line ranges the parse could not read, merged: the items an error node
-/// holds are read by the walk (`items`) and left out, its stray tokens are
-/// what stays unread.
-fn error_lines(root: Node) -> Vec<(u32, u32)> {
-    let mut ranges = Vec::new();
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
-        let mut cursor = node.walk();
-        if node.is_error() {
-            if node.child_count() == 0 {
-                ranges.push(lines_of(node));
-            }
-            for child in node.children(&mut cursor) {
-                if child.is_error() {
-                    stack.push(child);
-                } else if child.is_missing() || !is_whole(child.kind()) {
-                    ranges.push(lines_of(child));
-                } else if child.has_error() {
-                    stack.push(child);
-                }
-            }
-        } else if node.is_missing() {
-            ranges.push(lines_of(node));
-        } else if node.has_error() {
-            stack.extend(node.children(&mut cursor));
-        }
-    }
-    merge_ranges(ranges, ERROR_RANGES_KEPT)
-}
-
-/// Tokens of a declaration written for a reader: a space between two tokens
-/// unless one hugs the other, so equal declarations print equal.
-fn join_tokens(tokens: &[&str]) -> String {
-    let word_end = |s: &str| s.ends_with(|c: char| c.is_alphanumeric() || c == '_');
-    let mut out = String::new();
-    let mut previous: Option<&str> = None;
-    for &token in tokens {
-        if let Some(a) = previous {
-            let tight = matches!(token, ")" | "]" | ">" | "," | ":" | ";" | "::" | "?")
-                || matches!(a, "(" | "[" | "<" | "::" | "&" | "!" | "'")
-                || (matches!(token, "(" | "[" | "<") && (word_end(a) || a == ")" || a == "]"));
-            if !tight {
-                out.push(' ');
-            }
-        }
-        out.push_str(token);
-        previous = Some(token);
-    }
-    out
 }
 
 /// A type a local is known by: a named type (the path as written, `dyn Tr` for
@@ -458,7 +413,7 @@ impl<'t> Walker<'t> {
                 stack.extend(kids.into_iter().rev());
             }
         }
-        join_tokens(&tokens)
+        join_tokens(&tokens, &HUGS)
     }
 
     /// The body's tree, or for a declaration with none (a struct, a type

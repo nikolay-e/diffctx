@@ -58,7 +58,8 @@ impl Extractor for SqlExtractor {
 enum Tok<'a> {
     /// An identifier or keyword, as spelled.
     Word(&'a str),
-    /// A `"quoted identifier"` or a MySQL `` `quoted identifier` ``, its case kept.
+    /// A `"quoted identifier"` or a MySQL `` `quoted identifier` `` or a T-SQL
+    /// `[quoted identifier]`, its case kept.
     Quoted(&'a str),
     Punct(u8),
     /// A string or number literal.
@@ -82,6 +83,18 @@ struct Token<'a> {
 
 fn is_ident(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80
+}
+
+/// Whether the `[` at `at` opens a T-SQL `[quoted identifier]`: it closes on its
+/// line and follows no value, whose subscript it would be (`a[1]`, `ARRAY[x]`).
+fn opens_name(b: &[u8], at: usize) -> bool {
+    let after_value = at > 0 && (is_ident(b[at - 1]) || matches!(b[at - 1], b']' | b')' | b'['));
+    let rest = &b[at + 1..];
+    !after_value
+        && rest
+            .iter()
+            .position(|c| matches!(c, b']' | b'\n'))
+            .is_some_and(|end| end > 0 && rest[end] == b']' && !rest[0].is_ascii_digit())
 }
 
 /// The tokens of `text`, which starts at byte `base` and line `first_line` of
@@ -160,10 +173,11 @@ fn lex(text: &str, base: usize, first_line: u32) -> Vec<Token<'_>> {
                 });
                 line = end;
             }
-            b'"' | b'`' => {
+            b'"' | b'`' | b'[' if c != b'[' || opens_name(b, start) => {
+                let quote = if c == b'[' { b']' } else { c };
                 i += 1;
-                while i < b.len() && !(b[i] == c && b.get(i + 1) != Some(&c)) {
-                    i += if b[i] == c { 2 } else { 1 };
+                while i < b.len() && !(b[i] == quote && b.get(i + 1) != Some(&quote)) {
+                    i += if b[i] == quote { 2 } else { 1 };
                 }
                 let close = i.min(b.len());
                 i = (i + 1).min(b.len());

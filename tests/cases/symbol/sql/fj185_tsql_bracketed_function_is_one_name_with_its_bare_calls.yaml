@@ -1,0 +1,30 @@
+name: fj185_tsql_bracketed_function_is_one_name_with_its_bare_calls
+mode: symbol
+source: fj#185
+issue_state: open
+tags: [sql, quoting, tsql]
+repo:
+  initial_files:
+    db/V1__fn.sql: |
+      CREATE FUNCTION [dbo].[order_total](@oid INT) RETURNS INT
+      AS
+      BEGIN
+        RETURN (SELECT SUM(amount) FROM [orders] WHERE id = @oid);
+      END
+    db/V2__use.sql: |
+      CREATE VIEW order_report AS
+        SELECT id, dbo.order_total(id) AS total FROM orders;
+  commit_message: Bracket-quoted T-SQL function
+query:
+  symbol: order_total
+expect:
+  # A `[bracket]`-quoted T-SQL name is the routine it quotes (gh#981), so the function has its
+  # definition and the view's dotted call resolves to it (was a named limit, fj#185).
+  definitions:
+  - db/V1__fn.sql::order_total
+  relations:
+  - from: db/V2__use.sql::order_report
+    to: db/V1__fn.sql::order_total
+    kind: calls
+    resolution: resolved
+    site: 2

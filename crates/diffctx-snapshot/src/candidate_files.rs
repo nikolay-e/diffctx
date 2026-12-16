@@ -5,7 +5,7 @@ use rustc_hash::FxHashSet;
 use diffctx_base::languages::get_language_for_file;
 use diffctx_config::config::limits::LIMITS;
 
-const SHEBANG_SNIFF_BYTES: usize = 128;
+const SHEBANG_SNIFF_BYTES: usize = 1024;
 
 /// `is_candidate_file` for a blob of the analysed snapshot: its language
 /// comes from its name, its first bytes only when it has no extension.

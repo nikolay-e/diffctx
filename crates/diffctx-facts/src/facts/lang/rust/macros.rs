@@ -3,7 +3,8 @@
 
 use tree_sitter::Node;
 
-use super::{Cx, Ty, Walker, lines_of, path_of};
+use super::{Cx, Ty, Walker, path_of};
+use crate::facts::config::syntax::lines_of;
 use crate::facts::{Fact, Name, Receiver, Ref, Span, TypeName, UseKind};
 
 impl<'t> Walker<'t> {

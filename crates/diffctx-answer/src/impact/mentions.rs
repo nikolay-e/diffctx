@@ -88,7 +88,6 @@ pub(super) fn class_of(
     } else if is_data(root_dir, source, path) {
         Class::Data
     } else if is_document(path)
-        || matches!(extension(path).as_str(), "diff" | "patch")
         || (commented_in(path, text) && comment_syntax_known(path))
         || prints_a_name(text)
         || (!is_code_file(path) && token.is_some_and(|t| is_prose_about(text, t)))
@@ -722,7 +721,18 @@ pub(super) fn unclassified(
 pub(super) fn is_config_file(path: &str) -> bool {
     matches!(
         extension(path).as_str(),
-        "yaml" | "yml" | "json" | "toml" | "ini" | "env" | "properties" | "conf" | "cfg"
+        "yaml"
+            | "yml"
+            | "json"
+            | "toml"
+            | "ini"
+            | "env"
+            | "properties"
+            | "conf"
+            | "cfg"
+            | "xml"
+            | "xsd"
+            | "wsdl"
     )
 }
 
