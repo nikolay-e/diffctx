@@ -2,6 +2,7 @@ import argparse
 import dataclasses
 import json
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -299,3 +300,39 @@ def test_a_use_of_a_removed_definition_on_a_line_the_range_rewrites_is_not_score
 
     assert [(r.site, r.in_diff, r.moved) for r in marked] == [(5, True, ()), (9, False, ("R14",))]
     assert [(r.site, r.in_diff) for r in edited] == [(5, False), (9, False)]
+
+
+def test_a_definition_the_answer_states_moved_is_paid_by_identity_in_a_measured_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`run` left a.py; two `run` arrived with other bodies, so no pairing of the changes takes it. The answer states one
+    arrival `origin: moved`: that pays the removal, and the other arrival is still lost."""
+    from test_enclosure import SCHEMA, a_range
+
+    from truth import Snapshot
+
+    def body(n: int) -> str:
+        return f"def run():\n    return {n}\n"
+
+    prepared = a_range(
+        tmp_path, {"a.py": body(1), "keep.py": "x = 1\n"}, {"a.py": None, "b.py": body(2), "c.py": body(3)}, "python"
+    )
+    moved = {"path": "b.py", "symbol": "run", "lines": "1-2", "kind": "function", "change": {"kind": "edited", "origin": "moved"}}
+    answer = measure.Run(True, {"schema": SCHEMA, "definitions": [moved], "empty": False, "summary": {"shed": 0}}, 0.0)
+    corpus = load_corpus()
+    run = measure.RepoRun(
+        corpus, Repo("t", "", "python", "h", "MIT"), tmp_path, measure.Sink(tmp_path / "out"), None, False, False, 0
+    )
+    run.replay = measure.Replay(tmp_path, [], [])
+    monkeypatch.setattr(measure, "prepare", lambda *_: prepared)
+    monkeypatch.setattr(measure, "engine_answer", lambda *_: answer)
+    monkeypatch.setattr(measure, "relations_to", lambda *_: [])
+    monkeypatch.setattr(gitrepo, "parent_of", lambda *_: "base")
+    monkeypatch.setattr(Snapshot, "symbols_of", lambda *_: {"s"})
+
+    measure.measure_commit(run, "head", random.Random(0))
+
+    [row] = measure.read_rows(tmp_path / "out" / "silent_loss.jsonl")
+    lost = [d["target"] for d in row["definitions"]]
+    assert "a.py::run" not in lost
+    assert "c.py::run" in lost

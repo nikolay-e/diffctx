@@ -266,7 +266,7 @@ def silent_loss_report(answers: list[dict], budget: int | None = None) -> dict |
     }
 
 
-def _measured(commit: dict) -> bool:
+def is_measured(commit: dict) -> bool:
     """A commit whose impact answer was an error is tried and unmeasured, whatever its status says."""
     return commit.get("status") == "measured" and not commit.get("impact_error")
 
@@ -275,8 +275,8 @@ def completeness_rows(indexes: list[dict], commits: list[dict]) -> list[dict]:
     by_repo: dict[str, list[dict]] = defaultdict(list)
     for entry in indexes:
         by_repo[entry["repo"]].append(entry)
-    excluded: Counter = Counter(c["repo"] for c in commits if not _measured(c))
-    measured: Counter = Counter(c["repo"] for c in commits if _measured(c))
+    excluded: Counter = Counter(c["repo"] for c in commits if not is_measured(c))
+    measured: Counter = Counter(c["repo"] for c in commits if is_measured(c))
     rows = []
     for repo, entries in sorted(by_repo.items()):
         ok = [e for e in entries if e["ok"]]
@@ -304,7 +304,7 @@ def lane_rows(commits: list[dict], languages: dict[str, str]) -> list[dict]:
     for commit in commits:
         language = languages.get(commit["repo"], commit.get("language", "unknown"))
         total[language] += 1
-        measured[language] += _measured(commit)
+        measured[language] += is_measured(commit)
     return [
         {
             "language": language,

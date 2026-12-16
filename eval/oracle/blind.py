@@ -70,7 +70,7 @@ def counters(run: Path) -> dict:
                 "snapshots": sum(s["repo"] == repo for s in snapshots),
                 "indexed_ok": sum(s["repo"] == repo and s["ok"] for s in snapshots),
                 "commits": sum(c["repo"] == repo for c in commits),
-                "measured": sum(c["repo"] == repo and c.get("status") == "measured" for c in commits),
+                "measured": sum(c["repo"] == repo and report.is_measured(c) for c in commits),
             }
             for repo in repos
         ],

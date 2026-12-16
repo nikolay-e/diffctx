@@ -86,6 +86,26 @@ def test_the_counters_are_sums_per_language_and_mode_and_counts_per_repository(t
     ]
 
 
+def test_seven_measured_answers_and_three_errors_over_ten_admissible_inputs_are_a_measured_share_of_seventy_percent(
+    tmp_path: Path,
+):
+    manifest = {"engine": "diffctx 9", "budget": None, "engine_args": [], "fresh": True}
+    (tmp_path / "run.json").write_text(json.dumps(manifest))
+    commits = [
+        {"repo": "a", "language": "python", "commit": f"m{n}", "status": "measured", "impact_error": None} for n in range(7)
+    ]
+    commits += [
+        {"repo": "a", "language": "python", "commit": f"e{n}", "status": "measured", "impact_error": "timeout"} for n in range(3)
+    ]
+    (tmp_path / "commits.jsonl").write_text("".join(json.dumps(row) + "\n" for row in commits))
+
+    repos = blind.counters(tmp_path)["repos"]
+    [line] = [v for v in blind.verdict({"groups": {}, "relations": {}, "repos": repos}) if v["gate"] == "coverage.measured_share"]
+
+    assert [(r["commits"], r["measured"]) for r in repos] == [(10, 7)]
+    assert line["detail"] == "7/10 commits measured"
+
+
 def blind_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incomplete: int) -> Path:
     blind_round(tmp_path, monkeypatch, incomplete)
     return tmp_path / "out" / "default" / "python"

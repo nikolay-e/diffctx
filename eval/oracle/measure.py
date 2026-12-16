@@ -30,6 +30,7 @@ from compare import (
     compare,
     make_resolver,
     missing_definition,
+    moved_payments,
     parse_answer,
     silent_loss,
     unlisted_named,
@@ -376,8 +377,9 @@ def measure_commit(run: RepoRun, sha: str, rng: random.Random) -> dict:
         answer = parse_answer(impact.data, resolver)
         changed_keys = {c.target.key for c in prepared.changed}
         filed = unlisted_named(impact.data, resolver)
+        paid = moved_payments(prepared.changed, answer)
         scored = [
-            (item, _score_changed(run, prepared, item, changed_keys, answer, filed, {**context, "mode": "impact"}, counts))
+            (item, _score_changed(run, prepared, item, changed_keys, answer, filed, paid, {**context, "mode": "impact"}, counts))
             for item in prepared.changed
         ]
         missing = uncovered(scored, answer, filed, prepared)
@@ -401,7 +403,7 @@ def _delta(prepared: Prepared, item: ChangedDefinition, counts: dict) -> Delta:
 
 
 def _score_changed(
-    run: RepoRun, prepared: Prepared, item: ChangedDefinition, changed_keys, answer, filed, context: dict, counts: dict
+    run: RepoRun, prepared: Prepared, item: ChangedDefinition, changed_keys, answer, filed, paid, context: dict, counts: dict
 ) -> dict | None:
     """Scores one changed definition; returns its record when the answer lost it without a word (a silent loss)."""
     if item.status == "layout":
@@ -427,7 +429,7 @@ def _score_changed(
     relations = mark_folding(relations, _delta(prepared, item, counts), snapshot)
     counts["scored"] += 1
     _write_scored(run.sink, {**context, "status": item.status, "snapshot": item.snapshot}, target, relations, answer, changed)
-    return missing_definition(target, answer, filed)
+    return missing_definition(target, answer, filed, paid)
 
 
 def write_silent_loss(sink: Sink, context: dict, missing: list[dict], answer) -> None:
