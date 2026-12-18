@@ -19,6 +19,7 @@ jobs:
     uses: ./.github/workflows/plan.yml
     permissions:
       contents: read
+      actions: read
 
   # The composite installs `diffctx==<default>` from PyPI, so `uses: ./` alone
   # exercised this branch's action.yml around the RELEASED wheel: a PR renaming
@@ -421,7 +422,7 @@ jobs:
         run: |
           set -euo pipefail
           env -u GH_TOKEN -u GITHUB_TOKEN bash .github/scripts/pr-review-summary.sh
-          head -n 1 "$OUT" | grep -qx '<!-- diffctx-review-context -->'
+          [ "$(head -n 1 "$OUT")" = '<!-- diffctx-review-context -->' ]
           echo "OK: summary renders without a token"
 
   # `fail-on-empty` gates whether a consumer's build breaks when a diff yields

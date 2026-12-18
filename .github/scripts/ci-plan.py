@@ -13,7 +13,11 @@ branches on the platform changed. Prints `key=value` lines for $GITHUB_OUTPUT.
 A working run whose diff touches a corpus case (`tests/cases/{impact,symbol}/<language>/`) also
 names those languages, so the identity corpus measures their groups even without a platform file.
 
-Any doubt runs more: an unreadable range, an empty one, a file no table names.
+The nightly schedule plans nothing when a successful `ci.yml` run on the same commit already ran
+the legs only a full run has (`FULL_ONLY_JOBS`): a pull request into main or a dispatch with `full`.
+
+Any doubt runs more: an unreadable range, an empty one, a file no table names, an answer of the
+runs API that is missing or cannot be read.
 """
 
 from __future__ import annotations
@@ -91,6 +95,8 @@ ARM_LEGS = [
 ]
 WORKING_PYTHON = "3.12"
 OTHER_PYTHONS = ("3.11", "3.13", "3.14")
+# Legs a push run excludes (test_matrix) and a full run holds: green means the full set was green.
+FULL_ONLY_JOBS = frozenset({"test (macos-latest, 3.12)", "Rust diffctx tests (macos-latest, YAML corpus)"})
 
 
 def _regex(pattern: str) -> re.Pattern[str]:
@@ -170,7 +176,12 @@ def test_matrix(full: bool, platform: bool, event: str, full_input: bool) -> tup
     return (exclude if one_mac_python else []), ARM_LEGS
 
 
-def plan(event: str, ref: str, base_ref: str, body: str, paths: list[str] | None, full_input: bool) -> dict[str, str]:
+def plan(
+    event: str, ref: str, base_ref: str, body: str, paths: list[str] | None, full_input: bool, covered: bool = False
+) -> dict[str, str]:
+    if covered:
+        nothing = dict.fromkeys(("full", *AREAS, "docs_only"), "false")
+        return {**nothing, "os": json.dumps(ALL_OS[:1]), "test_exclude": "[]", "test_include": "[]", "identity_languages": ""}
     full = is_full(event, ref, base_ref, body)
     areas = dict.fromkeys(AREAS, True) | {"docs_only": False} if full or paths is None else areas_of(paths)
     exclude, include = test_matrix(full, areas["platform"], event, full_input)
@@ -183,6 +194,30 @@ def plan(event: str, ref: str, base_ref: str, body: str, paths: list[str] | None
         "test_include": json.dumps(include),
         "identity_languages": "" if full or paths is None else identity_languages(paths),
     }
+
+
+def gh_api(path: str) -> dict | None:
+    try:
+        found = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
+        return json.loads(found.stdout) if found.returncode == 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def already_covered(repo: str, sha: str) -> bool:
+    """Whether a green `ci.yml` run on `sha` held every leg of FULL_ONLY_JOBS; any doubt is False."""
+    if not repo or not sha:
+        return False
+    runs = gh_api(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&status=success&per_page=100")
+    try:
+        for run in (runs or {}).get("workflow_runs", []):
+            jobs = gh_api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100") or {}
+            green = {job["name"] for job in jobs.get("jobs", []) if job["conclusion"] == "success"}
+            if FULL_ONLY_JOBS <= green:
+                return True
+    except (KeyError, TypeError, AttributeError):
+        return False
+    return False
 
 
 def changed_paths(base: str, head: str) -> list[str] | None:
@@ -207,6 +242,7 @@ def main() -> int:
     parser.add_argument("--base-ref", default="")
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
+    parser.add_argument("--repo", default="", help="owner/name, to ask the runs API on a schedule")
     parser.add_argument("--full-input", default="false")
     parser.add_argument("--stdin", action="store_true", help="read the changed paths from stdin")
     args = parser.parse_args()
@@ -214,10 +250,11 @@ def main() -> int:
     full_input = args.full_input.lower() == "true"
     paths = sys.stdin.read().split("\n") if args.stdin else changed_paths(args.base, args.head)
     paths = [p for p in (paths or []) if p] if paths is not None else None
-    result = plan(args.event, args.ref, args.base_ref, body, paths, full_input)
+    covered = args.event == "schedule" and already_covered(args.repo, args.head)
+    result = plan(args.event, args.ref, args.base_ref, body, paths, full_input, covered)
     for key, value in result.items():
         print(f"{key}={value}")
-    kind = "full" if result["full"] == "true" else "working"
+    kind = "full" if result["full"] == "true" else "no" if covered else "working"
     areas = ",".join(a for a in (*AREAS, "docs_only") if result[a] == "true")
     print(f"plan: {kind} run, {len(paths) if paths is not None else 'unknown'} files, areas: {areas}", file=sys.stderr)
     return 0

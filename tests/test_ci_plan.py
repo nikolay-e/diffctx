@@ -409,3 +409,80 @@ def test_the_oracle_never_caches_an_index_cut_short_by_a_refused_download(tmp_pa
     script = step["run"].replace("${{ matrix.repo }}", "repo")
     subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True)
     assert (tmp_path / "output").read_text(encoding="utf-8") == f"save={saves}\n"
+
+
+FULL_RUN_JOBS = ["test (macos-latest, 3.12)", "Rust diffctx tests (macos-latest, YAML corpus)", "Pre-commit hooks"]
+PUSH_RUN_JOBS = ["test (macos-latest, 3.13)", "Rust diffctx tests (macos-latest, platform)", "Pre-commit hooks"]
+
+
+def _jobs(names: list[str], conclusion: str = "success") -> dict:
+    return {"jobs": [{"name": n, "conclusion": conclusion} for n in names]}
+
+
+def _runs(*ids: int) -> dict:
+    return {"workflow_runs": [{"id": i} for i in ids]}
+
+
+def _scheduled(tmp_path: Path, answers: dict[str, object], repo: str = "o/r") -> dict:
+    """The nightly plan with a `gh` that answers the runs API from `answers` (path fragment -> JSON; others fail)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    cases = []
+    for i, (needle, body) in enumerate(answers.items()):
+        (tmp_path / f"a{i}.json").write_text(json.dumps(body), encoding="utf-8")
+        cases.append(f'  *"{needle}"*) /bin/cat "{tmp_path}/a{i}.json" ;;')
+    stub = bin_dir / "gh"
+    stub.write_text('#!/bin/sh\ncase "$2" in\n' + "\n".join(cases) + "\n  *) exit 1 ;;\nesac\n", encoding="utf-8")
+    stub.chmod(0o755)
+    run = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "--event", "schedule", "--head", "abc123", "--repo", repo, "--stdin"],
+        input="docs/architecture/repository-layout.md",
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"CI_PLAN_BODY": "", "PATH": str(bin_dir)},
+    )
+    return dict(line.split("=", 1) for line in run.stdout.splitlines())
+
+
+def test_the_schedule_plans_nothing_when_a_full_run_of_the_commit_is_green(tmp_path):
+    answers = {
+        "head_sha=abc123&status=success": _runs(1, 2),
+        "runs/1/jobs": _jobs(PUSH_RUN_JOBS),
+        "runs/2/jobs": _jobs(FULL_RUN_JOBS),
+    }
+    out = _scheduled(tmp_path, answers)
+    assert out["full"] == "false"
+    assert areas(out) == set()
+    assert out["test_exclude"] == out["test_include"] == "[]"
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"head_sha=abc123&status=success": _runs(1), "runs/1/jobs": _jobs(PUSH_RUN_JOBS)},
+        {"head_sha=abc123&status=success": _runs()},
+        {"head_sha=abc123&status=success": _runs(1), "runs/1/jobs": _jobs(FULL_RUN_JOBS, "skipped")},
+        {"head_sha=abc123&status=success": _runs(1)},
+        {"head_sha=abc123&status=success": {"message": "Bad credentials"}},
+        {"head_sha=abc123&status=success": ["not", "an", "object"]},
+        {},
+    ],
+    ids=["push-run-only", "no-run", "legs-skipped", "jobs-api-fails", "error-body", "unreadable", "api-fails"],
+)
+def test_the_schedule_runs_the_full_set_unless_a_full_run_of_the_commit_is_green(tmp_path, answers):
+    out = _scheduled(tmp_path, answers)
+    assert out["full"] == "true"
+    assert areas(out) == set(AREAS)
+
+
+def test_the_schedule_without_a_repository_runs_the_full_set(tmp_path):
+    answers = {"head_sha=abc123&status=success": _runs(1), "runs/1/jobs": _jobs(FULL_RUN_JOBS)}
+    assert _scheduled(tmp_path, answers, repo="")["full"] == "true"
+
+
+def test_only_the_schedule_asks_the_runs_api():
+    """No `gh` is on PATH here: a push to main or a pull request never reads the API and plans as before."""
+    paths = ["docs/architecture/repository-layout.md"]
+    assert plan(paths, event="push", ref="refs/heads/main", head="abc123", repo="o/r")["full"] == "true"
+    assert plan(paths, base_ref="next", head="abc123", repo="o/r")["full"] == "false"

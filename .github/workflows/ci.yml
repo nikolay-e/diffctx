@@ -51,6 +51,7 @@ jobs:
       full: ${{ inputs.full || false }}
     permissions:
       contents: read
+      actions: read
 
   # ============================================================================
   # Pre-commit checks (fast feedback)

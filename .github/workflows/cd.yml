@@ -102,6 +102,7 @@ jobs:
       DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
     permissions:
       contents: read
+      actions: read
 
   prepare-version:
     name: Prepare Version Commit

@@ -3,7 +3,8 @@ name: Plan
 
 # What a run needs, from the event and the files the change touches
 # (.github/scripts/ci-plan.py). ci.yml and action-smoke.yml call it first and read
-# its outputs in their `if:` and matrices.
+# its outputs in their `if:` and matrices. The nightly schedule plans nothing for a commit a full
+# run already passed, which it reads from the runs API: `actions: read` here and in every caller.
 'on':
   workflow_call:
     inputs:
@@ -45,6 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       full: ${{ steps.plan.outputs.full }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
@@ -96,7 +98,7 @@ jobs:
               || CI_PLAN_BODY="$EVENT_BODY"
           fi
           args=(--event "$EVENT" --ref "$REF" --base-ref "$BASE_REF" --base "$BASE" --head "$HEAD"
-            --full-input "$FULL_INPUT")
+            --full-input "$FULL_INPUT" --repo "$REPO")
           if ! python3 .github/scripts/ci-plan.py "${args[@]}" > plan.out; then
             echo "::warning::the plan script failed; running the full set"
             # The same lines the script prints for a dispatch asking for the full set
