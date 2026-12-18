@@ -38,8 +38,8 @@ use std::rc::Rc;
 use super::index::{self, Path, dir_of, normalise, scope_path};
 use super::solved::{Gathered, gather, reader_of};
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, is_callable, is_value, unresolved,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, is_callable, is_value, unresolved,
 };
 use diffctx_facts::facts::lang::php::PROPERTIES;
 use diffctx_facts::facts::{
@@ -50,16 +50,13 @@ use diffctx_snapshot::snapshot::{
     AnalysisContext, Bytes, Loss, RepoPath, Result, SideTag, Stage, WorkspaceModel,
 };
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// members; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// Supertype hops followed to find an inherited member, and links of a chain of
 /// values typed by one another.
 const MAX_DEPTH: usize = 6;
 
 /// The name a reference whose name is not written takes: what no definition is
 /// called, so the cell matches it against every definition it could reach.
-pub const DYNAMIC: &str = "*";
+pub const DYNAMIC: &str = "\0*";
 
 const DYNAMIC_CALLERS: &[&str] = &[
     "call_user_func",
@@ -615,18 +612,7 @@ impl Index {
         });
     }
 
-    /// The definition a path names: the primary of its twins.
-    fn owner(&self, file: usize, path: &[Name]) -> Option<usize> {
-        let ids = self.files[file].by_path.get(path)?;
-        ids.iter()
-            .copied()
-            .find(|id| self.defs[*id].def.local.disambig.is_none())
-            .or_else(|| ids.first().copied())
-    }
-
-    fn file_path(&self, file: usize) -> &str {
-        self.files[file].facts.path.as_str()
-    }
+    path_index!();
 }
 
 // ---- the engine
@@ -749,18 +735,7 @@ impl<'w> Engine<'w> {
                 self.require(f, require, &mut bindings);
             }
         }
-        let definitions = self
-            .ix
-            .defs
-            .iter()
-            .map(|rec| Definition {
-                file: self.ix.files[rec.file].facts.path.clone(),
-                key: rec.key.clone(),
-                kind: rec.def.kind,
-                span: rec.def.span.clone(),
-                name_span: rec.def.name_span.clone(),
-            })
-            .collect();
+        let definitions = definitions_of!(self.ix);
         (definitions, bindings, stopped)
     }
 
@@ -1268,14 +1243,6 @@ impl<'w> Engine<'w> {
     }
 
     ground_methods!();
-
-    fn resolved_or_candidates(&self, ids: &[usize], how: EvidenceKind) -> Resolution {
-        match ids {
-            [one] => self.resolved(*one, how),
-            [] => unresolved(UnresolvedReason::NoBinding),
-            many => self.candidates(many, CandidateReason::Overloaded),
-        }
-    }
 
     fn value_use(&self, f: usize, scope: &[Name], r: &Ref) -> (Relation, Resolution) {
         let plain = plain_relation(r.use_kind);

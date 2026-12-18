@@ -1,0 +1,30 @@
+name: py_local_function_hidden_by_an_inner_local_of_its_name_is_complete
+mode: symbol
+source: synthetic
+tags: [python, nested-function, local-of-definition, shadowing, coverage]
+# `inner` binds its own `helper`, so the call on line 9 reaches that one: for the `helper` of
+# `outer` it is another local's spelling, and nothing is left unexplained.
+repo:
+  initial_files:
+    main.py: |
+      def outer():
+          def helper():
+              return 1
+
+          def inner():
+              def helper():
+                  return 2
+
+              return helper()
+
+          return inner(), helper()
+  commit_message: init
+query:
+  symbol: helper
+expect:
+  exact: false
+  definitions: [main.py::helper]
+  relations:
+    - {from: main.py::outer, to: main.py::helper, kind: calls, resolution: resolved, site: 11}
+  coverage:
+    main.py::helper: {calls: complete, reads: complete}

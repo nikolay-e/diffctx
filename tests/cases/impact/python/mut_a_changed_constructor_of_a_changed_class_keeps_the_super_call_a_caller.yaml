@@ -1,0 +1,40 @@
+name: mut_a_changed_constructor_of_a_changed_class_keeps_the_super_call_a_caller
+mode: impact
+source: synthetic
+tags: [python, constructor, merge, super-call]
+repo:
+  initial_files:
+    model.py: |
+      class Base:
+          pass
+
+
+      class Config:
+          def __init__(self, name):
+              self.name = name
+    sub.py: |
+      from model import Config
+
+
+      class Sub(Config):
+          def __init__(self):
+              super().__init__("a")
+
+
+      def build():
+          return Config("a")
+  changed_files:
+    model.py: |
+      class Base:
+          pass
+
+
+      class Config(Base):
+          def __init__(self, name, debug):
+              self.name = name
+  commit_message: "Config gains a base and its constructor a parameter"
+expect:
+  exact: true
+  changed: ['model.py::Config']
+  callers:
+    Config: [sub.py::Sub, sub.py::__init__, sub.py::build]

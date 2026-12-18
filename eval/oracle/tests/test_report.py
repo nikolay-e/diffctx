@@ -624,3 +624,120 @@ def test_the_gate_exits_one_for_a_thin_repository_and_for_a_false_fold_and_zero_
     assert round_of("covered", 10, 0) == 0
     assert round_of("thin", 5, 0) == 1
     assert round_of("false-fold", 10, 1) == 1
+
+
+def loss_row(commit: str, lost: list[str], unnamed: int = 0, **fields) -> dict:
+    covered = min(len(lost), unnamed)
+    return {
+        "repo": "r", "language": "python", "commit": commit * 12, "mode": "impact", "missing": len(lost), "unnamed_omitted": unnamed,
+        "covered_by_count": covered, "silent": len(lost) - covered,
+        "definitions": [{"target": t, "entries_in_file": [], "entries_named_alike": []} for t in lost],
+        **fields,
+    }  # fmt: skip
+
+
+def loss_lines(path: Path, rows: list[dict], budget: int | None = None) -> dict[str, dict]:
+    path.mkdir(exist_ok=True)
+    run = run_with(path / "run", [cell(truth=1, tp=1)], silent=rows)
+    (run / "run.json").write_text(json.dumps({"engine": "diffctx 9", "budget": budget, "fresh": True}))
+    assert report.main(["--run", str(run), "--out", str(path / "out")]) == 0
+    return {line["gate"]: line for line in json.loads((path / "out" / "report.json").read_text())["verdict"]}
+
+
+def test_a_count_that_covers_every_missing_definition_is_not_silent_but_it_is_unverified_and_never_a_pass(tmp_path: Path):
+    lines = loss_lines(tmp_path, [loss_row("a", ["a.py::f", "a.py::g"], unnamed=2)], budget=2000)
+
+    line = lines["safety.silent_loss"]
+    assert (line["status"], line["value"]) == ("unverified", 0)
+    assert "count_only_cover x1" in line["detail"] and "2 of them covered only by" in line["detail"]
+    found = json.loads((tmp_path / "out" / "report.json").read_text())["silent_loss"]
+    assert (found["missing"], found["covered_by_count"], found["silent"]) == (2, 2, 0)
+    stopped = [text for text in report.gate_failures(list(lines.values())) if text.startswith("safety.silent_loss")]
+    assert len(stopped) == 1 and "unverified" in stopped[0]
+
+
+def test_a_default_budget_run_with_omissions_it_only_counts_is_unverified_and_a_larger_loss_is_still_read(tmp_path: Path):
+    only_counted = loss_lines(tmp_path / "one", [loss_row("a", ["a.py::f", "a.py::g"], unnamed=3)])
+    larger = loss_lines(tmp_path / "two", [loss_row("a", ["a.py::f", "a.py::g", "a.py::h"], unnamed=2)])
+
+    assert only_counted["safety.silent_loss"]["status"] == "unverified"
+    assert (larger["safety.silent_loss"]["status"], larger["safety.silent_loss"]["value"]) == ("read", 1)
+    assert only_counted["safety.missing_uncapped"]["status"] == "not measured"
+
+
+def test_an_unverified_reason_of_the_row_blocks_a_zero_and_a_witnessed_zero_stays_read(tmp_path: Path):
+    reasons = [loss_row("a", [], unverified=["unreadable"]), loss_row("b", [])]
+
+    assert loss_lines(tmp_path / "bad", reasons)["safety.silent_loss"]["status"] == "unverified"
+    clean = loss_lines(tmp_path / "ok", [loss_row("b", [])])["safety.silent_loss"]
+    assert (clean["status"], clean["value"]) == ("read", 0)
+
+
+def test_the_missing_count_is_a_line_of_its_own_only_at_the_uncapped_budget(tmp_path: Path):
+    rows = [loss_row("a", ["a.py::f"], unnamed=1)]
+
+    default = loss_lines(tmp_path / "d", rows)
+    narrow = loss_lines(tmp_path / "n", rows, budget=2000)
+    uncapped = loss_lines(tmp_path / "u", rows, budget=report.UNCAPPED_BUDGET)
+
+    assert default["safety.missing_uncapped"]["status"] == narrow["safety.missing_uncapped"]["status"] == "not measured"
+    line = uncapped["safety.missing_uncapped"]
+    assert (line["status"], line["value"]) == ("read", 1)
+
+
+def test_a_cap_hit_at_the_uncapped_budget_is_never_missing_zero(tmp_path: Path):
+    capped = loss_lines(tmp_path / "c", [loss_row("a", [], cap_hit=True)], budget=report.UNCAPPED_BUDGET)
+    whole = loss_lines(tmp_path / "w", [loss_row("a", [])], budget=report.UNCAPPED_BUDGET)
+    lost = loss_lines(tmp_path / "l", [loss_row("a", ["a.py::f"], cap_hit=True)], budget=report.UNCAPPED_BUDGET)
+
+    assert (capped["safety.missing_uncapped"]["status"], capped["safety.missing_uncapped"]["value"]) == ("unverified", 0)
+    assert (whole["safety.missing_uncapped"]["status"], whole["safety.missing_uncapped"]["value"]) == ("read", 0)
+    assert lost["safety.missing_uncapped"]["status"] == "read" and lost["safety.missing_uncapped"]["value"] == 1
+
+
+def test_missing_is_summed_within_a_group_and_never_across_modes(tmp_path: Path):
+    rows = [loss_row("a", ["a.py::f"]), loss_row("b", ["b.py::g"], mode="symbol")]
+    loss_lines(tmp_path, rows)
+
+    groups = json.loads((tmp_path / "out" / "report.json").read_text())["silent_loss"]["groups"]
+
+    assert [(g["mode"], g["missing"], g["silent"]) for g in groups] == [("impact", 1, 1), ("symbol", 1, 1)]
+
+
+def test_seven_measured_answers_and_three_errors_over_ten_admissible_inputs_are_a_measured_share_of_seventy_percent():
+    commits = [{"repo": "jsoup", "commit": f"m{n}", "status": "measured", "impact_error": None} for n in range(7)]
+    commits += [{"repo": "jsoup", "commit": f"e{n}", "status": "measured", "impact_error": "timeout"} for n in range(3)]
+
+    [lane] = report.lane_rows(commits, {"jsoup": "java"})
+    [row] = report.completeness_rows([index_entry("jsoup", True)], commits)
+
+    assert (lane["commits_measured"], lane["commits_total"], lane["measured_share"]) == (7, 10, 0.7)
+    assert (row["commits_measured"], row["commits_excluded"]) == (7, 3)
+
+
+def answered_lines(path: Path, cells: list[dict]) -> dict[tuple[str, str], dict]:
+    """The verdict of a run whose one impact answer, in java, lost nothing."""
+    path.mkdir()
+    run = run_with(path / "run", cells, silent=[loss_row("a", [], language="java")])
+    assert report.main(["--run", str(run), "--out", str(path / "out")]) == 0
+    lines = json.loads((path / "out" / "report.json").read_text())["verdict"]
+    return {(line["gate"], line["source"]): line for line in lines}
+
+
+def test_answers_with_no_cell_behind_them_are_not_measured_however_clean_their_zeros_read(tmp_path: Path):
+    bare = [line for (gate, _), line in answered_lines(tmp_path / "bare", [cell(truth=1, tp=1)]).items()
+            if gate == "coverage.answered_groups_without_cells"]  # fmt: skip
+
+    assert [(line["source"], line["status"], line["value"]) for line in bare] == [("java impact", "not measured", 1)]
+    assert "1 answers and no cell" in bare[0]["detail"]
+    zeros = answered_lines(tmp_path / "zeros", [cell(truth=1, tp=1)])
+    assert zeros[("safety.silent_loss", "oracle answers")]["value"] == 0  # the all-clear this gate refuses to let stand
+    stopped = [text for text in report.gate_failures(list(zeros.values())) if "answered_groups_without_cells" in text]
+    assert len(stopped) == 1 and "java impact" in stopped[0]
+
+
+def test_answers_with_cells_in_their_language_and_mode_pass_the_coverage_gate(tmp_path: Path):
+    lines = answered_lines(tmp_path / "cells", [cell(truth=1, tp=1, language="java")])
+
+    [line] = [line for (gate, _), line in lines.items() if gate == "coverage.answered_groups_without_cells"]
+    assert (line["status"], line["value"]) == ("pass", 0)

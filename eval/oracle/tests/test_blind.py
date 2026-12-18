@@ -22,7 +22,7 @@ def rows(name, items):
     with (out / name).open("a") as handle:
         handle.writelines(json.dumps(item) + "\\n" for item in items)
 
-(out / "run.json").write_text(json.dumps({{"engine": "diffctx 9", "budget": budget, "fresh": True}}))
+(out / "run.json").write_text(json.dumps({{"engine": "diffctx 9", "budget": budget, "engine_args": [], "fresh": True}}))
 cell = {{"repo": repo, "language": "python", "mode": "impact", "kind": "calls", "commit": "{SHA}",
         "target": "secret_target", "incomplete_complete": {{INCOMPLETE}}, "false_fold": 0, "truth": 2, "tp": 1}}
 rows("cells.jsonl", [cell, {{**cell, "mode": "symbol", "incomplete_complete": 0}}])
@@ -86,13 +86,39 @@ def test_the_counters_are_sums_per_language_and_mode_and_counts_per_repository(t
     ]
 
 
+def test_seven_measured_answers_and_three_errors_over_ten_admissible_inputs_are_a_measured_share_of_seventy_percent(
+    tmp_path: Path,
+):
+    manifest = {"engine": "diffctx 9", "budget": None, "engine_args": [], "fresh": True}
+    (tmp_path / "run.json").write_text(json.dumps(manifest))
+    commits = [
+        {"repo": "a", "language": "python", "commit": f"m{n}", "status": "measured", "impact_error": None} for n in range(7)
+    ]
+    commits += [
+        {"repo": "a", "language": "python", "commit": f"e{n}", "status": "measured", "impact_error": "timeout"} for n in range(3)
+    ]
+    (tmp_path / "commits.jsonl").write_text("".join(json.dumps(row) + "\n" for row in commits))
+
+    repos = blind.counters(tmp_path)["repos"]
+    [line] = [v for v in blind.verdict({"groups": {}, "relations": {}, "repos": repos}) if v["gate"] == "coverage.measured_share"]
+
+    assert [(r["commits"], r["measured"]) for r in repos] == [(10, 7)]
+    assert line["detail"] == "7/10 commits measured"
+
+
 def blind_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incomplete: int) -> Path:
     blind_round(tmp_path, monkeypatch, incomplete)
     return tmp_path / "out" / "default" / "python"
 
 
-def gate(tmp_path: Path, counters: Path, capsys) -> tuple[int, dict, str]:
-    status = blind.main(["--out", str(tmp_path / "report"), "--gate", str(counters)])
+def plan_of(tmp_path: Path, repos) -> Path:
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"matrix": {"include": [{"repo": repo, "language": "python"} for repo in repos]}}))
+    return plan
+
+
+def gate(tmp_path: Path, counters: Path, capsys, repos=("a",)) -> tuple[int, dict, str]:
+    status = blind.main(["--out", str(tmp_path / "report"), "--plan", str(plan_of(tmp_path, repos)), "--gate", str(counters)])
     return (
         status,
         json.loads((tmp_path / "report" / "blind.json").read_text()),
@@ -105,7 +131,7 @@ def test_a_report_built_from_rows_prints_no_row_and_names_the_counters_by_budget
 ):
     counters = blind_round(tmp_path, monkeypatch, incomplete=0, repos=("a", "b"))
 
-    status, document, markdown = gate(tmp_path, counters, capsys)
+    status, document, markdown = gate(tmp_path, counters, capsys, ("a", "b"))
 
     assert status == 0, capsys.readouterr().err
     assert not [secret for secret in SECRETS if secret in markdown + json.dumps(document)]
@@ -153,10 +179,66 @@ def test_parts_of_two_engines_or_without_the_fresh_mark_decide_nothing(tmp_path:
     counters = blind_round(tmp_path, monkeypatch)
     part = json.loads((counters / "default-python.json").read_text())
 
+    other = {**part, "budget": 5000, "repos": [{**part["repos"][0], "repo": "b"}]}
+
     with pytest.raises(SystemExit, match="more than one engine"):
-        blind.join([part, {**part, "engine": "diffctx 8"}])
+        blind.join([part, {**other, "engine": "diffctx 8"}], ["a", "b"])
     with pytest.raises(SystemExit, match="fresh"):
-        blind.join([{**part, "fresh": False}])
+        blind.join([{**part, "fresh": False}], ["a"])
+
+
+def lane_counters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos) -> list[dict]:
+    counters = blind_round(tmp_path, monkeypatch, repos=repos)
+    return [json.loads(f.read_text()) for f in sorted(counters.iterdir())]
+
+
+def test_the_budgets_a_blind_round_expects_are_the_ones_a_lane_measures():
+    assert blind.BUDGETS == lane.BUDGETS
+
+
+def test_a_set_of_counters_that_is_not_the_plans_decides_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    parts = lane_counters(tmp_path, monkeypatch, ("a", "b"))
+    renamed = [{**part, "repos": [{**r, "repo": "c"} for r in part["repos"]]} for part in parts]
+    shortened = [{**part, "repos": part["repos"][:1]} for part in parts]
+
+    assert sorted(blind.join(parts, ["a", "b"])) == ["default", "uncapped"]
+    with pytest.raises(SystemExit, match="missing: default b, uncapped b"):
+        blind.join(shortened, ["a", "b"])
+    with pytest.raises(SystemExit, match="in more than one part: default a, default b"):
+        blind.join([*parts, parts[0]], ["a", "b"])
+    with pytest.raises(SystemExit, match="not in the plan: default c, uncapped c"):
+        blind.join(renamed, ["a", "b"])
+    with pytest.raises(SystemExit, match="missing: default a, default b, uncapped a, uncapped b"):
+        blind.join(renamed[:0] or [], ["a", "b"])
+
+
+def test_counters_of_one_round_measured_with_different_engine_arguments_or_none_decide_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    default, uncapped = lane_counters(tmp_path, monkeypatch, ("a",))
+
+    with pytest.raises(SystemExit, match="different engine arguments"):
+        blind.join([default, {**uncapped, "engine_args": ["--unfold"]}], ["a"])
+    with pytest.raises(SystemExit, match="lacks engine_args"):
+        blind.join([default, {k: v for k, v in uncapped.items() if k != "engine_args"}], ["a"])
+
+
+def test_a_run_directory_without_its_manifest_gives_no_counters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    run = blind_run(tmp_path, monkeypatch, incomplete=0)
+    (run / "run.json").unlink()
+
+    with pytest.raises(SystemExit, match=r"has no run\.json"):
+        blind.counters(run)
+
+
+def test_the_gate_refuses_counters_that_are_not_the_plans_and_writes_no_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    counters = blind_round(tmp_path, monkeypatch, repos=("a", "b"))
+
+    with pytest.raises(SystemExit, match="missing: default c, uncapped c"):
+        gate(tmp_path, counters, capsys, ("a", "b", "c"))
+    assert not (tmp_path / "report" / "blind.json").exists()
 
 
 def test_an_index_only_lane_asks_the_index_round_for_the_repositorys_whole_quota_and_measures_nothing(
@@ -184,10 +266,29 @@ def test_the_counters_tally_each_relation_as_absence_answers_false_absences_and_
 ):
     counters = blind_round(tmp_path, monkeypatch, incomplete=0, repos=("a", "b"))
 
-    _, document, markdown = gate(tmp_path, counters, capsys)
+    _, document, markdown = gate(tmp_path, counters, capsys, ("a", "b"))
 
     tally = {(r["language"], r["relation"]): r for r in document["budgets"]["default"]["relations"]}
     assert (tally["python", "calls"]["absences"], tally["python", "calls"]["false_absences"]) == (2, 0)
     assert (tally["python", "reads"]["absences"], tally["python", "reads"]["false_absences"]) == (2, 2)
     assert (tally["python", "calls"]["truth"], tally["python", "calls"]["tp"]) == (8, 4)  # two modes, two repositories
     assert not [secret for secret in SECRETS if secret in markdown + json.dumps(document)]
+
+
+def test_a_blind_round_that_scored_nothing_of_a_language_it_was_answered_for_is_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    counters = blind_round(tmp_path, monkeypatch)
+    for file in counters.iterdir():
+        part = json.loads(file.read_text())
+        part["groups"] = [{**g, "cells": 0} if g["mode"] == "impact" else g for g in part["groups"]]
+        file.write_text(json.dumps(part))
+
+    status, document, markdown = gate(tmp_path, counters, capsys)
+
+    bare = [
+        line for line in document["budgets"]["default"]["verdict"] if line["gate"] == "coverage.answered_groups_without_cells"
+    ]
+    assert status == 1
+    assert [(line["source"], line["status"]) for line in bare] == [("python impact", "not measured")]
+    assert "python impact" in markdown

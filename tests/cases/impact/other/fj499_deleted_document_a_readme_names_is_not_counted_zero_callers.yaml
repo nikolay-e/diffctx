@@ -1,0 +1,20 @@
+name: fj499_deleted_document_a_readme_names_is_not_counted_zero_callers
+mode: impact
+source: fj#499
+issue_state: open
+tags:
+- tier3
+- markdown
+- stale
+repo:
+  initial_files:
+    README.md: |
+      see docs/notes.md
+    docs/notes.md: |
+      # Notes
+  deleted_files:
+  - docs/notes.md
+  commit_message: drop the notes
+expect:
+  stale: [README.md]
+  no_negative_claims: true

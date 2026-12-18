@@ -1,0 +1,34 @@
+name: mut_a_nested_def_of_the_same_name_is_defined_by_itself_not_by_its_enclosing_def
+mode: symbol
+source: synthetic
+tags: [python, symbol, nested-function, local-of-definition, same-name]
+# The nested `handler` of each file is one definition and the enclosing one another, and
+# each core fragment finds its own by the nearest span. In m.py the enclosing def spans
+# one line above and one below the nested one (lines 1-3 around 2); in n.py the two end
+# on the same line (1-2 around 2). A tie or a wrong key picks the enclosing def for the
+# nested core and loses the nested one's own use.
+repo:
+  initial_files:
+    m.py: |
+      def handler(x):
+          def handler(y): return y
+          return handler(x)
+    n.py: |
+      def handler(x):
+          def handler(y): return y if y else handler(1)
+    u.py: |
+      from m import handler
+
+
+      def go():
+          return handler(1)
+  commit_message: init
+query:
+  symbol: handler
+expect:
+  exact: true
+  definitions: [m.py::handler, n.py::handler]
+  relations:
+    - {from: u.py::go, to: m.py::handler, kind: calls, resolution: resolved, site: 5}
+    - {from: m.py::handler, to: m.py::handler, kind: calls, resolution: resolved, site: 3}
+    - {from: n.py::handler, to: n.py::handler, kind: calls, resolution: resolved, site: 2}

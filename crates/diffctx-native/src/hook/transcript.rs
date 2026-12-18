@@ -9,6 +9,47 @@ use super::{Bracketed, EDIT_TOOLS, Writes};
 /// about, however long the session ran (gh#967).
 const TRANSCRIPT_BUDGET: u64 = 256 * 1024 * 1024;
 
+/// Every line of the last `TRANSCRIPT_BUDGET` bytes of a transcript.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the session's transcript, no file of a repository"
+)]
+fn each_line(source: &Path, mut each: impl FnMut(&str)) -> std::io::Result<()> {
+    use std::io::{BufRead as _, Seek as _};
+    let file = std::fs::File::open(source)?;
+    let size = file.metadata()?.len();
+    let mut reader = std::io::BufReader::new(file);
+    if let Some(start) = size.checked_sub(TRANSCRIPT_BUDGET).filter(|s| *s > 0) {
+        reader.seek(std::io::SeekFrom::Start(start))?;
+        reader.skip_until(b'\n')?;
+    }
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line)? > 0 {
+        if let Ok(text) = std::str::from_utf8(&line) {
+            each(text);
+        }
+        line.clear();
+    }
+    Ok(())
+}
+
+/// The session a transcript says it was continued in. One that cannot be read
+/// names none: its commits are then another session's, said and not hidden.
+pub(super) fn successor(transcript: &Path) -> Option<String> {
+    let mut next = None;
+    let read = each_line(transcript, |text| {
+        if !text.contains("\"continued-in\"") {
+            return;
+        }
+        if let Ok(entry) = serde_json::from_str::<serde_json::Value>(text) {
+            if entry["type"] == "continued-in" {
+                next = entry["continuedInSessionId"].as_str().map(str::to_string);
+            }
+        }
+    });
+    next.filter(|_| read.is_ok())
+}
+
 /// What this session and its subagents (`<transcript>/subagents/`) wrote,
 /// streamed line by line, the last `TRANSCRIPT_BUDGET` bytes of each. `None`
 /// when a transcript cannot be opened.
@@ -17,7 +58,6 @@ const TRANSCRIPT_BUDGET: u64 = 256 * 1024 * 1024;
     reason = "None is a transcript that cannot be opened or read: the answer says it cannot tell this session's edits (`Inspect { own: None }`)"
 )]
 pub(super) fn session_writes(transcript: &Path, ledger: Bracketed) -> Option<Writes> {
-    use std::io::{BufRead as _, Seek as _};
     let mut sources = vec![transcript.to_path_buf()];
     match std::fs::read_dir(transcript.with_extension("").join("subagents")) {
         Ok(dir) => {
@@ -37,23 +77,8 @@ pub(super) fn session_writes(transcript: &Path, ledger: Bracketed) -> Option<Wri
     };
     // Bash calls by id, until their result says when they returned.
     let mut running: rustc_hash::FxHashSet<String> = rustc_hash::FxHashSet::default();
-    let mut line = Vec::new();
     for source in &sources {
-        let file = std::fs::File::open(source).ok()?;
-        let size = file.metadata().ok()?.len();
-        let mut reader = std::io::BufReader::new(file);
-        if let Some(start) = size.checked_sub(TRANSCRIPT_BUDGET).filter(|s| *s > 0) {
-            reader.seek(std::io::SeekFrom::Start(start)).ok()?;
-            reader.skip_until(b'\n').ok()?;
-        }
-        loop {
-            line.clear();
-            if reader.read_until(b'\n', &mut line).ok()? == 0 {
-                break;
-            }
-            let Ok(text) = std::str::from_utf8(&line) else {
-                continue;
-            };
+        each_line(source, |text| {
             let call = text.contains("\"tool_use\"")
                 && std::iter::once(&"Bash")
                     .chain(&EDIT_TOOLS)
@@ -65,7 +90,8 @@ pub(super) fn session_writes(transcript: &Path, ledger: Bracketed) -> Option<Wri
                     writes.note(&entry, &mut running);
                 }
             }
-        }
+        })
+        .ok()?;
     }
     // A call with no result yet is the one being answered, or one still
     // running: bracketed or not, like the rest.

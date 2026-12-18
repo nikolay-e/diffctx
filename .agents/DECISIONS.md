@@ -1,5 +1,49 @@
 # Decisions
 
+## 2026-12-16 — Stable needs a measured zero of silent loss
+
+**Decision.** The stable gate (`eval/oracle/release.toml`, judged by
+`scripts/release_gate.py`) requires a measured
+`safety.silent_loss` of 0 at both budgets on the full ordinary corpus
+(`[scip_oracle]`: `oracle.json` scope `full`, set
+`corpus`) and on a holdout (`[holdout]`: scope `full`, `held_out` true). A line
+named in `zero` is judged by its value
+alone: a real number, 0 passes, anything else fails, and a missing or
+non-numeric value is not measured. The tier table
+is bound to the candidate: `tier_table_sha` equals the judged sha and the
+declared `PRECISE` cells are read from
+`vocabulary.rs` at that sha, each of them must be reported and meet its
+thresholds; the `tier-table-frozen` tag is gone.
+The soak needs at least one MCP call, and none failing.
+At the uncapped budget `safety.missing_uncapped` (definitions missing from an
+answer) is a required zero as well; a
+report without it is not measured. The soak's `partial_limit` is a read line.
+
+**Replaces** the last sentence of the 2026-12-11 entry (rc.3 ships, and 2.0.0
+follows when its smoke and the published
+artifacts pass): 2.0.0 needs every gate of `release.toml` green on one commit
+(owner, 2026-11-14), and `main` is
+frozen from the rc tag to the stable release. The verdict (`EVIDENCE`) names
+what judged: the sha256 of `release.toml`
+and `gates.toml`, the commit of the judging tree and whether it was dirty, and
+each input file with its sha256 and the
+run and attempt it came from.
+
+**Reason.** A real oracle report with one silent loss at both budgets left
+`[scip_oracle]` green: `silent_loss` was a
+`read` line there, and a status label was trusted over its count.
+
+**Rejected.** Leaving `silent_loss` as a read-only line of the ordinary oracle;
+trusting the status label of a line the
+table says must be zero; a freeze tag for the tier table (dropped on 2026-12-11)
+and a declared set read from the evidence
+the collector writes.
+
+**Consequences.** A report that lacks the line, or carries no number in it,
+blocks the release as not measured. Each
+promotion of a cell to `PRECISE` is judged on the commit that makes it, with no
+tag to move first.
+
 ## 2026-12-11 — rc.3 ships as soon as it is ready, with no freeze
 
 **Decision.** The 2.0 migration drops its freeze stage (a tag, then two clean

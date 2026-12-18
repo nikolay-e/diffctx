@@ -19,6 +19,8 @@ use diffctx_resolve::resolve::Relation;
 use diffctx_resolve::vocabulary::{self, Absence};
 use rustc_hash::FxHashSet;
 
+use crate::impact::callers::is_code_file;
+
 use v2::{Basis, Bound, Class, Count, Definition, ImpactV2, Row, ShedRows, Standing};
 
 /// What the text of an answer varies by, apart from the answer.
@@ -45,6 +47,36 @@ impl<'a> Answer<'a> {
             ctx,
             tally: Tally::of(doc),
         }
+    }
+
+    /// The files no tier reads that the answer speaks of, for Tier 3 claims no
+    /// absence (fj#497, fj#499), how many the listings left out, and whether they
+    /// are all it speaks of. Alone: the files it read as text, then the changed,
+    /// untracked, deleted and lock files. Beside a tier's bound or a listed
+    /// definition: such files of code, its count standing only for the rest.
+    pub(crate) fn unmodelled(&self) -> (Vec<&'a str>, usize, bool) {
+        let doc = self.doc;
+        let inv = &doc.inventory;
+        if self.tally.bound.is_some() || self.tally.listed > 0 {
+            let listed = |p: &str| doc.definitions.iter().any(|d| d.path == p);
+            let files = (inv.changed.items.iter())
+                .chain(&inv.untracked.items)
+                .chain(&inv.deleted.items)
+                .map(String::as_str)
+                .filter(|p| unmodelled_code(p) && !listed(p))
+                .collect();
+            return (files, 0, false);
+        }
+        let unanalysed = &doc.coverage.unanalysed;
+        let lists = [&inv.changed, &inv.untracked, &inv.deleted, &inv.lockfiles];
+        let mut seen = FxHashSet::default();
+        let files = (unanalysed.items.iter().map(|f| f.path.as_str()))
+            .chain(lists.into_iter().flat_map(|l| &l.items).map(String::as_str))
+            .filter(|p| seen.insert(*p))
+            .collect();
+        let left_out: usize = lists.into_iter().map(|l| l.total - l.items.len()).sum();
+        let left_out = left_out.max(unanalysed.total - unanalysed.items.len());
+        (files, left_out, true)
     }
 }
 
@@ -94,7 +126,18 @@ impl Answer<'_> {
         self.reaches_nothing()
             && self.doc.coverage.scope.complete()
             && self.doc.coverage.unanalysed.total == 0
+            && !self.deletes_unmodelled_code()
     }
+
+    /// A deleted file of code no tier reads: what called it was never searched, so
+    /// its callers are unknown, never none (fj#408, fj#499).
+    fn deletes_unmodelled_code(&self) -> bool {
+        (self.doc.inventory.deleted.items.iter()).any(|p| unmodelled_code(p))
+    }
+}
+
+fn unmodelled_code(path: &str) -> bool {
+    absence_of(path) == Some(Absence::Never) && is_code_file(path)
 }
 
 /// What a row states, apart from the definition the document lists it under.
@@ -233,6 +276,12 @@ pub struct Tally {
 }
 
 impl Tally {
+    pub(crate) fn model_note(&self) -> &'static str {
+        (self.bound == Some(Bound::Model))
+            .then_some(" (heuristic model)")
+            .unwrap_or("")
+    }
+
     pub fn of(doc: &ImpactV2) -> Self {
         let defs = &doc.definitions;
         let rows = || defs.iter().flat_map(|d| d.rows.iter());
@@ -357,9 +406,9 @@ fn named_dropped(doc: &ImpactV2) -> (usize, usize) {
 
 /// The weakest backing of the files the answer's counts and absences are stated
 /// about: the definitions whose search was whole, with callers or without, listed
-/// or apart. A claim the answer makes of several languages is only as strong as the
-/// weakest, and a language no tier names is never stronger than the model: one
-/// resolved caller does not lift the bound.
+/// or apart, and every changed or deleted file a tier names. A claim the answer makes of
+/// several languages is only as strong as the weakest, and a language no tier names
+/// is never stronger than the model: one resolved caller does not lift the bound.
 fn bound_of(doc: &ImpactV2) -> Option<Bound> {
     let listed = (doc.definitions.iter())
         .filter(|d| d.complete())
@@ -368,9 +417,15 @@ fn bound_of(doc: &ImpactV2) -> Option<Bound> {
         .filter(|d| !d.incomplete)
         .map(|d| d.def.path.as_str());
     let apart = (doc.unlisted.no_caller.items.iter()).map(|u| u.def.path.as_str());
+    let changed = (doc.inventory.changed.items.iter())
+        .chain(&doc.inventory.untracked.items)
+        .chain(&doc.inventory.deleted.items)
+        .map(String::as_str)
+        .filter(|p| absence_of(p) > Some(Absence::Never));
     let weakest = listed
         .chain(shed)
         .chain(apart)
+        .chain(changed)
         .filter_map(absence_of)
         .min()?;
     Some(if weakest == Absence::Stated {

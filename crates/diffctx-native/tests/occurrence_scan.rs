@@ -140,6 +140,21 @@ fn a_comment_is_no_occurrence_a_string_is_a_mention_and_the_rest_is_code() {
 }
 
 #[test]
+fn every_spelling_in_a_comment_is_counted_and_none_is_an_occurrence() {
+    let text = "# helper one\n# helper two\nhelper()\n";
+    let second = text.find("# helper two").expect("the second comment") as u32;
+    let lexical = vec![
+        (0..12, Lexical::Comment),
+        (second..second + 12, Lexical::Comment),
+    ];
+    let file = file_with(Language::Python, lexical);
+    let found = scan(&file, text.as_bytes(), &["helper"], Case::Sensitive);
+    assert_eq!(found.comments, 2);
+    assert_eq!(found.code.len(), 1);
+    assert!(found.mentions.is_empty());
+}
+
+#[test]
 fn a_file_with_a_loss_reads_every_spelling_as_code() {
     let (text, lexical) = classified_source();
     let mut blob = BlobFacts::new(Language::Python);

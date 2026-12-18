@@ -1,0 +1,51 @@
+name: config_argo_application_path_names_the_kustomization_it_settles_on
+mode: impact
+source: synthetic
+issue_state: open
+# An Application's `spec.source.path` is a directory: the config resolver settles
+# it on the kustomization inside, a spelling no line of text holds (the line has
+# `apps/web`, never `apps/web/kustomization.yaml`). The pointer is a reader of the
+# file the resolver settled it on, and the Application of another directory is not.
+tags: [config, argo, named-by, pointer]
+repo:
+  initial_files:
+    argocd/web.yaml: |
+      apiVersion: argoproj.io/v1alpha1
+      kind: Application
+      metadata:
+        name: web
+      spec:
+        project: default
+        source:
+          repoURL: https://example.invalid/repo.git
+          path: apps/web
+    argocd/api.yaml: |
+      apiVersion: argoproj.io/v1alpha1
+      kind: Application
+      metadata:
+        name: api
+      spec:
+        project: default
+        source:
+          repoURL: https://example.invalid/repo.git
+          path: apps/api
+    apps/web/kustomization.yaml: |
+      resources:
+        - deploy.yaml
+    apps/web/deploy.yaml: |
+      kind: Deployment
+    apps/api/kustomization.yaml: |
+      resources:
+        - deploy.yaml
+    apps/api/deploy.yaml: |
+      kind: Deployment
+  changed_files:
+    apps/web/kustomization.yaml: |
+      resources:
+        - deploy.yaml
+      namePrefix: prod-
+  commit_message: Prefix the web names
+expect:
+  exact: true
+  named_by:
+    - argocd/web.yaml

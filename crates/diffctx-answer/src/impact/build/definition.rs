@@ -44,7 +44,6 @@ pub(super) fn read<'a, 't>(
     let bordering = &t.bordering;
     let cell_defs = &t.cell_defs;
     let hunks_in = |core: &Fragment| cx.hunks_in(core);
-    let core_place = |core: &Fragment| cx.core_place(core);
     let file_of = |f: &Fragment| cx.file_of(f);
     let core_hunks = hunks_in(core);
     let py = cell_defs.get(&core.id);
@@ -71,7 +70,7 @@ pub(super) fn read<'a, 't>(
         None => hunk_layout,
     };
     if query.is_none() && layout {
-        found.layout_only.push(core_place(core));
+        found.layout_only.push(cx.told_apart(core, py));
         return None;
     }
     if query.is_none() && py.is_none() && bordering.contains(&core.id) {

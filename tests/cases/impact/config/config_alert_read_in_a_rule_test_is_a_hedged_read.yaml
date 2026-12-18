@@ -55,8 +55,7 @@ expect:
   discloses: true
   no_negative_claims: true
   # Named limit (docs/limits.md, config): the promtool test's `alertname:` is a read
-  # no binding settles, and the answer says so, but in the words of a receiver
-  # ("through a receiver the binding model cannot type"), which YAML has none of.
+  # that "may be of another" alert of the name: hedged, not linked as a test.
   partial:
     rules/app.yaml::QueueBacklogHigh:
       reads: unlanded

@@ -1,0 +1,44 @@
+name: java_private_field_a_builder_is_generated_from_may_be_set_elsewhere
+mode: impact
+source: synthetic
+tags: [java, private, lombok, counter-case]
+repo:
+  initial_files:
+    src/a/Order.java: |
+      package a;
+
+      import lombok.Builder;
+
+      @Builder
+      public class Order {
+          private int total;
+      }
+    src/b/Orders.java: |
+      package b;
+
+      import a.Order;
+
+      public class Orders {
+          public Order one() {
+              return Order.builder().total(1).build();
+          }
+      }
+  changed_files:
+    src/a/Order.java: |
+      package a;
+
+      import lombok.Builder;
+
+      @Builder
+      public class Order {
+          private long total;
+      }
+  commit_message: Widen the total
+expect:
+  changed: ['src/a/Order.java::Order.total']
+  relations:
+  - from: src/b/Orders.java::Orders.one
+    to: src/a/Order.java::Order.total
+    kind: calls
+    resolution: resolved
+    site: 7

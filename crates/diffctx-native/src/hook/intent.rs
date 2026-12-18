@@ -802,6 +802,19 @@ pub(super) fn history_places(command: &str) -> Vec<Place> {
         .collect()
 }
 
+/// Where the line's own text grows `HEAD`: the place each statement that
+/// commits runs in, `.` for the directory the call started in.
+pub(super) fn committing_places(command: &str) -> Vec<Place> {
+    statements(command)
+        .into_iter()
+        .filter(|st| {
+            let wrapped = st.git && st.args.first().is_some_and(|a| a == "commit");
+            wrapped || (st.writes_history() && !matches!(st.verb.as_str(), "push" | "reset"))
+        })
+        .map(|mut st| st.named.pop().unwrap_or(Place::Dir(".".into())))
+        .collect()
+}
+
 /// The words of the line that spell a path, as the line writes them.
 pub(super) fn path_words(command: &str) -> Vec<String> {
     words(command)

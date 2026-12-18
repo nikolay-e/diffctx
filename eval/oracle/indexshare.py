@@ -15,7 +15,6 @@ import argparse
 import collections
 import dataclasses
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -67,7 +66,7 @@ def index_sample(
                 result = index_snapshot(corpus, repo, snapshot, tree, install=install, retry_failed=retry_failed)
                 row[f"{side}_file_ratio"] = round(result.completeness.file_ratio, 3)
                 if drop_trees:
-                    shutil.rmtree(tree, ignore_errors=True)
+                    gitrepo.remove_tree(tree)
                 if not result.ok:
                     row["causes"][side] = cause(result)
                     keep_failure_log(result, repo, snapshot, side, logs)

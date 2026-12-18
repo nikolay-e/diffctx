@@ -1,0 +1,38 @@
+name: mut_py_removed_route_handler_beside_a_handler_of_another_route_is_still_reached_over_http
+mode: impact
+source: synthetic
+tags: [python, flask, route, removed, coverage]
+repo:
+  initial_files:
+    app.py: |
+      from flask import Flask
+
+      app = Flask(__name__)
+
+
+      @app.route("/a")
+      def show_a():
+          return "a"
+
+
+      @app.route("/b")
+      def show_b():
+          return "b"
+  changed_files:
+    app.py: |
+      from flask import Flask
+
+      app = Flask(__name__)
+
+
+      @app.route("/b")
+      def show_b():
+          return "b"
+  commit_message: "app: drop the a route"
+expect:
+  removed: [show_a]
+  # The handler that stays serves /b, not /a, with the same verb: it takes over none of the
+  # clients that request /a, so the removed handler's callers are still unsearchable.
+  coverage:
+    app.py::show_a:
+      calls: partial

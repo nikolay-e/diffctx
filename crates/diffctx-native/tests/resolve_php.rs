@@ -8,7 +8,7 @@
 mod resolve_corpus;
 mod snapshot_fixture;
 
-use diffctx_resolve::resolve::{Binding, EvidenceKind, PhpResolver, Relation};
+use diffctx_resolve::resolve::{Binding, DYNAMIC, EvidenceKind, PhpResolver, Relation};
 use resolve_corpus::{Lookup, Profile, Reading, evidence};
 
 type Fixture = resolve_corpus::Fixture<PhpResolver>;
@@ -233,11 +233,11 @@ fn dynamic_names_and_magic_calls_are_unknowns_never_absences() {
     ]);
     let f = "src/R.php";
     assert_eq!(fx.lands_at(f, "boo", 4), "src/Ghost.php::Ghost.__call");
-    assert_eq!(fx.lands_at(f, "*", 5), "unresolved(Opaque)");
-    assert_eq!(fx.at(f, "*", 5).relation, Relation::Calls);
-    assert_eq!(fx.lands_at(f, "*", 6), "unresolved(Opaque)");
-    assert_eq!(fx.at(f, "*", 6).relation, Relation::Instantiates);
-    assert_eq!(fx.lands_at(f, "*", 7), "unresolved(Opaque)");
+    assert_eq!(fx.lands_at(f, DYNAMIC, 5), "unresolved(Opaque)");
+    assert_eq!(fx.at(f, DYNAMIC, 5).relation, Relation::Calls);
+    assert_eq!(fx.lands_at(f, DYNAMIC, 6), "unresolved(Opaque)");
+    assert_eq!(fx.at(f, DYNAMIC, 6).relation, Relation::Instantiates);
+    assert_eq!(fx.lands_at(f, DYNAMIC, 7), "unresolved(Opaque)");
     assert_eq!(fx.lands_at(f, "strlen", 8), "unresolved(Builtin)");
 }
 

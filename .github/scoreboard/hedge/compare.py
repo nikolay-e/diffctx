@@ -114,6 +114,16 @@ def both(a, b):
     return None if not vals else all(vals)
 
 
+def gated(v, d):
+    """The corpus gate reads a definition's gaps only when the case is exact and the definition is its subject
+    (changed / definitions / a listed code target), or declares it partial."""
+    expect = v.case.get("expect") or {}
+    node = node_of(d)
+    subjects = [judge.Node.target(t) for t in expect.get("changed" if v.case.get("mode") == "impact" else "definitions") or []]
+    subjects += [t for t, f in v.listed if f == "code"]
+    return expect.get("exact", True) and any(s.covers(node) for s in subjects)
+
+
 def justified(v, d):
     """The answer's gaps are what the case itself expects, as the corpus gate reads them: a gap
     whose every site lies in a file the case lists as a candidate or unresolved `from` is set
@@ -124,9 +134,7 @@ def justified(v, d):
     declared = v.declared_partial(d)
     if declared is not None:
         return named <= declared
-    if v.expects_partial(d):
-        return True
-    return not named and not d["missed_in"]
+    return not gated(v, d) or v.expects_partial(d) or (not named and not d["missed_in"])
 
 
 def ok_for(v, d, partial):
@@ -166,8 +174,11 @@ def judge_row(v, d, row):
         return None
     if not ok and not (v.case.get("expect") or {}).get("exact", True):
         # a case that is not exact lets the answer carry rows it did not expect, unless the
-        # row is a caller the case names (then its resolution is wrong) or a decoy
+        # row is a caller the case names and no other row of that caller meets the want
+        # (then its resolution is wrong) or a decoy
         who = judge.Node(row["path"], row["symbol"])
+        if any(v.row_expected(d, r)[1] for r in d["rows"] if (r["path"], r["symbol"]) == (row["path"], row["symbol"])):
+            return True
         named = any(w.family == "code" and w.to.covers(node_of(d)) and w.frm.covers(who) for w in v.wants)
         decoys = (v.case.get("expect") or {}).get("decoys") or {}
         decoy = any(
@@ -196,8 +207,9 @@ def direction(a, b):
 
 def align_defs(a, b):
     """Re-key the definitions of `b` that name one `a` holds under another key: the corpus gate pairs
-    definitions by `Node.covers`, so `Item.text` is `text` and the key is no identity of its own."""
-    only_a = [k for k in a["defs"] if k not in b["defs"] and a["defs"][k]["symbol"]]
+    definitions by `Node.covers`, so `Item.text` is `text` and the key is no identity of its own, even
+    when `b` also holds a definition under that bare key."""
+    only_a = [k for k in a["defs"] if a["defs"][k]["symbol"]]
     for key in [k for k in b["defs"] if k not in a["defs"] and b["defs"][k]["symbol"]]:
         node = node_of(b["defs"][key])
         for other in only_a:
@@ -436,7 +448,7 @@ def _stub(key):
 
 
 def _gaps(d):
-    return "; ".join(f"{g['cls']}" for g in d["gaps"]) + (f"; missed_in {d['missed_in']}" if d["missed_in"] else "")
+    return "; ".join([g["cls"] for g in d["gaps"]] + [f"missed_in {m['path']}" for m in d["missed_in"]])
 
 
 def case_row(case, norms, ident, notes):

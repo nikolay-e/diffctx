@@ -5,7 +5,7 @@
 
 use tree_sitter::Node;
 
-use super::lines_of;
+use crate::facts::config::syntax::lines_of;
 use crate::facts::{Hasher, Span};
 
 /// The definition's span with its leading attributes in it, and the hash of the attributes

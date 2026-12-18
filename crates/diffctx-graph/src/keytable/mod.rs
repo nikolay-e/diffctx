@@ -38,6 +38,7 @@ use diffctx_snapshot::resource::read_file_cached;
 mod definitions;
 mod extract;
 mod routes;
+mod tables;
 mod tech;
 
 pub use self::definitions::defined_names;
@@ -470,7 +471,9 @@ pub(crate) fn join(recs: &[Rec]) -> Vec<Pair> {
                     })
                     // A table spelled without its schema is the unit's own.
                     .filter(|c| {
-                        !(kind == Kind::Table && !rec.key.contains('.')) || c.unit == rec.unit
+                        c.unit == rec.unit
+                            || !(kind == Kind::Column
+                                || kind == Kind::Table && !rec.key.contains('.'))
                     })
                     .collect();
                 if !candidates.is_empty() {
@@ -806,7 +809,7 @@ fn weight(kind: Kind, strength: Strength) -> (f64, f64) {
         (Kind::Image, Strength::Weak) => &EDGE_WEIGHTS["config_image_weak"],
         (Kind::Route, Strength::Strong) => &EDGE_WEIGHTS["config_route"],
         (Kind::Route, Strength::Weak) => &EDGE_WEIGHTS["config_route_prefix"],
-        (Kind::Table | Kind::Metric, _) => &EDGE_WEIGHTS["config_table"],
+        (Kind::Table | Kind::Column | Kind::Metric, _) => &EDGE_WEIGHTS["config_table"],
         (Kind::Proto, Strength::Strong) => &EDGE_WEIGHTS["config_proto"],
         (Kind::Proto, Strength::Weak) => &EDGE_WEIGHTS["config_proto_weak"],
     };

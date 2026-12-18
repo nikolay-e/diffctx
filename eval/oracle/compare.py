@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Iterable, Mapping
 
 from answer import Answer, AnswerCaller, Resolver, TargetAnswer, line_span
 from answer import parse_answer as parse_answer  # the scorer's callers read answers through this module
 from answer_v2 import _ref_key
+from changed import ChangedDefinition
 from model import MODULE, Definition, Relation, without_span
 
 CONSTRUCTORS = {"__init__", "constructor"}
@@ -33,22 +35,53 @@ def _overlap(definition: Definition, span: tuple[int, int]) -> bool:
     return definition.start <= span[1] and span[0] <= definition.end
 
 
+def _overlapping_lines(definition: Definition, span: tuple[int, int]) -> int:
+    return max(0, min(span[1], definition.end) - max(span[0], definition.start) + 1)
+
+
+_GENERICS = re.compile(r"<[^<>]*>")
+
+
+def _container_parts(symbol: str) -> tuple[list[str], str]:
+    """A symbol as the containers named before its name, and its name: `Argument.help` is (`Argument`,) and `help`."""
+    *outer, name = symbol.replace("::", ".").split(".")
+    return _plain(outer), name.strip("`")
+
+
+def _plain(parts: Iterable[str]) -> list[str]:
+    """Container names as a symbol and a definition may each spell them: no backticks, pointer marks or type arguments."""
+    return [p for p in (_GENERICS.sub("", part).strip("`()*& ") for part in parts) if p]
+
+
+def _agrees(definition: Definition, container: list[str]) -> bool:
+    """The definition's containers and the symbol's are one path read from either end; a symbol naming none agrees with all."""
+    if not container:
+        return True
+    have = _plain(definition.container)
+    return bool(have) and (have[-len(container) :] == container or container[-len(have) :] == have)
+
+
 def make_resolver(*providers: Callable[[str], list[Definition]]) -> Resolver:
-    """Map diffctx's (path, symbol, lines) to the AST definition key the oracle uses."""
+    """Map diffctx's (path, symbol, lines) to the AST definition key the oracle uses. A symbol that names its container
+    resolves only to a definition of that container, so a removed `Argument.help` is not read as `Command.help`."""
 
     def resolve(path: str, symbol: str | None, lines: str | None) -> str:
         if not symbol:
             return f"{path}::{MODULE}"
-        name = symbol.replace("::", ".").split(".")[-1].strip("`")
+        container, name = _container_parts(symbol)
         span = line_span(lines)
         fallback = None
         for provider in providers:
             # Kotlin keeps a name's backticks; the engine's symbol drops them.
-            named = [d for d in provider(path) if d.name.strip("`") == name]
-            if named:
-                if span:
-                    named.sort(key=lambda d: -(max(0, min(span[1], d.end) - max(span[0], d.start) + 1)))
-                if not span or _overlap(named[0], span):
+            named = [d for d in provider(path) if d.name.strip("`") == name and _agrees(d, container)]
+            if not named:
+                continue
+            if span:
+                best = min(named, key=lambda d: (-_overlapping_lines(d, span), d.span, d.key))
+                if _overlap(best, span):
+                    return best.key
+            if len({d.key for d in named}) == 1:
+                if not span:
                     return named[0].key
                 fallback = fallback or named[0].key  # none of them at the span: another snapshot may hold it
         return fallback or f"{path}::{symbol}"
@@ -199,11 +232,29 @@ def unlisted_named(data: dict, resolve: Resolver) -> frozenset[str]:
     return frozenset(_ref_key(ref, resolve) for ref in (item.get("def", item) for item in refs) if ref.get("path"))
 
 
-def _qualname(key: str) -> str:
-    return without_span(key).partition("::")[2]
+def moved_payments(changed: Iterable[ChangedDefinition], answer: Answer) -> frozenset[str]:
+    """The removed definitions an `origin: moved` entry accounts for: one arrival pays one removal of its qualified name,
+    the one with its body first, else the first by key. Entries are taken in key order, so the pairing does not depend on the
+    order the answer or the file list came in."""
+    changes = list(changed)
+    arrivals = {c.head.key: c.head for c in changes if c.head is not None}
+    unpaid = sorted((c.base for c in changes if c.head is None and c.base is not None), key=lambda d: d.key)
+    paid: set[str] = set()
+    for key in sorted(answer.moved):
+        arrival = arrivals.get(key)
+        if arrival is None:
+            continue
+        same = [d for d in unpaid if d.qualname == arrival.qualname]
+        if same:
+            removed = min(same, key=lambda d: (d.body_hash != arrival.body_hash, d.key))
+            unpaid.remove(removed)
+            paid.add(removed.key)
+    return frozenset(paid)
 
 
-def missing_definition(target: Definition, answer: Answer, unlisted: frozenset[str] = frozenset()) -> dict | None:
+def missing_definition(
+    target: Definition, answer: Answer, unlisted: frozenset[str] = frozenset(), paid: frozenset[str] = frozenset()
+) -> dict | None:
     """A changed definition the answer says nothing of: no entry, no fold row naming it, no `unlisted` item naming it, no
     `also_changed` listing of it, no entry that states it moved there under its name, no disclosure that its file went
     unanalysed or was deleted. None where the answer names it.
@@ -219,7 +270,7 @@ def missing_definition(target: Definition, answer: Answer, unlisted: frozenset[s
         or target.path in answer.deleted
         or _in_fold_row(target, answer)
         or target.key in answer.also_changed_named
-        or any(_qualname(key) == target.qualname for key in answer.moved)
+        or target.key in paid
     ):
         return None
     named = [key for key in answer.targets if without_span(key).rpartition("::")[2].split(".")[-1] == target.name]
@@ -238,15 +289,42 @@ def silent_loss(missing: list[dict], answer: Answer) -> dict:
     """The safety row of one answer: the definitions it lost without a word.
 
     The answer counts the definitions it shed without naming them (`unnamed_omitted`); that many of the missing ones are
-    accounted for, though which ones it cannot say. The rest are silent. Every missing definition stays listed beside
-    the count, so a reader sees what the number was made of.
+    covered by the count (`covered_by_count`), though which ones it cannot say, so the cover proves nothing by identity and
+    the row is `unverified`. The rest are silent. Every missing definition stays listed beside the count, so a reader sees
+    what the number was made of, and `unnamed_by_set` says which listing each remainder came from.
+
+    An answer that cannot be read says nothing: its definitions are unknown, not lost, so `silent` is 0 and `unverified`
+    carries why. Names the answer lists twice (`duplicate_named`) make the count a claim about one input counted twice.
     """
+    unreadable = bool(answer.unreadable)
+    covered = 0 if unreadable else min(len(missing), answer.unnamed_omitted)
+    reasons = [
+        *(f"unreadable answer: {why}" for why in answer.unreadable[:1]),
+        *(["duplicate named omitted items"] if answer.duplicate_named else []),
+        *(["count-only cover"] if covered else []),
+    ]
     return {
         "missing": len(missing),
         "unnamed_omitted": answer.unnamed_omitted,
-        "silent": max(0, len(missing) - answer.unnamed_omitted),
+        "covered_by_count": covered,
+        "silent": 0 if unreadable else len(missing) - covered,
+        "unnamed_by_set": dict(answer.unnamed_by_set),
+        "omitted_definitions": list(answer.omitted_definitions),
+        "duplicate_named": list(answer.duplicate_named),
+        "cap_hit": _cap_hit(answer),
+        "unverified": reasons,
         "definitions": missing,
     }
+
+
+def _cap_hit(answer: Answer) -> bool:
+    """The answer cap shed something: a count, a name, or callers of an entry."""
+    return bool(
+        answer.unnamed_omitted
+        or answer.truncated
+        or answer.omitted_definitions
+        or any(entry.callers_omitted for entry in answer.targets.values())
+    )
 
 
 def abstains(target: Definition, answer: Answer, reported: TargetAnswer | None, callers: Mapping[str, AnswerCaller]) -> bool:

@@ -2,7 +2,7 @@
 
 use super::super::{Binding, Evidence, EvidenceKind, Relation, Resolution};
 use super::Engine;
-use diffctx_facts::facts::{DefKind, Scope};
+use diffctx_facts::facts::DefKind;
 
 impl<'a> Engine<'a> {
     /// A method, or a field a subclass redeclares, that replaces a member of a class it extends.
@@ -31,18 +31,19 @@ impl<'a> Engine<'a> {
             if !self.reachable(rec.file, base) {
                 continue;
             }
-            out.push(Binding {
-                file: self.path_of(rec.file).clone(),
-                site: rec.def.name_span.clone(),
-                from: Scope::Def(rec.def.local.clone()),
-                relation: Relation::Overrides,
-                name: rec.def.local.name.clone(),
-                resolution: Resolution::Resolved {
-                    target: self.ix.defs[base].key.clone(),
-                    evidence: Evidence::new(EvidenceKind::Overridden),
-                },
-                entry_guard: false,
-            });
+            let file = self.path_of(rec.file);
+            let name = &rec.def.local.name;
+            let resolution = Resolution::Resolved {
+                target: self.ix.defs[base].key.clone(),
+                evidence: Evidence::new(EvidenceKind::Overridden),
+            };
+            out.push(Binding::declared(
+                file,
+                &rec.def,
+                Relation::Overrides,
+                name,
+                resolution,
+            ));
         }
     }
 }

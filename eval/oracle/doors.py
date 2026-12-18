@@ -240,7 +240,7 @@ def questions(case: Case) -> list[Question]:
 
 @dataclass
 class Cell:
-    code: int  # 0 answered, otherwise a refusal or failure
+    code: int  # 0 answered, EMPTY_STATUS the empty answer, otherwise a refusal or failure
     out: str
     err: str = ""
 
@@ -352,6 +352,8 @@ def run_mcp(binary: str, q: Question, spelled: Spelled, case: Case, cache: Path)
 
 LATENCY = re.compile(r"(\d+(\.\d+)?)\s*(ms|s)\b")
 FRAGMENT = re.compile(r"^## (`+) ?(.+?) ?\1(.*)$")
+EMPTY_STATUS = 4  # docs/product/cli.md "Exit codes": the diff produced no semantic context
+EMPTY_WARNING = r"(diff produced no semantic context|the range changes nothing)"
 
 
 def scrub(text: str, roots: list[Path]) -> str:
@@ -361,8 +363,19 @@ def scrub(text: str, roots: list[Path]) -> str:
     return "\n".join(line.rstrip() for line in text.strip().splitlines())
 
 
+def says_empty(cell: Cell) -> bool:
+    """The documented empty status in each door's own words: the CLI exits `EMPTY_STATUS` with the warning on stderr;
+    the MCP reply has no status, so the same warning leads it (`mcp/server.py`)."""
+    if cell.code == EMPTY_STATUS:
+        return re.search(EMPTY_WARNING, cell.err) is not None
+    return cell.code == 0 and re.match(rf"diffctx: {EMPTY_WARNING}", cell.out) is not None
+
+
 def claims(q: Question, cell: Cell, roots: list[Path]) -> tuple[str, ...]:
-    """The lines an answer is held to: a refusal as one word, a pack as its fragments, anything else as its text."""
+    """The lines an answer is held to: a refusal as one word, the empty answer as one word, a pack as its fragments,
+    anything else as its text."""
+    if says_empty(cell):
+        return ("empty",)
     if cell.code != 0:
         return ("refused",)
     if q.fmt == "json":

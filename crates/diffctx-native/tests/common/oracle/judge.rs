@@ -49,7 +49,7 @@ pub(crate) fn judge(
     report.absence_claims = answer
         .markdown
         .as_deref()
-        .map(absence_claims)
+        .map(|md| absence_claims(md, case.repo.unmodelled()))
         .unwrap_or_default();
     report.failures.clone_from(&failures);
     (failures, report)
@@ -690,7 +690,7 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
         let claims = answer
             .markdown
             .as_deref()
-            .map(absence_claims)
+            .map(|md| absence_claims(md, case.repo.unmodelled()))
             .unwrap_or_default();
         if !claims.is_empty() {
             failures.push(format!(

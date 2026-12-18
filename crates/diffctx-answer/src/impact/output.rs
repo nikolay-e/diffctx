@@ -59,9 +59,8 @@ pub struct ImpactOutput {
     /// The changed files outside code whose changed keys were searched as
     /// text; the lines naming them are in `named_by` with their `key`.
     pub key_searches: Vec<KeySearch>,
-    /// Changed configs whose keys and values the capped search left out;
-    /// they stay in `unanalysed_files`.
-    pub key_files_unsearched: usize,
+    /// Changed files whose keys and values the capped search left out, all or some.
+    pub(crate) key_files_unsearched: Vec<String>,
     /// Lines outside the change that read a changed entry's Astro content
     /// collection by name: `getCollection('blog')` reads every entry under
     /// `src/content/blog/`, and no import or path leads there (#432).
@@ -93,7 +92,7 @@ pub struct ImpactOutput {
     pub changed_files_omitted: usize,
     /// Untracked files left out of `untracked_files` to fit the same cap.
     pub untracked_files_omitted: usize,
-    /// Contracts beyond `MAX_CONTRACTS`, schema changes never among them.
+    /// Public API contracts shed to fit the cap, no other kind among them.
     pub contracts_omitted: usize,
     /// A limit that can have lost a caller, by the rule pack's coverage uses:
     /// a run-wide stop (the deadline, a truncated discovery, a failed git
@@ -421,9 +420,9 @@ pub enum Unknown {
     /// closure that never leaves it): not a definition of its own, its uses
     /// are the ones inside the enclosing one.
     LocalOf { name: String, enclosing: String },
-    /// A gap in the search, in words (`decide::gap::Gap`): what was not read, so that
-    /// finding no callers does not mean there are none.
-    Uncovered { why: String },
+    /// A gap in the search, named by the coverage (`decide::gap::Gap`): finding no
+    /// callers does not mean there are none.
+    Uncovered,
 }
 
 /// A test that reaches a caller: its file, the test function where one is named,
@@ -669,4 +668,7 @@ pub struct Contract {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
     pub kind: &'static str,
+    /// Its parameters, when other definitions of its holder share the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) overload: Option<String>,
 }

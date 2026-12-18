@@ -35,6 +35,8 @@ use diffctx_snapshot::resource::LimitReason;
 
 use diffctx_snapshot::snapshot::{AnalysisContext, Bytes, ChangeKind, Loss, RepoPath, SideTag};
 
+use crate::fold::UNTYPED_RECEIVER;
+
 use super::changed::{Changed, How, Hunks};
 use super::gap::{Gap, Reason};
 use super::losses::{Losses, stopped_by};
@@ -45,9 +47,6 @@ mod changes;
 mod construction;
 mod reach;
 mod search;
-
-/// The reasons a candidate row carries in the answer.
-const UNTYPED_RECEIVER: &str = "receiver_unresolved";
 
 const AMBIGUOUS_MODULE: &str = "ambiguous_module";
 
@@ -724,11 +723,14 @@ impl Cell {
         Ok(found.into_iter().map(str::to_string).collect())
     }
 
-    /// Whether the cell read the file without a loss: its definitions and uses
-    /// are the cell's. A file the grammar read only in part, or lost any other
-    /// way, has uses the cell never saw.
+    /// Whether the cell read the file without a loss: its definitions, uses and
+    /// named places (a Kustomize file) are the cell's. A file the grammar read
+    /// only in part, or lost any other way, has uses the cell never saw.
     pub(crate) fn is_bound(&self, rel: &str) -> bool {
-        within_scope(&self.scope, rel) && self.read.contains(rel) && self.loss_about(rel).is_none()
+        within_scope(&self.scope, rel)
+            && self.read.contains(rel)
+            && (self.owns(rel) || self.bindings_by_file.contains_key(rel))
+            && self.loss_about(rel).is_none()
     }
 
     /// The files of the cell's group that spell `name` (or could not be tokenised)

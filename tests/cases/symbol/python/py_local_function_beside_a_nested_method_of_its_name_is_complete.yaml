@@ -1,0 +1,28 @@
+name: py_local_function_beside_a_nested_method_of_its_name_is_complete
+mode: symbol
+source: synthetic
+tags: [python, nested-function, local-of-definition, coverage, declaration]
+# A method named `helper` inside the body that holds the local `helper` is a declaration of
+# its own: its name is no unexplained spelling of the local, so the local's search is whole.
+repo:
+  initial_files:
+    main.py: |
+      def outer():
+          def helper():
+              return 1
+
+          class K:
+              def helper(self):
+                  return 2
+
+          return K, helper()
+  commit_message: init
+query:
+  symbol: helper
+expect:
+  exact: false
+  definitions: [main.py::helper]
+  relations:
+    - {from: main.py::outer, to: main.py::helper, kind: calls, resolution: resolved, site: 9}
+  coverage:
+    main.py::helper: {calls: complete, reads: complete}

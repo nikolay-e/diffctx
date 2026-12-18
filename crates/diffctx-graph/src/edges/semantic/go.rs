@@ -567,9 +567,7 @@ impl EdgeBuilder for GoEdgeBuilder {
             frontier = next_frontier;
         }
 
-        let mut result: Vec<PathBuf> = discovered.into_iter().collect();
-        result.sort();
-        result
+        base::sorted(discovered)
     }
 }
 

@@ -144,3 +144,50 @@ def test_an_unqualified_use_and_a_use_qualified_by_a_module_still_keep_it(tmp_pa
 
     assert removed_hook_event_readers(tmp_path / "a", bare) == ["use.ts::f"]
     assert removed_hook_event_readers(tmp_path / "b", module) == ["use.ts::f"]
+
+
+def snapshots_of(tmp_path: Path, base_text: str, head_text: str) -> tuple[Snapshot, Snapshot]:
+    snapshots = []
+    for side, text in (("base", base_text), ("head", head_text)):
+        (tmp_path / side).mkdir()
+        (tmp_path / side / "m.py").write_text(text)
+        snapshots.append(Snapshot(tmp_path / side, Index(), "python"))
+    return snapshots[0], snapshots[1]
+
+
+def function(name: str) -> str:
+    return f"def {name}(x):\n    return x + 1\n"
+
+
+def paired_with(head: Snapshot, base: Snapshot, name: str, answered: list[str], removed: list[str]) -> str | None:
+    by_name = {d.name: d for d in base.definitions("m.py")}
+    found = pairing(head, base, by_name[name], answered, [by_name[n] for n in removed])
+    return found and found[0]
+
+
+def test_a_rename_is_paired_with_the_removal_of_the_nearest_name_and_the_other_removal_is_deleted(tmp_path: Path):
+    base, head = snapshots_of(tmp_path, "\n\n".join(map(function, ("a_gone", "z_read"))), function("z_reads"))
+    removed = ["a_gone", "z_read"]
+
+    assert paired_with(head, base, "z_read", ["m.py::z_reads"], removed) == "m.py::z_reads"
+    assert paired_with(head, base, "a_gone", ["m.py::z_reads"], removed) is None  # sorting first gives no claim on the entry
+
+
+def test_equally_near_names_tie_by_the_removed_key_and_one_entry_pays_one_removal(tmp_path: Path):
+    base, head = snapshots_of(tmp_path, "\n\n".join(map(function, ("bb_x", "aa_x"))), function("cc_x"))
+    removed = ["bb_x", "aa_x"]
+
+    assert [paired_with(head, base, n, ["m.py::cc_x"], removed) for n in ("aa_x", "bb_x")] == ["m.py::cc_x", None]
+
+
+def test_pairing_does_not_depend_on_the_order_of_the_entries_or_of_the_removals(tmp_path: Path):
+    base, head = snapshots_of(
+        tmp_path, "\n\n".join(map(function, ("read_a", "read_b", "gone"))), "\n\n".join(map(function, ("read_aa", "read_bb")))
+    )
+    removed = ["read_a", "read_b", "gone"]
+    entries = ["m.py::read_aa", "m.py::read_bb"]
+    expected = {"read_a": "m.py::read_aa", "read_b": "m.py::read_bb", "gone": None}
+
+    for order in (removed, removed[::-1], sorted(removed)):
+        for answered in (entries, entries[::-1]):
+            assert {n: paired_with(head, base, n, answered, order) for n in removed} == expected

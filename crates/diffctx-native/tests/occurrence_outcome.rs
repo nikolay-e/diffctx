@@ -1804,3 +1804,174 @@ fn a_segment_of_a_package_name_is_no_use_of_a_definition_of_that_name() {
         );
     }
 }
+
+#[test]
+fn a_method_or_path_call_in_a_macro_rules_body_is_no_call_of_a_closure_of_its_name() {
+    let world = snapshot_in(
+        Lang::Rust,
+        &[
+            (
+                "src/lib.rs",
+                "pub mod other;\n\npub fn total(n: i64) -> i64 {\n    n\n}\n",
+            ),
+            (
+                "src/other.rs",
+                "pub struct Foo;\nimpl Foo {\n    pub fn total(&self, n: i64) -> i64 {\n        n\n    }\n}\npub fn run(x: Foo) -> i64 {\n    let total = |n: i64| n + 1;\n    macro_rules! method {\n        ($x:expr) => {\n            $x.total(2)\n        };\n    }\n    macro_rules! path {\n        ($x:expr) => {\n            $x::total(2)\n        };\n    }\n    total(1) + method!(x)\n}\n",
+            ),
+        ],
+    );
+    let found = world.outcomes(world.def("src/lib.rs", "total"), "src/other.rs", &["total"]);
+    for line in [11, 16] {
+        assert_eq!(
+            on(&found, line).outcome,
+            Outcome::Candidate(Reason::Unexplained),
+            "line {line}: {found:#?}"
+        );
+    }
+    assert_eq!(
+        shape(on(&found, 19)),
+        ("not_ours", "local", None),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_type_position_stands_in_for_a_read_only_where_the_kind_reads_and_has_no_type_uses() {
+    let world = snapshot(&[
+        ("lib.py", LIB_F),
+        ("app.py", "def h(g):\n    return g(f=1)\n"),
+    ]);
+    let found = world.outcomes(world.def("lib.py", "f"), "app.py", &["f"]);
+    let typed = Entry {
+        relation: Some(Relation::TypeUses),
+        ..on(&found, 2).clone()
+    };
+    for (kind, stands, against) in [
+        (DefKind::Variable, Relation::Reads, Relation::TypeUses),
+        (DefKind::Constant, Relation::Reads, Relation::TypeUses),
+        (DefKind::TypeAlias, Relation::TypeUses, Relation::Reads),
+        (DefKind::Object, Relation::TypeUses, Relation::Reads),
+        (DefKind::Function, Relation::TypeUses, Relation::Reads),
+        (DefKind::Class, Relation::TypeUses, Relation::Reads),
+    ] {
+        assert!(
+            counts_against(&typed, kind, stands),
+            "{kind:?} stands as {stands:?}"
+        );
+        assert!(
+            !counts_against(&typed, kind, against),
+            "{kind:?} not as {against:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bare_name_in_the_body_of_a_class_an_interface_of_its_name_declares_the_member_in_stays_a_candidate()
+ {
+    let file = "src/a.ts";
+    let source = "class Runner {\n  go() {\n    return run.x;\n  }\n}\ninterface Runner {\n  run: { x: number };\n}\nfunction outside() {\n  return run.x;\n}\n";
+    let world = snapshot_in(Lang::TypeScript, &[(file, source)]);
+    let found = world.outcomes(world.def(file, "Runner.run"), file, &["run"]);
+    assert_eq!(
+        on(&found, 3).outcome,
+        Outcome::Candidate(Reason::Unexplained),
+        "{found:#?}"
+    );
+    assert_eq!(
+        shape(on(&found, 10)),
+        ("not_ours", "bare_name", None),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_bare_name_in_the_body_of_a_class_declared_twice_is_no_read_outside_that_class() {
+    let file = "src/a.py";
+    let source = "import config\nif config.FAST:\n    class Runner:\n        def go(self):\n            return 0\nelse:\n    class Runner:\n        def run(self):\n            return 2\n        doc = run.__doc__\n\n\ndef outside():\n    return run.__doc__\n";
+    let world = snapshot_in(Lang::Python, &[(file, source)]);
+    let found = world.outcomes(world.def(file, "Runner.run"), file, &["run"]);
+    assert!(
+        matches!(on(&found, 10).outcome, Outcome::Candidate(_)),
+        "{found:#?}"
+    );
+    assert_eq!(
+        shape(on(&found, 14)),
+        ("not_ours", "bare_name", None),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_java_read_is_a_local_and_no_declaration_after_its_site_or_beside_a_local_of_another_name() {
+    let file = "src/main/java/shop/Pricing.java";
+    let source = "package shop;\n\npublic class Pricing {\n    public static int total() {\n        return 2;\n    }\n\n    public static boolean run(Object o) {\n        int total = total();\n        if (total > 0 && o instanceof String name) {\n            return name.isEmpty();\n        }\n        java.util.function.IntUnaryOperator op = count -> total;\n        return total > 1;\n    }\n}\n";
+    let world = snapshot_in(Lang::Java, &[(file, source)]);
+    let found = world.outcomes(world.def(file, "Pricing.total"), file, &["total"]);
+    for line in [10, 13, 14] {
+        let (outcome, basis, _) = shape(on(&found, line));
+        assert_eq!(
+            (outcome, basis),
+            ("not_ours", "local"),
+            "line {line}: {found:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_kotlin_call_in_a_parameter_default_is_a_call_of_a_local_not_the_parameters_declaration() {
+    let file = "src/shop/Shop.kt";
+    let source = "package shop\n\nfun total(): Int {\n    return 2\n}\n\nfun f(total: Int, x: Int = total(2)): Int {\n    return x\n}\n\nfun g(total: Int = total(2)): Int {\n    return total\n}\n";
+    let world = snapshot_in(Lang::Kotlin, &[(file, source)]);
+    let found = world.outcomes(world.def(file, "total"), file, &["total"]);
+    for line in [7, 11] {
+        let here: Vec<&Entry> = (found.entries.iter())
+            .filter(|entry| entry.occurrence.line == line)
+            .collect();
+        assert_eq!(here.len(), 2, "line {line}: {found:#?}");
+        let (outcome, basis, _) = shape(here[0]);
+        assert_eq!(
+            (outcome, basis),
+            ("declaration", "local_site"),
+            "line {line}: {found:#?}"
+        );
+        let (outcome, basis, _) = shape(here[1]);
+        assert_eq!(
+            (outcome, basis),
+            ("not_ours", "local"),
+            "line {line}: {found:#?}"
+        );
+    }
+}
+
+#[test]
+fn an_export_specifier_of_another_modules_same_named_definition_is_no_wide_binding_of_the_subject()
+{
+    let world = snapshot_in(
+        Lang::TypeScript,
+        &[
+            (
+                "src/lib.ts",
+                "export function f(): number {\n  return 2;\n}\n",
+            ),
+            (
+                "src/other.ts",
+                "export function f(): number {\n  return 7;\n}\n",
+            ),
+            ("src/index.ts", "export { f as g } from './other';\n"),
+            ("src/barrel.ts", "export { f as g } from './lib';\n"),
+        ],
+    );
+    let subject = world.def("src/lib.ts", "f");
+    let elsewhere = world.outcomes(subject, "src/index.ts", &["f"]);
+    assert_eq!(
+        on(&elsewhere, 1).outcome,
+        Outcome::Candidate(Reason::Unexplained),
+        "{elsewhere:#?}"
+    );
+    let barrel = world.outcomes(subject, "src/barrel.ts", &["f"]);
+    assert_eq!(
+        on(&barrel, 1).outcome,
+        Outcome::Candidate(Reason::WideBinding),
+        "{barrel:#?}"
+    );
+}

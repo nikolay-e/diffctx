@@ -27,8 +27,8 @@ use super::index::{DefRec, Path, dir_of, join, scope_path};
 use super::solved::{Gathered, before_deadline, computers_of, gather, reader_of};
 use super::twins;
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, plain_relation,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, plain_relation,
 };
 use diffctx_base::paths::normalize_lexical;
 use diffctx_facts::facts::{
@@ -43,9 +43,6 @@ use diffctx_snapshot::snapshot::{
 
 mod overrides;
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// members; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// How far a chain of inferred types may feed one another.
 const MAX_DEPTH: usize = 6;
 /// How many re-exporting modules a name may pass through.
@@ -1030,18 +1027,7 @@ impl<'a> Engine<'a> {
         self.merged_interfaces(&mut bindings);
         self.overrides(&mut bindings);
         reads_inside_exports_are_the_export(&mut bindings);
-        let definitions = self
-            .ix
-            .defs
-            .iter()
-            .map(|rec| Definition {
-                file: self.ix.files[rec.file].facts.path.clone(),
-                key: rec.key.clone(),
-                kind: rec.def.kind,
-                span: rec.def.span.clone(),
-                name_span: rec.def.name_span.clone(),
-            })
-            .collect();
+        let definitions = definitions_of!(self.ix);
         (definitions, bindings)
     }
 
@@ -1714,7 +1700,7 @@ impl<'a> Engine<'a> {
             _ => match self.lookup_name(f, scope, head, false) {
                 Some(Named::Local(at)) => self.local_entity(f, scope, head, at, depth),
                 Some(Named::Hit(hit)) => (hit.entity, hit.kind),
-                None if is_global(head.as_str()) => (Entity::Builtin, EvidenceKind::SameScope),
+                None if is_global(head, &self.ix) => (Entity::Builtin, EvidenceKind::SameScope),
                 None => (Entity::Unknown, EvidenceKind::SameScope),
             },
         }
@@ -1845,9 +1831,7 @@ impl<'a> Engine<'a> {
                 Lookup::Untyped | Lookup::Any => reads.push((
                     first + at,
                     name.clone(),
-                    Resolution::Unresolved {
-                        reason: UnresolvedReason::UntypedRead,
-                    },
+                    super::unresolved(UnresolvedReason::UntypedRead),
                 )),
                 Lookup::Absent(reason) if reason.is_ours() => {
                     reads.push((first + at, name.clone(), Resolution::Unresolved { reason }))
@@ -2308,7 +2292,7 @@ impl<'a> Engine<'a> {
         let mut entity = match self.lookup_name(f, scope, &head, want_type) {
             Some(Named::Hit(hit)) => hit.entity,
             Some(Named::Local(_)) => Entity::Unknown,
-            None if is_global(head.as_str()) => Entity::Builtin,
+            None if is_global(&head, &self.ix) => Entity::Builtin,
             None => Entity::Unknown,
         };
         for part in parts {
@@ -2325,7 +2309,7 @@ impl<'a> Engine<'a> {
         (self.ix.members.get(name).into_iter().flatten().copied())
             .filter(|id| {
                 matches!(&self.ix.defs[*id].def.local.container[..],
-                    [owner] if is_global(owner.as_str()))
+                    [owner] if is_global(owner, &self.ix))
             })
             .collect()
     }
@@ -2368,18 +2352,19 @@ impl<'a> Engine<'a> {
         for target in 0..self.ix.defs.len() {
             for &merged in self.augmented_by(target) {
                 let rec = &self.ix.defs[merged];
-                out.push(Binding {
-                    file: self.path_of(rec.file).clone(),
-                    site: rec.def.name_span.clone(),
-                    from: Scope::Def(rec.def.local.clone()),
-                    relation: Relation::TypeUses,
-                    name: rec.def.local.name.clone(),
-                    resolution: Resolution::Candidate {
-                        targets: vec![self.ix.defs[target].key.clone()],
-                        reason: CandidateReason::Overloaded,
-                    },
-                    entry_guard: false,
-                });
+                let file = self.path_of(rec.file);
+                let name = &rec.def.local.name;
+                let resolution = Resolution::Candidate {
+                    targets: vec![self.ix.defs[target].key.clone()],
+                    reason: CandidateReason::Overloaded,
+                };
+                out.push(Binding::declared(
+                    file,
+                    &rec.def,
+                    Relation::TypeUses,
+                    name,
+                    resolution,
+                ));
             }
         }
     }
@@ -2718,10 +2703,9 @@ impl<'a> Engine<'a> {
         map.get(&f).map_or(&[], Vec::as_slice)
     }
 
-    /// What a classic script or a worker names without defining it: a worker
-    /// reads the scripts it loads and no others, a script a page loads those its
-    /// page loads, and a classic script that is loaded by none may mean any
-    /// script's.
+    /// What a file names without defining it: a worker reads the scripts it
+    /// loads and no others, a script a page loads those its page loads, and any
+    /// other file, a module too, may mean the global of any classic script.
     fn global_outcome(&self, f: usize, name: &Name) -> Option<Outcome> {
         let file = &self.ix.files[f];
         let beside = if file.classic { self.co_loaded(f) } else { &[] };
@@ -2761,9 +2745,6 @@ impl<'a> Engine<'a> {
                     reason: CandidateReason::Global,
                 }),
             };
-        }
-        if !file.classic {
-            return None;
         }
         let ids: Vec<usize> = self
             .ix
@@ -2984,8 +2965,8 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// The variable, constant, field, class or enum a chain starts from, when it
-    /// is one the repository defines and not a local or a module.
+    /// The variable, constant, field, class, enum or namespace a chain starts from,
+    /// when it is one the repository defines and not a local or an imported module.
     fn head_read(&self, f: usize, r: &Ref) -> Option<(Name, Resolution)> {
         let head = r.qualifier.first()?;
         if matches!(head.as_str(), "this" | "super") {
@@ -3002,6 +2983,7 @@ impl<'a> Engine<'a> {
             DefKind::Class
                 | DefKind::Enum
                 | DefKind::Function
+                | DefKind::Module
                 | DefKind::Variable
                 | DefKind::Constant
                 | DefKind::Field
@@ -3083,7 +3065,7 @@ impl<'a> Engine<'a> {
                 }
                 None => match self.global_outcome(f, &r.name) {
                     Some(found) => found,
-                    None if is_global(r.name.as_str())
+                    None if is_global(&r.name, &self.ix)
                         || (want_type && looks_like_type_parameter(r.name.as_str())) =>
                     {
                         Outcome::Unresolved(UnresolvedReason::Builtin)
@@ -3469,9 +3451,7 @@ impl<'a> Engine<'a> {
                     evidence: Evidence::new(kind),
                 }
             }
-            None => Resolution::Unresolved {
-                reason: UnresolvedReason::NoBinding,
-            },
+            None => super::unresolved(UnresolvedReason::NoBinding),
         }
     }
 
@@ -3484,9 +3464,7 @@ impl<'a> Engine<'a> {
                         evidence,
                     }
                 } else {
-                    Resolution::Unresolved {
-                        reason: UnresolvedReason::OutsideProject,
-                    }
+                    super::unresolved(UnresolvedReason::OutsideProject)
                 }
             }
             Entity::Module(g) => Resolution::Module {
@@ -3497,12 +3475,8 @@ impl<'a> Engine<'a> {
                 targets: ids.iter().map(|id| self.ix.defs[*id].key.clone()).collect(),
                 reason: CandidateReason::ImportUnresolved,
             },
-            Entity::External => Resolution::Unresolved {
-                reason: UnresolvedReason::External,
-            },
-            _ => Resolution::Unresolved {
-                reason: UnresolvedReason::Opaque,
-            },
+            Entity::External => super::unresolved(UnresolvedReason::External),
+            _ => super::unresolved(UnresolvedReason::Opaque),
         }
     }
 
@@ -3573,12 +3547,12 @@ impl<'a> Engine<'a> {
         let mut through = Vec::new();
         let entity = self.module_name(f, name, 0, &mut through, &mut Seen::new());
         let resolution = match entity {
-            // `export default function f() {}` and `exports.f = function f() {}`
-            // declare what they export: the statement is the definition.
-            Some(Entity::Class(id) | Entity::Def(id))
-                if self.ix.defs[id].file == f
-                    && self.ix.defs[id].def.span.bytes.start <= site.bytes.start
-                    && site.bytes.end <= self.ix.defs[id].def.span.bytes.end =>
+            // `export function f() {}`, `export default function f() {}` and `exports.f =
+            // function f() {}` declare what they export: the statement is the definition.
+            Some(Entity::Class(_) | Entity::Def(_))
+                if twins::named_in(&self.ix.defs, &self.ix.files[f].children, &[], name)
+                    .iter()
+                    .any(|id| self.ix.defs[*id].def.span.bytes.contains(&site.bytes.start)) =>
             {
                 return;
             }
@@ -3590,9 +3564,7 @@ impl<'a> Engine<'a> {
                     evidence: Evidence::through(EvidenceKind::SameScope, self.paths(&through)),
                 }
             }
-            None => Resolution::Unresolved {
-                reason: UnresolvedReason::NoBinding,
-            },
+            None => super::unresolved(UnresolvedReason::NoBinding),
             Some(_) => return,
         };
         out.push(Binding {
@@ -3863,8 +3835,8 @@ fn looks_like_type_parameter(name: &str) -> bool {
     (1..=2).contains(&name.len()) && name.chars().all(|c| c.is_ascii_uppercase())
 }
 
-/// Names the language and its usual hosts provide without an import.
-fn is_global(name: &str) -> bool {
+/// Names a host provides without an import; one only host-shaped (`MouseEvent`) yields to a module.
+fn is_global(name: &Name, ix: &Index) -> bool {
     const GLOBALS: &[&str] = &[
         "Array",
         "ArrayBuffer",
@@ -3990,8 +3962,8 @@ fn is_global(name: &str) -> bool {
         "test",
         "vi",
     ];
-    GLOBALS.contains(&name)
-        || name.starts_with("HTML")
-        || name.starts_with("SVG")
-        || (name.len() > 5 && (name.ends_with("Event") || name.ends_with("Element")))
+    let text = name.as_str();
+    let shaped = ["HTML", "SVG"].iter().any(|head| text.starts_with(head))
+        || (text.len() > 5 && (text.ends_with("Event") || text.ends_with("Element")));
+    GLOBALS.contains(&text) || (shaped && !ix.public_named.contains_key(name))
 }

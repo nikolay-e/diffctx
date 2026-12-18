@@ -44,6 +44,7 @@ traceable() {
   local root since
   root=$(git rev-parse --show-toplevel)
   [[ -f "$root/scripts/release/manifest.py" ]] || return 0
+  command -v python3 >/dev/null || die "python3 is not on PATH: the release trace cannot run; nothing was landed"
   since=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' HEAD) || die "no stable release tag to trace from"
   python3 "$root/scripts/release/manifest.py" --gate --from "$since" --to HEAD ||
     die "name the issues above in the epoch message; nothing was landed"

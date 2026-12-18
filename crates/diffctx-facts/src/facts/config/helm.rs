@@ -137,7 +137,7 @@ fn within(action: &Template, range: std::ops::Range<usize>) -> Span {
 }
 
 /// The text of an action without its delimiters, trim markers and blanks.
-fn body_of(action: &str) -> &str {
+pub(super) fn body_of(action: &str) -> &str {
     let inner = action
         .strip_prefix("{{")
         .and_then(|rest| rest.strip_suffix("}}"))

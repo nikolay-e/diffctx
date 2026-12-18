@@ -702,7 +702,7 @@ fn sys_path_edits_name_the_path_they_add() {
 fn a_path_chain_past_the_cut_is_a_loss_and_a_self_reference_is_not() {
     let deep = extract(&format!(
         "sys.path.append(Path(__file__){})\n",
-        ".parent".repeat(12)
+        ".parent".repeat(64)
     ));
     assert!(
         deep.losses

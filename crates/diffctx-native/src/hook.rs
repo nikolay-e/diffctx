@@ -33,12 +33,13 @@
 mod intent;
 mod ownership;
 mod pattern;
+mod pending;
 mod prefilter;
 mod scope;
 
 use std::io::Write as _;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -48,8 +49,9 @@ use diffctx_config::config::limits::{DEFAULT_PPR_ALPHA, DEFAULT_SCORING};
 use diffctx_config::mode::ScoringMode;
 use diffctx_snapshot::snapshot as snap;
 use intent::{Intent, Search, before_glob, is_absolute_dir};
-use ownership::{claim_made, claimed_by_another};
+use ownership::{claim_made, foreign};
 use pattern::pattern_names;
+use pending::{forget_pending, pending, pending_review, store_pending};
 
 /// A reviewed content hash stays reviewed this long. Long enough for a
 /// review, a fix and the push that follows; short enough that the same
@@ -360,6 +362,10 @@ struct Record {
     /// there or not yet: the linked work trees it names are its own (gh#926).
     #[serde(default)]
     named: Vec<PathBuf>,
+    /// The work trees its text commits in: what lands there while it runs is
+    /// its own before it is a line's that names no commit (gh#1224).
+    #[serde(default)]
+    commits: Vec<PathBuf>,
     pushed: Option<Vec<String>>,
 }
 
@@ -542,10 +548,12 @@ fn ancestor_of(repo: &snap::RepoRoot, older: &str, newer: &str) -> Result<bool, 
 /// call.
 fn landed(
     before: &Before,
+    record: &Record,
     started: &[Tracked],
     output: &Output,
-    session: Option<&str>,
     pushes: Option<&[PathBuf]>,
+    late: bool,
+    trace: &mut Trace,
 ) -> Result<Vec<Landing>, Silence> {
     let mut found = Vec::new();
     let Some(live) = before.live_root() else {
@@ -559,14 +567,18 @@ fn landed(
     } else {
         Ok(Vec::new())
     };
+    let others = match &entries {
+        Ok(entries) => foreign(record, &before.root, entries, late, trace),
+        Err(_) => FxHashSet::default(),
+    };
     // Each range a push moved, with the refs it moved over it.
     let mut pushed: Vec<(Vec<String>, String, snap::RangeSpec)> = Vec::new();
     // Remote-tracking refs are shared by every work tree of a repository:
     // the call's own work tree reads the pushes, once, and says which other
     // work trees there are.
-    if let Some(others) = pushes {
+    if let Some(trees) = pushes {
         let now = refs_of(&repo)?;
-        for (name, range, spec) in pushed_ranges(&repo, before, &now, output, others)? {
+        for (name, range, spec) in pushed_ranges(&repo, before, &now, output, trees)? {
             match pushed
                 .iter_mut()
                 .find(|(_, r, s)| *r == range && *s == spec)
@@ -595,7 +607,7 @@ fn landed(
         // A push that cannot tell what this call committed says nothing of
         // who made what it published.
         let unmade = match &entries {
-            Ok(entries) if !rewritten => unmade_commits(root, range, entries, session)?,
+            Ok(entries) if !rewritten => unmade_commits(root, range, entries, &others, trace)?,
             _ => Vec::new(),
         };
         published = match spec {
@@ -642,7 +654,7 @@ fn landed(
                 let (Some(base), Some(end)) = (onto.take(), tip.take()) else {
                     continue;
                 };
-                if base == end || claimed_by_another(&end, session) {
+                if base == end || others.contains(&end) {
                     continue;
                 }
                 start = Some(base);
@@ -662,7 +674,7 @@ fn landed(
         if up.holds(root, &new)? {
             continue;
         }
-        if claimed_by_another(&new, session) {
+        if others.contains(&new) {
             continue;
         }
         let amend = action == "commit (amend)";
@@ -695,7 +707,7 @@ fn landed(
     let (Some((end, verb)), Some(start)) = (last, start) else {
         return Ok(found);
     };
-    claim_made(root, &ours[1..], session);
+    claim_made(root, &ours[1..], trace);
     // A push of the commit the line made reviews it already.
     if let Some(tip) = &published {
         if ancestor_of(&repo, &end, tip)? {
@@ -1120,8 +1132,7 @@ struct Prepared {
     /// Delivered earlier for exactly this identity, on an inspection or by a
     /// manual run: a command recording it gets a one-line reminder (#346).
     shown: Option<Delivered>,
-    /// Untracked directories of a pending change that the collapsed read of
-    /// the checkout left unread: the answer names them.
+    /// Untracked directories of a pending change the collapsed read left unread.
     unread: Vec<String>,
 }
 
@@ -1129,6 +1140,7 @@ struct Prepared {
 #[derive(Default)]
 struct Trace {
     session: Option<String>,
+    transcript: Option<PathBuf>,
     /// The tool call this run belongs to: the join between a call's
     /// `PreToolUse` and `PostToolUse` lines and the session's transcript.
     call: Option<String>,
@@ -1140,6 +1152,10 @@ struct Trace {
     range: Option<String>,
     /// Why a one-line answer was given in place of a review, for the log.
     noted: Option<Silence>,
+    /// What landed during the call and was left to the call whose text commits it.
+    left: Option<String>,
+    /// The commits this call took as its own: the same id in another work tree is its too.
+    claimed: FxHashSet<String>,
     /// The call's `PreToolUse` record was found.
     recorded: bool,
     /// The run analysed a change, or tried to: what the soak counts as a
@@ -1303,7 +1319,7 @@ fn landed_in(
         }
         let pushes = (first == Some(i)).then_some(others.as_slice());
         let started = first.map_or(&before.tracking, |f| &record.repos[f].tracking);
-        let landings = match landed(before, started, output, trace.session.as_deref(), pushes) {
+        let landings = match landed(before, record, started, output, pushes, late, trace) {
             Ok(landings) => landings,
             Err(why) => {
                 unreadable = unreadable.or(Some(why));
@@ -1353,90 +1369,10 @@ fn in_background(payload: &serde_json::Value) -> bool {
         || payload["tool_response"]["backgroundTaskId"].is_string()
 }
 
-/// How long a background line's record waits to land: a pre-commit that
-/// runs the whole suite takes minutes, and a record older than this would
-/// claim whatever lands next in that repository.
-const PENDING_TTL: Duration = Duration::from_secs(2 * 60 * 60);
-
-fn pending_key(session: Option<&str>) -> String {
-    session_key("pending", session)
-}
-
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a pending record this hook wrote and cannot parse is dropped: one background line goes unreviewed, no answer is wrong"
-)]
-fn pending(session: Option<&str>) -> Vec<Record> {
-    seen_headline(&pending_key(session), PENDING_TTL)
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
-}
-
-fn store_pending(session: Option<&str>, records: &[Record]) {
-    match serde_json::to_string(records) {
-        Ok(json) if !records.is_empty() => mark_seen_with(&pending_key(session), &json),
-        _ => unmark(&pending_key(session)),
-    }
-}
-
-/// A repository this session's own line just reviewed: an earlier
-/// background record there would claim that commit as its own.
-fn forget_pending(session: Option<&str>, reviewed: &[Prepared]) {
-    let mut records = pending(session);
-    let before = records.len();
-    records.retain(|r| {
-        !r.repos
-            .iter()
-            .any(|b| reviewed.iter().any(|p| p.root == b.root))
-    });
-    if records.len() != before {
-        store_pending(session, &records);
-    }
-}
-
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
-}
-
-/// What a background line of this session recorded since an earlier event
-/// left its record waiting, answered at whatever event comes next, once.
-fn pending_review(event: Event, session: Option<&str>, started: Instant) -> Option<String> {
-    let records = pending(session);
-    if records.is_empty() {
-        return None;
-    }
-    let mut trace = Trace {
-        session: session.map(str::to_string),
-        ..Trace::default()
-    };
-    let mut waiting = Vec::new();
-    let mut answers = Vec::new();
-    let mut reviewed = false;
-    for record in records {
-        match landed_in(&record, true, &Output::late(&record), &mut trace) {
-            Ok(found) if !found.is_empty() => {
-                reviewed = true;
-                for p in found {
-                    let root = p.root.clone();
-                    if let Ok(a) = answer(event, p, false, started, &mut trace) {
-                        answers.push((root, a));
-                    }
-                }
-            }
-            _ if now_secs().saturating_sub(record.at) < PENDING_TTL.as_secs() => {
-                waiting.push(record);
-            }
-            _ => {}
-        }
-    }
-    store_pending(session, &waiting);
-    if reviewed {
-        trace.review = true;
-        log_outcome(event, &trace, "late", started.elapsed());
-    }
-    one_budget(answers)
 }
 
 /// Several answers of one event as one hook output: the last one's (a
@@ -3188,13 +3124,15 @@ fn decide(
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(stdin_json) else {
         return answer;
     };
-    let Some(note) = scope::unread_note(&payload) else {
+    let left = trace.left.take().filter(|_| trace.roots.is_empty());
+    let why = if left.is_some() { "left" } else { "elsewhere" };
+    let Some(note) = left.or_else(|| scope::unread_note(&payload)) else {
         return answer;
     };
     match answer {
         Ok(text) => Ok(with_notice(&text, &note)),
         Err(_) => {
-            trace.noted = Some("elsewhere");
+            trace.noted = Some(why);
             Ok(hook_json(event, &note, false))
         }
     }
@@ -3210,6 +3148,7 @@ fn review(
     let payload: serde_json::Value =
         serde_json::from_str(stdin_json).map_err(|_| "error:payload")?;
     trace.session = payload["session_id"].as_str().map(str::to_string);
+    trace.transcript = payload["transcript_path"].as_str().map(PathBuf::from);
     trace.call = payload["tool_use_id"]
         .as_str()
         .map(|id| {
@@ -3720,7 +3659,7 @@ pub fn respond_within_deadline(event: Event, stdin_json: String, gate: bool) -> 
     let session = trace.session.as_deref();
     // The `Err` is the silence reason `log_outcome` wrote just above.
     #[allow(clippy::disallowed_methods, reason = "logged by `log_outcome` above")]
-    let answer = match (answer.ok(), pending_review(event, session, started)) {
+    let answer = match (answer.ok(), pending_review(event, &trace, started)) {
         (answer, None) => answer,
         (None, late) => late,
         (Some(answer), Some(late)) => joined(vec![late, answer]),

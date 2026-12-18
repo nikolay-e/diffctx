@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use super::solved::{Gathered, gather_of};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason,
+    UnresolvedReason, unresolved,
 };
 use diffctx_facts::facts::{
     DefKey, DefKind, Fact, FactsCache, FileFacts, Language, Name, Ref, UseKind,
@@ -46,13 +46,7 @@ impl SqlResolver {
                     .entry((def.local.name.clone(), is_routine(def.kind)))
                     .or_default()
                     .push(key.clone());
-                definitions.push(Definition {
-                    file: file.path.clone(),
-                    key,
-                    kind: def.kind,
-                    span: def.span.clone(),
-                    name_span: def.name_span.clone(),
-                });
+                definitions.push(Definition::of(&file.path, &key, def));
             }
         }
         let mut bindings = Vec::new();
@@ -131,9 +125,7 @@ fn bind(
             file,
             r,
             relation,
-            Resolution::Unresolved {
-                reason: UnresolvedReason::External,
-            },
+            unresolved(UnresolvedReason::External),
         ));
     }
 }

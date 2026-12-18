@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use super::solved::{Gathered, gather};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason,
+    UnresolvedReason, unresolved,
 };
 use diffctx_base::paths::normalize_lexical;
 use diffctx_facts::facts::shell::{PathHead, PathUse};
@@ -212,9 +212,7 @@ fn resolutions(
     name: &str,
 ) -> Vec<Resolution> {
     let Some(defs) = defs else {
-        return vec![Resolution::Unresolved {
-            reason: UnresolvedReason::External,
-        }];
+        return vec![unresolved(UnresolvedReason::External)];
     };
     let own = index
         .scripts
@@ -272,9 +270,7 @@ fn resolutions(
     // sources: the call may run where the definition was loaded (an exported function,
     // a script that sources both), so it is no proof that the name is another's.
     if resolved.is_empty() {
-        resolved.push(Resolution::Unresolved {
-            reason: UnresolvedReason::NoBinding,
-        });
+        resolved.push(unresolved(UnresolvedReason::NoBinding));
     }
     resolved
 }
@@ -332,13 +328,7 @@ impl ShellResolver {
                     }
                     _ => {}
                 }
-                definitions.push(Definition {
-                    file: file.path.clone(),
-                    key: key.clone(),
-                    kind: def.kind,
-                    span: def.span.clone(),
-                    name_span: def.name_span.clone(),
-                });
+                definitions.push(Definition::of(&file.path, &key, def));
                 keys.push((at, key, def.kind));
             }
             for fact in &file.blob.facts {
@@ -417,15 +407,7 @@ impl ShellResolver {
                         for resolution in
                             resolutions(&index, defs, from, named, reference.name.as_str())
                         {
-                            bindings.push(Binding {
-                                file: file.path.clone(),
-                                site: reference.site.clone(),
-                                from: reference.enclosing.clone(),
-                                relation,
-                                name: reference.name.clone(),
-                                resolution,
-                                entry_guard: false,
-                            });
+                            bindings.push(Binding::of(&file.path, reference, relation, resolution));
                         }
                     }
                     Fact::ShellPath(path) => {
@@ -451,24 +433,16 @@ impl ShellResolver {
                                         file,
                                         evidence: Evidence::new(EvidenceKind::SameScope),
                                     },
-                                    Err(_) => Resolution::Unresolved {
-                                        reason: UnresolvedReason::MissingModule,
-                                    },
+                                    Err(_) => unresolved(UnresolvedReason::MissingModule),
                                 },
                             },
-                            Target::Outside => Resolution::Unresolved {
-                                reason: UnresolvedReason::External,
-                            },
-                            Target::Ambiguous(_) => Resolution::Unresolved {
-                                reason: UnresolvedReason::Opaque,
-                            },
+                            Target::Outside => unresolved(UnresolvedReason::External),
+                            Target::Ambiguous(_) => unresolved(UnresolvedReason::Opaque),
                             Target::Unknown => {
                                 if path.how == PathUse::Source {
                                     unknown_files.insert(from);
                                 }
-                                Resolution::Unresolved {
-                                    reason: UnresolvedReason::Opaque,
-                                }
+                                unresolved(UnresolvedReason::Opaque)
                             }
                         };
                         bindings.push(Binding {

@@ -62,6 +62,10 @@ const RED: &[(&str, &str)] = &[
         "a function nested in a function body is no definition of the TypeScript resolver: its uses are the outer function's, and decide() names the nested one by the lines it holds",
     ),
     (
+        "impact/typescript/mutx_ts_removed_function_called_by_a_bare_name_nothing_binds_is_a_candidate",
+        "the candidate is the removal side's: `lib.ts` exports by declaration, so it is a module and `gone` no global the resolver could bind (fj#516); decide() names the bare read of a removed name as a possible use, no binding states it",
+    ),
+    (
         "impact/typescript/ts_removed_member_read_through_an_untyped_receiver_is_a_candidate",
         "the candidate is the removal side's: a read through a receiver nothing types is `UntypedRead` for the resolver, and decide() names the surviving read of a removed member's name as a possible use; no binding states it",
     ),

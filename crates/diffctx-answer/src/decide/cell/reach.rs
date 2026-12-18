@@ -33,20 +33,13 @@ impl Cell {
         self.landed.get(&def.key).into_iter().flatten()
     }
 
-    /// Whether anything in `user_file` is bound to something in `used_file`.
-    pub(crate) fn reaches(&self, user_file: &str, used_file: &str) -> bool {
-        self.reaches
-            .get(used_file)
-            .is_some_and(|users| users.contains(user_file))
-    }
-
-    /// The function or method of `file` that holds `line`, the innermost: the test
-    /// function a use inside a test file belongs to.
+    /// The function or method of `file` that holds `line`, the outermost: the test
+    /// function a use inside a test file belongs to, never a helper nested in it.
     pub(crate) fn function_at(&self, file: &str, line: u32) -> Option<&str> {
         self.defs_in(file)
             .filter(|d| matches!(d.kind, Function | Method | Constructor))
             .filter(|d| within(line, d.span.lines))
-            .min_by_key(|d| d.span.lines.1 - d.span.lines.0)
+            .max_by_key(|d| d.span.lines.1 - d.span.lines.0)
             .map(|d| d.key.local.name.as_str())
     }
 

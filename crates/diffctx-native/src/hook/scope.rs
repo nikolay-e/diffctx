@@ -58,6 +58,22 @@ fn spelled(cwd: &Path, command: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The work trees the line's own text commits in, there or still to be made.
+fn committed(cwd: &Path, command: &str) -> Vec<PathBuf> {
+    intent::committing_places(command)
+        .into_iter()
+        .filter_map(|place| match place {
+            intent::Place::Dir(dir) => Some(canonical(&resolve_dir(cwd, Some(&dir)))),
+            intent::Place::Unknown => None,
+        })
+        .map(|dir| {
+            let tree = dir.ancestors().find(|d| d.join(".git").exists());
+            tree.filter(|_| dir.is_dir())
+                .map_or_else(|| dir.clone(), Path::to_path_buf)
+        })
+        .collect()
+}
+
 /// Where each repository the line names, and its linked work trees, stand
 /// before the call, beyond those `have` already holds.
 fn named_before(cwd: &Path, command: &str, have: &[Before]) -> Vec<Before> {
@@ -188,6 +204,7 @@ pub(super) fn record_before(
         repos,
         at: now_secs(),
         named: spelled(&cwd, command),
+        commits: committed(&cwd, command),
         pushed: intent::pushed_refs(command),
     };
     let json = serde_json::to_string(&record).map_err(|_| "error:record")?;

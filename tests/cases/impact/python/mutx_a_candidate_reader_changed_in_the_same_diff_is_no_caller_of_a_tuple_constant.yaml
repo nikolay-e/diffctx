@@ -1,0 +1,45 @@
+name: mutx_a_candidate_reader_changed_in_the_same_diff_is_no_caller_of_a_tuple_constant
+mode: impact
+source: synthetic
+tags: [python, also-changed, candidate, tuple-assignment]
+repo:
+  initial_files:
+    products/billing/src/api/core.py: |
+      LOW, HIGH = 1, 9
+    products/portal/src/api/core.py: |
+      LOW, HIGH = 1, 9
+    client.py: |
+      from api.core import LOW
+
+
+      def run():
+          return LOW + 1
+
+
+      def stay():
+          return LOW
+    pyproject.toml: |
+      [tool.pytest.ini_options]
+      pythonpath = ["products/billing/src", "products/portal/src"]
+  changed_files:
+    products/portal/src/api/core.py: |
+      LOW, HIGH = 2, 9
+    client.py: |
+      from api.core import LOW
+
+
+      def run():
+          return LOW + 2
+
+
+      def stay():
+          return LOW
+  commit_message: "core: LOW is two, run adds two"
+expect:
+  exact: false
+  never_empty: true
+  # `LOW` has no definition fragment of its own (half of a tuple assignment) and
+  # two source roots hold an `api.core`, so each reader is a candidate. `run`
+  # changed in the same diff: reported as possibly also changed, never as a
+  # caller outside the diff. `stay` did not, and stays the candidate it is.
+  decoys: {LOW: [client.py::run]}

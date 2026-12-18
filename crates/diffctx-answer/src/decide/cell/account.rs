@@ -97,7 +97,10 @@ impl Cell {
         uses.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.standing == b.standing);
         if let Some(basis) = &changed.basis {
             for u in uses.iter_mut().filter(|u| !u.also_changed) {
-                let candidate = matches!(u.standing, Standing::Candidate(_));
+                let candidate = match u.standing {
+                    Standing::Candidate(reason) => Some(reason),
+                    Standing::Resolved => None,
+                };
                 let runtime = self.runtime_annotation(u);
                 u.folded = fold::rule(basis, u.relation, candidate, runtime);
             }
@@ -266,7 +269,7 @@ impl Cell {
                 (self.taken(base, changed).into_iter()).map(|at| &base.definitions()[at])
             })
             .map(|definition| (definition, SideTag::Base));
-        let (callers, stranded) = self.stranded_uses(&view, changed);
+        let (callers, _) = self.stranded_uses(&view, changed);
         let mut written = self.shadow_written.borrow_mut();
         let known = |definition: &Definition| Known {
             dispatched: self.dispatched_via(definition).is_some(),
@@ -285,11 +288,7 @@ impl Cell {
                 .chain(removed)
                 .map(|(definition, side)| (definition, side, known(definition))),
         );
-        Accounting {
-            accounted,
-            callers,
-            stranded,
-        }
+        Accounting { accounted, callers }
     }
 
     /// Whether the range's own new lines spell the use's name in its file: they moved the use
@@ -317,7 +316,7 @@ impl Cell {
             .stranded()
             .filter(|(b, _)| {
                 strands(self.family, b.relation)
-                    && !b.entry_guard
+                    && !(b.entry_guard && b.file.as_str() == changed.file)
                     && within_scope(&self.scope, b.file.as_str())
                     && !b.targets().iter().any(|target| ours.contains(target))
             })
@@ -418,9 +417,11 @@ impl Cell {
     }
 
     /// Whether a head file of the family holds an import whose target the code
-    /// computes. A file whose facts cannot be read is not known to hold none.
+    /// computes, one with no definition or binding too. A file whose facts
+    /// cannot be read is not known to hold none.
     pub(crate) fn computes_an_import(&self) -> bool {
-        self.files.iter().any(|file| {
+        let read = (self.read.iter()).filter(|file| within_scope(&self.scope, file));
+        self.files.iter().chain(read).any(|file| {
             RepoPath::new(file).map_or(true, |path| {
                 facts_of(&self.ctx, SideTag::Head, &self.cache, &path).map_or(true, |facts| {
                     facts.is_some_and(|f| {

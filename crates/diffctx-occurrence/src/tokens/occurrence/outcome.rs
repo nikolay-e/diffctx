@@ -314,16 +314,14 @@ impl<'a> View<'a> {
         self.stale.contains_key(&at) && !self.moved.contains(&at)
     }
 
-    /// What `key` overrides or is overridden by, transitively; not `key`.
-    fn family(&self, key: &DefKey) -> HashSet<DefKey> {
+    /// What `step` leads to from `key`, transitively; not `key`.
+    fn closure(step: &HashMap<DefKey, Vec<DefKey>>, key: &DefKey) -> HashSet<DefKey> {
         let mut found = HashSet::new();
-        for step in [&self.index.bases, &self.index.overriders] {
-            let mut queue = vec![key.clone()];
-            while let Some(at) = queue.pop() {
-                for next in step.get(&at).into_iter().flatten() {
-                    if found.insert(next.clone()) {
-                        queue.push(next.clone());
-                    }
+        let mut queue = vec![key];
+        while let Some(at) = queue.pop() {
+            for next in step.get(at).into_iter().flatten() {
+                if found.insert(next.clone()) {
+                    queue.push(next);
                 }
             }
         }
@@ -333,7 +331,9 @@ impl<'a> View<'a> {
 
     fn reexports(&self, module: &FileFacts, subject: &Definition) -> bool {
         module.blob.facts.iter().any(|fact| match fact {
-            Fact::Export(Export::Named { name, .. }) => *name == subject.key.local.name,
+            Fact::Export(Export::Named { name, site, .. }) => {
+                *name == subject.key.local.name && !module.defs().any(|def| def.name_span == *site)
+            }
             Fact::Export(Export::Star { .. }) => true,
             _ => false,
         }) || self.in_file(&module.path).any(|binding| {
@@ -535,7 +535,10 @@ struct Reading<'a> {
     text: &'a [u8],
     subject: &'a Definition,
     case: Case,
-    family: HashSet<DefKey>,
+    /// What the subject overrides: a use resolved to one may run the subject.
+    overridden: HashSet<DefKey>,
+    /// What overrides the subject: a use resolved to one never runs the subject.
+    overriding: HashSet<DefKey>,
     /// The span of each name the file declares: how, and whether it is the
     /// subject's own.
     declared: HashMap<(u32, u32), (Basis, bool)>,
@@ -598,7 +601,8 @@ impl<'a> Reading<'a> {
             text,
             subject,
             case: Case::of(file.language()),
-            family: view.family(&subject.key),
+            overridden: View::closure(&view.index.bases, &subject.key),
+            overriding: View::closure(&view.index.overriders, &subject.key),
             declared,
             locals,
             imports,
@@ -651,7 +655,8 @@ impl<'a> Reading<'a> {
             && self.view.index.definitions.contains(subject);
         let outside = |key: &DefKey| {
             key != subject
-                && !self.family.contains(key)
+                && !self.overridden.contains(key)
+                && !self.overriding.contains(key)
                 && self.view.index.definitions.contains(key)
                 && (reason != CandidateReason::Overloaded
                     || (key.module == subject.module
@@ -1089,35 +1094,36 @@ impl<'a> Reading<'a> {
         self.shadowed(at, spelled, at).map(Witness::Local)
     }
 
-    /// The object of `name.member` whose member's binding resolves to the subject: the object
-    /// is the read that binding states, never a second, unplaced use.
+    /// The object of `name.member` or `name.a.member` whose binding resolves to the subject: the
+    /// object is the read that binding states, never a second, unplaced use.
     fn member_object(&self, occurrence: &Occurrence) -> Option<Claim> {
         if !MEMBER_OBJECTS.iter().any(|f| f.has(self.file.language())) {
             return None;
         }
-        let rest = &self.text[occurrence.bytes.end as usize..];
-        let skipped = rest.len() - rest.trim_ascii_start().len();
-        let member = rest.trim_ascii_start().strip_prefix(b".")?;
-        let gap = member.len() - member.trim_ascii_start().len();
-        let length = member
-            .trim_ascii_start()
-            .iter()
-            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_' || **b == b'$')
-            .count();
-        let start = occurrence.bytes.end as usize + skipped + 1 + gap;
-        let at = (
-            occurrence.file.clone(),
-            u32::try_from(start).ok()?,
-            u32::try_from(start + length).ok()?,
-        );
-        self.view
-            .at(&at)
-            .find_map(|binding| match &binding.resolution {
-                Resolution::Resolved { target, .. } if *target == self.subject.key => Some(
-                    Claim::new(Some(binding.relation), Outcome::Ours, Basis::Resolved),
-                ),
-                _ => None,
-            })
+        let mut end = occurrence.bytes.end as usize;
+        loop {
+            let rest = self.text[end..].trim_ascii_start();
+            let rest = rest.strip_prefix(b"?").unwrap_or(rest);
+            let member = rest.strip_prefix(b".")?.trim_ascii_start();
+            let length = (member.iter())
+                .take_while(|b| b.is_ascii_alphanumeric() || b"_$".contains(b))
+                .count();
+            let start = self.text.len() - member.len();
+            end = start + length;
+            let at = (
+                occurrence.file.clone(),
+                u32::try_from(start).ok()?,
+                u32::try_from(end).ok()?,
+            );
+            let ours = self.view.at(&at).find(|binding| {
+                matches!(&binding.resolution,
+                    Resolution::Resolved { target, .. } if *target == self.subject.key)
+            });
+            if let Some(binding) = ours {
+                let relation = Some(binding.relation);
+                return Some(Claim::new(relation, Outcome::Ours, Basis::Resolved));
+            }
+        }
     }
 
     /// A call of a bare name that a local of that name holds at the call (`let read = |p| …;
@@ -1329,23 +1335,23 @@ impl<'a> Reading<'a> {
         .then(|| Witness::Statement(Name::new("manifest")))
     }
 
-    /// Whether the subject is a member of a class, and `at` is not in the class body. A
-    /// namespace of the class's name is merged into it: a member the namespace declares is no
-    /// member of the class, and its body is a scope of its own.
+    /// Whether the subject is a member of a class, and `at` is not in the class body. A namespace
+    /// of the class's name is merged into it, its members and body its own; an interface is too,
+    /// a class declared twice is two bodies.
     fn outside_class(&self, at: u32) -> bool {
-        let home = self.view.file(&self.subject.file);
         let owner = &self.subject.key.local.container;
-        let named = |def: &&Def| (def.local.container.iter().chain([&def.local.name])).eq(owner);
-        let same_name: Vec<&Def> = (home.into_iter().flat_map(|home| home.defs()))
-            .filter(named)
-            .collect();
-        let merged = same_name.iter().any(|def| def.kind == DefKind::Module);
-        let class = same_name.iter().find(|def| {
-            def.kind != DefKind::Module
-                && (!merged || def.span.bytes.contains(&self.subject.name_span.bytes.start))
-        });
-        class
-            .is_some_and(|def| self.file.path != self.subject.file || !def.span.bytes.contains(&at))
+        let (modules, same_name): (Vec<&Def>, Vec<&Def>) = (self.view.file(&self.subject.file))
+            .into_iter()
+            .flat_map(|file| file.defs())
+            .filter(|def| (def.local.container.iter().chain([&def.local.name])).eq(owner))
+            .partition(|def| def.kind == DefKind::Module);
+        let class_at = |at: u32| same_name.iter().find(|def| def.span.bytes.contains(&at));
+        let class = class_at(self.subject.name_span.bytes.start)
+            .or(same_name.first().filter(|_| modules.is_empty()));
+        class.is_some_and(|class| {
+            self.file.path != self.subject.file
+                || !class_at(at).is_some_and(|held| held == class || held.kind != class.kind)
+        })
     }
 
     /// The literal a mention stands alone in: a string-keyed member (`r["load"]`)

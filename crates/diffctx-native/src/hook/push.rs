@@ -23,18 +23,19 @@ pub(super) fn unmade_commits(
     root: &Path,
     range: &str,
     entries: &[snap::ReflogEntry],
-    session: Option<&str>,
+    foreign: &FxHashSet<String>,
+    trace: &mut Trace,
 ) -> Result<Vec<String>, Silence> {
-    let session = file_safe(session);
-    if session.is_empty() {
+    if file_safe(trace.session.as_deref()).is_empty() {
         return Ok(Vec::new());
     }
     let made: Vec<String> = entries
         .iter()
         .filter(|e| commit_move(&e.action).is_some() || is_rebase_step(&e.action))
         .map(|e| e.new.to_string())
+        .filter(|oid| !foreign.contains(oid))
         .collect();
-    claim_made(root, &made, Some(session.as_str()));
+    claim_made(root, &made, trace);
     let Some(listing) = git_checked(
         root,
         &["log", "-n", "500", "--format=%H %h %s", range, "--"],
@@ -48,7 +49,7 @@ pub(super) fn unmade_commits(
         .filter(|(oid, _)| !made.iter().any(|m| m == *oid))
         .collect();
     let candidates: Vec<String> = listed.iter().map(|(oid, _)| oid.to_string()).collect();
-    let own = made_by(root, &candidates, &session)?;
+    let own = made_by(root, &candidates, trace)?;
     Ok(listed
         .into_iter()
         .filter(|(oid, _)| !own.contains(*oid))

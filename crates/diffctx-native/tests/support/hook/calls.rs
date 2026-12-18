@@ -58,7 +58,7 @@ impl<'a> Session<'a> {
         }
         let mut payload = serde_json::json!({
             "session_id": self.id,
-            "transcript_path": self.world.root().join("transcript.jsonl"),
+            "transcript_path": self.world.root().join(format!("{}.jsonl", self.id)),
             "cwd": call.cwd,
             "hook_event_name": if event == "pretooluse" { "PreToolUse" } else { "PostToolUse" },
             "tool_name": "Bash",

@@ -5,10 +5,10 @@ name: diffctx CI
   pull_request:
     branches: ['**']
   push:
-    # A push to probe/** rehearses the checks on a branch of its own.
+    # A probe branch rehearses through its draft PR; a push run beside it
+    # would repeat a subset of the same jobs for the same commit.
     branches:
       - main
-      - 'probe/**'
   # The full macOS set: a schedule runs only the default branch's file, so main
   # has the cron; a dispatch with full: true runs it on any other branch.
   schedule:
@@ -679,6 +679,19 @@ jobs:
           DIFFCTX_CLASS_SHARD: ${{ matrix.class_shard }}
         run: scripts/cargo-test-suites.sh "$PART"
 
+      # A hang ends only at the job's timeout, and twice the runner then found the
+      # git_faults binary alone, with no diffctx or git under it (fj#505): say
+      # where each test process is blocked and which descriptors it holds.
+      - name: Name what the cancelled run left blocked
+        if: cancelled()
+        run: |
+          pids=$(pgrep -d, -f '/target/|diffctx|git') || true
+          [ -z "$pids" ] || ps -o pid,ppid,pgid,stat,etime,command -p "$pids"
+          for pid in $(pgrep -f '/target/'); do
+            lsof -p "$pid" 2>/dev/null | grep -E 'FIFO|PIPE' || true
+            sample "$pid" 2 2>/dev/null | sed -n '1,120p' || true
+          done
+
       # Release ships an Intel-Mac binary cross-built on this arm64 image; the
       # first build of it must not be the release itself. The platform part does it.
       - name: Cross-build the Intel-Mac binary and run it under Rosetta
@@ -731,6 +744,7 @@ jobs:
         env:
           PLATFORM: ${{ needs.plan.outputs.platform }}
           LANGUAGES: ${{ needs.plan.outputs.identity_languages }}
+          DIFFCTX_IDENTITY_REPORT: ${{ github.workspace }}/identity-report.jsonl
         run: |
           set -o pipefail
           unset DIFFCTX_HOOK_BIN
@@ -742,6 +756,15 @@ jobs:
           cargo test --locked -p diffctx --test identity_corpus -- \
             --ignored --nocapture ${groups[@]+"${groups[@]}"} 2>&1 \
             | tee "$RUNNER_TEMP/identity.log"
+
+      - name: Upload the account lines
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: identity-report
+          path: identity-report.jsonl
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Summarize the groups
         if: always()

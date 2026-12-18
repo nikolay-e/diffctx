@@ -91,6 +91,29 @@ fn a_named_template_is_a_definition_from_its_define_to_its_end() {
 }
 
 #[test]
+fn each_named_template_is_read_apart_from_what_stands_beside_it() {
+    let blob = template(
+        "{{- define \"app.labels\" -}}
+app: {{ .Chart.Name }}
+{{- end }}
+{{- define \"app.image\" -}}
+{{ .Values.repository }}:{{ .Values.tag }}
+{{- end }}
+{{- define \"app.port\" }}8080{{ end }}
+{{- define \"app.args\" -}}
+- --quiet
+{{- end }}
+kind: Service
+",
+    );
+    assert!(blob.losses.is_empty(), "{:?}", blob.losses);
+    let names: Vec<&str> = defs(&blob).iter().map(|d| d.local.name.as_str()).collect();
+    for name in ["app.labels", "app.image", "app.port", "app.args"] {
+        assert!(names.contains(&name), "{name}: {names:?}");
+    }
+}
+
+#[test]
 fn only_a_change_of_the_named_template_moves_its_hash() {
     let hash = |source: &str| defs(&template(source))[0].body_hash;
     let layout = HELPERS.replace("wait-for-db", "wait-for-db   ");

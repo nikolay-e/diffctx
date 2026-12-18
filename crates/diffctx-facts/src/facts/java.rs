@@ -21,6 +21,9 @@ use super::reflect::{class_literal_in, computed, lookup_position, settle};
 /// interface, whose members are public unless they say otherwise.
 type Owners = Vec<(String, Option<Visibility>, bool)>;
 
+/// The links of a call chain followed back to its head.
+const MAX_LINKS: usize = 32;
+
 pub(super) fn extract(root: Node, bytes: &[u8]) -> KotlinFacts {
     let mut facts = walk(root, Owners::new(), |node, owners, facts| {
         let mut inner = owners.clone();
@@ -674,6 +677,11 @@ fn is_bare_reference(node: &Node) -> bool {
         "lambda_expression" => field == Some("body"),
         "enhanced_for_statement" => field == Some("value"),
         "instanceof_expression" => field == Some("left"),
+        // `T::new` runs a constructor: `T` is no use of the type itself.
+        "method_reference" => {
+            parent.named_child(0).is_some_and(|c| c.id() == node.id())
+                && !parent.children(&mut cursor).any(|c| c.kind() == "new")
+        }
         "argument_list"
         | "binary_expression"
         | "unary_expression"
@@ -695,47 +703,56 @@ fn is_bare_reference(node: &Node) -> bool {
     }
 }
 
+/// What a member is taken of. A call of a longer chain is its name with `()` after it.
 fn receiver_of(node: Node, bytes: &[u8]) -> Receiver {
-    match node.kind() {
-        "identifier" => text(node, bytes)
-            .map(|t| Receiver::Name(t.to_string()))
-            .unwrap_or(Receiver::Expr),
-        "this" => Receiver::This,
-        "method_invocation" if node.child_by_field_name("object").is_none() => node
-            .child_by_field_name("name")
-            .and_then(|n| text(n, bytes))
-            .map_or(Receiver::Expr, |callee| Receiver::Call(callee.to_string())),
-        "object_creation_expression" if child(node, "class_body").is_none() => node
-            .child_by_field_name("type")
-            .and_then(|t| type_name(t, bytes))
-            .map_or(Receiver::Expr, Receiver::Call),
-        "field_access" => {
-            let mut parts = Vec::new();
-            let mut current = node;
-            loop {
-                let Some(field) = current
-                    .child_by_field_name("field")
-                    .and_then(|f| text(f, bytes))
-                else {
-                    return Receiver::Expr;
-                };
-                parts.push(field.to_string());
-                match current.child_by_field_name("object") {
-                    Some(o) if o.kind() == "field_access" => current = o,
-                    Some(o) if o.kind() == "identifier" => {
-                        parts.extend(text(o, bytes).map(str::to_string));
-                        break;
-                    }
-                    Some(o) if o.kind() == "this" => {
-                        parts.push("this".to_string());
-                        break;
-                    }
-                    _ => return Receiver::Expr,
-                }
-            }
-            parts.reverse();
-            Receiver::Path(parts)
-        }
-        _ => Receiver::Expr,
+    let Some(mut parts) = chain_of(node, bytes) else {
+        return Receiver::Expr;
+    };
+    if parts.len() > 1 {
+        return Receiver::Path(parts);
     }
+    let only = parts.swap_remove(0);
+    match only.strip_suffix("()") {
+        Some(callee) => Receiver::Call(callee.to_string()),
+        None if node.kind() == "this" => Receiver::This,
+        None => Receiver::Name(only),
+    }
+}
+
+/// The names and calls of a chain, outermost first; `None` for one that holds anything
+/// else or more than `MAX_LINKS` of them.
+fn chain_of(mut node: Node, bytes: &[u8]) -> Option<Vec<String>> {
+    let mut parts = Vec::new();
+    for _ in 0..MAX_LINKS {
+        let before = match node.kind() {
+            "identifier" | "this" => {
+                parts.push(text(node, bytes)?.to_string());
+                None
+            }
+            "field_access" => {
+                let field = node.child_by_field_name("field")?;
+                parts.push(text(field, bytes)?.to_string());
+                Some(node.child_by_field_name("object")?)
+            }
+            "method_invocation" => {
+                let name = node.child_by_field_name("name")?;
+                parts.push(format!("{}()", text(name, bytes)?));
+                node.child_by_field_name("object")
+            }
+            "object_creation_expression" if child(node, "class_body").is_none() => {
+                let made = type_name(node.child_by_field_name("type")?, bytes)?;
+                parts.push(format!("{made}()"));
+                None
+            }
+            _ => return None,
+        };
+        match before {
+            Some(object) => node = object,
+            None => {
+                parts.reverse();
+                return Some(parts);
+            }
+        }
+    }
+    None
 }

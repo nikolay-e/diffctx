@@ -336,6 +336,16 @@ fn has_token(node: Node<'_>, token: &str) -> bool {
         .any(|child| !child.is_named() && child.kind() == token)
 }
 
+fn named_export(site: Span, name: Name, alias: Option<Name>) -> Fact {
+    Fact::Export(Export::Named {
+        site,
+        name,
+        alias,
+        from: None,
+        type_only: false,
+    })
+}
+
 fn span(node: Node<'_>) -> Span {
     Span {
         bytes: (node.start_byte() as u32)..(node.end_byte() as u32),
@@ -1695,13 +1705,13 @@ impl<'t> Declarer<'t> {
         match node.kind() {
             "export_statement" => self.export_statement(node, container, stack),
             "import_statement" => self.import_statement(node),
-            "ambient_declaration"
-            | "if_statement"
-            | "else_clause"
-            | "try_statement"
-            | "catch_clause"
-            | "finally_clause"
-            | "statement_block" => {
+            "ambient_declaration" => {
+                // `declare global { … }`: every file sees what the block declares.
+                let all = first_named(node).is_some_and(|n| n.kind() == "statement_block");
+                Self::push_statements(stack, blocks::statements(node), &container, exported || all);
+            }
+            "if_statement" | "else_clause" | "try_statement" | "catch_clause"
+            | "finally_clause" | "statement_block" => {
                 Self::push_statements(stack, blocks::statements(node), &container, exported);
             }
             "function_declaration" | "generator_function_declaration" | "function_signature" => {
@@ -2300,12 +2310,10 @@ impl<'t> Declarer<'t> {
             .map(ModulePath::from);
         if let Some(declaration) = field(node, "declaration") {
             if let Some(name) = field(declaration, "name").filter(|_| is_default) {
-                let local = Name::from(text(self.src, name));
-                self.exported.insert(local.as_str().to_string());
-                self.facts.push(Fact::Export(Export::Default {
-                    site: span(node),
-                    local: Some(local),
-                }));
+                self.default_named(span(node), name);
+            }
+            if !is_default && container.is_empty() {
+                self.export_declared(declaration);
             }
             stack.push(Stmt {
                 node: declaration,
@@ -2364,6 +2372,19 @@ impl<'t> Declarer<'t> {
         }
     }
 
+    /// `export function f` and `export const a = 1, b = 2` export each plain name they declare.
+    fn export_declared(&mut self, declaration: Node<'t>) {
+        let declarators = (kids(declaration).into_iter())
+            .filter(|child| child.kind() == "variable_declarator")
+            .filter_map(|declarator| field(declarator, "name"));
+        for name in declarators.chain(field(declaration, "name")) {
+            if matches!(name.kind(), "identifier" | "type_identifier") {
+                let local = Name::from(text(self.src, name));
+                self.facts.push(named_export(span(name), local, None));
+            }
+        }
+    }
+
     fn export_specifier(
         &mut self,
         specifier: Node<'t>,
@@ -2387,15 +2408,19 @@ impl<'t> Declarer<'t> {
         }));
     }
 
+    fn default_named(&mut self, site: Span, name: Node<'t>) {
+        let local = Name::from(text(self.src, name));
+        self.exported.insert(local.as_str().to_string());
+        self.facts.push(Fact::Export(Export::Default {
+            site,
+            local: Some(local),
+        }));
+    }
+
     /// `export default <expression>` and `export = <expression>`.
     fn default_value(&mut self, statement: Node<'t>, value: Node<'t>, container: Vec<Name>) {
         if value.kind() == "identifier" {
-            let local = Name::from(text(self.src, value));
-            self.exported.insert(local.as_str().to_string());
-            self.facts.push(Fact::Export(Export::Default {
-                site: span(statement),
-                local: Some(local),
-            }));
+            self.default_named(span(statement), value);
             return;
         }
         let named = matches!(
@@ -2501,14 +2526,7 @@ impl<'t> Declarer<'t> {
         let site = span(statement);
         let right = unwrapped(right);
         match exported_name {
-            None if right.kind() == "identifier" => {
-                let local = Name::from(text(self.src, right));
-                self.exported.insert(local.as_str().to_string());
-                self.facts.push(Fact::Export(Export::Default {
-                    site,
-                    local: Some(local),
-                }));
-            }
+            None if right.kind() == "identifier" => self.default_named(site, right),
             None if right.kind() == "object" => {
                 for entry in kids(right) {
                     let (name, alias) = match entry.kind() {
@@ -2532,13 +2550,7 @@ impl<'t> Declarer<'t> {
                         _ => continue,
                     };
                     self.exported.insert(name.as_str().to_string());
-                    self.facts.push(Fact::Export(Export::Named {
-                        site: span(entry),
-                        name,
-                        alias,
-                        from: None,
-                        type_only: false,
-                    }));
+                    self.facts.push(named_export(span(entry), name, alias));
                 }
             }
             None => self.default_value(statement, right, container),
@@ -2546,13 +2558,7 @@ impl<'t> Declarer<'t> {
                 let local = Name::from(text(self.src, right));
                 self.exported.insert(local.as_str().to_string());
                 let alias = (local != exported).then_some(exported);
-                self.facts.push(Fact::Export(Export::Named {
-                    site,
-                    name: local,
-                    alias,
-                    from: None,
-                    type_only: false,
-                }));
+                self.facts.push(named_export(site, local, alias));
             }
             Some(exported) => {
                 let name_node = field(left, "property").unwrap_or(left);
@@ -2567,13 +2573,7 @@ impl<'t> Declarer<'t> {
                     container,
                     Visibility::Public,
                 );
-                self.facts.push(Fact::Export(Export::Named {
-                    site,
-                    name: exported,
-                    alias: None,
-                    from: None,
-                    type_only: false,
-                }));
+                self.facts.push(named_export(site, exported, None));
             }
         }
     }

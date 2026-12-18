@@ -1,0 +1,53 @@
+name: java_private_method_called_by_reflection_is_not_denied
+mode: impact
+source: synthetic
+issue_state: open
+tags: [java, private, reflection]
+repo:
+  initial_files:
+    src/main/java/shop/Labels.java: |
+      package shop;
+
+      public class Labels {
+          private String cleaned(String raw) {
+              return raw.strip();
+          }
+
+          public String of(String raw) {
+              return cleaned(raw);
+          }
+      }
+    src/main/java/shop/Probe.java: |
+      package shop;
+
+      public class Probe {
+          public Object run(Labels labels) throws Exception {
+              var method = Labels.class.getDeclaredMethod("cleaned", String.class);
+              method.setAccessible(true);
+              return method.invoke(labels, " a ");
+          }
+      }
+  changed_files:
+    src/main/java/shop/Labels.java: |
+      package shop;
+
+      public class Labels {
+          private String cleaned(String raw) {
+              return raw.strip().toLowerCase();
+          }
+
+          public String of(String raw) {
+              return cleaned(raw);
+          }
+      }
+  commit_message: "labels: lower case"
+expect:
+  # `private` keeps other files from calling it by name; a reflective call names it in a string.
+  relations:
+    - from: src/main/java/shop/Labels.java::Labels.of
+      to: src/main/java/shop/Labels.java::Labels.cleaned
+      kind: calls
+      resolution: resolved
+      site: 9
+  exact: false
+  discloses: true

@@ -11,6 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::answer::render::raw_place;
 use crate::decide::cells::Cells;
+use crate::decide::changed::Changed;
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
@@ -82,6 +83,14 @@ pub(super) fn fragments_by_id(state: &ScoredState) -> FxHashMap<&FragmentId, &Fr
             .or_insert(f);
     }
     by_id
+}
+
+/// The name the answer gives a definition: a member field keeps its class, which
+/// the fragment laid over its lines does not carry.
+pub(super) fn held_name(core: &Fragment, def: Option<&Changed>) -> Option<String> {
+    (def.filter(|d| d.display_name() != d.name))
+        .map(Changed::display_name)
+        .or_else(|| core.symbol_name.clone())
 }
 
 impl<'a> Impact<'a> {
@@ -198,11 +207,13 @@ impl<'a> Impact<'a> {
             .collect()
     }
 
-    pub(super) fn core_place(&self, core: &Fragment) -> String {
-        let state = self.state;
+    /// A definition's place, named by its holder and with its parameters where others of its holder share the name.
+    pub(super) fn told_apart(&self, core: &Fragment, def: Option<&Changed>) -> String {
+        let overload = def.and_then(|d| d.overload.as_deref()).unwrap_or("");
+        let symbol = held_name(core, def).map(|name| format!("{name}{overload}"));
         raw_place(
-            &rel(state, core.path()),
-            core.symbol_name.as_deref(),
+            &rel(self.state, core.path()),
+            symbol.as_deref(),
             &lines_of(&core.id),
         )
     }
@@ -350,16 +361,10 @@ impl<'a> Impact<'a> {
     }
 
     pub(super) fn reaches_file(&self, test: &Fragment, caller: &Fragment) -> bool {
-        let (state, cells, files) = (self.state, self.cells, &self.files);
-        let one_project = |user: &Fragment, used: &Fragment| self.one_project(user, used);
         if !same_runtime(test.path(), caller.path()) {
             return false;
         }
-        let (test_rel, caller_rel) = (rel(state, test.path()), rel(state, caller.path()));
-        if let Some(cell) = cells.of(&test_rel).filter(|c| c.owns(&caller_rel)) {
-            return cell.reaches(&test_rel, &caller_rel);
-        }
-        one_project(test, caller) && references_module(test, files, None, caller.path())
+        self.one_project(test, caller) && references_module(test, &self.files, None, caller.path())
     }
 
     /// What the tests say of a caller: the ones that reach it, and why an absent

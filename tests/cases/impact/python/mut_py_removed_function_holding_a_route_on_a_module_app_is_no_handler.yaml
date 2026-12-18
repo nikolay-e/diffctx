@@ -1,0 +1,54 @@
+name: mut_py_removed_function_holding_a_route_on_a_module_app_is_no_handler
+mode: impact
+source: synthetic
+tags: [python, flask, route, removed, coverage]
+repo:
+  initial_files:
+    app.py: |
+      from flask import Flask
+
+      app = Flask(__name__)
+
+
+      def create():
+          @app.route("/x")
+          def x():
+              return "x"
+
+          return x
+
+
+      @app.route("/y")
+      def y():
+          return "y"
+    client.py: |
+      import requests
+
+
+      def fetch_x():
+          return requests.get("http://h/x")
+
+
+      def fetch_y():
+          return requests.get("http://h/y")
+  changed_files:
+    app.py: |
+      from flask import Flask
+
+      app = Flask(__name__)
+
+
+      @app.route("/y2")
+      def y():
+          return "y"
+  commit_message: "app: drop the factory, move the y route"
+expect:
+  removed: [create, x]
+  # A route registered inside a removed function is the registered handler's, and a route
+  # of a handler beside it is its own: no client reaches `create` over HTTP, so the search
+  # for its callers is whole, while the nested handler's is not.
+  coverage:
+    app.py::create:
+      calls: complete
+    app.py::x:
+      calls: partial

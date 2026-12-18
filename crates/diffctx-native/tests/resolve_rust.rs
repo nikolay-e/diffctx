@@ -47,6 +47,11 @@ const RED: &[(&str, &str)] = &[
      callers still reach a definition at the head is the cell's stale-use rule (decide.rs)",
     ),
     (
+        "impact/rust/rust_a_function_nested_in_an_inline_test_is_the_test_a_use_inside_it_belongs_to",
+        "the resolver gives a call made in a fn nested in a test to the nested fn, where the case \
+         names the enclosing test and denies the nested fn as a caller (Cell::function_at)",
+    ),
+    (
         "symbol/rust/rust_symbol_method_of_an_unrelated_trait_is_complete_beside_a_dyn_call",
         "the symbol answer names the impl methods only and lists no override of a trait \
          declaration; the resolver also binds each impl method to the declaration it overrides",

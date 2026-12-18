@@ -202,19 +202,44 @@ def incomplete_complete_report(scip: list[dict], relations: list[dict]) -> dict 
     return {"count": sum(counted), "basis": COUNTING_BASIS, "listing": listing}
 
 
-def silent_loss_report(answers: list[dict]) -> dict | None:
+COUNT_ONLY_COVER = (
+    "count_only_cover"  # a missing definition an omission count covers without naming it: nothing says whom it covers
+)
+
+
+def _covered_by_count(answer: dict) -> int:
+    return answer.get("covered_by_count", answer["missing"] - answer["silent"])
+
+
+def _unverified_reasons(answer: dict) -> list[str]:
+    reasons = list(answer.get("unverified") or [])
+    if _covered_by_count(answer) and COUNT_ONLY_COVER not in reasons:
+        reasons.append(COUNT_ONLY_COVER)
+    return reasons
+
+
+def silent_loss_report(answers: list[dict], budget: int | None = None, cells: list[dict] = ()) -> dict | None:
     """The silent-loss rows of a run per (language, mode) and every missing definition, with the answer's `unnamed_omitted`
-    beside it; None where the run kept no such rows."""
+    beside it; None where the run kept no such rows. `budget` is the run's; the report keeps it beside `missing` so a count is
+    never read without the budget that made it. A row with an `unverified` reason or a count-only cover proves no zero.
+    Each group carries the `cells` the run scored in it: answers with no cell behind them measured nothing."""
     if not answers:
         return None
     groups: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    scored = Counter((cell["language"], cell["mode"]) for cell in cells)
     listing = []
+    unverified: Counter = Counter()
     for answer in answers:
         total = groups[(answer["language"], answer["mode"])]
+        total["cells"] = scored[(answer["language"], answer["mode"])]
+        covered = _covered_by_count(answer)
         for field in ("missing", "unnamed_omitted", "silent"):
             total[field] += answer[field]
+        total["covered_by_count"] += covered
+        total["cap_hit"] += bool(answer.get("cap_hit"))
         total["answers"] += 1
         total["answers_losing"] += answer["missing"] > 0
+        unverified.update(_unverified_reasons(answer))
         listing += [
             {
                 "language": answer["language"],
@@ -225,26 +250,36 @@ def silent_loss_report(answers: list[dict]) -> dict | None:
                 "named_alike": lost["entries_named_alike"],
                 "answer_missing": answer["missing"],
                 "unnamed_omitted": answer["unnamed_omitted"],
+                "covered_by_count": covered,
                 "answer_silent": answer["silent"],
             }
             for lost in answer["definitions"]
         ]
     return {
+        "budget": budget,
         "answers": len(answers),
         "missing": sum(total["missing"] for total in groups.values()),
         "unnamed_omitted": sum(a["unnamed_omitted"] for a in answers if a["missing"]),
+        "covered_by_count": sum(total["covered_by_count"] for total in groups.values()),
         "silent": sum(total["silent"] for total in groups.values()),
+        "cap_hit": sum(total["cap_hit"] for total in groups.values()),
+        "unverified": dict(sorted(unverified.items())),
         "groups": [{"language": language, "mode": mode, **dict(total)} for (language, mode), total in sorted(groups.items())],
         "listing": listing,
     }
+
+
+def is_measured(commit: dict) -> bool:
+    """A commit whose impact answer was an error is tried and unmeasured, whatever its status says."""
+    return commit.get("status") == "measured" and not commit.get("impact_error")
 
 
 def completeness_rows(indexes: list[dict], commits: list[dict]) -> list[dict]:
     by_repo: dict[str, list[dict]] = defaultdict(list)
     for entry in indexes:
         by_repo[entry["repo"]].append(entry)
-    excluded: Counter = Counter(c["repo"] for c in commits if c.get("status") != "measured")
-    measured: Counter = Counter(c["repo"] for c in commits if c.get("status") == "measured")
+    excluded: Counter = Counter(c["repo"] for c in commits if not is_measured(c))
+    measured: Counter = Counter(c["repo"] for c in commits if is_measured(c))
     rows = []
     for repo, entries in sorted(by_repo.items()):
         ok = [e for e in entries if e["ok"]]
@@ -272,7 +307,7 @@ def lane_rows(commits: list[dict], languages: dict[str, str]) -> list[dict]:
     for commit in commits:
         language = languages.get(commit["repo"], commit.get("language", "unknown"))
         total[language] += 1
-        measured[language] += commit.get("status") == "measured"
+        measured[language] += is_measured(commit)
     return [
         {
             "language": language,
@@ -359,6 +394,16 @@ def ac5_totals(path: Path) -> dict:
 Observation = tuple[str, object, str]  # source, value, what the number is made of
 
 
+def answered_without_cells(groups: list[dict]) -> list[Observation]:
+    """A language and mode the engine answered for and the oracle scored nothing of: its tree held no definitions, so
+    the zeros beside it (missing, silent, false fold) count nothing. One line for each such group, else one passing line."""
+    bare = [g for g in groups if g["answers"] and not g.get("cells")]
+    return [
+        (f"{g['language']} {g['mode']}", g["answers"], f"{g['answers']} answers and no cell: nothing was scored against them")
+        for g in bare
+    ] or [("answered groups", 0, f"{len(groups)} groups, each with cells")]
+
+
 def observations(report: dict, states: list[cellstate.CellState], gates: dict[str, Threshold]) -> dict[str, list[Observation]]:
     """What this run measured for each gate; a gate with no entry here had no input."""
     seen: dict[str, list[Observation]] = defaultdict(list)
@@ -371,11 +416,19 @@ def observations(report: dict, states: list[cellstate.CellState], gates: dict[st
         )
     if report.get("silent_loss"):
         found = report["silent_loss"]
+        covered = _covered_by_count(found)
         detail = (
             f"{found['missing']} definitions missing from {found['answers']} answers, "
-            f"{found['missing'] - found['silent']} of them covered by an answer's count of definitions it shed unnamed"
+            f"{covered} of them covered only by an answer's count of definitions it shed unnamed"
         )
+        unverified = found.get("unverified") or {}
+        detail += f"; unverified: {_reasons_text(unverified)}" * bool(unverified)
         seen["safety.silent_loss"].append(("oracle answers", found["silent"], detail))
+        if (found.get("budget") or 0) >= UNCAPPED_BUDGET:
+            detail = f"{found['missing']} definitions missing from {found['answers']} answers at the uncapped budget"
+            detail += f"; {found.get('cap_hit')} answers hit a cap" * bool(found.get("cap_hit"))
+            seen["safety.missing_uncapped"].append(("oracle answers", found["missing"], detail))
+    seen["coverage.answered_groups_without_cells"] += answered_without_cells((report.get("silent_loss") or {}).get("groups", []))
     for row in report["index_completeness"]:
         seen["coverage.indexed_share"].append(
             (row["repo"], row["indexed_share"], f"{row['indexed_ok']}/{row['snapshots']} snapshots indexed")
@@ -414,13 +467,31 @@ INFORMATIONAL = frozenset({"measurability.interval_width"})  # it sorts cells in
 
 NOT_MEASURED = "not measured"
 NOT_DECIDED = "not decided: no fresh mark"
+UNVERIFIED = "unverified"  # data are missing: no pass, no loss, and no zero-loss claim
 
 
-def _status(gate: Threshold, value: object, fresh: bool) -> str:
+def _reasons_text(reasons: dict[str, int]) -> str:
+    return ", ".join(f"{reason} x{count}" for reason, count in reasons.items())
+
+
+def unverified_gates(report: dict) -> set[str]:
+    """The loss gates whose zero would rest on missing data. A count-only cover leaves `missing` itself known; a cap hit at
+    the uncapped budget leaves it unknown."""
+    found = report.get("silent_loss")
+    if not found:
+        return set()
+    unverified = found.get("unverified") or {}
+    unknown = any(reason != COUNT_ONLY_COVER for reason in unverified) or bool(found.get("cap_hit"))
+    return {gate for gate, blocked in (("safety.silent_loss", bool(unverified)), ("safety.missing_uncapped", unknown)) if blocked}
+
+
+def _status(gate: Threshold, value: object, fresh: bool, unverified: bool = False) -> str:
     if value is None:
         return NOT_MEASURED
     if not fresh and gate.gate.startswith("safety."):
         return NOT_DECIDED
+    if unverified and value == 0:
+        return UNVERIFIED
     if gate.gate.startswith("coverage."):
         return "pass" if holds(gate, value) else NOT_MEASURED  # a thin lane is no pass and no failure of the engine
     if gate.gate in INFORMATIONAL:
@@ -433,11 +504,12 @@ def _status(gate: Threshold, value: object, fresh: bool) -> str:
 def verdict_lines(report: dict, gates: dict[str, Threshold], states: list[cellstate.CellState]) -> list[dict]:
     """One line per observation of each threshold, one `not measured` line for a threshold with no input; a safety row of a run without the fresh mark is not decided."""
     seen = observations(report, states, gates)
+    unverified = unverified_gates(report)
     return [
         {
             "gate": gate.gate,
             "source": source,
-            "status": _status(gate, value, report["fresh"]),
+            "status": _status(gate, value, report["fresh"], gate.gate in unverified),
             "value": value,
             "limit": limit_text(gate),
             "detail": detail,
@@ -509,7 +581,9 @@ SILENT_GROUP_COLUMNS = [
     ("With a missing definition", "answers_losing"),
     ("Missing", "missing"),
     ("Unnamed omitted", "unnamed_omitted"),
+    ("Covered by count", "covered_by_count"),
     ("Silent", "silent"),
+    ("Cap hit", "cap_hit"),
 ]
 SILENT_LISTING_COLUMNS = [
     ("Language", "language"),
@@ -520,6 +594,7 @@ SILENT_LISTING_COLUMNS = [
     ("Entries named alike", "named_alike"),
     ("Missing in the answer", "answer_missing"),
     ("Unnamed omitted", "unnamed_omitted"),
+    ("Covered by count", "covered_by_count"),
     ("Silent in the answer", "answer_silent"),
 ]
 SMALL_COLUMNS = [("From", "from"), ("To", "to"), ("Kind", "kind"), ("Commit", "commit"), ("Base", "base"), ("Head", "head")]
@@ -672,10 +747,16 @@ def render_safety_listings(report: dict) -> list[str]:
     if silent:
         parts += ["", "## Silent loss: a changed definition the answer does not mention", ""]
         parts.append(
-            f"{silent['missing']} definitions missing from {silent['answers']} answers; an answer's silent count is its missing "
-            f"definitions less the ones it says it shed without naming (`unnamed omitted`), never below 0: {silent['silent']} silent. "
+            f"{silent['missing']} definitions missing from {silent['answers']} answers at budget {budget_label(silent['budget'])}; "
+            "an answer's silent count is its missing definitions less the ones it says it shed without naming (`unnamed omitted`), "
+            f"never below 0: {silent['silent']} silent, {silent['covered_by_count']} covered by a count alone. "
             "Every missing definition is listed with what classifies it: an entry of its file or of its name under another "
             "key is an identity mismatch, none is an engine loss."
+        )
+        parts.append(
+            f"Unverified, so no zero-loss claim: {_reasons_text(silent['unverified'])}."
+            if silent["unverified"]
+            else "Nothing unverified."
         )
         parts += ["", table_of(SILENT_GROUP_COLUMNS, silent["groups"], ""), ""]
         parts += [table_of(SILENT_LISTING_COLUMNS, silent["listing"], "No definition missing.")]
@@ -762,7 +843,7 @@ def build(
     report = {
         "scip": scip,
         "incomplete_complete": incomplete_complete_report(scip, relations),
-        "silent_loss": silent_loss_report(read_json_lines(run / "silent_loss.jsonl")),
+        "silent_loss": silent_loss_report(read_json_lines(run / "silent_loss.jsonl"), load_run(str(run)).budget, cells),
         "index_completeness": completeness_rows(optional("indexes.jsonl"), optional("commits.jsonl")),
         "lanes": lane_rows(optional("commits.jsonl"), repo_languages()),
         "unmapped_definitions": len(optional("unmapped.jsonl")),
@@ -797,7 +878,7 @@ def gate_failures(lines: list[dict]) -> list[str]:
         for line in lines
         if line["status"] == "fail"
         or (line["gate"].startswith("coverage.") and line["status"] != "pass")
-        or (line["gate"].startswith("safety.") and line["status"] == NOT_DECIDED)
+        or (line["gate"].startswith("safety.") and line["status"] in (NOT_DECIDED, UNVERIFIED))
     ]
 
 

@@ -121,6 +121,7 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool, symbol_query: boo
                 },
                 delta: None,
                 origin: None,
+                overload: None,
             })
         }),
         local_of,

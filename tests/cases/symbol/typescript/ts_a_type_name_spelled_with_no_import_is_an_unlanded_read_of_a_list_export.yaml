@@ -1,0 +1,27 @@
+name: ts_a_type_name_spelled_with_no_import_is_an_unlanded_read_of_a_list_export
+mode: symbol
+source: fj#516
+tags: [typescript, import-unresolved]
+repo:
+  initial_files:
+    app_a/frontend/types/api.ts: |
+      interface ClinicalAlertEvent {
+        id: string;
+        severity: number;
+      }
+      export { ClinicalAlertEvent };
+    app_a/frontend/alerts.ts: |
+      export function describe(event: ClinicalAlertEvent): string {
+        return `${event.id}:${event.severity}`;
+      }
+query:
+  symbol: ClinicalAlertEvent
+expect:
+  definitions: [app_a/frontend/types/api.ts::ClinicalAlertEvent]
+  exact: false
+  # api.ts is a module and alerts.ts imports nothing, so no binding lands the type name
+  # alerts.ts spells; a value name in the same place is an unlanded call, a type name an
+  # unlanded read: a possible use, never a complete absence.
+  partial:
+    app_a/frontend/types/api.ts::ClinicalAlertEvent:
+      reads: unlanded

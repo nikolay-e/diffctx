@@ -3,12 +3,11 @@
 //! reads, since it serves JavaScript too) and gains a line there; nothing else
 //! changes when a language joins.
 
-use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
-use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree};
+use tree_sitter::{Node, Tree};
 
-use crate::facts::config::syntax::{lines_of, span};
+use crate::facts::config::syntax::{self, lines_of, span};
 use crate::facts::extractor::{Extractor, Registry};
 use crate::facts::hash::Hasher;
 use crate::facts::language::Language;
@@ -206,32 +205,8 @@ fn grammars(language: Language) -> Vec<tree_sitter::Language> {
     found
 }
 
-thread_local! {
-    static PARSER: RefCell<Option<Parser>> = const { RefCell::new(None) };
-}
-
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a grammar that does not load or a parse that ends is `None`, which `extract` turns into a named loss; past the end the read callback gives no bytes"
-)]
 fn parse_tree(language: Language, text: &[u8], budget: &RunBudget) -> Option<Tree> {
-    let language = grammars(language).pop()?;
-    PARSER.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        let parser = slot.get_or_insert_with(Parser::new);
-        parser.set_language(&language).ok()?;
-        let mut progress = |_: &ParseState| expired(budget);
-        let len = text.len();
-        let tree = parser.parse_with_options(
-            &mut |i, _| (i < len).then(|| &text[i..]).unwrap_or_default(),
-            None,
-            Some(ParseOptions::new().progress_callback(&mut progress)),
-        );
-        if tree.is_none() {
-            parser.reset();
-        }
-        tree
-    })
+    syntax::parse(&grammars(language).pop()?, text, budget)
 }
 
 /// The hash of a doc comment's words, comment markers trimmed: equal docs hash alike.
@@ -301,6 +276,77 @@ pub(crate) fn merge_ranges(mut ranges: Vec<(u32, u32)>, keep: usize) -> Vec<(u32
     }
     merged.truncate(keep);
     merged
+}
+
+/// The line ranges the parse could not read, merged. An error node where the walk reads
+/// items (under a node `holds` names, given whether its parent is such a place, or under
+/// another such error) gives up the constructs it holds whole, which `reads` names: its
+/// stray tokens stay unread, and of a construct with an error of its own the whole
+/// (`whole`) or that error. An error node anywhere else (inside a body, say) is unread whole.
+fn unread_lines(
+    root: Node,
+    holds: impl Fn(&str, bool) -> bool,
+    reads: impl Fn(&str) -> bool,
+    whole: bool,
+) -> Vec<(u32, u32)> {
+    let mut ranges = Vec::new();
+    let mut stack = vec![(root, true)];
+    while let Some((node, among_items)) = stack.pop() {
+        let mut cursor = node.walk();
+        if node.is_error() && among_items {
+            if node.child_count() == 0 {
+                ranges.push(lines_of(node));
+            }
+            for child in node.children(&mut cursor) {
+                let stray = child.is_missing() || !reads(child.kind());
+                if child.is_error() {
+                    stack.push((child, true));
+                } else if stray || whole && child.has_error() {
+                    ranges.push(lines_of(child));
+                } else if child.has_error() {
+                    stack.push((child, true));
+                }
+            }
+        } else if node.is_error() || node.is_missing() {
+            ranges.push(lines_of(node));
+        } else if node.has_error() {
+            let among = holds(node.kind(), among_items);
+            stack.extend(node.children(&mut cursor).map(|c| (c, among)));
+        }
+    }
+    merge_ranges(ranges, ERROR_RANGES_KEPT)
+}
+
+/// The tokens of a language that take no space: before them, after them, and an opening
+/// bracket after a word or one of the tokens beside it.
+struct Hugs {
+    before: &'static [&'static str],
+    after: &'static [&'static str],
+    opens: &'static [(&'static str, &'static [&'static str])],
+}
+
+/// Tokens of a declaration written for a reader: a space between two tokens
+/// unless one hugs the other, so equal declarations print equal.
+fn join_tokens(tokens: &[&str], hugs: &Hugs) -> String {
+    let word_end = |s: &str| s.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+    let mut out = String::new();
+    let mut previous: Option<&str> = None;
+    for &token in tokens {
+        if let Some(a) = previous {
+            let opens = |(open, closers): &(&str, &[&str])| {
+                *open == token && (word_end(a) || closers.contains(&a))
+            };
+            if !(hugs.before.contains(&token)
+                || hugs.after.contains(&a)
+                || hugs.opens.iter().any(opens))
+            {
+                out.push(' ');
+            }
+        }
+        out.push_str(token);
+        previous = Some(token);
+    }
+    out
 }
 
 /// Where each line of a text starts, for the readers that take spans off byte ranges.

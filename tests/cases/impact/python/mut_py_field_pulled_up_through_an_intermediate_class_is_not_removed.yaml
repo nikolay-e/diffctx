@@ -1,0 +1,42 @@
+name: mut_py_field_pulled_up_through_an_intermediate_class_is_not_removed
+mode: impact
+source: synthetic
+tags: [python, move, removed, fields, inheritance]
+repo:
+  initial_files:
+    base.py: |
+      class Base:
+          pass
+    mid.py: |
+      from base import Base
+
+
+      class Mid(Base):
+          pass
+    leaf.py: |
+      from mid import Mid
+
+
+      class Leaf(Mid):
+          x: int
+    use.py: |
+      from leaf import Leaf
+
+
+      def go():
+          return Leaf().x
+  changed_files:
+    base.py: |
+      class Base:
+          x: int
+    leaf.py: |
+      from mid import Mid
+
+
+      class Leaf(Mid):
+          pass
+  commit_message: Pull x up from Leaf into Base, two levels
+# A field that went up two levels (Leaf extends Mid extends Base) is still read
+# through Leaf: a grandchild's reader reaches it as before, so nothing is removed.
+expect:
+  removed: []

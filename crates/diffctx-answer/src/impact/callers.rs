@@ -49,7 +49,7 @@ pub(super) fn calls_word(line: &str, name: &str) -> bool {
     whole_word_at(line, name, &['$']).any(|at| line[at + name.len()..].starts_with('('))
 }
 
-pub(super) fn is_code_file(path: &str) -> bool {
+pub(crate) fn is_code_file(path: &str) -> bool {
     let ext = diffctx_base::languages::file_ext(Path::new(path));
     diffctx_config::config::extensions::CODE_EXTENSIONS.contains(ext.as_str())
 }
@@ -337,7 +337,11 @@ pub(super) fn extension(path: &str) -> String {
 }
 
 /// A file read for its prose, whose consumers find it by its path. Not
-/// `.txt`: `requirements.txt` and `CMakeLists.txt` are read by tools.
+/// `.txt`: `requirements.txt` and `CMakeLists.txt` are read by tools. A stored
+/// patch is one: whoever applies it names its path.
 pub(super) fn is_document(path: &str) -> bool {
-    matches!(extension(path).as_str(), "md" | "markdown" | "rst" | "adoc")
+    matches!(
+        extension(path).as_str(),
+        "md" | "markdown" | "rst" | "adoc" | "diff" | "patch"
+    )
 }

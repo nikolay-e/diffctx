@@ -1,0 +1,31 @@
+name: config_kustomize_changed_file_nothing_names_stays_a_gap
+mode: impact
+source: synthetic
+# A changed kustomization nothing names, no Application, overlay or workflow, is a
+# configuration nothing reads in the repository: who applies it, and which names a
+# `namePrefix` renames, are not traced (range.rs: "A config or a Dockerfile nothing
+# names stays a gap: its builds are not traced, and a clean zero would claim they
+# are"). rc.3 answers `coverage == {"scope":{"complete":true}}`: the text search of
+# the key `namePrefix` found no line that spells it, which no line ever does, the
+# consumer being the tool. The Kustomize file is left out of the cell's files
+# (cell.rs, `Cell::index`), so the cell never owns it and the gap is never raised;
+# the changed Deployment beside it, or a plain `settings.yaml`, is named as a gap.
+tags: [config, kubernetes, kustomize, gap, false-all-clear]
+repo:
+  initial_files:
+    base/kustomization.yaml: |
+      resources:
+        - dep.yaml
+    base/dep.yaml: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: web
+  changed_files:
+    base/kustomization.yaml: |
+      resources:
+        - dep.yaml
+      namePrefix: prod-
+  commit_message: Prefix the base names
+expect:
+  discloses: true

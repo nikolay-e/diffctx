@@ -1,0 +1,35 @@
+name: mutx_py_removed_function_called_from_a_main_guard_of_another_file_is_a_stranded_caller
+mode: impact
+source: synthetic
+tags: [python, removed-definition, main-guard, stranded-caller]
+repo:
+  initial_files:
+    lib.py: |
+      def helper():
+          return 1
+
+
+      def keep():
+          return 2
+    script.py: |
+      from lib import helper
+
+      if __name__ == "__main__":
+          print(helper())
+  changed_files:
+    lib.py: |
+      def keep():
+          return 2
+  commit_message: "lib: drop helper"
+expect:
+  removed: [lib.py::helper]
+  # The script's guarded call of a name its file imports from the changed file is a
+  # caller the import binds, as for a changed function: it is stranded and resolved,
+  # for a bare imported name has no receiver to leave in doubt.
+  exact: false
+  never_empty: true
+  relations:
+  - from: script.py
+    to: lib.py::helper
+    kind: calls
+    resolution: resolved

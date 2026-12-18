@@ -36,7 +36,7 @@ use super::chart;
 use super::solved::{Gathered, gather};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason,
+    UnresolvedReason, unresolved,
 };
 use diffctx_facts::facts::config::{
     ConfigRef, LabelSet, ObjectId, PointerKind, Resolved, Selector, SourcePointer, Strength,
@@ -125,13 +125,7 @@ impl ConfigResolver {
                         namespace: id.namespace,
                     });
                 }
-                definitions.push(Definition {
-                    file: file.path.clone(),
-                    key,
-                    kind: def.kind,
-                    span: def.span.clone(),
-                    name_span: def.name_span.clone(),
-                });
+                definitions.push(Definition::of(&file.path, &key, def));
             }
         }
         let mut by_kind_name: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
@@ -179,9 +173,7 @@ impl ConfigResolver {
                         };
                         let targets = select(&labels, selector, own.as_ref());
                         let resolution = if targets.is_empty() {
-                            Resolution::Unresolved {
-                                reason: UnresolvedReason::NoMatch,
-                            }
+                            unresolved(UnresolvedReason::NoMatch)
                         } else {
                             Resolution::Candidate {
                                 targets,
@@ -311,9 +303,7 @@ impl Engine<'_> {
             });
         }
         Some(match chosen.as_slice() {
-            [] => Resolution::Unresolved {
-                reason: UnresolvedReason::External,
-            },
+            [] => unresolved(UnresolvedReason::External),
             [only] => Resolution::Resolved {
                 target: only.key.clone(),
                 evidence: Evidence::new(EvidenceKind::SameScope),
@@ -373,9 +363,7 @@ impl Places<'_> {
                 }
             }
         }
-        Placed::Lands(Resolution::Unresolved {
-            reason: UnresolvedReason::MissingModule,
-        })
+        Placed::Lands(unresolved(UnresolvedReason::MissingModule))
     }
 
     fn module(&self, path: &str, evidence: EvidenceKind) -> Resolution {
@@ -384,9 +372,7 @@ impl Places<'_> {
                 file,
                 evidence: Evidence::new(evidence),
             },
-            Err(_) => Resolution::Unresolved {
-                reason: UnresolvedReason::MissingModule,
-            },
+            Err(_) => unresolved(UnresolvedReason::MissingModule),
         }
     }
 }

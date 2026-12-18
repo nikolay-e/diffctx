@@ -2,12 +2,14 @@ import json
 from pathlib import Path
 
 from answer import V2
+from changed import ChangedDefinition
 from compare import (
     KIND_PRIORITY,
     absence_claims,
     compare,
     make_resolver,
     missing_definition,
+    moved_payments,
     parse_answer,
     silent_loss,
     unlisted_named,
@@ -594,7 +596,8 @@ def test_one_definition_shed_without_a_name_no_longer_hides_the_others_the_answe
 
     row = silent_loss(lost, shed)
 
-    assert (row["missing"], row["unnamed_omitted"], row["silent"]) == (3, 1, 2)
+    assert (row["missing"], row["unnamed_omitted"], row["covered_by_count"], row["silent"]) == (3, 1, 1, 2)
+    assert row["unverified"] == ["count-only cover"]
     assert [d["target"] for d in row["definitions"]] == [d.key for d in (TARGET, *DEFS_OF_CHECKOUT)]  # every one listed
 
 
@@ -604,7 +607,82 @@ def test_silent_loss_is_never_negative_and_an_answer_missing_nothing_has_none():
     shed.unnamed_omitted = 5
 
     assert silent_loss(lost, shed)["silent"] == 0 and silent_loss(lost, shed)["definitions"] == lost
-    assert silent_loss([], shed) == {"missing": 0, "unnamed_omitted": 5, "silent": 0, "definitions": []}
+    assert silent_loss([], shed) == {
+        "missing": 0, "unnamed_omitted": 5, "covered_by_count": 0, "silent": 0, "unnamed_by_set": {},
+        "omitted_definitions": [], "duplicate_named": [], "cap_hit": True, "unverified": [], "definitions": [],
+    }  # fmt: skip
+
+
+def _shed_answer(items, total, definitions=()):
+    """A default-budget answer that lists `definitions` and says the cap shed `total` more, naming `items` of them."""
+    refs = [{"def": {"path": "shop/checkout.py", "symbol": name, "lines": lines}, "shed": {}} for name, lines in items]
+    return _v2(definitions, omitted={"definitions": {"total": total, "items": refs}})
+
+
+def test_a_default_answer_showing_a_and_reporting_two_omissions_covers_two_missing_by_count_and_is_unverified():
+    """R87 §4: `{A,B,C}` with no omissions in the large answer, `{A}` and two anonymous omissions in the default one."""
+    lost = [missing_definition(d, parse_answer(_v2(), RESOLVE)) for d in DEFS["shop/checkout.py"]]
+    narrow = parse_answer(_shed_answer([], 2), RESOLVE)
+
+    row = silent_loss(lost, narrow)
+
+    assert (row["missing"], row["covered_by_count"], row["silent"], row["cap_hit"]) == (2, 2, 0, True)
+    assert row["unverified"] == ["count-only cover"]  # the count cannot say that the two are B and C
+    assert silent_loss(lost[:1], narrow)["covered_by_count"] == 1  # never more than what is missing
+
+
+def test_a_name_listed_twice_among_the_shed_ones_is_one_input_counted_twice_and_the_third_is_still_lost():
+    """B listed twice with a total of 2 and C lost: B is named, C is silent, and the row says the count cannot be trusted."""
+    charge, refund = DEFS["shop/checkout.py"]
+    twice = _shed_answer([("charge", "1-3"), ("charge", "1-3")], 2)
+    answered = parse_answer(twice, RESOLVE)
+
+    lost = [r for d in (charge, refund) if (r := missing_definition(d, answered))]
+    row = silent_loss(lost, answered)
+
+    assert [d["target"] for d in lost] == [refund.key]
+    assert (row["silent"], row["covered_by_count"], row["duplicate_named"]) == (1, 0, [charge.key])
+    assert row["omitted_definitions"] == [charge.key, charge.key] and row["unverified"] == ["duplicate named omitted items"]
+    once = silent_loss(lost, parse_answer(_shed_answer([("charge", "1-3")], 2), RESOLVE))
+    assert (once["silent"], once["covered_by_count"], once["duplicate_named"]) == (0, 1, [])
+
+
+def test_the_remainder_of_each_listing_is_kept_by_listing_and_never_summed_into_another_set():
+    data = {
+        "schema": V2,
+        "definitions": [],
+        "omitted": {"definitions": {"total": 4, "items": [{"def": {"path": "shop/checkout.py", "symbol": "charge", "lines": "1-3"}}]}},
+        "unlisted": {"no_caller": {"total": 2, "items": []}, "called_in_diff": {"total": 1, "items": [{"path": "shop/report.py", "lines": "1-4"}]}},
+    }  # fmt: skip
+
+    counted = parse_answer(data, RESOLVE)
+
+    assert counted.unnamed_by_set == {"no_caller": 2, "omitted": 3}  # a listing whose items are all shown leaves nothing
+    assert silent_loss([], counted)["unnamed_by_set"] == counted.unnamed_by_set
+    assert silent_loss([], parse_answer(_v2(), RESOLVE))["unnamed_by_set"] == {}  # another answer carries none of them over
+
+
+def test_an_answer_that_cannot_be_read_says_nothing_so_its_definitions_are_unknown_not_lost():
+    lost = [missing_definition(d, parse_answer({"schema": V2}, RESOLVE)) for d in DEFS["shop/checkout.py"]]
+    cut = parse_answer({"schema": V2, "definitions": [], "unlisted": {"no_caller": {"items": []}}}, RESOLVE)
+
+    for answered in (parse_answer({"schema": V2}, RESOLVE), cut):
+        row = silent_loss(lost, answered)
+        assert (row["missing"], row["silent"], row["covered_by_count"]) == (2, 0, 0)
+        assert row["unverified"][0].startswith("unreadable answer: ")
+    assert "no `definitions` list" in silent_loss(lost, parse_answer({"schema": V2}, RESOLVE))["unverified"][0]
+    assert "no_caller" in silent_loss(lost, cut)["unverified"][0]
+    assert silent_loss(lost, parse_answer(_v2(), RESOLVE))["unverified"] == []  # an empty list is an answer
+
+
+def test_an_answer_that_lost_nothing_is_not_unverified_and_one_that_hit_no_cap_is_not_capped():
+    whole = parse_answer(_v2(), RESOLVE)
+
+    assert (silent_loss([], whole)["cap_hit"], silent_loss([], whole)["unverified"], silent_loss([], whole)["silent"]) == (
+        False,
+        [],
+        0,
+    )
 
 
 CLICK_ANSWER = json.loads((Path(__file__).parent / "fixtures" / "impact_unlisted_click.json").read_text())
@@ -636,7 +714,7 @@ def test_a_definition_the_answer_files_in_an_unlisted_list_is_named_and_one_it_n
 
 def _layout_only_answer(total):
     kept = {"path": "shop/report.py", "lines": "1-4"}
-    return {"schema": V2, "unlisted": {"layout_only": {"total": total, "items": [kept]}}}
+    return {"schema": V2, "definitions": [], "unlisted": {"layout_only": {"total": total, "items": [kept]}}}
 
 
 def test_a_layout_only_list_a_cap_trimmed_counts_its_remainder_as_named_nowhere_not_as_silent():
@@ -656,6 +734,7 @@ def test_every_unlisted_definition_list_adds_its_remainder_to_the_omitted_one():
     resolve = make_resolver(lambda path: DEFS.get(path, []))
     data = {
         "schema": V2,
+        "definitions": [],
         "omitted": {"definitions": {"total": 2, "items": []}},
         "unlisted": {
             "no_caller": {"total": 3, "items": [{"path": "shop/pricing.py", "symbol": "total", "lines": "1-3"}]},
@@ -663,7 +742,9 @@ def test_every_unlisted_definition_list_adds_its_remainder_to_the_omitted_one():
         },
     }
 
-    assert parse_answer(data, resolve).unnamed_omitted == 2 + 2 + 2
+    counted = parse_answer(data, resolve)
+    assert counted.unnamed_omitted == 2 + 2 + 2
+    assert counted.unnamed_by_set == {"layout_only": 2, "no_caller": 2, "omitted": 2}  # each remainder stays with its listing
     assert parse_answer({"changed": [], "layout_only_omitted": 4}, resolve).unnamed_omitted == 4
 
 
@@ -761,6 +842,103 @@ def test_a_definition_listed_as_also_changed_beside_another_is_named_even_when_i
     assert missing_definition(send, answered) is not None  # a bare site on its line is no name: it is still lost
 
 
+def _help(path, container, start, end):
+    return Definition(path, "function", "help", container, start, end, start - 1, 4, "()", f"h{start}", "s")
+
+
+def test_a_symbol_that_names_its_container_resolves_only_to_a_definition_of_that_container():
+    """click 405a5481: the engine's `Argument.help` (core.py 3746) is no `Command.help`, the only head `help` it overlaps."""
+    core = "src/click/core.py"
+    head = {core: [_help(core, ("Command",), 1100, 1110), _help(core, ("Parameter",), 2332, 2340)]}
+    resolve = make_resolver(lambda path: head.get(path, []))
+
+    assert resolve(core, "Argument.help", "3746-3750") == f"{core}::Argument.help"
+    assert resolve(core, "Argument.help", None) == f"{core}::Argument.help"
+    assert resolve(core, "Parameter.help", "2330-2341") == f"{core}::Parameter.help"
+    assert (
+        resolve(core, "Command.help", "3746-3750") == f"{core}::Command.help"
+    )  # the container agrees, no snapshot holds the span
+    assert (
+        resolve(core, "src.click.core.Parameter.help", "2332-2332") == f"{core}::Parameter.help"
+    )  # a longer path agrees from its end
+    assert resolve(core, "`Parameter`.help", "2332-2332") == f"{core}::Parameter.help"
+
+
+def test_a_bare_name_held_by_two_definitions_is_unresolved_unless_the_span_picks_one():
+    core = "a.py"
+    head = {core: [_help(core, ("A",), 1, 5), _help(core, ("B",), 10, 15)]}
+    resolve = make_resolver(lambda path: head.get(path, []))
+
+    assert resolve(core, "help", None) == "a.py::help"
+    assert resolve(core, "help", "40-41") == "a.py::help"
+    assert resolve(core, "help", "11-12") == "a.py::B.help"
+
+
+def test_a_span_tie_between_equal_overlaps_resolves_to_the_narrower_definition_then_the_key_in_either_provider_order():
+    outer, inner = _help("t.py", ("A",), 1, 20), _help("t.py", ("B",), 5, 10)
+    both = [outer, inner]
+    forward = make_resolver(lambda path: both if path == "t.py" else [])
+    reversed_ = make_resolver(lambda path: both[::-1] if path == "t.py" else [])
+
+    assert forward("t.py", "help", "5-10") == reversed_("t.py", "help", "5-10") == "t.py::B.help"
+    same = [_help("t.py", ("A",), 1, 5), _help("t.py", ("B",), 1, 5)]
+    assert make_resolver(lambda p: same)("t.py", "help", "1-5") == make_resolver(lambda p: same[::-1])("t.py", "help", "1-5")
+
+
+def test_two_classes_with_the_same_member_are_judged_each_by_its_own_entry():
+    """Naming `Argument.help` does not name the `Command.help` the oracle found changed: it stays missing, and the other way."""
+    core = "src/click/core.py"
+    command, parameter = _help(core, ("Command",), 1100, 1110), _help(core, ("Parameter",), 2332, 2340)
+    defs = {core: [command, parameter]}
+    resolve = make_resolver(lambda path: defs.get(path, []))
+    named = {"path": core, "symbol": "Argument.help", "lines": "3746-3750", "change": {"kind": "added"}}
+
+    said = parse_answer(_v2([named]), resolve)
+
+    assert list(said.targets) == [f"{core}::Argument.help"]
+    assert missing_definition(command, said)["entries_named_alike"] == [f"{core}::Argument.help"]
+    assert missing_definition(parameter, said)["target"] == f"{core}::Parameter.help"
+    both = parse_answer(_v2([named, {**named, "symbol": "Parameter.help", "lines": "2332-2340"}]), resolve)
+    assert missing_definition(parameter, both) is None
+    assert missing_definition(command, both) is not None
+
+
+def test_one_name_in_two_files_is_named_by_the_entry_of_its_own_file_only():
+    first, second = _help("one.py", ("A",), 1, 5), _help("two.py", ("A",), 1, 5)
+    defs = {"one.py": [first], "two.py": [second]}
+    resolve = make_resolver(lambda path: defs.get(path, []))
+    named = {"path": "one.py", "symbol": "A.help", "lines": "1-5", "change": {"kind": "edited"}}
+
+    said = parse_answer(_v2([named, named]), resolve)  # named twice: still one definition
+
+    assert missing_definition(first, said) is None
+    assert missing_definition(second, said)["entries_in_file"] == []
+
+
+def test_a_definition_absent_from_the_answer_is_reported_with_its_key_the_negative_control():
+    core = "m.py"
+    present, absent = _help(core, ("A",), 1, 5), _help(core, ("B",), 10, 15)
+    defs = {core: [present, absent]}
+    resolve = make_resolver(lambda path: defs.get(path, []))
+    said = parse_answer(_v2([{"path": core, "symbol": "A.help", "lines": "1-5", "change": {"kind": "edited"}}]), resolve)
+
+    lost = [missing_definition(d, said) for d in (present, absent)]
+
+    assert [r and r["target"] for r in lost] == [None, "m.py::B.help"]
+
+
+def test_the_missing_set_is_the_same_for_any_order_of_the_answer_definitions_and_of_the_files():
+    defs = [_help(f"f{n}.py", ("A",), 1, 5) for n in range(4)]
+    refs = [{"path": d.path, "symbol": "A.help", "lines": "1-5", "change": {"kind": "edited"}} for d in defs[:2]]
+
+    def lost(order, files):
+        table = {d.path: [d] for d in files}
+        said = parse_answer(_v2(order), make_resolver(lambda path: table.get(path, [])))
+        return sorted(r["target"] for d in defs if (r := missing_definition(d, said)))
+
+    assert lost(refs, defs) == lost(refs[::-1], defs[::-1]) == ["f2.py::A.help", "f3.py::A.help"]
+
+
 def test_a_removed_method_is_not_read_as_the_lone_head_method_of_its_name_that_sits_elsewhere():
     """fd 84bf65e023: `Negations.from_arg_matches` (base lines 25-27) left; head holds `Exec.from_arg_matches` at 300-310."""
     head = {"cli.rs": [Definition("cli.rs", "function", "from_arg_matches", ("Exec",), 300, 310, 299, 4, "()", "h", "s")]}
@@ -785,13 +963,52 @@ def test_a_function_the_answer_names_at_the_path_it_moved_to_is_named_not_lost()
     arrived = [Definition(path, "function", "proxyHTTP", (), 12, 24, 11, 5, "()", "h", "s") for path in ("middleware/proxy_1_11.go", "middleware/proxy_1_11_n.go")]  # fmt: skip
     defs = {"middleware/proxy.go": [gone], **{d.path: [d] for d in arrived}}
     resolve = make_resolver(lambda path: defs.get(path, []))
+    changed = [ChangedDefinition("removed", None, gone), *(ChangedDefinition("added", d, None) for d in arrived)]
     moved = {"path": "middleware/proxy_1_11.go", "symbol": "proxyHTTP", "lines": "12-24", "change": {"kind": "edited", "origin": "moved"}}  # fmt: skip
     added = {"path": "middleware/proxy_1_11_n.go", "symbol": "proxyHTTP", "lines": "11-13", "change": {"kind": "added"}}
 
-    assert missing_definition(gone, parse_answer(_v2([moved, added]), resolve)) is None
+    said = parse_answer(_v2([moved, added]), resolve)
+    assert missing_definition(gone, said, paid=moved_payments(changed, said)) is None
     # Another file's same-named definition the answer does not say moved is no sign this one was kept in view.
-    elsewhere = missing_definition(gone, parse_answer(_v2([added]), resolve))
+    unsaid = parse_answer(_v2([added]), resolve)
+    elsewhere = missing_definition(gone, unsaid, paid=moved_payments(changed, unsaid))
     assert elsewhere is not None and elsewhere["entries_named_alike"] == ["middleware/proxy_1_11_n.go::proxyHTTP"]
+
+
+def _two_removals_one_arrival():
+    """`run` left a.py and b.py (both removed whole); the answer states one `origin: moved` arrival of `run` in c.py."""
+    gone = [Definition(path, "function", "run", (), 1, 3, 0, 4, "()", body, "s") for path, body in (("a.py", "x"), ("b.py", "y"))]
+    arrival = Definition("c.py", "function", "run", (), 1, 3, 0, 4, "()", "y", "s")
+    defs = {d.path: [d] for d in (*gone, arrival)}
+    resolve = make_resolver(lambda path: defs.get(path, []))
+    changed = [ChangedDefinition("removed", None, d) for d in gone] + [ChangedDefinition("added", arrival, None)]
+    moved = {"path": "c.py", "symbol": "run", "lines": "1-3", "change": {"kind": "edited", "origin": "moved"}}
+    return gone, changed, parse_answer(_v2([moved]), resolve)
+
+
+def test_one_moved_arrival_pays_one_removal_of_its_name_the_one_with_its_body_first():
+    gone, changed, said = _two_removals_one_arrival()
+
+    assert moved_payments(changed, said) == {"b.py::run"}  # b.py's body is the arrival's
+    assert missing_definition(gone[1], said, paid=moved_payments(changed, said)) is None
+    assert missing_definition(gone[0], said, paid=moved_payments(changed, said)) is not None  # the other is still lost
+
+
+def test_moved_payments_do_not_depend_on_the_order_of_the_changes_or_of_equal_bodies():
+    gone, changed, said = _two_removals_one_arrival()
+    same = [Definition(d.path, "function", "run", (), 1, 3, 0, 4, "()", "z", "s") for d in gone]
+    tied = [*(ChangedDefinition("removed", None, d) for d in same), changed[-1]]
+
+    assert moved_payments(list(reversed(changed)), said) == moved_payments(changed, said)
+    assert moved_payments(tied, said) == moved_payments(list(reversed(tied)), said) == {"a.py::run"}  # no body agrees: key order
+
+
+def test_a_moved_entry_pays_nothing_for_a_name_that_is_not_removed_or_for_an_arrival_the_change_does_not_hold():
+    gone, changed, said = _two_removals_one_arrival()
+
+    assert moved_payments([c for c in changed if c.head is None], said) == frozenset()  # no arrival among the changes
+    assert moved_payments([c for c in changed if c.head is not None], said) == frozenset()  # nothing removed
+    assert missing_definition(gone[0], said) is not None  # an answer scored with no payments covers no removal
 
 
 def test_a_backtick_named_kotlin_definition_the_answer_names_without_backticks_is_the_same_definition():

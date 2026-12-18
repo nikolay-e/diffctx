@@ -1,5 +1,7 @@
 //! The keys a config change touched and who reads them: operations, typed readers and collection reads.
 
+use std::collections::BTreeSet;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::decide::cells::Cells;
@@ -14,10 +16,10 @@ use diffctx_facts::parsers::embedded::names_word;
 use super::mentions::{class_of, commented, is_config_file};
 
 use super::MentionClass;
-use super::callers::is_document;
+use super::callers::{extension, is_document};
 use super::changes::{changed_rels, head_of, is_schema_file, rel};
 use super::output::{CollectionRead, KeySearch, PathReference, StaleReference, UnanalysedFile};
-use super::removed::{MAX_NAMED_BY, MAX_NAMED_BY_PER_TARGET, read_or_note};
+use super::removed::{MAX_NAMED_BY, MAX_NAMED_BY_PER_TARGET, noted_or_default, read_or_note};
 use super::unanalysed::{MAX_UNTRACED_NAMERS, Nameless, enclosing_names};
 
 /// The operation ids an API description's change wrote or took out: a generated
@@ -66,28 +68,33 @@ fn changed_keys(
     if !is_config_file(path) {
         return (Vec::new(), Vec::new());
     }
-    let mut keys: Vec<String> = state
-        .hunk_texts
-        .iter()
-        .filter(|h| h.path == path)
-        .flat_map(|h| h.added.iter().chain(&h.removed))
-        .filter(|l| !commented(l))
-        .flat_map(|l| super::keys::terms(l))
-        .collect();
-    let (removed, added): (Vec<&str>, Vec<&str>) = state
-        .hunk_texts
-        .iter()
-        .filter(|h| h.path == path)
-        .fold((Vec::new(), Vec::new()), |(mut removed, mut added), h| {
-            removed.extend(
-                h.removed
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|l| !commented(l)),
-            );
-            added.extend(h.added.iter().map(String::as_str).filter(|l| !commented(l)));
-            (removed, added)
-        });
+    let source = state.run.source();
+    let file = state.root_dir.join(path);
+    let head = source.read_to_string(&file);
+    let mut prose = FxHashSet::default();
+    if matches!(extension(path).as_str(), "yaml" | "yml") {
+        let base = noted_or_default(state, source.base().read_lossy(&file).map_err(Into::into));
+        for text in [head.as_deref(), base.as_deref()].into_iter().flatten() {
+            prose.extend(super::keys::changed::prose_lines(state, text));
+        }
+    }
+    let read = |line: &&str| !commented(line) && !prose.contains(line.trim());
+    let (mut keys, mut generated): (Vec<String>, Vec<String>) = Default::default();
+    let (mut removed, mut added): (Vec<&str>, Vec<&str>) = Default::default();
+    for h in state.hunk_texts.iter().filter(|h| h.path == path) {
+        let old: Vec<&str> = h.removed.iter().map(String::as_str).filter(read).collect();
+        let new: Vec<&str> = h.added.iter().map(String::as_str).filter(read).collect();
+        if old.len() == new.len() {
+            let pairs = old.iter().zip(&new);
+            keys.extend(pairs.flat_map(|(old, new)| super::keys::changed::changed_terms(old, new)));
+        } else {
+            keys.extend(old.iter().chain(&new).flat_map(|l| super::keys::terms(l)));
+        }
+        let lines = old.iter().chain(&new);
+        generated.extend(lines.flat_map(|l| super::keys::changed::generated_names(path, l)));
+        removed.extend(old);
+        added.extend(new);
+    }
     let kept = state
         .all_fragments
         .iter()
@@ -102,13 +109,10 @@ fn changed_keys(
     let untouched = super::keys::untouched_terms(state, path);
     keys.retain(|k| !untouched.contains(k));
     dropped.retain(|k| !untouched.contains(k));
+    keys.append(&mut generated);
     // The names of the definitions the change sits in are untouched lines, and the
     // names a reader spells.
-    if let Some(text) = state
-        .run
-        .source()
-        .read_to_string(&state.root_dir.join(path))
-    {
+    if let Some(text) = head {
         keys.extend(
             state
                 .hunk_texts
@@ -182,7 +186,7 @@ const MAX_KEY_NEEDLES: usize = 96;
 /// touched in a file outside code (#686, #609, Forgejo #109), and the files
 /// the typed key table ties to it. The textual match is a search: a term too
 /// common to witness a reader is not searched, a search past its caps leaves
-/// the rest of the configs unsearched (the last count returned), and a file
+/// files not searched whole (their paths are returned), and a file
 /// none of whose terms could be searched stays `content_untraced`.
 pub(super) fn key_references(
     state: &ScoredState,
@@ -193,12 +197,12 @@ pub(super) fn key_references(
     Vec<PathReference>,
     usize,
     Vec<KeySearch>,
-    usize,
+    BTreeSet<String>,
     Vec<UnanalysedFile>,
     Vec<StaleReference>,
 ) {
     if !state.run.check() {
-        return (Vec::new(), 0, Vec::new(), 0, Vec::new(), Vec::new());
+        return Default::default();
     }
     let typed = typed_readers(state, untraced);
     // A record a change adds to a directory of records is read by what reads
@@ -239,7 +243,7 @@ pub(super) fn key_references(
         .collect();
     candidates.sort_by(|a, b| (a.2.len(), a.1).cmp(&(b.2.len(), b.1)));
     let mut searched: FxHashSet<String> = FxHashSet::default();
-    let mut unsearched = 0;
+    let mut unsearched = BTreeSet::new();
     let mut chosen: Vec<(usize, String, Vec<String>)> = Vec::new();
     for (index, path, mut words, mut readers) in candidates {
         words.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -248,11 +252,12 @@ pub(super) fn key_references(
                 .run
                 .note(diffctx_snapshot::resource::LimitReason::CandidateLimit);
             words.truncate(MAX_KEY_TERMS_PER_FILE);
+            unsearched.insert(path.clone());
         }
         let fresh = words.iter().filter(|w| !searched.contains(*w)).count();
         if searched.len() + fresh > MAX_KEY_NEEDLES {
             if readers.is_empty() {
-                unsearched += 1;
+                unsearched.insert(path.clone());
                 continue;
             }
             words.clear();
@@ -313,7 +318,7 @@ pub(super) fn key_references(
         let unknown = class == MentionClass::Data
             && super::mentions::unclassified(&state.root_dir, &source, path)
             && !super::mentions::commented_in(path, text);
-        if changed.contains(path) {
+        if changed.contains(path) || state.lockfile_changes.contains(path) {
             continue;
         }
         let reads = class.reads() || unknown;
@@ -379,7 +384,7 @@ pub(super) fn key_references(
         // A term too many files spell witnesses no reader: the answer says the
         // search left it out, it never reads as nothing spelling it.
         if !too_common.is_empty() {
-            unsearched += 1;
+            unsearched.insert(target.clone());
         }
         if searchable.is_empty() {
             continue;

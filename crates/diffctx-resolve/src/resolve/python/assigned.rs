@@ -19,17 +19,23 @@ impl<'a> Engine<'a> {
         chain: &[Name],
         depth: usize,
     ) -> (Entity, EvidenceKind) {
-        if let [only] = chain {
-            if only.as_str() == "super" {
-                let class = self.receiver_name(f, scope).map(|(_, class)| class);
+        if depth >= MAX_DEPTH {
+            return (Entity::Unknown, EvidenceKind::Constructed);
+        }
+        if let [first, named @ ..] = chain {
+            if first.as_str() == "super" {
+                let class = match named {
+                    [] => self.receiver_name(f, scope).map(|(_, class)| class),
+                    _ => match self.path_entity(f, scope, named, depth + 1) {
+                        Entity::Class(class) => Some(class),
+                        _ => None,
+                    },
+                };
                 return (
                     class.map_or(Entity::Unknown, Entity::Super),
                     EvidenceKind::SuperCall,
                 );
             }
-        }
-        if depth >= MAX_DEPTH {
-            return (Entity::Unknown, EvidenceKind::Constructed);
         }
         match self.path_entity(f, scope, chain, depth + 1) {
             Entity::Class(c) => (Entity::Instance(c), EvidenceKind::Constructed),

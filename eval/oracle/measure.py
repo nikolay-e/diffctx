@@ -13,12 +13,11 @@ import json
 import os
 import random
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 
@@ -30,6 +29,7 @@ from compare import (
     compare,
     make_resolver,
     missing_definition,
+    moved_payments,
     parse_answer,
     silent_loss,
     unlisted_named,
@@ -118,17 +118,71 @@ def answer_path(root: Path, repo: str, sha: str, label: str) -> Path:
     return root / ANSWERS / repo / f"{sha}-{re.sub(r'[^A-Za-z0-9_.-]', '_', label)}.json"
 
 
+def read_rows(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.exists() else []
+
+
+@dataclass
+class Replay:
+    """A kept run read back: the answers it was given and the commits and indexes they were given for. Nothing here asks
+    an engine."""
+
+    root: Path
+    commits: list[dict]
+    indexes: list[dict]
+    asked: set[Path] = field(default_factory=set)
+
+    def recorded(self, repo: str) -> list[dict]:
+        return [row for row in self.commits if row["repo"] == repo and "commit" in row]
+
+    def answer(self, repo: str, sha: str, label: str) -> Run:
+        """The stored answer to one query. One the run never kept is a refusal, unless the run recorded that the engine
+        had none either (a timeout, an exit): that failure is replayed as it was."""
+        path = answer_path(self.root, repo, sha, label)
+        self.asked.add(path)
+        if path.is_file():
+            return Run(True, json.loads(path.read_text(encoding="utf-8")), 0.0)
+        row = next((r for r in self.recorded(repo) if r["commit"] == sha), {})
+        error = row.get("impact_error" if label == "impact" else "symbol_error")
+        if error:
+            return Run(False, None, 0.0, error)
+        raise SystemExit(f"--replay: {path} is missing: the run kept no answer to this query and recorded no failure of it")
+
+    def refuse_other_plan(self, repo: str, planned: list[str]) -> None:
+        recorded = [row["commit"] for row in self.recorded(repo)]
+        if planned != recorded:
+            raise SystemExit(f"--replay: the plan draws {planned} of {repo}, the run measured {recorded}")
+
+    def refuse_other_requests(self, repo: str, indexed: list[dict]) -> None:
+        """What the replay asked of the answers and indexed must be exactly what the run recorded."""
+        unasked = set((self.root / ANSWERS / repo).rglob("*.json")) - self.asked
+        if unasked:
+            raise SystemExit(f"--replay: answers of {repo} the plan never asks for: {sorted(str(p) for p in unasked)}")
+
+        def keys(rows: list[dict]) -> list[tuple]:
+            return sorted((r["commit"], r["side"], r["ok"]) for r in rows if r["repo"] == repo)
+
+        if keys(indexed) != keys(self.indexes):
+            raise SystemExit(f"--replay: the indexes of {repo} are not the ones the run was measured on")
+
+
+def read_replay(root: Path) -> Replay:
+    for name in (RUN_FILE, "commits.jsonl", "indexes.jsonl"):
+        if not (root / name).is_file():
+            raise SystemExit(
+                f"--replay: {root / name} is missing: a replay needs the run's manifest, commits, indexes and answers"
+            )
+    if not (root / ANSWERS).is_dir():
+        raise SystemExit(f"--replay: {root / ANSWERS} is missing: the run kept no answers to score again")
+    return Replay(root, read_rows(root / "commits.jsonl"), read_rows(root / "indexes.jsonl"))
+
+
 def engine_answer(run: RepoRun, sha: str, label: str, work: Path, args: list[str]) -> Run:
-    """The engine's answer to one query: stored from `--replay`, else asked of the engine when one is given, and kept
-    beside the results either way."""
-    answered: Run | None = None
+    """The engine's answer to one query, or the stored one in a replay (which has no engine); kept beside the results."""
     if run.replay is not None:
-        stored = answer_path(run.replay, run.repo.name, sha, label)
-        if stored.is_file():
-            answered = Run(True, json.loads(stored.read_text(encoding="utf-8")), 0.0)
-        elif not run.binary.is_file():
-            return Run(False, None, 0.0, "not stored")
-    if answered is None:
+        answered = run.replay.answer(run.repo.name, sha, label)
+    else:
+        assert run.binary is not None
         answered = run_diffctx(run.binary, work, args, run.corpus.diffctx_seconds)
     if answered.ok:
         kept = answer_path(run.sink.out, run.repo.name, sha, label)
@@ -254,21 +308,31 @@ class RepoRun:
     repo: Repo
     git_dir: Path
     sink: Sink
-    binary: Path
+    binary: Path | None  # None in a replay: it asks no engine
     install: bool
     retry_failed: bool
     symbols_left: int
     budget: int | None = None
-    replay: Path | None = None
+    replay: Replay | None = None
     engine_args: tuple[str, ...] = ()
     stopped: str = ""
 
 
+def require_sources(tree: Path, paths: list[str | None]) -> None:
+    """An exported tree holds the files the commit changed. One that holds none of them was emptied after its export:
+    read as is, it has no definitions and no cells, and the run would report no loss on it."""
+    wanted = [path for path in paths if path]
+    if wanted and not any(os.path.lexists(tree / path) for path in wanted):
+        raise RuntimeError(f"{tree} holds none of the {len(wanted)} files the commit changes: an emptied tree is not measured")
+
+
 def prepare(run: RepoRun, base: str, sha: str, record: dict) -> Prepared | None:
     """Both snapshots indexed and the changed definitions found; None, with the reason, when an index is unusable."""
+    changes = gitrepo.diff_changes(run.git_dir, base, sha)
     indexed = {}
     for side, commit in (("base", base), ("head", sha)):
         tree = gitrepo.export_tree(run.git_dir, commit, CACHE / "trees" / run.repo.name / commit)
+        require_sources(tree, [c.old_path if side == "base" else c.new_path for c in changes])
         result = index_snapshot(run.corpus, run.repo, commit, tree, install=run.install, retry_failed=run.retry_failed)
         indexed[side] = (tree, result)
         keep_failure_log(result, run.repo, commit, side, run.sink.out / "stderr")
@@ -284,7 +348,6 @@ def prepare(run: RepoRun, base: str, sha: str, record: dict) -> Prepared | None:
     for side, (tree, result) in indexed.items():
         assert result.path is not None
         snapshots[side] = Snapshot(tree, read_index(result.path), run.repo.language)
-    changes = gitrepo.diff_changes(run.git_dir, base, sha)
     changed = changed_definitions(
         changes,
         snapshots["base"].definitions,
@@ -310,8 +373,7 @@ def measure_commit(run: RepoRun, sha: str, rng: random.Random) -> dict:
     prepared = prepare(run, base, sha, record)
     if prepared is None:
         return record
-    asks = run.replay is None or run.binary.is_file()
-    work = gitrepo.checkout(CACHE / "work" / repo.name, run.git_dir, sha) if asks else Path()
+    work = gitrepo.checkout(CACHE / "work" / repo.name, run.git_dir, sha) if run.replay is None else Path()
     resolver = make_resolver(prepared.head.definitions, prepared.base.definitions)
     context = {"repo": repo.name, "language": repo.language, "commit": sha}
     counts = {"changed": len(prepared.changed), "layout_only": 0, "unmapped": 0, "scored": 0}
@@ -323,8 +385,9 @@ def measure_commit(run: RepoRun, sha: str, rng: random.Random) -> dict:
         answer = parse_answer(impact.data, resolver)
         changed_keys = {c.target.key for c in prepared.changed}
         filed = unlisted_named(impact.data, resolver)
+        paid = moved_payments(prepared.changed, answer)
         scored = [
-            (item, _score_changed(run, prepared, item, changed_keys, answer, filed, {**context, "mode": "impact"}, counts))
+            (item, _score_changed(run, prepared, item, changed_keys, answer, filed, paid, {**context, "mode": "impact"}, counts))
             for item in prepared.changed
         ]
         missing = uncovered(scored, answer, filed, prepared)
@@ -348,7 +411,7 @@ def _delta(prepared: Prepared, item: ChangedDefinition, counts: dict) -> Delta:
 
 
 def _score_changed(
-    run: RepoRun, prepared: Prepared, item: ChangedDefinition, changed_keys, answer, filed, context: dict, counts: dict
+    run: RepoRun, prepared: Prepared, item: ChangedDefinition, changed_keys, answer, filed, paid, context: dict, counts: dict
 ) -> dict | None:
     """Scores one changed definition; returns its record when the answer lost it without a word (a silent loss)."""
     if item.status == "layout":
@@ -374,7 +437,7 @@ def _score_changed(
     relations = mark_folding(relations, _delta(prepared, item, counts), snapshot)
     counts["scored"] += 1
     _write_scored(run.sink, {**context, "status": item.status, "snapshot": item.snapshot}, target, relations, answer, changed)
-    return missing_definition(target, answer, filed)
+    return missing_definition(target, answer, filed, paid)
 
 
 def write_silent_loss(sink: Sink, context: dict, missing: list[dict], answer) -> None:
@@ -415,12 +478,14 @@ def drop_trees(git_dir: Path, repo: str, sha: str) -> None:
     for commit in (sha, gitrepo.parent_of(git_dir, sha)):
         if commit:
             for leftover in (commit, f"{commit}.partial"):
-                shutil.rmtree(CACHE / "trees" / repo / leftover, ignore_errors=True)
+                gitrepo.remove_tree(CACHE / "trees" / repo / leftover)
 
 
 def measure_repo(run: RepoRun, count: int) -> tuple[int, int]:
     """Measure the sampled commits of one repository; returns how many ended `measured`, and how many were tried."""
     commits = sample_commits(run.corpus, run.repo, run.git_dir, count)
+    if run.replay is not None:
+        run.replay.refuse_other_plan(run.repo.name, commits)
     rng = random.Random(f"{run.corpus.sampling.seed}:{run.repo.name}:symbols")
     measured = 0
     for number, sha in enumerate(commits, 1):
@@ -438,13 +503,14 @@ def measure_repo(run: RepoRun, count: int) -> tuple[int, int]:
                 flush=True,
             )
             break
+    if run.replay is not None:
+        run.replay.refuse_other_requests(run.repo.name, read_rows(run.sink.out / "indexes.jsonl"))
     return measured, len(commits)
 
 
 def replayed_repositories(run: Path) -> list[str]:
-    """The repositories a run answered: a replay scores those, however many the corpus holds now."""
-    records = (json.loads(x) for x in (run / "commits.jsonl").read_text(encoding="utf-8").splitlines() if x.strip())
-    return sorted({r["repo"] for r in records if r.get("status") == "measured"})
+    """The repositories a run tried: a replay draws the plan of each again, however many the corpus holds now."""
+    return sorted({r["repo"] for r in read_rows(run / "commits.jsonl") if "commit" in r})
 
 
 def unmeasured_languages(measured: dict[str, int]) -> list[str]:
@@ -480,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
         "--replay",
         type=Path,
         metavar="RUN",
-        help="score the answers a measure run kept (RUN/answers) instead of asking an engine; --budget is the run's",
+        help="score the answers a measure run kept (RUN/answers) again: no engine is asked, the plan, budget and arguments are the run's",
     )
     parser.add_argument("--out", type=Path, default=Path("out/latest"))
     parser.add_argument("--append", action="store_true", help="keep the results already in --out")
@@ -488,24 +554,44 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--retry-failed", action="store_true", help="index again snapshots whose cached index failed")
     options = parser.parse_args(argv)
     corpus = load_corpus()
+    replay = None
+    if options.replay is not None:
+        replay = read_replay(options.replay)
+        given = [
+            flag
+            for flag, value in (
+                ("--repo", options.repo),
+                ("--commits", options.commits),
+                ("--fast", options.fast),
+                ("--budget", options.budget),
+                ("--engine-arg", options.engine_arg),
+                ("--folded", options.folded),
+                ("--append", options.append),
+            )
+            if value
+        ]
+        if given:
+            parser.error(f"--replay takes the run's own plan and parameters: {', '.join(given)} would change them")
+        if options.out.exists() and any(options.out.iterdir()):
+            raise SystemExit(f"--replay: {options.out} is not empty: a replay is written to a directory of its own")
     sink = Sink(options.out, fresh=not options.append)
-    if options.replay is None:
+    if replay is None:
         binary, budget = diffctx_binary(), options.budget
         engine_args = engine_arguments(binary, tuple(options.engine_arg), options.folded)
         write_run_meta(options.out, binary, budget, options.append, engine_args)
     else:
-        stored = json.loads((options.replay / RUN_FILE).read_text(encoding="utf-8"))
-        binary, budget, engine_args = Path("replay"), stored["budget"], tuple(stored.get("engine_args", []))
-        if os.environ.get("DIFFCTX_BIN"):  # a query the replayed run never asked goes to the engine that made it
-            binary = diffctx_binary()
-            if binary.name != stored.get("binary"):
-                raise SystemExit(f"--replay: {options.replay} was made by {stored.get('binary')}, not {binary.name}")
-        copy_unfresh(options.replay, options.out)
+        stored = json.loads((replay.root / RUN_FILE).read_text(encoding="utf-8"))
+        binary, budget, engine_args = None, stored["budget"], tuple(stored.get("engine_args", []))
+        copy_unfresh(replay.root, options.out)
     measured: dict[str, int] = {}
     tried: dict[str, int] = {}
-    selected = options.repo or (replayed_repositories(options.replay) if options.replay else None)
+    selected = options.repo or (replayed_repositories(replay.root) if replay else None)
     for repo in corpus.select(selected, options.fast):
-        count = options.commits or (corpus.sampling.fast_commits if options.fast else corpus.sampling.commits)
+        count = (
+            len(replay.recorded(repo.name))
+            if replay
+            else options.commits or (corpus.sampling.fast_commits if options.fast else corpus.sampling.commits)
+        )
         measured.setdefault(repo.language, 0)
         tried.setdefault(repo.language, 0)
         try:  # one repository that cannot be fetched or indexed is counted in the output files; the round goes on
@@ -520,7 +606,7 @@ def main(argv: list[str] | None = None) -> int:
                 options.retry_failed,
                 corpus.sampling.definitions_per_repo,
                 budget,
-                options.replay,
+                replay,
                 engine_args,
             )
             done, attempted = measure_repo(run, count)

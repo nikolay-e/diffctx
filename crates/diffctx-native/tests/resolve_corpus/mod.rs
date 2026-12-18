@@ -450,6 +450,14 @@ struct Group {
     by_glob: bool,
 }
 
+impl Group {
+    /// The relations a caller list holds: an import or a re-export moves the name
+    /// and is listed only when a case asks for it.
+    fn is_use(&self) -> bool {
+        self.kind.uses() || self.kind == Relation::TypeUses
+    }
+}
+
 /// The definitions the range changed by file and dotted name, and by file and key
 /// (an overload carries its `#n`).
 struct Changed(HashSet<(String, String)>, HashSet<(String, String)>);
@@ -687,8 +695,7 @@ fn judge_target<R: Deref<Target = Solved>>(
     for (i, group) in groups.iter().enumerate() {
         // A caller that is itself changed, or a use the range wrote, may be listed or
         // left out; an import is listed only when a case asks for it.
-        let listed_kind = group.kind.uses() || group.kind == Relation::TypeUses;
-        if !taken[i] && exact && !group.in_diff && !group.by_glob && listed_kind {
+        if !taken[i] && exact && !group.in_diff && !group.by_glob && group.is_use() {
             lines.push(format!(
                 "  + extra   {} -{}-> {} [{}, line {:?}]",
                 group.from.show(),
@@ -719,7 +726,11 @@ fn judge_decoys<'a, R: Deref<Target = Solved>>(
         let groups = groups(fixture, &target, changed);
         for decoy in decoys {
             let decoy = Node::parse(decoy);
-            for group in groups.iter().filter(|g| decoy.covers(&g.from)) {
+            // A use the range wrote is the answer's to fold as also changed,
+            // as `exact` leaves it: a decoy denies a caller outside the diff,
+            // and an import is no caller.
+            let outside = groups.iter().filter(|g| !g.in_diff && g.is_use());
+            for group in outside.filter(|g| decoy.covers(&g.from)) {
                 failures.push(format!(
                     "decoy `{}` is related to `{key}`: {} -{}-> [{}, line {:?}]",
                     decoy.show(),

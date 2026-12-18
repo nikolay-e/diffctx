@@ -202,7 +202,7 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
             users.push(match frag {
                 Some(frag) => {
                     let frag = scoped_by_the_resolver(file_of(frag), frag, u);
-                    let owner = lifted_caller(file_of(frag), frag);
+                    let owner = lifted_caller(file_of(frag), frag, tests);
                     raw_place(&u.file, owner.symbol_name.as_deref(), &lines_of(&owner.id))
                 }
                 None => raw_place(&u.file, None, &u.line.to_string()),
@@ -303,7 +303,7 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
     // is a chunk of a long function (`main[88]`), which no test edge
     // reaches: its calls arrive at the function (#579).
     for source in &mut sources {
-        source.0 = lifted_caller(file_of(source.0), source.0);
+        source.0 = lifted_caller(file_of(source.0), source.0, tests);
     }
     // Two lines lifted into one function are one caller with both sites.
     let mut lifted: Vec<(&Fragment, f64, Option<Reach>)> = Vec::with_capacity(sources.len());

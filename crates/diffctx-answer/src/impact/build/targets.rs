@@ -70,7 +70,6 @@ pub(super) fn read<'a>(
         (cx.state, cx.query, cx.cells, &cx.files, cx.analysed);
     let file_of = |f: &Fragment| cx.file_of(f);
     let hunks_in = |core: &Fragment| cx.hunks_in(core);
-    let core_place = |core: &Fragment| cx.core_place(core);
     let layout_only = &mut found.layout_only;
     let mut held: FxHashMap<String, Vec<(u32, u32)>> = FxHashMap::default();
     for c in &cores {
@@ -290,7 +289,7 @@ pub(super) fn read<'a>(
                         .iter()
                         .all(|h| h.layout || moved_verbatim(h, &state.hunk_texts))
                 {
-                    let named = core_place(core);
+                    let named = cx.told_apart(core, None);
                     if !layout_only.contains(&named) {
                         layout_only.push(named);
                     }

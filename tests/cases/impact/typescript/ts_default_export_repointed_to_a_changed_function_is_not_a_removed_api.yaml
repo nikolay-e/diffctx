@@ -1,0 +1,30 @@
+name: ts_default_export_repointed_to_a_changed_function_is_not_a_removed_api
+mode: impact
+source: synthetic
+tags: [typescript, default-export, contracts, rule-i]
+repo:
+  initial_files:
+    src/rate.ts: |
+      function mono(x: number): number {
+        return x * 2;
+      }
+
+      export default function (x: number): number {
+        return x * 3;
+      }
+    src/use.ts: |
+      import rate from "./rate";
+      export function run(): number {
+        return rate(2);
+      }
+  changed_files:
+    src/rate.ts: |
+      function mono(x: number): number {
+        return x * 4;
+      }
+
+      export default mono;
+  commit_message: "rate: the default export is mono, rescaled"
+# The module still exports a default, now `mono`, whose own body changes in the same diff: no export is removed.
+expect:
+  removed: []

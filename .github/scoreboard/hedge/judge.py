@@ -8,20 +8,9 @@ Not ported: text-form checks, lists (stale, contracts, untested, ...), decoys.
 
 import re
 
-CODE_KINDS = {
-    "calls",
-    "reads",
-    "writes",
-    "imports",
-    "reexports",
-    "overrides",
-    "instantiates",
-    "passes_as_value",
-    "type_use",
-    "configures",
-    "executes",
-    "references_path",
-}
+
+def last_segment(symbol):
+    return re.split(r"[.:]", symbol)[-1]
 
 
 def is_identifier(text):
@@ -73,24 +62,31 @@ class Node:
         if have == want:
             return True
 
-        def last(s):
-            return re.split(r"[.:]", s)[-1]
-
         def sep(s):
             return bool(re.search(r"[.:]", s))
 
-        return (not sep(have) or not sep(want)) and last(want) == last(have)
+        return (not sep(have) or not sep(want)) and last_segment(want) == last_segment(have)
+
+    def is_member_of(self, found):
+        """`Owner.member` against a row from `Owner`: a field's declared type is a use by the class that holds it."""
+        if self.symbol is None or found.symbol is None or not self.path or self.path != found.path:
+            return False
+        split = max(self.symbol.rfind("."), self.symbol.rfind(":"))
+        if split < 0:
+            return False
+        owner = self.symbol[:split].rstrip(":")
+        return found.symbol in (owner, last_segment(owner))
 
 
 class Rel:
     """One relation: from -> to, with resolution, sites and the family."""
 
-    __slots__ = ("frm", "kind", "loose", "resolution", "sites", "stated", "to")
+    __slots__ = ("fallback", "frm", "kind", "loose", "resolution", "sites", "to")
 
-    def __init__(self, frm, to, kind, resolution, sites, loose=False, stated=False):
+    def __init__(self, frm, to, kind, resolution, sites, loose=False, fallback=False):
         self.frm, self.to, self.kind = frm, to, kind
         self.resolution, self.sites = resolution, list(sites)
-        self.loose, self.stated = loose, stated
+        self.loose, self.fallback = loose, fallback
 
     @property
     def family(self):
@@ -119,7 +115,8 @@ def kind_of(cls):
 
 def answer_relations(norm):
     """(relations, folded) the way engine.rs::extract builds them. A row folded by
-    the `untyped-receiver` rule stays a relation: the text says "possible"."""
+    the `untyped-receiver` rule stays a relation: the text says "possible". A user the
+    range changes too (`also_changed`) is a `fallback` relation: it meets a want no row meets."""
     rels, folded = [], []
     for d in norm["defs"].values():
         to = Node(d["path"], d["symbol"])
@@ -138,9 +135,30 @@ def answer_relations(norm):
             rels.append(rel)
             for test, name in row["tests"]:
                 rels.append(Rel(Node(test or "", name), frm, "tests_reach", "resolved", []))
-        for path in d["missed_in"]:
-            rels.append(Rel(Node(path), to, "calls", "unresolved", []))
+        for missed in d["missed_in"]:
+            rels.append(Rel(Node(missed["path"]), to, "calls", "unresolved", missed["lines"]))
+        for key, resolution in (("also_changed", "resolved"), ("possibly_also_changed", "candidate")):
+            for user in d.get(key) or []:
+                rels.append(Rel(Node(user["path"], user["symbol"]), to, "calls", resolution, user["sites"], fallback=True))
+    rels += _path_relations(norm)
     return rels, folded
+
+
+def _path_relations(norm):
+    """The path-shaped statements of the answer, in engine.rs::extract's order: stale and named-by
+    references to a path, the rows that spell a name no file defines, the reads of a collection."""
+    refs = norm.get("refs") or []
+    rels = []
+    for kind, resolution in (("stale", "resolved"), ("named", "resolved"), ("named_key", "candidate")):
+        rels += [Rel(Node(r[1]), Node(r[2]), "references_path", resolution, [r[3]]) for r in refs if r[0] == kind and r[2]]
+    if norm.get("symbol"):
+        rels += [Rel(Node(path), Node(norm["symbol"]), "calls", "candidate", [line]) for path, line in norm.get("spelled") or []]
+    for _, path, collection, line in (r for r in refs if r[0] == "collection" and r[2]):
+        under = f"content/{collection}/"
+        for file in norm.get("changed_files") or []:
+            if file.startswith(under) or f"/{under}" in file:
+                rels.append(Rel(Node(path), Node(file), "reads", "resolved", [line]))
+    return rels
 
 
 def compile_expect(case):
@@ -175,8 +193,10 @@ def compile_expect(case):
 
 def pairs(want, got):
     tests = want.kind == "tests_reach"
-    from_ok = want.frm.covers(got.frm) or (
-        got.kind == "references_path" and got.frm.symbol is None and want.frm.path == got.frm.path
+    from_ok = (
+        want.frm.covers(got.frm)
+        or (want.kind == "type_use" and want.frm.is_member_of(got.frm))
+        or (got.kind == "references_path" and got.frm.symbol is None and want.frm.path == got.frm.path)
     )
     sites_ok = (tests and not got.sites) or all(s in got.sites for s in want.sites)
     return from_ok and (want.kind == "reexports") == (got.kind == "reexports") and want.resolution == got.resolution and sites_ok
@@ -200,7 +220,8 @@ def target_exact(case, wants, listed, rels, folded, target, fam):
     expected ones (extra rows count when `exact`, the default)."""
     exact = (case.get("expect") or {}).get("exact", True)
     expected = [w for w in wants if w.to == target and w.family == fam]
-    actual = [a for a in rels if target.covers(a.to) and a.family == fam]
+    actual = [a for a in rels if target.covers(a.to) and a.family == fam and not a.fallback]
+    users = [a for a in rels if target.covers(a.to) and a.family == fam and a.fallback]
     taken = [False] * len(actual)
     for want in expected:
         hits = 0
@@ -213,11 +234,44 @@ def target_exact(case, wants, listed, rels, folded, target, fam):
                 break
         if hits == 0 and any(folded_stands_for(want, f) for f in folded):
             hits = 1
+        if hits == 0 and any(pairs(want, u) for u in users):
+            hits = 1
         if hits == 0:
             return False
     if exact and not all(taken):
         return False
     return True
+
+
+REMOVED_CONTRACTS = {"removed_api", "removed"}
+
+
+def own_gaps(d):
+    """The gaps the answer states under definitions[].gaps: the only ones the case judge reads as unknowns."""
+    return [g for g in d["gaps"] if g.get("own")]
+
+
+def gapped(d):
+    return bool(own_gaps(d) or d["missed_in"])
+
+
+def run_disclosure(norm):
+    """A limit, an unanalysed or withheld file, or a name no file defines. A cap that sheds definitions is
+    a gap of its own, not a disclosure of the run."""
+    return bool(set(norm["run_gaps"]) - {"omitted"})
+
+
+def discloses(norm):
+    return run_disclosure(norm) or "omitted" in norm["run_gaps"] or any(gapped(d) for d in norm["defs"].values())
+
+
+def unknowns_of(norm):
+    """(node, class) of every unknown: an `unaccounted` gap is a claim about files, not an unknown of the definition;
+    what the cap sheds whole is an unknown of no class."""
+    said = [(node_of(d), g["cls"]) for d in norm["defs"].values() for g in own_gaps(d) if g["cls"] != "unaccounted"]
+    if "omitted" in norm["run_gaps"]:
+        said.append((Node("(changed definitions)"), None))
+    return said
 
 
 def declared_kinds(groups):
@@ -243,9 +297,6 @@ class Verdicts:
     def targets_for(self, d):
         node = Node(d["path"], d["symbol"])
         return [(t, f) for (t, f) in self.listed if t.covers(node)]
-
-    def def_judged(self, d):
-        return bool(self.targets_for(d)) or self._cov_keys(d) or self._unk_keys(d)
 
     def candidate_files(self, d):
         """The files the case lists as the `from` of a candidate or unresolved code relation to the
@@ -297,7 +348,7 @@ class Verdicts:
         for key in self._cov_keys(d):
             if "partial" in self.coverage[key].values():
                 return True
-        return self.expects_unknown(d)
+        return self.expects_unknown(d) or bool((self.case.get("expect") or {}).get("discloses") and (d["gaps"] or d["missed_in"]))
 
     def row_expected(self, d, row):
         """(listed, matches): whether the case lists the definition's relations,
@@ -325,6 +376,12 @@ def _listed_nodes(expect, key):
     return [Node.target(x) for x in (expect.get(key) or [])]
 
 
+def names(wanted, found):  # the harness's compare_set: a bare path names the file's own row
+    if wanted.symbol is None and wanted.path:
+        return wanted.path == found.path and found.symbol is None
+    return wanted.covers(found)
+
+
 def presence_ok(verdicts, node, present):
     """Whether the case's `changed` (impact) or `definitions` (symbol) list agrees
     with the definition being named or not; None when the case lists none."""
@@ -332,11 +389,6 @@ def presence_ok(verdicts, node, present):
     key = "changed" if verdicts.case.get("mode") == "impact" else "definitions"
     if expect.get(key) is None:
         return None
-
-    def names(w, a):  # the harness's compare_set: a bare path names the file's own row
-        if w.symbol is None and w.path:
-            return w.path == a.path and a.symbol is None
-        return w.covers(a)
 
     wanted = any(names(w, node) for w in _listed_nodes(expect, key))
     if present and not wanted:
@@ -373,17 +425,13 @@ def case_red(verdicts):  # noqa: C901
     for t, f in v.listed:
         if not target_exact(v.case, v.wants, v.listed, v.rels, v.folded, t, f):
             return True
-    touched = [Node(d["path"], d["symbol"]) for d in n["defs"].values()]
-    touched += [Node.parse(u) for u in n["unlisted"]]
+    touched = [node_of(d) for d in n["defs"].values()]
+    if v.case.get("mode") == "impact":
+        touched += [Node.parse(u) for u in n["unlisted"]]
+        touched += [Node(path, symbol) for path, symbol, kind in n["contracts"] if kind in REMOVED_CONTRACTS]
     key = "changed" if v.case.get("mode") == "impact" else "definitions"
     if expect.get(key) is not None:
         wanted = _listed_nodes(expect, key)
-
-        def names(w, a):
-            if w.symbol is None and w.path:
-                return w.path == a.path and a.symbol is None
-            return w.covers(a)
-
         if any(not any(names(w, a) for a in touched) for w in wanted):
             return True
         if expect.get("exact", True) and any(not any(names(w, a) for w in wanted) for a in touched):
@@ -392,21 +440,21 @@ def case_red(verdicts):  # noqa: C901
         defs = [d for d in n["defs"].values() if key_node.covers(node_of(d))]
         if not defs:
             return True
-        partial = any(d["gaps"] or d["missed_in"] for d in defs) or bool(n["run_gaps"])
+        partial = any(gapped(d) for d in defs) or run_disclosure(n)
         for kind, want in kinds.items():
             found = "partial" if (partial or (kind == "tests_reach" and not n["tests_known"])) else "complete"
             if found != want:
                 return True
     if v.unknowns is not None:
-        gapped = [(node_of(d), g["cls"]) for d in n["defs"].values() for g in d["gaps"]]
-        if not v.unknowns and gapped:
+        said = unknowns_of(n)
+        if not v.unknowns and said:
             return True
         for key_node, cls in v.unknowns.items():
-            if not any(key_node.covers(nd) and c == cls for nd, c in gapped):
+            if not any(key_node.covers(nd) and c == cls for nd, c in said):
                 return True
     if expect.get("never_empty") and n["empty"]:
         return True
-    if expect.get("discloses") and not (n["run_gaps"] or any(d["gaps"] or d["missed_in"] for d in n["defs"].values())):
+    if expect.get("discloses") and not discloses(n):
         return True
     return False
 

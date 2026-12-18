@@ -33,7 +33,7 @@ use rustc_hash::FxHashMap;
 use tree_sitter::Node;
 
 use super::walker::{hash_tree, nfkc_identifiers};
-use super::{ERROR_RANGES_KEPT, lines_of, merge_ranges, read_tree, span};
+use super::{ERROR_RANGES_KEPT, Hugs, join_tokens, lines_of, merge_ranges, read_tree, span};
 use crate::facts::framework;
 use crate::facts::lexical::listed;
 use crate::facts::{
@@ -44,10 +44,19 @@ use crate::facts::{
 };
 use diffctx_snapshot::snapshot::RunBudget;
 
+const HUGS: Hugs = Hugs {
+    before: &[")", "]", "}", ",", ":", ".", ";"],
+    after: &["(", "[", "{", ".", "*", "**", "@", "~"],
+    opens: &[("(", &[")", "]"]), ("[", &[")", "]"])],
+};
+
 mod mutations;
 mod namespace;
 
 const MAX_DEPTH: u16 = 256;
+/// How deep a path expression is evaluated; past it the file says so (gh#1118 read
+/// three `.parent`s past an earlier cut of 8 as a failed file).
+pub(crate) const PATH_DEPTH: u8 = 32;
 const DESTRUCTURING: &str = "pattern_list tuple_pattern list_pattern list_splat_pattern \
     as_pattern_target parenthesized_expression expression_list tuple list";
 const POLL_EVERY: usize = 256;
@@ -115,27 +124,6 @@ fn error_lines(root: Node) -> Vec<(u32, u32)> {
         }
     }
     merge_ranges(ranges, ERROR_RANGES_KEPT)
-}
-
-/// Tokens of a declaration written for a reader: a space between two tokens
-/// unless one hugs the other, so equal declarations print equal.
-fn join_tokens(tokens: &[&str]) -> String {
-    let word_end = |s: &str| s.ends_with(|c: char| c.is_alphanumeric() || c == '_');
-    let mut out = String::new();
-    let mut previous: Option<&str> = None;
-    for &token in tokens {
-        if let Some(a) = previous {
-            let tight = matches!(token, ")" | "]" | "}" | "," | ":" | "." | ";")
-                || matches!(a, "(" | "[" | "{" | "." | "*" | "**" | "@" | "~")
-                || (matches!(token, "(" | "[") && (word_end(a) || a == ")" || a == "]"));
-            if !tight {
-                out.push(' ');
-            }
-        }
-        out.push_str(token);
-        previous = Some(token);
-    }
-    out
 }
 
 pub fn is_dotted_name(text: &str) -> bool {
@@ -537,7 +525,7 @@ impl<'t> Walker<'t> {
             if tokens.first() == Some(&"@") {
                 tokens.remove(0);
             }
-            out.push(join_tokens(&tokens));
+            out.push(join_tokens(&tokens, &HUGS));
         }
         out
     }
@@ -1539,7 +1527,7 @@ impl<'t> Walker<'t> {
             tokens.push("->");
             self.leaf_tokens(returns, &mut tokens);
         }
-        join_tokens(&tokens)
+        join_tokens(&tokens, &HUGS)
     }
 
     // ---- emission
@@ -1591,7 +1579,7 @@ impl<'t> Walker<'t> {
         let signature = annotation.map(|t| {
             let mut tokens = vec![name, ":"];
             self.leaf_tokens(t, &mut tokens);
-            join_tokens(&tokens)
+            join_tokens(&tokens, &HUGS)
         });
         let mut body_hash = value.map_or(0, |v| hash_tree(self.bytes, v, |_| false));
         let mut text_hash = hash_text(&self.bytes[statement.start_byte()..statement.end_byte()]);
@@ -2104,14 +2092,8 @@ impl<'t> Walker<'t> {
                 _ => continue,
             };
             self.facts.push(Fact::Import(Import {
-                site: span(clause),
-                enclosing: cx.scope.clone(),
-                module: ModulePath::new(module.as_str()),
-                relative: 0,
-                kind: Self::import_kind(cx),
-                names: Vec::new(),
-                star: Star::None,
                 default,
+                ..Self::bare(clause, cx, &module, 0, Self::import_kind(cx))
             }));
         }
     }
@@ -2154,15 +2136,23 @@ impl<'t> Walker<'t> {
             Star::None
         };
         self.facts.push(Fact::Import(Import {
-            site: span(node),
-            enclosing: cx.scope.clone(),
-            module: ModulePath::new(module.as_str()),
-            relative,
-            kind: Self::import_kind(cx),
             names,
             star,
-            default: None,
+            ..Self::bare(node, cx, &module, relative, Self::import_kind(cx))
         }));
+    }
+
+    fn bare(at: Node<'t>, cx: &Cx, module: &str, relative: u32, kind: ImportKind) -> Import {
+        Import {
+            site: span(at),
+            enclosing: cx.scope.clone(),
+            module: ModulePath::new(module),
+            relative,
+            kind,
+            names: Vec::new(),
+            star: Star::None,
+            default: None,
+        }
     }
 
     fn computed_name(
@@ -2208,17 +2198,9 @@ impl<'t> Walker<'t> {
             }));
             return;
         };
-        let relative = text.chars().take_while(|c| *c == '.').count();
-        self.facts.push(Fact::Import(Import {
-            site: span(argument),
-            enclosing: cx.scope.clone(),
-            module: ModulePath::new(&text[relative..]),
-            relative: relative as u32,
-            kind: ImportKind::Dynamic,
-            names: Vec::new(),
-            star: Star::None,
-            default: None,
-        }));
+        let up = text.chars().take_while(|c| *c == '.').count();
+        let import = Self::bare(argument, cx, &text[up..], up as u32, ImportKind::Dynamic);
+        self.facts.push(Fact::Import(import));
     }
 
     // ---- references
@@ -2235,15 +2217,22 @@ impl<'t> Walker<'t> {
         }
     }
 
-    fn call_result(&self, head: Node<'t>) -> Receiver {
-        let callee = (head.kind() == "call")
-            .then(|| head.child_by_field_name("function"))
-            .flatten()
-            .and_then(|f| self.simple_chain(f));
-        match callee {
-            Some(parts) => Receiver::CallResult(parts.into_iter().map(Name::new).collect()),
-            None => Receiver::Unknown,
+    /// What a call is of; `super(Middle, self)`, which starts after the class it names, is
+    /// `super.Middle`.
+    fn call_result(&self, head: Node<'t>) -> Option<Receiver> {
+        let function = head.child_by_field_name("function")?;
+        let mut parts = self
+            .simple_chain(function)
+            .filter(|_| head.kind() == "call")?;
+        let arguments = head.child_by_field_name("arguments");
+        if parts == ["super"]
+            && let Some(first) = arguments.and_then(|a| a.named_child(0))
+        {
+            parts.extend(self.simple_chain(first)?);
         }
+        Some(Receiver::CallResult(
+            parts.into_iter().map(Name::new).collect(),
+        ))
     }
 
     /// A name or attribute chain as one reference: the last name, the written
@@ -2276,7 +2265,7 @@ impl<'t> Walker<'t> {
         let receiver = if named_head {
             self.receiver_of(cx, &qualifier)
         } else if qualifier.is_empty() {
-            self.call_result(head)
+            self.call_result(head).unwrap_or(Receiver::Unknown)
         } else {
             Receiver::Unknown
         };
@@ -2442,11 +2431,8 @@ impl<'t> Walker<'t> {
             // `Optional[X]` in an annotation is a generic type: a name and its
             // parameters.
             "generic_type" => {
-                let head = self.text(node.named_child(0)?);
-                let head = head.rsplit('.').next().unwrap_or(head);
-                if !matches!(head, "Optional" | "Union") {
-                    return None;
-                }
+                let head = self.text(node.named_child(0)?).rsplit('.').next();
+                matches!(head, Some("Optional" | "Union")).then_some(())?;
                 let mut cursor = node.walk();
                 let parameters = node
                     .named_children(&mut cursor)
@@ -2458,11 +2444,11 @@ impl<'t> Walker<'t> {
                 Some(())
             }
             "subscript" => {
-                let head = self.text(node.child_by_field_name("value")?);
-                let head = head.rsplit('.').next().unwrap_or(head);
-                if !matches!(head, "Optional" | "Union") {
-                    return None;
-                }
+                let head = self
+                    .text(node.child_by_field_name("value")?)
+                    .rsplit('.')
+                    .next();
+                matches!(head, Some("Optional" | "Union")).then_some(())?;
                 let mut cursor = node.walk();
                 for member in node.children_by_field_name("subscript", &mut cursor) {
                     self.alternatives(member, out)?;
@@ -2559,7 +2545,7 @@ impl<'t> Walker<'t> {
     /// `Path(__file__).parent / "src"` is `__file__/../src`. `None` for
     /// anything the syntax cannot evaluate.
     fn path_text(&self, node: Node<'t>, depth: u8, via: &[&'t str]) -> Option<String> {
-        if depth > 8 {
+        if depth > PATH_DEPTH {
             self.too_deep.set(true);
             return None;
         }

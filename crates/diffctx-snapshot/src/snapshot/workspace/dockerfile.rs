@@ -1,8 +1,6 @@
 //! A `Dockerfile`'s `ENV PYTHONPATH`: the directories of the repository the
 //! image puts on the import path, read through the `COPY` that places them.
 
-use std::collections::HashMap;
-
 use super::{Draft, Files, Result, dir_of, join, name_of};
 
 pub(super) fn python_path(files: &Files, draft: &mut Draft) -> Result<()> {
@@ -11,15 +9,21 @@ pub(super) fn python_path(files: &Files, draft: &mut Draft) -> Result<()> {
         let Some(text) = files.read(path)? else {
             continue;
         };
-        let image = Image::read(&text);
-        if image.python_path.is_empty() {
+        let stages = stages(&text);
+        let mut entries: Vec<&String> = stages.iter().flat_map(|s| &s.python_path).collect();
+        if entries.is_empty() {
             continue;
         }
+        entries.sort();
+        entries.dedup();
         let context = [dir_of(path), ""];
         let mut dirs = vec![dir_of(path).to_string()];
-        for entry in &image.python_path {
-            let found = image.repository_dirs(files, &context, entry);
-            if found.is_empty() {
+        for entry in entries {
+            let holding = || stages.iter().filter(|s| s.python_path.contains(entry));
+            let found: Vec<String> = holding()
+                .flat_map(|stage| stage.repository_dirs(files, &context, entry))
+                .collect();
+            if found.is_empty() && !holding().any(|stage| stage.is_foreign(entry)) {
                 draft.lose(
                     path,
                     format!("PYTHONPATH names /{entry}, which no COPY places from the repository"),
@@ -39,77 +43,110 @@ fn is_dockerfile(name: &str) -> bool {
     name == "dockerfile" || name.starts_with("dockerfile.") || name.ends_with(".dockerfile")
 }
 
-#[derive(Default)]
-struct Image {
+/// Stages that copy the whole of one another multiply what each holds: a copy past
+/// this many is not followed, and an entry only it places is lost.
+const MAX_COPIES: usize = 1024;
+
+/// What a build stage holds at its end; a stage built `FROM` it starts there.
+#[derive(Default, Clone)]
+struct Stage {
+    /// The name `AS` gives it, in lower case.
+    name: Option<String>,
+    workdir: String,
     /// `(destination in the image, source directory in the context)`.
     copies: Vec<(String, String)>,
+    /// What a copy from an image built elsewhere places: no file of the repository.
+    foreign: Vec<String>,
     /// The entries of every `ENV PYTHONPATH`, as normalised image paths.
     python_path: Vec<String>,
 }
 
-impl Image {
-    fn read(text: &str) -> Self {
-        let mut image = Self::default();
-        let mut workdir = String::new();
-        // The working directory each named stage ends in: `FROM stage` starts there.
-        let mut stages = HashMap::<String, String>::new();
-        let mut stage: Option<String> = None;
-        for line in logical_lines(text) {
-            let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((&line, ""));
-            match word.to_ascii_uppercase().as_str() {
-                "FROM" => {
-                    let args: Vec<String> = words(rest)
-                        .into_iter()
-                        .filter(|w| !w.starts_with("--"))
-                        .collect();
-                    // A base image that is no earlier stage starts at the image root.
-                    workdir = (args.first())
-                        .and_then(|base| stages.get(&base.to_ascii_lowercase()))
-                        .map_or_else(String::new, Clone::clone);
-                    stage = match args.as_slice() {
-                        [_, keyword, name, ..] if keyword.eq_ignore_ascii_case("as") => {
-                            Some(name.to_ascii_lowercase())
-                        }
-                        _ => None,
-                    };
+fn stages(text: &str) -> Vec<Stage> {
+    let mut stages: Vec<Stage> = Vec::new();
+    let mut stage = Stage::default();
+    for line in logical_lines(text) {
+        let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((&line, ""));
+        match word.to_ascii_uppercase().as_str() {
+            "FROM" => {
+                stages.push(std::mem::take(&mut stage));
+                let mut args = words(rest);
+                args.retain(|w| !w.starts_with("--"));
+                // A base image that is no earlier stage starts at the image root.
+                let base = args.first().and_then(|base| stage_called(&stages, base));
+                stage = base.map_or_else(Stage::default, Clone::clone);
+                stage.name = match args.as_slice() {
+                    [_, keyword, name, ..] if keyword.eq_ignore_ascii_case("as") => {
+                        Some(name.to_ascii_lowercase())
+                    }
+                    _ => None,
+                };
+            }
+            "WORKDIR" => {
+                if let Some(dir) = image_path(&stage.workdir, rest.trim()) {
+                    stage.workdir = dir;
                 }
-                "WORKDIR" => {
-                    if let Some(dir) = image_path(&workdir, rest.trim()) {
-                        workdir = dir;
+            }
+            "ENV" => {
+                for (key, value) in env_pairs(rest) {
+                    if key == "PYTHONPATH" {
+                        let entries = path_entries(&stage.workdir, &value);
+                        stage.python_path.extend(entries);
                     }
                 }
-                "ENV" => {
-                    for (key, value) in env_pairs(rest) {
-                        if key == "PYTHONPATH" {
-                            image.python_path.extend(path_entries(&workdir, &value));
-                        }
-                    }
-                }
-                "COPY" | "ADD" => image.copy(&workdir, rest),
-                _ => {}
             }
-            if let Some(name) = &stage {
-                stages.insert(name.clone(), workdir.clone());
-            }
+            "COPY" | "ADD" => stage.copy(&stages, rest),
+            _ => {}
         }
-        image
     }
+    stages.push(stage);
+    stages
+}
 
-    fn copy(&mut self, workdir: &str, rest: &str) {
+/// The last stage so far that `name` names.
+fn stage_called<'s>(stages: &'s [Stage], name: &str) -> Option<&'s Stage> {
+    let name = name.to_ascii_lowercase();
+    (stages.iter().rev()).find(|stage| stage.name.as_ref() == Some(&name))
+}
+
+impl Stage {
+    fn copy(&mut self, stages: &[Stage], rest: &str) {
         let mut args = words(rest);
-        if args.iter().any(|w| w.starts_with("--from")) {
-            return;
-        }
+        let from = (args.iter()).find_map(|w| w.strip_prefix("--from=").map(str::to_string));
         args.retain(|w| !w.starts_with("--"));
-        let Some(destination) = args.pop().and_then(|d| image_path(workdir, &d)) else {
+        let Some(destination) = args.pop().and_then(|d| image_path(&self.workdir, &d)) else {
             return;
         };
-        for source in args {
-            let source = source.trim_start_matches("./").trim_end_matches('/');
-            if !source.contains(['*', '?', '[', '$']) {
-                self.copies.push((destination.clone(), source.to_string()));
+        args.retain(|source| !source.contains(['*', '?', '[', '$']));
+        let Some(from) = from else {
+            self.copies.extend(args.iter().map(|source| {
+                let source = source.trim_start_matches("./").trim_end_matches('/');
+                (destination.clone(), source.to_string())
+            }));
+            return;
+        };
+        // `stages` opens with what precedes the first `FROM`: stage 0 is its second.
+        let numbered = from.parse::<usize>().map_or(None, |at| stages.get(at + 1));
+        let Some(stage) = numbered.or_else(|| stage_called(stages, &from)) else {
+            if !from.contains('$') {
+                self.foreign.push(destination);
+            }
+            return;
+        };
+        for source in args.iter().filter_map(|source| image_path("", source)) {
+            for (placed, origin) in &stage.copies {
+                let inside = below(&source, placed)
+                    .and_then(|rest| Some((destination.clone(), join(origin, rest)?)));
+                let beneath = below(placed, &source)
+                    .and_then(|rest| Some((join(&destination, rest)?, origin.clone())));
+                self.copies.extend(inside.or(beneath));
+                self.copies.truncate(MAX_COPIES);
             }
         }
+    }
+
+    /// Whether an image built elsewhere is what holds `entry`.
+    fn is_foreign(&self, entry: &str) -> bool {
+        (self.foreign.iter()).any(|placed| below(entry, placed).is_some())
     }
 
     /// The repository directories behind `entry`: what a copy puts at it, and what

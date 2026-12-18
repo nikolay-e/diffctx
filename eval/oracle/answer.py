@@ -56,6 +56,15 @@ class Answer:
     # Definitions the cap shed whose names the answer also left out ("and N more"): any target it does not
     # list may be one of them.
     unnamed_omitted: int = 0
+    # The same remainders per listing that left them (`omitted`, `no_caller`, ...): a count is about one set, never the sum
+    # of two, and `unnamed_omitted` is only what the sets leave together.
+    unnamed_by_set: dict[str, int] = field(default_factory=dict)
+    # The definitions the cap shed that the answer names (`omitted.definitions`), as keys, and those it names more than once.
+    omitted_definitions: list[str] = field(default_factory=list)
+    duplicate_named: list[str] = field(default_factory=list)
+    # Why the document cannot be read as an answer (no `definitions` list, a listing without its total): what it says of
+    # a definition is then unknown, not absent.
+    unreadable: list[str] = field(default_factory=list)
     # Callers the cap dropped (the answer's top-level `truncated`) that no entry attributes to a symbol, as 1.20.0's
     # answers do: every listed list may be one of the cut ones.
     truncated_unattributed: int = 0
@@ -65,7 +74,9 @@ class Answer:
     deleted: set[str] = field(default_factory=set)  # files it reports deleted: the definitions in them went with the file
     # Per file, the lines of the definitions it names, and whether they are base-side (a removal) or head-side lines.
     named_spans: dict[str, list[tuple[int, int, bool]]] = field(default_factory=dict)
-    renamed: dict[str, int] = field(default_factory=dict)  # per file, the entries that state `origin: renamed`
+    renamed: dict[str, list[str]] = field(
+        default_factory=dict
+    )  # per file, the head keys of the entries that state `origin: renamed`
     moved: set[str] = field(default_factory=set)  # the entries that state `origin: moved`: a definition named at its new path
 
 

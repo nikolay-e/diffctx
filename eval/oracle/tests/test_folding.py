@@ -127,3 +127,15 @@ def test_a_run_time_annotation_is_not_folded_after_a_body_edit_of_a_typed_callab
     assert marked[0].rule is None
     elsewhere = python_snapshot(tmp_path, "def f(a: T) -> int:\n    return 1\n")
     assert mark_folding([type_use("f", 1)], Delta("body", "callable", typed=True), elsewhere)[0].rule == "declared-type"
+
+
+def test_a_removed_member_folds_nothing_and_a_same_named_member_of_another_class_keeps_its_own_rule():
+    """click: `Argument.help` removed, `Command.help` and `Parameter.help` edited; a rule follows the target's own change."""
+    uses = {name: [Relation("m.py::use", f"m.py::{name}.help", "imports", 1)] for name in ("Argument", "Command", "Parameter")}
+
+    removed = mark_folding(uses["Argument"], Delta("removed", "callable"), EMPTY)
+    edited = [mark_folding(uses[name], Delta("body", "callable"), EMPTY) for name in ("Command", "Parameter")]
+
+    assert [r.rule for r in removed] == [None]
+    assert [r.rule for rows in edited for r in rows] == ["imports-a-body", "imports-a-body"]
+    assert [r.to_key for r in removed] == ["m.py::Argument.help"]

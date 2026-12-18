@@ -1,0 +1,33 @@
+name: ts_namespace_head_read_outside_the_hunk_is_a_read_of_the_namespace
+mode: impact
+source: synthetic
+tags: [typescript, namespace, qualified-name, fj515]
+repo:
+  initial_files:
+    src/lib.ts: |
+      namespace inner {
+        export function c(): number {
+          return 1;
+        }
+      }
+
+      export function run(): number {
+        return inner.c();
+      }
+  changed_files:
+    src/lib.ts: |
+      export namespace inner {
+        export function c(): number {
+          return 1;
+        }
+      }
+
+      export function run(): number {
+        return inner.c();
+      }
+  commit_message: "lib: export the namespace"
+expect:
+  changed: ['src/lib.ts::inner']
+  # `inner.c()` names the namespace by its head: `run` reads it outside the hunk (fj#515).
+  relations:
+  - {from: src/lib.ts::run, to: src/lib.ts::inner, kind: reads, site: 8}

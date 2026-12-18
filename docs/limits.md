@@ -9,6 +9,21 @@ carries a `calls` or `reads` gap (`unlanded`, `not_traced`), a "possibly called 
 role, never an empty list. Each limit below is pinned by a case under `tests/cases/` that asserts
 the hedge, unless its entry names no case.
 
+## How to read a hedge
+
+None of these lines is an error, and none asks for a change. Each says where the answer stops being
+proof, so that an empty list is not read as "nothing uses it".
+
+| The answer says | It means | What to do |
+|---|---|---|
+| `N caller(s) outside the diff` | calls and uses proved to be of this definition, in code the change did not touch | read them: these can break |
+| `(M in the file of the definition)` | that many of them sit in the changed definition's own file | |
+| `callers not resolved: ...` | there may be more callers than listed, for the reason that follows | check by hand when the change is breaking |
+| `possibly called from F:L` | the call at `F:L` has the name; which definition it reaches is not proved | open the line |
+| `N use(s) of X that may be of another X` | the name is used, and more than one definition can be meant | search the name when the change is breaking |
+| `named only textually`, `a textual match` | the word is there, in a string, a comment or a file that is not analysed | usually nothing |
+| `name:lines (N caller(s))` in a list of omitted definitions | the answer's budget ended: that many callers were found and are not shown | ask with a larger budget (`--budget`, `budget_tokens`) |
+
 ## Python
 
 - **A function stored in a dict and called through a subscript** (`d["run"]()`, a `d1 | d2` or
@@ -31,9 +46,8 @@ the hedge, unless its entry names no case.
   (`py_class_stored_in_a_registry_by_a_metaclass_is_a_hedge`).
 - **`type(name, bases, namespace)`** builds a class from a dict: its methods are gaps
   (`py_class_built_by_type_with_three_arguments_is_a_hedge`).
-- **`super()` in a cooperative diamond** names the next class by the instance's MRO, and
-  `super(Middle, self)` starts after a named class: both leave the base method's callers a gap
-  (`py_super_in_a_diamond_follows_the_instance_mro_is_a_hedge`, `py_two_argument_super_is_a_hedge`).
+- **`super()` in a cooperative diamond** names the next class by the instance's MRO: the base
+  method's callers are a gap (`py_super_in_a_diamond_follows_the_instance_mro_is_a_hedge`).
 - **A method called on the result of another call** (`Pipeline().add(f).run()`, fluent `return self`)
   has no receiver type: the callee's callers are a gap
   (`py_method_called_on_the_result_of_a_call_is_a_hedge`).
@@ -67,7 +81,7 @@ the hedge, unless its entry names no case.
   (`s3_py_definition_in_a_pyw_file_is_answered_by_the_heuristic_model`).
 - **A dict key or JSON field read is no symbol kind**: `--symbol tone` answers the function named `tone`;
   the Python files that spell the key are named as "a textual match, not a resolved binding", the
-  definition's calls and reads stay `unaccounted` ("2 file(s) of its interaction group not read ...
+  definition's calls and reads stay `unaccounted` ("2 file(s) that may use it not followed ...
   finding none does not mean there are none"), and no row calls them readers of the key. A JS file that
   reads `.tone` is not named at all, only counted by that hedge
   (`gh482_dict_key_reader_is_a_textual_match_of_the_function_of_that_name`; the target case
@@ -88,17 +102,16 @@ the hedge, unless its entry names no case.
 
 ## Java
 
+- **Members Lombok and MapStruct write are read by rule, not from generated code.** `@Getter`, `@Setter`,
+  `@Data`, `@Value`, `@With`, `@Builder`, `@SuperBuilder` and MapStruct's `<Mapper>Impl` lead to the field or
+  type they come from (gh#777). `lombok.config`, a builder renamed with `builderMethodName` and its kin, a
+  `@Builder` on a constructor or method, and every other processor are not: such a call stays a possible one.
 - **A constructor reference** (`Supplier<Class> s = Class::new; s.get()`) is not an instantiation:
   the constructor keeps an open `calls` gap.
 - **A sole implementor called through a sub-interface of its interface** (`Sub extends Price`, the test
   calls `sub.price()`) leaves the call a gap (`unlanded`, `not_traced`), named "possibly called from" the
   test file, not a caller and not a test link
   (`gh704_sole_implementor_called_through_a_subinterface_is_an_unlanded_gap`, gh#704).
-- **A possible call through an interface-typed receiver is printed twice.** When a field or parameter typed
-  by an interface calls the changed implementor's method, the one site is named in the definition's gap
-  ("possibly called from ...") and again as the possible-caller row. Each print says "possibly"; the count
-  of possible callers is the rows', not the prints'
-  (`gh728_possible_call_through_an_interface_receiver_is_hedged`, gh#728).
 - **A class method that wins over an interface default** is still listed with the default: the answer
   names the default as a resolved caller although the class method is what runs. An extra row, never a
   missing one; no case pins it.
@@ -106,9 +119,8 @@ the hedge, unless its entry names no case.
 ## Kotlin
 
 - **A file the gap names as an unbound language can be one that is read.** A test naming a class by its
-  qualified-name string is listed as a textual match, never a caller; the gap beside it says "in a
-  language no cell binds to this definition" although Kotlin is bound there. The reason is wrong, the
-  hedge ("finding none does not mean there are none") is not
+  qualified-name string is listed as a textual match, never a caller; the gap beside it says "named
+  there in a string or from another language", and which of the two it is stays unsaid
   (`gh705_test_naming_a_class_by_its_fqn_string_is_listed`, gh#705).
 
 ## Go
@@ -164,10 +176,6 @@ the hedge, unless its entry names no case.
   `unaccounted` (other language); the file is no caller row
   (`sql_call_in_a_host_code_string_is_a_textual_match`; the target case
   `sql_call_in_a_host_code_string_is_a_candidate` stays red) (gh#459).
-- **T-SQL `[bracket]` quoting is not read as a name**: `--symbol order_total` for
-  `CREATE FUNCTION [dbo].[order_total]` answers "no definition found; named in 2 file(s) (a textual match,
-  not a resolved binding)" (`fj185_tsql_bracketed_function_is_a_textual_match_without_a_definition`,
-  fj#185); the MySQL backtick part is fixed.
 
 ## Other languages
 
@@ -196,17 +204,23 @@ the hedge, unless its entry names no case.
 
 ## Config, data and web
 
-- **A read in YAML is hedged in the words of a receiver** (gh#336): a Prometheus rule test's `alertname:`
-  is a read of the alert no binding settles; the answer says "a read of `.Name` through a receiver the
-  binding model cannot type", though YAML has no receiver. The wrong word is the reason's; the rule test
-  is not linked as a test and the reads stay unlanded
+- **The readers of a generated type outside this tree are not searched** (gh#494): a change that edits a
+  generated file, or a definition that uses a type from one, names that file as the contract. The schema
+  it is generated from and the other repositories that read it are not looked up, so an empty caller
+  list says nothing of them. Only a file that says it is generated counts, by its header or by
+  `@Generated(...)`
+  (`gh494_a_mapper_filling_a_generated_type_names_its_source_as_the_contract`,
+  `gh494_a_reader_of_a_generated_type_names_its_source_as_the_contract`).
+- **A read in YAML is hedged, not linked** (gh#336): a Prometheus rule test's `alertname:`
+  is a read of the alert the answer calls one "that may be of another `Name`"; the rule test is not
+  linked as a test and the reads stay unlanded
   (`config_alert_read_in_a_rule_test_is_a_hedged_read`, `fj183_alert_rule_test_reads_are_unlanded`,
   `gh336_prometheus_alert_rule_test_read_is_unlanded`) (fj#183).
 - **A workflow template reference in an Argo CronWorkflow is not followed**: the answer says "1 not
   followed, callers unresolved" and lists the file as unanalysed; the referenced template is not named
   (`config_argo_workflow_template_ref_is_not_followed`, gh#689).
 - **A new manifest the kustomization does not list is not flagged**: the answer says "1 not followed, no
-  caller found outside the diff in the analysed files"; it does not say the manifest is missing from the
+  caller found outside the diff in the analysed files (heuristic model)"; it does not say the manifest is missing from the
   kustomization (`gh638_new_manifest_missing_from_kustomization_is_not_flagged`, gh#638).
 - **A new data record is compared with its siblings only when there are two or more of the same
   extension**: with a single sibling there is no schema and the answer says "1 not followed"; only
@@ -238,19 +252,13 @@ the hedge, unless its entry names no case.
 
 - **A changed value is searched as text fragments, and each hit is labelled a textual match**: a version
   bump `2.0.0rc1` to `2.0.0rc2` is searched as `0rc1`, so a workflow's example `1.0.0rc1` is listed under
-  "Named by a changed key or value outside the diff (a textual match, not a resolved binding)", and its
+  "Named by a changed key, value or bare file name outside the diff (a textual match, not a resolved binding)", and its
   comment line under "spelling a word the change took out [prose]"
   (`fj165_version_bump_is_searched_as_a_fragment_and_labelled_a_textual_match`, fj#165). An image tag is
   already searched whole (`config_changed_image_tag_is_searched_whole_not_as_version_fragments`).
 - **A multi-word value is searched word by word**: "ArgoCD applications" names a script that spells
   `ArgoCD`, labelled a textual match (`gh746_words_of_a_changed_multi_word_value_are_searched_as_text`,
   gh#746).
-- **A Jinja filter call in a removed `when:` is searched as text**: `default(true)` names the `when:` of an
-  unrelated task, labelled a textual match
-  (`gh748_jinja_filter_call_of_a_removed_when_is_searched_as_text`, gh#748).
-- **Words removed from a YAML block scalar are searched as names**: a document that spells `Most` or
-  `useless` is listed under "spelling a word the change took out [prose]", never as a reader
-  (`gh916_words_removed_from_a_yaml_block_scalar_are_searched_as_names`, gh#916).
 
 ## Prose
 

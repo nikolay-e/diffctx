@@ -1,0 +1,178 @@
+name: rust_a_function_nested_in_an_inline_test_is_the_test_a_use_inside_it_belongs_to
+mode: impact
+source: synthetic
+issue_state: open
+# The use of `total` sits in `inner`, a function nested in the test `sums`, in a
+# file that is no test file by name. No runner runs `inner`: a function nested in a
+# test is lifted to the test (lifted_caller), as a def nested in a Python test is, so
+# the test is the use's owner and the helper is no caller of its own.
+tags:
+- rust
+- tests-reach
+- test-in-the-same-file
+- cfg-test
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "fixture"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub fn total(items: &[i32]) -> i32 {
+          items.iter().sum()
+      }
+
+      pub const PAD_1: i32 = 1;
+      pub const PAD_2: i32 = 2;
+      pub const PAD_3: i32 = 3;
+      pub const PAD_4: i32 = 4;
+      pub const PAD_5: i32 = 5;
+      pub const PAD_6: i32 = 6;
+      pub const PAD_7: i32 = 7;
+      pub const PAD_8: i32 = 8;
+      pub const PAD_9: i32 = 9;
+      pub const PAD_10: i32 = 10;
+      pub const PAD_11: i32 = 11;
+      pub const PAD_12: i32 = 12;
+      pub const PAD_13: i32 = 13;
+      pub const PAD_14: i32 = 14;
+      pub const PAD_15: i32 = 15;
+      pub const PAD_16: i32 = 16;
+      pub const PAD_17: i32 = 17;
+      pub const PAD_18: i32 = 18;
+      pub const PAD_19: i32 = 19;
+      pub const PAD_20: i32 = 20;
+      pub const PAD_21: i32 = 21;
+      pub const PAD_22: i32 = 22;
+      pub const PAD_23: i32 = 23;
+      pub const PAD_24: i32 = 24;
+      pub const PAD_25: i32 = 25;
+      pub const PAD_26: i32 = 26;
+      pub const PAD_27: i32 = 27;
+      pub const PAD_28: i32 = 28;
+      pub const PAD_29: i32 = 29;
+      pub const PAD_30: i32 = 30;
+      pub const PAD_31: i32 = 31;
+      pub const PAD_32: i32 = 32;
+      pub const PAD_33: i32 = 33;
+      pub const PAD_34: i32 = 34;
+      pub const PAD_35: i32 = 35;
+      pub const PAD_36: i32 = 36;
+      pub const PAD_37: i32 = 37;
+      pub const PAD_38: i32 = 38;
+      pub const PAD_39: i32 = 39;
+      pub const PAD_40: i32 = 40;
+      pub const PAD_41: i32 = 41;
+      pub const PAD_42: i32 = 42;
+      pub const PAD_43: i32 = 43;
+      pub const PAD_44: i32 = 44;
+      pub const PAD_45: i32 = 45;
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn sums() {
+              let base = 0;
+              let extra = 0;
+              let more = 0;
+              let rest = 0;
+              let last = 0;
+        let spare0 = 0;
+        let spare1 = 0;
+        let spare2 = 0;
+        let spare3 = 0;
+        let spare4 = 0;
+              fn inner() -> i32 {
+                  total(&[1, 2])
+              }
+              assert_eq!(base + extra + more + rest + last + spare0 + spare1 + spare2 + spare3 + spare4 + inner(), 3);
+          }
+      }
+  changed_files:
+    src/lib.rs: |
+      pub fn total(items: &[i32]) -> i32 {
+          items.iter().sum::<i32>() + 0
+      }
+
+      pub const PAD_1: i32 = 1;
+      pub const PAD_2: i32 = 2;
+      pub const PAD_3: i32 = 3;
+      pub const PAD_4: i32 = 4;
+      pub const PAD_5: i32 = 5;
+      pub const PAD_6: i32 = 6;
+      pub const PAD_7: i32 = 7;
+      pub const PAD_8: i32 = 8;
+      pub const PAD_9: i32 = 9;
+      pub const PAD_10: i32 = 10;
+      pub const PAD_11: i32 = 11;
+      pub const PAD_12: i32 = 12;
+      pub const PAD_13: i32 = 13;
+      pub const PAD_14: i32 = 14;
+      pub const PAD_15: i32 = 15;
+      pub const PAD_16: i32 = 16;
+      pub const PAD_17: i32 = 17;
+      pub const PAD_18: i32 = 18;
+      pub const PAD_19: i32 = 19;
+      pub const PAD_20: i32 = 20;
+      pub const PAD_21: i32 = 21;
+      pub const PAD_22: i32 = 22;
+      pub const PAD_23: i32 = 23;
+      pub const PAD_24: i32 = 24;
+      pub const PAD_25: i32 = 25;
+      pub const PAD_26: i32 = 26;
+      pub const PAD_27: i32 = 27;
+      pub const PAD_28: i32 = 28;
+      pub const PAD_29: i32 = 29;
+      pub const PAD_30: i32 = 30;
+      pub const PAD_31: i32 = 31;
+      pub const PAD_32: i32 = 32;
+      pub const PAD_33: i32 = 33;
+      pub const PAD_34: i32 = 34;
+      pub const PAD_35: i32 = 35;
+      pub const PAD_36: i32 = 36;
+      pub const PAD_37: i32 = 37;
+      pub const PAD_38: i32 = 38;
+      pub const PAD_39: i32 = 39;
+      pub const PAD_40: i32 = 40;
+      pub const PAD_41: i32 = 41;
+      pub const PAD_42: i32 = 42;
+      pub const PAD_43: i32 = 43;
+      pub const PAD_44: i32 = 44;
+      pub const PAD_45: i32 = 45;
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn sums() {
+              let base = 0;
+              let extra = 0;
+              let more = 0;
+              let rest = 0;
+              let last = 0;
+        let spare0 = 0;
+        let spare1 = 0;
+        let spare2 = 0;
+        let spare3 = 0;
+        let spare4 = 0;
+              fn inner() -> i32 {
+                  total(&[1, 2])
+              }
+              assert_eq!(base + extra + more + rest + last + spare0 + spare1 + spare2 + spare3 + spare4 + inner(), 3);
+          }
+      }
+  commit_message: Touch total
+expect:
+  changed:
+  - src/lib.rs::total
+  exact: false
+  tested_by:
+    src/lib.rs::sums: src/lib.rs::sums
+  decoys:
+    src/lib.rs::total: [src/lib.rs::inner]
+  not_untested:
+  - total

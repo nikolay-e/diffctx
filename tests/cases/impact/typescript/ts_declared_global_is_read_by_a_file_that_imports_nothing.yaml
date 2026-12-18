@@ -1,0 +1,33 @@
+name: ts_declared_global_is_read_by_a_file_that_imports_nothing
+mode: impact
+source: gh#900
+tags: [typescript, global]
+repo:
+  initial_files:
+    src/g.ts: |
+      import fs from "node:fs";
+
+      declare global {
+        var routes: string[];
+      }
+      globalThis.routes = fs.readdirSync(".");
+    src/u.ts: |
+      export function f() {
+        return routes.length;
+      }
+  changed_files:
+    src/g.ts: |
+      import fs from "node:fs";
+
+      declare global {
+        var routes: readonly string[];
+      }
+      globalThis.routes = fs.readdirSync(".");
+  commit_message: Freeze the global list
+expect:
+  changed: ['src/g.ts::routes']
+  discloses: true
+  exact: false
+  partial:
+    src/g.ts::routes:
+      reads: unlanded

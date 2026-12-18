@@ -13,6 +13,7 @@ crates/diffctx-graph/src/token_corpus.rs
 crates/diffctx-native/src/hook.rs
 crates/diffctx-native/tests/deadline_answer.rs
 crates/diffctx-native/tests/drop_sweep.rs
+crates/diffctx-native/tests/edge_precision.rs
 crates/diffctx-native/tests/facts_rust.rs
 crates/diffctx-native/tests/gap_reasons.rs
 crates/diffctx-native/tests/git_faults.rs
@@ -24,6 +25,7 @@ crates/diffctx-native/tests/impact.rs
 crates/diffctx-native/tests/lane_ts.rs
 crates/diffctx-native/tests/native_cli.rs
 crates/diffctx-native/tests/needle_rows.rs
+crates/diffctx-native/tests/occurrence_debug.rs
 crates/diffctx-native/tests/orphan_children.rs
 crates/diffctx-native/tests/orphan_children_windows.rs
 crates/diffctx-native/tests/path_display.rs
@@ -62,6 +64,7 @@ tests/test_edge_cases.py
 tests/test_epoch_push.py
 tests/test_errors.py
 tests/test_excluded_changes_visibility.py
+tests/test_gate_evidence.py
 tests/test_git_env_gate.py
 tests/test_ignore.py
 tests/test_latency_accounting.py

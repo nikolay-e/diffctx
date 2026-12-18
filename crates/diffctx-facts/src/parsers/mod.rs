@@ -13,9 +13,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use once_cell::sync::Lazy;
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
-use diffctx_base::types::Fragment;
+use diffctx_base::types::{Fragment, FragmentId, FragmentKind, extract_identifiers};
 use diffctx_config::config::parsers::PARSERS;
 use diffctx_config::config::tokenization::TOKENIZATION;
 
@@ -141,33 +141,30 @@ pub(crate) fn file_extension_lower(path: &str) -> String {
         .unwrap_or_default()
 }
 
-fn create_snippet(lines: &[&str], start_line: u32, end_line: u32) -> Option<String> {
-    if start_line == 0 || end_line == 0 || start_line > end_line {
-        return None;
-    }
-    let start_idx = (start_line - 1) as usize;
-    let end_idx = end_line as usize;
-    if start_idx >= lines.len() || end_idx > lines.len() {
-        return None;
-    }
-    let mut snippet = lines[start_idx..end_idx].join("\n");
+/// The fragment lines `start..=end` make, `None` when they are blank or not there.
+fn fragment_of(
+    path: &Arc<str>,
+    lines: &[&str],
+    (start, end): (u32, u32),
+    kind: FragmentKind,
+) -> Option<Fragment> {
+    let held = lines.get(start.checked_sub(1)? as usize..end as usize)?;
+    let mut snippet = held.join("\n");
     if snippet.trim().is_empty() {
         return None;
     }
     if !snippet.ends_with('\n') {
         snippet.push('\n');
     }
-    Some(snippet)
-}
-
-fn build_covered_set(covered: &[(u32, u32)]) -> rustc_hash::FxHashSet<u32> {
-    let mut result = rustc_hash::FxHashSet::default();
-    for &(start, end) in covered {
-        for ln in start..=end {
-            result.insert(ln);
-        }
-    }
-    result
+    let identifiers = extract_identifiers(&snippet, TOKENIZATION.fragment_min_identifier_length);
+    Some(Fragment {
+        id: FragmentId::new(Arc::clone(path), start, end),
+        kind,
+        content: Arc::from(snippet),
+        identifiers,
+        token_count: 0,
+        symbol_name: None,
+    })
 }
 
 fn trim_blank_lines(lines: &[&str], mut start: u32, mut end: u32) -> (u32, u32) {
@@ -242,62 +239,24 @@ fn split_long_gap(lines: &[&str], start: u32, end: u32) -> Vec<(u32, u32)> {
 }
 
 fn create_code_gap_fragments(
-    path: Arc<str>,
+    path: &Arc<str>,
     lines: &[&str],
     covered: &[(u32, u32)],
 ) -> Vec<Fragment> {
-    if lines.is_empty() {
-        return Vec::new();
-    }
-
-    let covered_set = build_covered_set(covered);
-    let total = lines.len() as u32;
-
-    let uncovered: Vec<u32> = (1..=total).filter(|ln| !covered_set.contains(ln)).collect();
-    if uncovered.is_empty() {
-        return Vec::new();
-    }
-
+    let covered: FxHashSet<u32> = covered.iter().flat_map(|&(s, e)| s..=e).collect();
     let mut gaps: Vec<(u32, u32)> = Vec::new();
-    let mut gap_start = uncovered[0];
-    let mut gap_end = uncovered[0];
-    for &ln in &uncovered[1..] {
-        if ln == gap_end + 1 {
-            gap_end = ln;
-        } else {
-            gaps.push((gap_start, gap_end));
-            gap_start = ln;
-            gap_end = ln;
+    for ln in (1..=lines.len() as u32).filter(|ln| !covered.contains(ln)) {
+        match gaps.last_mut() {
+            Some((_, end)) if *end + 1 == ln => *end = ln,
+            _ => gaps.push((ln, ln)),
         }
     }
-    gaps.push((gap_start, gap_end));
-
-    let mut fragments = Vec::new();
-    for (start, end) in gaps
-        .into_iter()
-        .flat_map(|(s, e)| split_long_gap(lines, s, e))
-    {
-        let (start, end) = trim_blank_lines(lines, start, end);
-        if start > end || end - start + 1 < PARSERS.min_fragment_lines {
-            continue;
-        }
-        if let Some(snippet) = create_snippet(lines, start, end) {
-            let identifiers = diffctx_base::types::extract_identifiers(
-                &snippet,
-                TOKENIZATION.fragment_min_identifier_length,
-            );
-            fragments.push(Fragment {
-                id: diffctx_base::types::FragmentId::new(Arc::clone(&path), start, end),
-                kind: diffctx_base::types::FragmentKind::Chunk,
-                content: Arc::from(snippet),
-                identifiers,
-                token_count: 0,
-                symbol_name: None,
-            });
-        }
-    }
-
-    fragments
+    gaps.into_iter()
+        .flat_map(|(start, end)| split_long_gap(lines, start, end))
+        .map(|(start, end)| trim_blank_lines(lines, start, end))
+        .filter(|(start, end)| end + 1 >= start + PARSERS.min_fragment_lines)
+        .filter_map(|span| fragment_of(path, lines, span, FragmentKind::Chunk))
+        .collect()
 }
 
 /// A file's syntax tree, parsed once and asked where its nodes sit.

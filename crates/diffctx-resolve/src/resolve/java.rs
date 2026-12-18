@@ -25,29 +25,32 @@ use std::rc::Rc;
 
 use super::index::{Path, scope_path};
 use super::jvm::{
-    self, DefRec, Ent, FileRec, Found, Head, ImportRec, Super, declare_packages, relation_for,
+    self, DefRec, Ent, FileRec, Found, Head, ImportRec, Projected, Super, declare_packages,
+    is_extension, package_len, relation_for,
 };
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, is_callable, is_value, plain_relation, unresolved,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, is_callable, is_value, plain_relation, unresolved,
 };
 use diffctx_facts::facts::{
-    Def, DefKey, DefKind, Fact, FactsCache, FileFacts, Language, Name, Receiver, Ref, Scope, Star,
-    UseKind, Visibility, expired,
+    DefKey, DefKind, Fact, FactsCache, FileFacts, Language, Name, Receiver, Ref, Star, UseKind,
+    Visibility, expired,
 };
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Bytes, Loss, Result, SideTag, SnapshotReader, WorkspaceModel,
 };
 
+mod derived;
 mod header;
 use header::parse_sig;
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// members; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// Supertype hops followed to find an inherited member, and links of a chain of
 /// values typed by one another.
 const MAX_DEPTH: usize = 6;
+/// The written return type of a derived method that gives back what it was called on.
+const RECEIVER: &str = "this";
+/// What follows a link of a written chain that is a call.
+const CALLED: &str = "()";
 
 /// The bindings of one snapshot's Java and Kotlin files, for a Java cell: the Java
 /// definitions are its own, the Kotlin files are read through the table of
@@ -184,52 +187,29 @@ fn is_type(kind: DefKind) -> bool {
 impl Index {
     fn build(files: Vec<FileFacts>, foreign: Vec<FileFacts>, workspace: &WorkspaceModel) -> Self {
         let mut index = Self::default();
-        let neighbours = foreign.into_iter().map(|facts| (facts, true));
-        for (facts, neighbour) in files
-            .into_iter()
-            .map(|facts| (facts, false))
-            .chain(neighbours)
-        {
-            let at = index.files.len();
-            let blob = std::sync::Arc::clone(&facts.blob);
-            let projected = if neighbour {
-                jvm::kotlin_as_java(&facts)
-            } else {
-                Vec::new()
-            };
-            let file = FileRec::read(facts, neighbour, workspace, String::new());
+        for (file, defs) in jvm::read_files(files, foreign, workspace, false, jvm::kotlin_as_java) {
             let package = file.package.clone();
+            let derived = if file.foreign {
+                Vec::new()
+            } else {
+                derived::members(&file.facts)
+            };
             index.files.push(file);
             declare_packages(&mut index.packages, &package);
-            if neighbour {
-                for item in projected {
-                    index.add_def(at, &item.def, item.key, &package);
-                }
-                continue;
-            }
-            for fact in &blob.facts {
-                if let Fact::Definition(def) = fact {
-                    let key = index.files[at].facts.key(&def.local);
-                    index.add_def(at, def, key, &package);
-                }
+            for item in defs.into_iter().chain(derived) {
+                index.add_def(item, &package);
             }
         }
         index
     }
 
-    fn add_def(&mut self, at: usize, def: &Def, key: DefKey, package: &str) {
-        let mut path = def.local.container.clone();
-        path.push(def.local.name.clone());
+    fn add_def(&mut self, Projected { def, key }: Projected, package: &str) {
         let sig = parse_sig(def.kind, def.signature.as_deref().unwrap_or(""));
         let id = self.defs.len();
+        let at = self.files.len() - 1;
+        let path = self.files[at].place(&def, id);
         let name = def.local.name.clone();
         let container_empty = def.local.container.is_empty();
-        let file = &mut self.files[at];
-        file.children
-            .entry(def.local.container.clone())
-            .or_default()
-            .push(id);
-        file.by_path.entry(path.clone()).or_default().push(id);
         if is_type(def.kind) {
             self.types.entry(name.clone()).or_default().push(id);
         }
@@ -243,25 +223,14 @@ impl Index {
         }
         self.defs.push(DefRec {
             file: at,
-            def: def.clone(),
+            def,
             path,
             key,
             sig,
         });
     }
 
-    /// The definition a path names: the primary of its twins.
-    fn owner(&self, file: usize, path: &[Name]) -> Option<usize> {
-        let ids = self.files[file].by_path.get(path)?;
-        ids.iter()
-            .copied()
-            .find(|id| self.defs[*id].def.local.disambig.is_none())
-            .or_else(|| ids.first().copied())
-    }
-
-    fn file_path(&self, file: usize) -> &str {
-        self.files[file].facts.path.as_str()
-    }
+    path_index!();
 }
 
 // ---- the engine
@@ -389,28 +358,15 @@ impl<'w> Engine<'w> {
 
     // ---- reach
 
-    /// Whether a name used in file `f` may be the definition: the projects allow
-    /// it, `private` stays in its file, package-private in its package.
-    fn reach(&self, f: usize, id: usize) -> std::result::Result<(), UnresolvedReason> {
-        let rec = &self.ix.defs[id];
-        if rec.file == f {
-            return Ok(());
-        }
-        if !self
-            .workspace
-            .may_reference(self.ix.file_path(f), self.ix.file_path(rec.file))
-        {
-            return Err(UnresolvedReason::OutsideProject);
-        }
+    /// Why another file of the project may not use the definition: `private` stays in its
+    /// file, package-private in its package.
+    fn hidden(&self, f: usize, rec: &DefRec<Sig>) -> Option<UnresolvedReason> {
+        let (used, own) = (&self.ix.files[f], &self.ix.files[rec.file]);
+        let shared = used.package == own.package && used.project == own.project;
         match rec.def.visibility {
-            Visibility::Private => Err(UnresolvedReason::NoMember),
-            Visibility::Package
-                if self.ix.files[f].package != self.ix.files[rec.file].package
-                    || self.ix.files[f].project != self.ix.files[rec.file].project =>
-            {
-                Err(UnresolvedReason::NoMember)
-            }
-            _ => Ok(()),
+            Visibility::Private => Some(UnresolvedReason::NoMember),
+            Visibility::Package if !shared => Some(UnresolvedReason::NoMember),
+            _ => None,
         }
     }
 
@@ -419,21 +375,8 @@ impl<'w> Engine<'w> {
     /// The named type as the file at `scope` means it: a type of the scopes
     /// around, a single-type import, the package's, an on-demand import's.
     fn resolve_type(&self, f: usize, scope: &[Name], name: &Name) -> Found {
-        let file = &self.ix.files[f];
-        let typed = |ids: &[usize]| -> Vec<usize> {
-            ids.iter()
-                .copied()
-                .filter(|id| {
-                    let rec = &self.ix.defs[*id];
-                    is_type(rec.def.kind) && rec.def.local.name == *name
-                })
-                .collect()
-        };
-        for depth in (0..=scope.len()).rev() {
-            let local = file.children.get(&scope[..depth]).map(|ids| typed(ids));
-            if let Some(ids) = local.filter(|ids| !ids.is_empty()) {
-                return Found::Defs(ids, EvidenceKind::SameScope);
-            }
+        if let Some(found) = self.local_type(f, scope, name) {
+            return found;
         }
         // A member type a base class passes down.
         for depth in (1..=scope.len()).rev() {
@@ -456,34 +399,7 @@ impl<'w> Engine<'w> {
                 }
             }
         }
-        if let Some(import) = file.imports.iter().find(|i| i.local.as_ref() == Some(name)) {
-            let ids = typed(&self.import_targets(import));
-            return if ids.is_empty() {
-                Found::External
-            } else {
-                self.pick(f, ids, EvidenceKind::ImportedName)
-            };
-        }
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a package with no type of the name has none in view"
-        )]
-        let here = self
-            .ix
-            .tops
-            .get(&(file.package.clone(), name.clone()))
-            .map(|ids| typed(ids))
-            .unwrap_or_default();
-        if !here.is_empty() {
-            return self.pick(f, here, EvidenceKind::SameScope);
-        }
-        for import in file.imports.iter().filter(|i| i.wildcard) {
-            let ids = typed(&self.wildcard_targets(import, name));
-            if !ids.is_empty() {
-                return self.pick(f, ids, EvidenceKind::StarImport);
-            }
-        }
-        Found::Nothing
+        self.type_in_view(f, name)
     }
 
     /// The types called `name` nested in `class` or in what it inherits.
@@ -512,56 +428,9 @@ impl<'w> Engine<'w> {
             .unwrap_or_else(Vec::new)
     }
 
-    /// The declarations named `name` in a package or type, `owners` being the
-    /// dotted path: the segments up to the first capitalised one are the package.
-    fn named_in(&self, owners: &[String], name: &Name) -> Vec<usize> {
-        let split = owners
-            .iter()
-            .position(|s| s.chars().next().is_some_and(char::is_uppercase))
-            .unwrap_or(owners.len());
-        let package = owners[..split].join(".");
-        let types: Vec<Name> = owners[split..]
-            .iter()
-            .map(|s| Name::new(s.as_str()))
-            .collect();
-        if types.is_empty() {
-            #[allow(
-                clippy::disallowed_methods,
-                reason = "a package with no type of the name has none"
-            )]
-            let tops = self
-                .ix
-                .tops
-                .get(&(package, name.clone()))
-                .cloned()
-                .unwrap_or_default();
-            return tops;
-        }
-        let Some(first) = self.ix.types.get(&types[0]) else {
-            return Vec::new();
-        };
-        let mut holders: Vec<usize> = first
-            .iter()
-            .copied()
-            .filter(|id| {
-                let rec = &self.ix.defs[*id];
-                rec.def.local.container.is_empty() && self.ix.files[rec.file].package == package
-            })
-            .collect();
-        for segment in &types[1..] {
-            holders = holders
-                .into_iter()
-                .flat_map(|h| self.children_of(h))
-                .filter(|c| {
-                    let rec = &self.ix.defs[*c];
-                    is_type(rec.def.kind) && rec.def.local.name == *segment
-                })
-                .collect();
-        }
-        holders
-            .into_iter()
-            .flat_map(|h| self.members_named(h, name))
-            .collect()
+    /// How many of the segments of a dotted path are its package's.
+    fn package_len(&self, owners: &[String]) -> usize {
+        package_len(owners)
     }
 
     /// The members and nested types called `name` of a type or of what it
@@ -749,7 +618,7 @@ impl<'w> Engine<'w> {
                     .nested_types(class, &part, 0)
                     .first()
                     .map_or(Ent::Unknown, |id| Ent::Type(*id)),
-                other => self.step(f, &other, &part),
+                other => self.step(f, &other, &part, 0),
             };
         }
         match entity {
@@ -782,26 +651,33 @@ impl<'w> Engine<'w> {
             }
             return Ent::Unknown;
         }
-        let mut entity = self.head_entity(f, scope, &before[0]);
-        for name in &before[1..] {
-            entity = self.step(f, &entity, name);
-        }
-        match &entity {
-            Ent::Instance(class) | Ent::Type(class) => {
-                match self.members_of(*class, callee, false, 0) {
-                    Some((ids, _)) => ids
-                        .iter()
-                        .find(|i| is_callable(self.ix.defs[**i].def.kind))
-                        .map_or(Ent::Unknown, |method| self.value_type(*method)),
-                    None => Ent::Unknown,
-                }
+        self.called(&self.chain(f, scope, before, 0), callee)
+    }
+
+    /// What the method `name` of `from` returns, when its overloads agree on it.
+    fn called(&self, from: &Ent, name: &Name) -> Ent {
+        let (Ent::Instance(class) | Ent::Type(class)) = from else {
+            return Ent::Unknown;
+        };
+        let Some((mut ids, _)) = self.members_of(*class, name, false, 0) else {
+            return Ent::Unknown;
+        };
+        ids.retain(|id| is_callable(self.ix.defs[*id].def.kind));
+        let declared = |id: usize| self.ix.defs[id].sig.declared.as_deref();
+        match ids.split_first() {
+            Some((id, _)) if declared(*id) == Some(RECEIVER) => Ent::Instance(*class),
+            Some((id, rest)) if rest.iter().all(|other| declared(*other) == declared(*id)) => {
+                self.value_type(*id)
             }
             _ => Ent::Unknown,
         }
     }
 
     /// What the first name of a chain stands for.
-    fn head_entity(&self, f: usize, scope: &[Name], name: &Name) -> Ent {
+    fn head_entity(&self, f: usize, scope: &[Name], name: &Name, _depth: usize) -> Ent {
+        if let Some(callee) = name.as_str().strip_suffix(CALLED) {
+            return self.call_result(f, scope, &[Name::new(callee)], 0);
+        }
         for (class, instance) in self.implicit(f, scope) {
             if let Some((ids, _)) = self.members_of(class, name, !instance, 0) {
                 if let Some(id) = ids.iter().find(|i| is_value(self.ix.defs[**i].def.kind)) {
@@ -812,15 +688,10 @@ impl<'w> Engine<'w> {
         if let Found::Defs(ids, _) = self.top_level(f, name, is_value) {
             return self.value_type(ids[0]);
         }
-        match self.resolve_type(f, scope, name) {
-            Found::Defs(ids, _) => return Ent::Type(ids[0]),
-            Found::Blocked(_) => return Ent::Outside,
-            _ => {}
+        if let Some(found) = self.type_or_package(f, scope, name) {
+            return found;
         }
         let text = name.as_str();
-        if self.ix.packages.contains(text) {
-            return Ent::Package(text.to_string());
-        }
         if text.starts_with(char::is_uppercase) && !self.declared_type(name) {
             Ent::External
         } else {
@@ -837,7 +708,10 @@ impl<'w> Engine<'w> {
 
     /// The next step of a chain: a field of an instance, a nested type or a
     /// static member of a type, a type of a package.
-    fn step(&self, f: usize, from: &Ent, name: &Name) -> Ent {
+    fn step(&self, _f: usize, from: &Ent, name: &Name, _depth: usize) -> Ent {
+        if let Some(callee) = name.as_str().strip_suffix(CALLED) {
+            return self.called(from, &Name::new(callee));
+        }
         match from {
             Ent::Instance(class) | Ent::Type(class) => {
                 let statics = matches!(from, Ent::Type(_));
@@ -847,8 +721,8 @@ impl<'w> Engine<'w> {
                     }
                 }
                 if statics {
-                    if let Some(id) = self.nested_types(*class, name, 0).first() {
-                        return Ent::Type(*id);
+                    if let Some(id) = self.nested_type(*class, name) {
+                        return Ent::Type(id);
                     }
                 }
                 Ent::Unknown
@@ -863,7 +737,6 @@ impl<'w> Engine<'w> {
                 if self.ix.packages.contains(&dotted) {
                     Ent::Package(dotted)
                 } else {
-                    let _ = f;
                     Ent::Unknown
                 }
             }
@@ -876,99 +749,17 @@ impl<'w> Engine<'w> {
 
     // ---- static imports
 
-    /// A static member the file imports under `name`, by name or by an
-    /// on-demand import of its type.
-    fn top_level(&self, f: usize, name: &Name, wanted: fn(DefKind) -> bool) -> Found {
-        let file = &self.ix.files[f];
-        let fits = |ids: &[usize]| -> Vec<usize> {
-            ids.iter()
-                .copied()
-                .filter(|id| wanted(self.ix.defs[*id].def.kind) && self.is_static(*id))
-                .collect()
-        };
-        if let Some(import) = file.imports.iter().find(|i| i.local.as_ref() == Some(name)) {
-            let named = self.import_targets(import);
-            let ids = fits(&named);
-            return if named.is_empty() {
-                Found::External
-            } else if ids.is_empty() {
-                Found::Nothing
-            } else {
-                self.pick(f, ids, EvidenceKind::ImportedName)
-            };
-        }
-        let mut wildcards: Vec<usize> = Vec::new();
-        for import in file.imports.iter().filter(|i| i.wildcard) {
-            wildcards.extend(fits(&self.wildcard_targets(import, name)));
-        }
-        if !wildcards.is_empty() {
-            return self.pick(f, wildcards, EvidenceKind::StarImport);
-        }
-        Found::Nothing
+    /// Whether a name with no receiver before it can be the definition: only a static one is
+    /// imported by name.
+    fn stands_alone(&self, id: usize) -> bool {
+        self.is_static(id)
     }
 
     // ---- references
 
-    fn type_use(&self, f: usize, scope: &[Name], r: &Ref) -> (Relation, Resolution) {
-        let relation = Relation::TypeUses;
-        if r.qualifier.is_empty() {
-            return (
-                relation,
-                match self.resolve_type(f, scope, &r.name) {
-                    Found::Defs(ids, how) => self.resolved_or_candidates(&ids, how),
-                    Found::Blocked(reason) => unresolved(reason),
-                    Found::External => unresolved(UnresolvedReason::External),
-                    Found::Nothing
-                        if r.name.as_str().starts_with(char::is_uppercase)
-                            && !self.declared_type(&r.name) =>
-                    {
-                        unresolved(UnresolvedReason::External)
-                    }
-                    Found::Nothing => unresolved(UnresolvedReason::NoBinding),
-                },
-            );
-        }
-        let mut entity = self.head_entity(f, scope, &r.qualifier[0]);
-        for name in &r.qualifier[1..] {
-            entity = self.step(f, &entity, name);
-        }
-        let resolution = match entity {
-            Ent::Type(class) | Ent::Instance(class) => {
-                match self.nested_types(class, &r.name, 0).first() {
-                    Some(id) => self.resolved(*id, EvidenceKind::ModuleAttribute),
-                    None => unresolved(UnresolvedReason::NoMember),
-                }
-            }
-            Ent::Package(package) => {
-                let ids: Vec<usize> = self
-                    .ix
-                    .tops
-                    .get(&(package, r.name.clone()))
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .filter(|i| is_type(self.ix.defs[*i].def.kind))
-                    .collect();
-                match self.pick(f, ids, EvidenceKind::ModuleAttribute) {
-                    Found::Defs(ids, how) => self.resolved_or_candidates(&ids, how),
-                    Found::Blocked(reason) => unresolved(reason),
-                    _ => unresolved(UnresolvedReason::External),
-                }
-            }
-            Ent::Outside => unresolved(UnresolvedReason::OutsideProject),
-            _ => unresolved(UnresolvedReason::External),
-        };
-        (relation, resolution)
-    }
-
-    /// One definition resolves; several of one name (twins in two files) are a
-    /// candidate each.
-    fn resolved_or_candidates(&self, ids: &[usize], how: EvidenceKind) -> Resolution {
-        match ids {
-            [one] => self.resolved(*one, how),
-            [] => unresolved(UnresolvedReason::NoBinding),
-            many => self.candidates(many, CandidateReason::Overloaded),
-        }
+    /// The type called `name` nested in `class` or in what it inherits.
+    fn nested_type(&self, class: usize, name: &Name) -> Option<usize> {
+        self.nested_types(class, name, 0).first().copied()
     }
 
     /// The number of arguments the call whose name is `r` passes, read off the
@@ -1084,7 +875,8 @@ impl<'w> Engine<'w> {
             r.receiver,
             Receiver::None | Receiver::Module(_) | Receiver::New(_) | Receiver::SelfType
         );
-        if r.use_kind != UseKind::Call || !unanswered || !through_receiver {
+        let of_call = (r.qualifier.last()).is_some_and(|q| q.as_str().ends_with(CALLED));
+        if r.use_kind != UseKind::Call || !unanswered || !(through_receiver || of_call) {
             return found;
         }
         let mut ids: Vec<usize> = Vec::new();
@@ -1119,13 +911,10 @@ impl<'w> Engine<'w> {
     }
 
     fn member_use(&self, f: usize, scope: &[Name], r: &Ref) -> (Relation, Resolution) {
-        let plain = plain_relation(r.use_kind);
-        let call = matches!(r.use_kind, UseKind::Call | UseKind::PassAsValue);
-        let (entity, how) = match self.chain_head(f, scope, r) {
-            Head::Resolved(entity, how) => (entity, how),
-            Head::Bare => return self.bare(f, scope, r, plain),
-        };
-        self.apply(f, scope, r, entity, how, plain, call)
+        match self.chain_head(f, scope, r) {
+            Head::Resolved(entity, how) => self.apply(f, scope, r, entity, how),
+            Head::Bare => self.bare(f, scope, r, plain_relation(r.use_kind)),
+        }
     }
 
     /// What a reference lands on given what its chain stands for before the name.
@@ -1136,69 +925,9 @@ impl<'w> Engine<'w> {
         r: &Ref,
         entity: Ent,
         how: EvidenceKind,
-        plain: Relation,
-        call: bool,
     ) -> (Relation, Resolution) {
-        match &entity {
-            Ent::Instance(class) | Ent::Type(class) => {
-                let statics = matches!(entity, Ent::Type(_));
-                match self.members_of(*class, &r.name, statics, 0) {
-                    Some((ids, inherited)) => {
-                        let how = if inherited {
-                            EvidenceKind::Inherited
-                        } else {
-                            how
-                        };
-                        self.member_result(f, r, *class, &ids, how, statics)
-                    }
-                    None => {
-                        let nested = statics
-                            .then(|| self.nested_types(*class, &r.name, 0).first().copied())
-                            .flatten();
-                        if let Some(id) = nested {
-                            return (
-                                relation_for(r.use_kind, self.ix.defs[id].def.kind),
-                                self.resolved(id, EvidenceKind::ModuleAttribute),
-                            );
-                        }
-                        if self.open_above(*class, 0) {
-                            (plain, unresolved(UnresolvedReason::ExternalBase))
-                        } else {
-                            (plain, unresolved(UnresolvedReason::NoMember))
-                        }
-                    }
-                }
-            }
-            Ent::Foreign(held) => (
-                plain,
-                self.foreign_holder(f, scope, held, r)
-                    .unwrap_or_else(|| unresolved(UnresolvedReason::External)),
-            ),
-            Ent::External => (plain, unresolved(UnresolvedReason::External)),
-            Ent::Package(package) => {
-                let ids: Vec<usize> = self
-                    .ix
-                    .tops
-                    .get(&(package.clone(), r.name.clone()))
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .collect();
-                match self.pick(f, ids, EvidenceKind::ModuleAttribute) {
-                    Found::Defs(ids, how) => {
-                        let kind = self.ix.defs[ids[0]].def.kind;
-                        (
-                            relation_for(r.use_kind, kind),
-                            self.resolved_or_candidates(&ids, how),
-                        )
-                    }
-                    Found::Blocked(reason) => (plain, unresolved(reason)),
-                    _ => (plain, unresolved(UnresolvedReason::External)),
-                }
-            }
-            Ent::Outside => (plain, unresolved(UnresolvedReason::OutsideProject)),
-            Ent::Unknown => (plain, self.untyped(f, r, call)),
-        }
+        self.answered(f, r, &entity, how)
+            .unwrap_or_else(|| self.unanswered(f, scope, r, &entity))
     }
 
     /// A member of a type found for a use: overloads the argument count does not
@@ -1386,63 +1115,11 @@ impl<'w> Engine<'w> {
         found
     }
 
-    /// A call or read through a receiver nothing types: the methods of that name
-    /// of the types the file can hold a value of.
-    fn untyped(&self, f: usize, r: &Ref, call: bool) -> Resolution {
-        if !call {
-            return unresolved(UnresolvedReason::UntypedRead);
-        }
-        let pool: Vec<usize> = self
-            .ix
-            .members
-            .get(&r.name)
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|id| self.ix.defs[*id].def.kind == DefKind::Method)
-            .filter(|id| self.reach(f, *id).is_ok() && self.may_hold(f, *id))
-            .collect();
-        match pool.len() {
-            0 => unresolved(UnresolvedReason::NoCandidates),
-            n if n > MAX_CANDIDATES => unresolved(UnresolvedReason::TooManyCandidates),
-            _ => self.candidates(&pool, CandidateReason::UntypedReceiver),
-        }
-    }
-
     // ---- bare names
 
     fn bare(&self, f: usize, scope: &[Name], r: &Ref, plain: Relation) -> (Relation, Resolution) {
-        // `this.x`.
-        if matches!(r.receiver, Receiver::SelfType) {
-            for (class, instance) in self.implicit(f, scope) {
-                if instance {
-                    if let Some((ids, inherited)) = self.members_of(class, &r.name, false, 0) {
-                        let how = if inherited {
-                            EvidenceKind::Inherited
-                        } else {
-                            EvidenceKind::SelfReceiver
-                        };
-                        return self.member_result(f, r, class, &ids, how, false);
-                    }
-                    break;
-                }
-            }
-            return (plain, unresolved(UnresolvedReason::NoMember));
-        }
-        if matches!(r.receiver, Receiver::Unknown) {
-            return (
-                plain,
-                self.untyped(
-                    f,
-                    r,
-                    matches!(r.use_kind, UseKind::Call | UseKind::PassAsValue),
-                ),
-            );
-        }
-        if let Receiver::CallResult(chain) = &r.receiver {
-            let entity = self.call_result(f, scope, chain, 0);
-            let call = matches!(r.use_kind, UseKind::Call | UseKind::PassAsValue);
-            return self.apply(f, scope, r, entity, EvidenceKind::Constructed, plain, call);
+        if let Some(found) = self.received(f, scope, r, plain) {
+            return found;
         }
         // `new T(..)` names a type, whatever a member of the class around it is
         // called.
@@ -1453,114 +1130,45 @@ impl<'w> Engine<'w> {
             // The enclosing types' members, inherited ones too, then the static
             // imports.
             for (class, instance) in self.implicit(f, scope) {
-                if let Some((ids, inherited)) = self.members_of(class, &r.name, !instance, 0) {
-                    let how = if inherited {
-                        EvidenceKind::Inherited
-                    } else {
-                        EvidenceKind::SameScope
-                    };
-                    return self.member_result(f, r, class, &ids, how, false);
+                let how = EvidenceKind::SameScope;
+                if let Some(found) = self.member_of(f, r, class, !instance, how) {
+                    return found;
                 }
             }
-            match self.top_level(f, &r.name, |k| !is_type(k)) {
-                Found::Defs(ids, how) => {
-                    let kind = self.ix.defs[ids[0]].def.kind;
-                    let ids = if is_callable(kind) {
-                        self.fitting(f, r, ids, 0)
-                    } else {
-                        ids
-                    };
-                    return (
-                        relation_for(r.use_kind, kind),
-                        self.resolved_or_candidates(&ids, how),
-                    );
+            let found = match self.top_level(f, &r.name, |k| !is_type(k)) {
+                Found::Defs(ids, how) if is_callable(self.ix.defs[ids[0]].def.kind) => {
+                    Found::Defs(self.fitting(f, r, ids, 0), how)
                 }
-                Found::Blocked(reason) => return (plain, unresolved(reason)),
-                Found::External => return (plain, unresolved(UnresolvedReason::External)),
-                Found::Nothing => {}
+                found => found,
+            };
+            if let Some(found) = self.found_use(r, plain, found) {
+                return found;
             }
         }
-        match self.resolve_type(f, scope, &r.name) {
-            Found::Defs(ids, how) => {
-                let kind = self.ix.defs[ids[0]].def.kind;
-                (
-                    relation_for(r.use_kind, kind),
-                    self.resolved_or_candidates(&ids, how),
-                )
-            }
-            Found::Blocked(reason) => (plain, unresolved(reason)),
-            Found::External => (plain, unresolved(UnresolvedReason::External)),
-            Found::Nothing if r.name.as_str().starts_with(char::is_uppercase) => {
-                (plain, self.case_label_constants(f, r))
-            }
-            Found::Nothing => (plain, unresolved(UnresolvedReason::NoBinding)),
-        }
+        self.found_use(r, plain, self.resolve_type(f, scope, &r.name))
+            .unwrap_or_else(|| {
+                if r.name.as_str().starts_with(char::is_uppercase) {
+                    (plain, self.case_label_constants(f, r))
+                } else {
+                    (plain, unresolved(UnresolvedReason::NoBinding))
+                }
+            })
     }
 
     /// A bare upper-case name no scope, import or type binds: Java writes an
     /// enum constant so only in a `case` label, whose selector's type is not
     /// followed here, so every constant of the name the file can reach may be it.
     fn case_label_constants(&self, f: usize, r: &Ref) -> Resolution {
-        let pool: Vec<usize> = self
-            .ix
-            .members
-            .get(&r.name)
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|id| self.ix.defs[*id].def.kind == DefKind::EnumMember)
-            .filter(|id| self.reach(f, *id).is_ok())
-            .collect();
-        match pool.len() {
-            0 => unresolved(UnresolvedReason::External),
-            n if n > MAX_CANDIDATES => unresolved(UnresolvedReason::TooManyCandidates),
-            _ => self.candidates(&pool, CandidateReason::UntypedReceiver),
-        }
+        self.any_member(f, r, CandidateReason::UntypedReceiver, |id| {
+            self.ix.defs[id].def.kind == DefKind::EnumMember
+        })
+        .unwrap_or_else(|| unresolved(UnresolvedReason::External))
     }
 
-    /// What the first name of a reference's chain stands for.
-    fn chain_head(&self, f: usize, scope: &[Name], r: &Ref) -> Head {
-        if r.qualifier.is_empty() {
-            return Head::Bare;
-        }
-        let (heads, how) = match &r.receiver {
-            Receiver::Typed(written) => (
-                self.type_ents(f, scope, None, &Name::new(written.as_str()), 0),
-                EvidenceKind::TypedReceiver,
-            ),
-            Receiver::CallResult(chain) => (
-                vec![self.call_result(f, scope, chain, 0)],
-                EvidenceKind::Constructed,
-            ),
-            Receiver::Unknown => (vec![Ent::Unknown], EvidenceKind::TypedReceiver),
-            Receiver::SelfType => {
-                let mut found = (Ent::Unknown, EvidenceKind::SelfReceiver);
-                for (class, instance) in self.implicit(f, scope) {
-                    if instance {
-                        found = (Ent::Instance(class), EvidenceKind::SelfReceiver);
-                        break;
-                    }
-                }
-                (vec![found.0], found.1)
-            }
-            Receiver::None | Receiver::Module(_) | Receiver::New(_) => (
-                vec![self.head_entity(f, scope, &r.qualifier[0])],
-                EvidenceKind::ModuleAttribute,
-            ),
-        };
-        // A typed or constructed head is the first name of the chain itself; the
-        // self receiver stands before it.
-        let skip = usize::from(!matches!(r.receiver, Receiver::SelfType));
-        let walked: Vec<Ent> = heads
-            .into_iter()
-            .map(|mut entity| {
-                for name in r.qualifier.iter().skip(skip) {
-                    entity = self.step(f, &entity, name);
-                }
-                entity
-            })
-            .collect();
-        Head::Resolved(self.settle(walked, &r.name), how)
+    /// The innermost class around the scope whose instance is in reach.
+    fn this(&self, f: usize, scope: &[Name]) -> Option<usize> {
+        let mut around = self.implicit(f, scope).into_iter();
+        around.find_map(|(class, instance)| instance.then_some(class))
     }
 
     // ---- overrides
@@ -1580,60 +1188,15 @@ impl<'w> Engine<'w> {
 
     // ---- imports
 
-    fn import(&self, f: usize, import: &ImportRec, out: &mut Vec<Binding>) {
-        let file = &self.ix.files[f];
-        let make = |name: Name, resolution: Resolution| Binding {
-            file: file.facts.path.clone(),
-            site: import.site.clone(),
-            from: import.scope.clone(),
-            relation: Relation::Imports,
-            name,
-            resolution,
-            entry_guard: false,
-        };
-        if import.wildcard {
-            let package = import.path.join(".");
-            let named_type = import
-                .path
-                .last()
-                .is_some_and(|s| s.chars().next().is_some_and(char::is_uppercase));
-            let known = if named_type {
-                let owners = &import.path[..import.path.len() - 1];
-                let last = Name::new(import.path[import.path.len() - 1].as_str());
-                !self.named_in(owners, &last).is_empty()
-            } else {
-                self.ix.packages.contains(&package)
-            };
-            if !known {
-                out.push(make(
-                    Name::new(package.as_str()),
-                    unresolved(UnresolvedReason::External),
-                ));
+    /// Whether a wildcard import's path is one the repository declares: a type's statics, or a
+    /// package.
+    fn declares(&self, path: &[String]) -> bool {
+        match path.split_last() {
+            Some((last, owners)) if last.starts_with(char::is_uppercase) => {
+                !self.named_in(owners, &Name::new(last.as_str())).is_empty()
             }
-            return;
+            _ => self.ix.packages.contains(&path.join(".")),
         }
-        let Some(local) = import.path.last() else {
-            return;
-        };
-        let name = Name::new(local.as_str());
-        let ids = self.import_targets(import);
-        let resolution = match self.pick(f, ids, EvidenceKind::ImportedName) {
-            Found::Defs(ids, how) => self.resolved_or_candidates(&ids, how),
-            Found::Blocked(reason) => unresolved(reason),
-            _ => {
-                let owners = &import.path[..import.path.len() - 1];
-                let first = owners
-                    .iter()
-                    .position(|s| s.chars().next().is_some_and(char::is_uppercase))
-                    .unwrap_or(owners.len());
-                if self.ix.packages.contains(&owners[..first].join(".")) {
-                    unresolved(UnresolvedReason::NoBinding)
-                } else {
-                    unresolved(UnresolvedReason::External)
-                }
-            }
-        };
-        out.push(make(name, resolution));
     }
 }
 

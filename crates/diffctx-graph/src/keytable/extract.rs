@@ -8,6 +8,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
+use super::tables::{TABLE_PATH, columns, table_record};
 use super::tech::{kafka_property, property_keys};
 use diffctx_base::canon::canon_key;
 use diffctx_base::paths::normalize_lexical;
@@ -18,6 +19,7 @@ pub(crate) enum Kind {
     Image,
     Route,
     Table,
+    Column,
     Proto,
     Metric,
 }
@@ -29,6 +31,7 @@ impl Kind {
             Self::Image => "image",
             Self::Route => "route",
             Self::Table => "table",
+            Self::Column => "column",
             Self::Proto => "proto",
             Self::Metric => "metric",
         }
@@ -73,18 +76,15 @@ pub(crate) fn compatible(kind: Kind, a: Role, b: Role) -> bool {
     use Role::{Artifact, Build, Consume, Read, Set};
     match kind {
         Kind::Env => matches!((a, b), (Read, Set) | (Set, Read) | (Set, Set)),
-        // A path is defined by the code that serves it and named by whatever
-        // calls, proxies or documents it.
-        Kind::Route => matches!((a, b), (Read, Set) | (Set, Read)),
+        // One side defines, the other uses: a served path and its callers, a
+        // migration and the field on its column, a .proto and generated code,
+        // a registered metric and the PromQL that queries it.
+        Kind::Route | Kind::Column | Kind::Proto | Kind::Metric => {
+            matches!((a, b), (Read, Set) | (Set, Read))
+        }
         // A table is defined by migrations and models, queried by code; the
         // migration and the model that map it are definitions of one thing.
         Kind::Table => matches!((a, b), (Read, Set) | (Set, Read) | (Set, Set)),
-        // A message or service is declared in a .proto and used by the code
-        // generated from it.
-        Kind::Proto => matches!((a, b), (Read, Set) | (Set, Read)),
-        // A metric is registered by the code that exposes it and read by the
-        // PromQL of the rules and dashboards that query it.
-        Kind::Metric => matches!((a, b), (Read, Set) | (Set, Read)),
         Kind::Image => matches!(
             (a, b),
             (Build, Consume)
@@ -155,6 +155,8 @@ pub(crate) enum FileClass {
     Conf,
     /// SQL files and Prisma schemas.
     Sql,
+    /// A Liquibase changelog.
+    Xml,
     /// Protocol buffer definitions.
     Proto,
     /// Java-style .properties files that carry settings (Spring, Kafka).
@@ -203,6 +205,7 @@ pub(crate) fn classify(rel: &str) -> Option<FileClass> {
         "tf" => FileClass::Terraform,
         "conf" => FileClass::Conf,
         "sql" | "prisma" => FileClass::Sql,
+        "xml" => FileClass::Xml,
         "proto" => FileClass::Proto,
         "json" => FileClass::Json,
         "mk" => FileClass::Script,
@@ -231,6 +234,7 @@ pub(crate) fn worth_reading<'a>(
         FileClass::Code(_) => true,
         FileClass::Json => texts.any(|t| t.contains("openapi") || t.contains("swagger")),
         FileClass::Script => texts.any(|t| t.contains("docker")),
+        FileClass::Xml => texts.any(|t| t.contains("databaseChangeLog")),
         _ => true,
     }
 }
@@ -372,7 +376,7 @@ static SH_LOOP: Lazy<Regex> =
 static DOTENV: Lazy<Regex> =
     Lazy::new(|| pattern(r"(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*="));
 
-fn first_group<'a>(cap: &regex::Captures<'a>) -> Option<(&'a str, usize)> {
+pub(super) fn first_group<'a>(cap: &regex::Captures<'a>) -> Option<(&'a str, usize)> {
     (1..cap.len())
         .find_map(|i| cap.get(i))
         .map(|m| (m.as_str(), m.start()))
@@ -1532,103 +1536,6 @@ fn yaml_routes(entries: &[Entry], kids: &[Vec<usize>], out: &mut Vec<RawRecord>)
 
 // ---------------------------------------------------------------- tables
 
-/// Words the SQL patterns can capture that are no table.
-const NOT_A_TABLE: &[&str] = &[
-    "select",
-    "from",
-    "where",
-    "set",
-    "values",
-    "table",
-    "dual",
-    "information_schema",
-    "pg_catalog",
-    "public",
-    "the",
-    "this",
-    "that",
-    "into",
-    "update",
-    "delete",
-    "insert",
-    "join",
-    "null",
-    "true",
-    "false",
-    "with",
-    "only",
-    "exists",
-    "not",
-    "temp",
-    "temporary",
-    "unlogged",
-    "index",
-    "view",
-    "schema",
-    "lateral",
-    "unnest",
-    "generate_series",
-    "json_each",
-    "each",
-];
-
-/// Schemas a database searches without being told: a table behind one is
-/// the bare name.
-const DEFAULT_SCHEMAS: &[&str] = &["public", "dbo", "main"];
-/// Schemas the database keeps for itself.
-const SYSTEM_SCHEMAS: &[&str] = &[
-    "information_schema",
-    "pg_catalog",
-    "sys",
-    "mysql",
-    "performance_schema",
-];
-
-fn sql_word(w: &str) -> bool {
-    w.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
-        && w.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-/// A table's key: its name behind its schema when it has one, so `stems.assets`
-/// is not `library.assets`. `file_schema` is the one a file states for the
-/// names it spells bare.
-fn table_record(
-    raw: &str,
-    role: Role,
-    mechanism: &'static str,
-    line: usize,
-    file_schema: Option<&str>,
-) -> Option<RawRecord> {
-    let cleaned = raw
-        .chars()
-        .filter(|c| !matches!(c, '"' | '`' | '\'' | '[' | ']'))
-        .collect::<String>()
-        .to_ascii_lowercase();
-    let (schema, name) = match cleaned.split_once('.') {
-        Some((schema, name)) => (Some(schema), name),
-        None => (file_schema, cleaned.as_str()),
-    };
-    if name.len() < 3 || !sql_word(name) || NOT_A_TABLE.contains(&name) {
-        return None;
-    }
-    let key = match schema {
-        Some(s) if SYSTEM_SCHEMAS.contains(&s) || !sql_word(s) => return None,
-        Some(s) if !DEFAULT_SCHEMAS.contains(&s) => format!("{s}.{name}"),
-        _ => name.to_string(),
-    };
-    Some(raw_record(
-        Kind::Table,
-        key,
-        Strength::Strong,
-        role,
-        mechanism,
-        line,
-    ))
-}
-
-const TABLE_PATH: &str = r#"([`"\[]?\w+[`"\]]?\.[`"\[]?\w+[`"\]]?|[`"\[]?\w+)"#;
-
 static SQL_TABLE_DEF: Lazy<Regex> = Lazy::new(|| {
     pattern(&format!(
         r"(?i)\b(?:create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+|unlogged\s+)?table|alter\s+table|drop\s+table|truncate\s+table|comment\s+on\s+table)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?{TABLE_PATH}"
@@ -2133,12 +2040,14 @@ fn scan(rel: &str, class: FileClass, text: &str) -> Vec<RawRecord> {
             envsubst(text, &lines, &mut out);
         }
         FileClass::Sql => tables(class, text, &lines, &mut out),
+        FileClass::Xml => {}
         FileClass::Proto => proto_defs(rel, text, &lines, &mut out),
         FileClass::Properties => properties(text, &lines, &mut out),
         FileClass::Template => envsubst(text, &lines, &mut out),
         FileClass::Json => openapi_json(text, &lines, &mut out),
         FileClass::Script => docker_commands(text, &|_| Some(String::new()), &mut out),
     }
+    columns(class, text, &lines, &mut out);
     kafka_aliases(&mut out);
     out
 }

@@ -19,8 +19,12 @@ use diffctx_facts::facts::lang::shell::ShellExtractor;
 use diffctx_facts::facts::lang::sql::SqlExtractor;
 use diffctx_facts::facts::lang::terraform::TerraformExtractor;
 use diffctx_facts::facts::lang::typescript::TypeScript;
-use diffctx_facts::facts::{Extractor, FileFacts, ModulePath, ProjectId};
-use diffctx_occurrence::tokens::occurrence::{Implicit, Known, implicit_kinds};
+use diffctx_facts::facts::{
+    Extractor, Fact, FileFacts, Framework, LocalKind, ModulePath, Name, ProjectId,
+};
+use diffctx_occurrence::tokens::occurrence::{
+    Implicit, Known, account_local, entered, implicit_kinds,
+};
 use diffctx_snapshot::snapshot::{RepoPath, RunBudget};
 
 fn kinds_in(
@@ -433,4 +437,84 @@ fn another_kind_of_a_test_file_definition_keeps_its_hedge() {
         entered,
     );
     assert_eq!(found, [Implicit::Override]);
+}
+
+fn entered_by(extractor: &dyn Extractor, source: &str, at: &str, framework: bool) -> bool {
+    let mut blob = extractor.extract(source.as_bytes(), &RunBudget::default());
+    for fact in &mut blob.facts {
+        if let Fact::EntryPoint(entry) = fact {
+            entry.framework = framework.then(|| Framework {
+                name: Name::new("harness"),
+                verb: None,
+                label: None,
+            });
+        }
+    }
+    let file = FileFacts {
+        path: RepoPath::new("src/sample").expect("a repository path"),
+        project: ProjectId::default(),
+        module: ModulePath::new("sample"),
+        blob: Arc::new(blob),
+        outdated_grammar: false,
+    };
+    let def = file
+        .defs()
+        .find(|d| d.local.name.as_str() == at)
+        .unwrap_or_else(|| panic!("no definition {at}"));
+    entered(&file, def)
+}
+
+#[test]
+fn a_test_is_run_by_its_runner_and_no_framework_entry_names_it_entered() {
+    let test = "#[test]\nfn works() {}\n";
+    assert!(!entered_by(&RustExtractor, test, "works", false));
+    assert!(!entered_by(&RustExtractor, test, "works", true));
+    let main = "fn main() {}\n";
+    assert!(entered_by(&RustExtractor, main, "main", false));
+    assert!(entered_by(&RustExtractor, main, "main", true));
+}
+
+#[test]
+fn a_spelling_is_inside_a_local_body_from_its_first_byte() {
+    let source = "def outer():\n    def helper():\n        return 1\n\n    return helper()\n";
+    let blob = PythonExtractor.extract(source.as_bytes(), &RunBudget::default());
+    let local = blob
+        .facts
+        .iter()
+        .find_map(|fact| match fact {
+            Fact::LocalBinding(local)
+                if local.kind == LocalKind::Closure && local.name.as_str() == "helper" =>
+            {
+                Some(local.clone())
+            }
+            _ => None,
+        })
+        .expect("the nested function is a local of `outer`");
+    let file = FileFacts {
+        path: RepoPath::new("src/sample.py").expect("a repository path"),
+        project: ProjectId::default(),
+        module: ModulePath::new("sample"),
+        blob: Arc::new(blob),
+        outdated_grammar: false,
+    };
+    let last = source.rfind("helper").expect("the call") as u32;
+    let end = source.len() as u32;
+    let hedged = |body_start: u32| {
+        account_local(
+            &file,
+            source.as_bytes(),
+            &local,
+            &(body_start..end),
+            &[],
+            &[],
+            &[],
+        )
+        .iter()
+        .any(|sealed| !sealed.hedges().is_empty())
+    };
+    assert!(hedged(last), "a spelling at the body's first byte is in it");
+    assert!(
+        !hedged(last + 1),
+        "a spelling before the body is another name"
+    );
 }

@@ -18,6 +18,8 @@ use rustc_hash::FxHashMap;
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 use diffctx_snapshot::source::Source;
 
+use crate::facts::{DefKind, Fact, Language, local_facts};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reader {
     Python,
@@ -74,8 +76,34 @@ fn declarations_of(path: &str) -> Option<Declarations> {
         None if prometheus::is_rule_file(path) => Some(|_, text| prometheus::declarations(text)),
         None if css::is_stylesheet(path) => Some(|_, text| css::declarations(text)),
         None if shell::may_be_script(path) => Some(shell::variables),
-        None => None,
+        None => holds_values(path).then_some(stated_values as Declarations),
     }
+}
+
+/// The languages whose fields and constants the fragmenter leaves in the text
+/// between the definitions it cuts: one standing between two methods had no name,
+/// so it was no definition and no caller's tests were looked for through it (gh#1119).
+fn holds_values(path: &str) -> bool {
+    use Language::{C, Cpp, Go, Java, Php, Rust, Swift};
+    // A fragment's path is absolute, which `RepoPath::new` refuses.
+    Language::from_path(&diffctx_snapshot::snapshot::RepoPath::unchecked(
+        path.to_string(),
+    ))
+    .is_some_and(|language| matches!(language, C | Cpp | Go | Java | Php | Rust | Swift))
+}
+
+fn stated_values(path: &str, text: &str) -> Vec<(Option<String>, (u32, u32), FragmentKind)> {
+    use DefKind::{Constant, Field, Property, Variable};
+    let facts = local_facts(path, text).map_or_else(Vec::new, |blob| blob.facts);
+    (facts.iter())
+        .filter_map(|fact| match fact {
+            Fact::Definition(d) if matches!(d.kind, Constant | Field | Property | Variable) => {
+                let name = d.local.name.as_str().to_string();
+                Some((Some(name), d.span.lines, FragmentKind::Property))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Module- and class-level assignments of a Python file, laid over the
@@ -94,7 +122,8 @@ fn python_assignments(text: &str) -> Vec<(Option<String>, (u32, u32), FragmentKi
 /// Definitions a model reads that the fragmenter does not cut: Python
 /// assignments (#420, #488), JavaScript properties of the global object or
 /// of the module's exports (#426), TypeScript interface members and class
-/// fields (#488), SQL routines and views (#459), an Astro page's functions.
+/// fields (#488), SQL routines and views (#459), an Astro page's functions, the
+/// fields and constants of the languages `holds_values` names (gh#1119).
 /// A fragment spanning exactly the definition becomes it, and keeps its kind
 /// when it already is a definition's (an arrow assigned to `self.serveShell`).
 pub fn overlay_definitions(fragments: &mut Vec<Fragment>, source: &Source) {

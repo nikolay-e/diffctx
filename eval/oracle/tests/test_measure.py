@@ -2,6 +2,7 @@ import argparse
 import dataclasses
 import json
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -91,21 +92,22 @@ def test_a_use_inside_a_changed_definition_is_scored_and_a_use_on_a_changed_modu
     ]
 
 
-def test_an_answer_kept_by_one_run_is_found_again_under_the_same_query_and_missing_ones_are_reported(tmp_path: Path):
+def test_an_answer_kept_by_one_run_is_found_again_under_the_same_query_and_a_missing_one_is_refused_by_name(tmp_path: Path):
     from corpus import load_corpus
 
     corpus = load_corpus()
-    run = measure.RepoRun(corpus, corpus.repos[0], tmp_path, measure.Sink(tmp_path / "out"), Path("none"), False, False, 0)
-    kept = measure.answer_path(tmp_path / "old", corpus.repos[0].name, "abc", "symbol-#clone")
+    old = tmp_path / "old"
+    kept = measure.answer_path(old, corpus.repos[0].name, "abc", "symbol-#clone")
     kept.parent.mkdir(parents=True)
     kept.write_text('{"changed": []}')
+    replay = measure.Replay(old, [], [])
+    run = measure.RepoRun(corpus, corpus.repos[0], tmp_path, measure.Sink(tmp_path / "out"), None, False, False, 0, None, replay)
 
-    run.replay = tmp_path / "old"
     again = measure.engine_answer(run, "abc", "symbol-#clone", tmp_path, [])
-    missing = measure.engine_answer(run, "abc", "impact", tmp_path, [])
+    with pytest.raises(SystemExit, match=r"impact\.json is missing"):
+        measure.engine_answer(run, "abc", "impact", tmp_path, [])
 
     assert (again.ok, again.data) == (True, {"changed": []})
-    assert (missing.ok, missing.error) == (False, "not stored")
     assert kept.name == "abc-symbol-_clone.json"
 
 
@@ -130,7 +132,7 @@ def test_extra_engine_arguments_reach_the_engine_and_the_run_record(tmp_path: Pa
         measure.write_run_meta(tmp_path, Path(sys.executable), 2000, append=True, engine_args=())
 
 
-def test_a_replay_scores_the_repositories_the_replayed_run_answered(tmp_path: Path):
+def test_a_replay_draws_the_plan_of_every_repository_the_run_tried(tmp_path: Path):
     rows = [
         {"repo": "click", "commit": "a", "status": "measured"},
         {"repo": "hono", "commit": "b", "status": "measured"},
@@ -139,7 +141,7 @@ def test_a_replay_scores_the_repositories_the_replayed_run_answered(tmp_path: Pa
     ]
     (tmp_path / "commits.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 
-    assert measure.replayed_repositories(tmp_path) == ["click", "hono"]
+    assert measure.replayed_repositories(tmp_path) == ["click", "fd", "hono"]
 
 
 def test_the_users_of_an_added_definition_inside_the_range_are_not_scored_and_those_of_an_edited_one_are():
@@ -152,28 +154,24 @@ def test_the_users_of_an_added_definition_inside_the_range_are_not_scored_and_th
     assert [(r.from_key, r.in_diff) for r in added] == [("m.py::caller", True), ("m.py::outside", False)]
 
 
-def test_a_replay_serves_stored_answers_and_asks_the_given_engine_for_the_rest(tmp_path: Path):
+def test_a_replay_serves_stored_answers_and_replays_a_recorded_failure_but_never_asks_an_engine(tmp_path: Path):
     from corpus import load_corpus
 
     corpus = load_corpus()
-    engine = tmp_path / "engine"
-    engine.write_text("#!/bin/sh\nprintf '{\"asked\": true}'\n")
-    engine.chmod(0o755)
     old = tmp_path / "old"
     kept = measure.answer_path(old, corpus.repos[0].name, "abc", "impact")
     kept.parent.mkdir(parents=True)
     kept.write_text('{"asked": false}')
-    run = measure.RepoRun(corpus, corpus.repos[0], tmp_path, measure.Sink(tmp_path / "out"), engine, False, False, 0, None, old)
+    failed = {"repo": corpus.repos[0].name, "commit": "abc", "symbol_error": "timeout"}
+    replay = measure.Replay(old, [failed], [])
+    run = measure.RepoRun(corpus, corpus.repos[0], tmp_path, measure.Sink(tmp_path / "out"), None, False, False, 0, None, replay)
 
     stored = measure.engine_answer(run, "abc", "impact", tmp_path, [])
-    asked = measure.engine_answer(run, "abc", "symbol-f", tmp_path, ["--symbol", "f"])
-    run.binary = Path("replay")
-    missing = measure.engine_answer(run, "abc", "symbol-g", tmp_path, [])
+    lost = measure.engine_answer(run, "abc", "symbol-f", tmp_path, ["--symbol", "f"])
 
-    assert stored.data == {"asked": False} and asked.data == {"asked": True}
-    assert (missing.ok, missing.error) == (False, "not stored")
+    assert stored.data == {"asked": False}
+    assert (lost.ok, lost.error) == (False, "timeout")
     assert measure.answer_path(tmp_path / "out", corpus.repos[0].name, "abc", "impact").exists()  # the new run is whole
-    assert measure.answer_path(tmp_path / "out", corpus.repos[0].name, "abc", "symbol-f").exists()
 
 
 def test_unfold_is_passed_to_an_engine_that_knows_it_and_only_once(tmp_path: Path):
@@ -302,3 +300,81 @@ def test_a_use_of_a_removed_definition_on_a_line_the_range_rewrites_is_not_score
 
     assert [(r.site, r.in_diff, r.moved) for r in marked] == [(5, True, ()), (9, False, ("R14",))]
     assert [(r.site, r.in_diff) for r in edited] == [(5, False), (9, False)]
+
+
+def test_a_definition_the_answer_states_moved_is_paid_by_identity_in_a_measured_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`run` left a.py; two `run` arrived with other bodies, so no pairing of the changes takes it. The answer states one
+    arrival `origin: moved`: that pays the removal, and the other arrival is still lost."""
+    from test_enclosure import SCHEMA, a_range
+
+    from truth import Snapshot
+
+    def body(n: int) -> str:
+        return f"def run():\n    return {n}\n"
+
+    prepared = a_range(
+        tmp_path, {"a.py": body(1), "keep.py": "x = 1\n"}, {"a.py": None, "b.py": body(2), "c.py": body(3)}, "python"
+    )
+    moved = {"path": "b.py", "symbol": "run", "lines": "1-2", "kind": "function", "change": {"kind": "edited", "origin": "moved"}}
+    answer = measure.Run(True, {"schema": SCHEMA, "definitions": [moved], "empty": False, "summary": {"shed": 0}}, 0.0)
+    corpus = load_corpus()
+    run = measure.RepoRun(
+        corpus, Repo("t", "", "python", "h", "MIT"), tmp_path, measure.Sink(tmp_path / "out"), None, False, False, 0
+    )
+    run.replay = measure.Replay(tmp_path, [], [])
+    monkeypatch.setattr(measure, "prepare", lambda *_: prepared)
+    monkeypatch.setattr(measure, "engine_answer", lambda *_: answer)
+    monkeypatch.setattr(measure, "relations_to", lambda *_: [])
+    monkeypatch.setattr(gitrepo, "parent_of", lambda *_: "base")
+    monkeypatch.setattr(Snapshot, "symbols_of", lambda *_: {"s"})
+
+    measure.measure_commit(run, "head", random.Random(0))
+
+    [row] = measure.read_rows(tmp_path / "out" / "silent_loss.jsonl")
+    lost = [d["target"] for d in row["definitions"]]
+    assert "a.py::run" not in lost
+    assert "c.py::run" in lost
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can delete what it likes")
+def test_a_snapshot_the_run_cannot_delete_stops_the_run_and_is_not_read_as_the_next_budgets_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo_dir, env=gitrepo.git_env(), check=True)
+    shas = []
+    for number in range(2):
+        commit(repo_dir, {"A.java": f"class A {{ int f() {{ return {number}; }} }}\n"}, f"c{number}")
+        shas.append(subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True, text=True).stdout.strip())
+    monkeypatch.setattr(measure, "CACHE", tmp_path / "cache")
+    trees = tmp_path / "cache" / "trees" / "t"
+    head = gitrepo.export_tree(repo_dir / ".git", shas[1], trees / shas[1])
+    gitrepo.export_tree(repo_dir / ".git", shas[0], trees / shas[0])
+    locked = head / "build" / "classes"
+    locked.mkdir(parents=True)
+    (locked / "A.class").write_bytes(b"\xca\xfe")
+    locked.chmod(0o555)
+    try:
+        with pytest.raises(OSError):
+            measure.drop_trees(repo_dir / ".git", "t", shas[1])
+
+        again = gitrepo.export_tree(repo_dir / ".git", shas[1], trees / shas[1])
+
+        assert (again / "A.java").is_file()
+    finally:
+        for husk in trees.glob("*.removing/build/classes"):
+            husk.chmod(0o755)
+
+
+def test_a_tree_that_holds_none_of_the_changed_files_is_refused_and_one_that_holds_some_is_not(tmp_path: Path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "A.java").write_text("class A {}\n")
+
+    measure.require_sources(tmp_path, ["src/A.java", "src/Gone.java"])
+    measure.require_sources(tmp_path, [None])
+    measure.require_sources(tmp_path, [])
+    with pytest.raises(RuntimeError, match="holds none of the 2 files"):
+        measure.require_sources(tmp_path / "emptied", ["src/A.java", "src/B.java"])

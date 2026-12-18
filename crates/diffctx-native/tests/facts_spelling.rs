@@ -1,7 +1,8 @@
 //! A name a language lets one quote is recorded in one spelling in every fact a
 //! declaration or a use makes: Kotlin and Swift backticks, Rust raw identifiers
 //! (`r#match` is the identifier `match`, and `r#spelled` is `spelled` where the
-//! word is no keyword), SQL double quotes. A caller written quoted and a
+//! word is no keyword), SQL double quotes, backticks and brackets, a TypeScript
+//! member written as a string. A caller written quoted and a
 //! definition written bare, or the reverse, are one name to the language, so a
 //! fact that keeps the quotes joins to nothing and leaves a false absence (fj#173).
 //!
@@ -15,14 +16,14 @@
 //!   before a member, the type a receiver has, and the site of a use, which reads
 //!   as the name it records.
 //!
-//! Java has no quoting syntax, so it has no seed. Other families that quote
-//! something (a TypeScript member written as a string, a Terraform label) are
-//! not identifiers a language lets one write either way.
+//! Java has no quoting syntax, so it has no seed. A Terraform label is always
+//! quoted, so it has no second spelling.
 
 use diffctx_facts::facts::lang::kotlin::KotlinExtractor;
 use diffctx_facts::facts::lang::rust::RustExtractor;
 use diffctx_facts::facts::lang::sql::SqlExtractor;
 use diffctx_facts::facts::lang::swift::SwiftExtractor;
+use diffctx_facts::facts::lang::typescript::TypeScript;
 use diffctx_facts::facts::{
     BlobFacts, Disambig, Export, Extractor, Fact, LocalKey, Receiver, Ref, Scope,
 };
@@ -42,8 +43,8 @@ struct Seed {
     bound: &'static [&'static str],
     /// The names written before a member (`a.b()`), each in a reference's qualifier.
     qualifiers: &'static [&'static str],
-    /// The quote a use is written in, when its site must read as its name.
-    site_quote: Option<char>,
+    /// The quotes a use is written in, open and closed, when its site must read as its name.
+    site_quotes: &'static [(char, char)],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,7 +90,7 @@ fun user(): Int {
     ],
     bound: &["my arg", "my local", "odd import", "tool alias"],
     qualifiers: &["my arg", "my local"],
-    site_quote: Some('`'),
+    site_quotes: &[('`', '`')],
 };
 
 const SWIFT: Seed = Seed {
@@ -111,7 +112,7 @@ func use(_ `case`: Box) -> Int {
     used: &[("default", 1), ("repeat", 2), ("Box", 2)],
     bound: &["case", "in"],
     qualifiers: &["case", "in"],
-    site_quote: Some('`'),
+    site_quotes: &[('`', '`')],
 };
 
 // `r#spelled` is `spelled` too, so a bare call of it is legal; `match`, `try`,
@@ -148,7 +149,7 @@ pub fn user(r#in: &Holder) -> u32 {
     // A local of a known type is the receiver's type, so only one of no known
     // type is written before the member.
     qualifiers: &["left"],
-    site_quote: None,
+    site_quotes: &[],
 };
 
 // An unquoted name folds to lower case and a quoted one keeps its case, so
@@ -167,7 +168,46 @@ SELECT * FROM "My View";
     used: &[("my fn", 2), ("plain_fn", 2), ("My View", 1)],
     bound: &[],
     qualifiers: &["my schema"],
-    site_quote: Some('"'),
+    site_quotes: &[('"', '"')],
+};
+
+// The same two names in MySQL's and T-SQL's quotes.
+const SQL_DIALECTS: Seed = Seed {
+    family: "sql dialects",
+    source: "CREATE FUNCTION [my schema].[my fn]() RETURNS int AS $$ SELECT 1 $$;
+CREATE VIEW `My View` AS SELECT 1;
+SELECT [my schema].[my fn](), `my schema`.`my fn`(), a[1];
+SELECT * FROM [My View];
+SELECT * FROM `My View`;
+",
+    extract: sql,
+    quoted: |name| name.contains(['`', '[', ']']),
+    defined: &["my schema", "my fn", "My View"],
+    used: &[("my fn", 2), ("My View", 2)],
+    bound: &[],
+    qualifiers: &["my schema"],
+    site_quotes: &[('`', '`'), ('[', ']')],
+};
+
+const TYPESCRIPT: Seed = Seed {
+    family: "typescript",
+    source: "export class Holder {
+  'do-it'(): number { return 1; }
+  'plain'(): number { return this['do-it'](); }
+}
+export const table = { 'a-b': () => 1 };
+const held = new Holder();
+held['do-it']();
+held.plain();
+table['a-b']();
+",
+    extract: typescript,
+    quoted: |name| name.contains(['\'', '"']),
+    defined: &["Holder", "do-it", "plain", "a-b"],
+    used: &[("do-it", 2), ("plain", 1), ("a-b", 1)],
+    bound: &[],
+    qualifiers: &[],
+    site_quotes: &[],
 };
 
 fn kotlin(source: &str) -> BlobFacts {
@@ -184,6 +224,10 @@ fn rust(source: &str) -> BlobFacts {
 
 fn sql(source: &str) -> BlobFacts {
     SqlExtractor.extract(source.as_bytes(), &RunBudget::default())
+}
+
+fn typescript(source: &str) -> BlobFacts {
+    TypeScript.extract(source.as_bytes(), &RunBudget::default())
 }
 
 fn backticked(name: &str) -> bool {
@@ -392,18 +436,17 @@ fn the_rest_of_a_fact_is_spelled_the_same_way(seed: &Seed) {
             Role::Receiver,
         ],
     );
-    let Some(quote) = seed.site_quote else {
+    if seed.site_quotes.is_empty() {
         return;
-    };
+    }
     for reference in references(&blob) {
         let range = reference.site.bytes.start as usize..reference.site.bytes.end as usize;
         let written = seed
             .source
             .get(range)
             .unwrap_or_else(|| panic!("{}: a site off the source: {reference:?}", seed.family));
-        let bare = written
-            .strip_prefix(quote)
-            .and_then(|inner| inner.strip_suffix(quote))
+        let bare = (seed.site_quotes.iter())
+            .find_map(|(open, close)| written.strip_prefix(*open)?.strip_suffix(*close))
             .unwrap_or(written);
         assert!(
             bare.eq_ignore_ascii_case(reference.name.as_str()),
@@ -452,4 +495,24 @@ fn sql_a_use_is_spelled_as_its_declaration() {
 #[test]
 fn sql_the_rest_of_a_fact_is_spelled_the_same_way() {
     the_rest_of_a_fact_is_spelled_the_same_way(&SQL);
+}
+
+#[test]
+fn sql_dialects_a_use_is_spelled_as_its_declaration() {
+    a_use_is_spelled_as_its_declaration(&SQL_DIALECTS);
+}
+
+#[test]
+fn sql_dialects_the_rest_of_a_fact_is_spelled_the_same_way() {
+    the_rest_of_a_fact_is_spelled_the_same_way(&SQL_DIALECTS);
+}
+
+#[test]
+fn typescript_a_use_is_spelled_as_its_declaration() {
+    a_use_is_spelled_as_its_declaration(&TYPESCRIPT);
+}
+
+#[test]
+fn typescript_the_rest_of_a_fact_is_spelled_the_same_way() {
+    the_rest_of_a_fact_is_spelled_the_same_way(&TYPESCRIPT);
 }

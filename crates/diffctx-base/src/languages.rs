@@ -278,7 +278,7 @@ pub fn sniff_language(path: &str, content: &str) -> Option<&'static str> {
         Some("m") => (!OBJC_MARKER.is_match(head(content, 4096))
             && MATLAB_MARKER.is_match(head(content, 4096)))
         .then_some("matlab"),
-        None if get_language_for_file(path).is_none() => shebang_language(content),
+        None if get_language_for_file(path).is_none() => script_language(content),
         _ => None,
     }
 }
@@ -311,23 +311,48 @@ fn looks_like_xml(content: &str) -> bool {
     start.starts_with("<?xml") || start.starts_with("<!DOCTYPE TS") || start.starts_with("<TS")
 }
 
-fn shebang_language(content: &str) -> Option<&'static str> {
-    let line = head(content, 128).lines().next()?.strip_prefix("#!")?;
-    let mut words = line.split_whitespace();
-    let mut program = words.next()?.rsplit('/').next()?;
-    if program == "env" {
-        program = words.find(|w| !w.starts_with('-'))?;
-    }
-    let program = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    match program {
-        "sh" | "bash" | "dash" | "ksh" => Some("bash"),
-        "zsh" => Some("bash"),
-        "python" => Some("python"),
-        "ruby" => Some("ruby"),
-        "perl" => Some("perl"),
-        "node" => Some("javascript"),
-        _ => None,
-    }
+/// How far into a script the lines that name its interpreter are looked for.
+const SCRIPT_HEAD: usize = 1024;
+
+/// The interpreter of line one (`#!/usr/bin/env -S uv run --script` is
+/// Python's), or the shell a sourced library's `# shellcheck shell=` directive
+/// names above its first command (gh#1109).
+fn script_language(content: &str) -> Option<&'static str> {
+    let mut lines = head(content, SCRIPT_HEAD).lines();
+    let program = if let Some(line) = lines.next()?.strip_prefix("#!") {
+        let mut words = line.split_whitespace();
+        match words.next()?.rsplit('/').next()? {
+            "env" => words
+                .find(|w| !w.starts_with('-') && !w.contains('='))?
+                .rsplit('/')
+                .next()?,
+            program => program,
+        }
+    } else {
+        head(content, SCRIPT_HEAD)
+            .lines()
+            .take_while(|line| line.is_empty() || line.starts_with('#'))
+            .filter_map(|line| {
+                line.trim_start_matches('#')
+                    .trim()
+                    .strip_prefix("shellcheck ")
+            })
+            .flat_map(str::split_whitespace)
+            .find_map(|word| word.strip_prefix("shell="))?
+    };
+    Some(
+        match program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
+            "sh" | "bash" | "dash" | "ash" | "ksh" => "bash",
+            "zsh" => "zsh",
+            "fish" => "fish",
+            "python" | "uv" => "python",
+            "ruby" => "ruby",
+            "perl" => "perl",
+            "node" | "nodejs" | "bun" | "deno" => "javascript",
+            "ts-node" | "tsx" => "typescript",
+            _ => return None,
+        },
+    )
 }
 
 /// The runtime a language runs in, for the languages that call across
@@ -414,6 +439,10 @@ mod tests {
         assert_eq!(
             sniff_language("bin/tool", "#!/usr/bin/python3.12\nprint(1)\n"),
             Some("python")
+        );
+        assert_eq!(
+            sniff_language("bin/report", "#!/bin/zsh\nprint -r -- ${(j:, :)why}\n"),
+            Some("zsh")
         );
         assert_eq!(sniff_language("bin/notes", "plain text\n"), None);
         assert_eq!(sniff_language("Makefile", "#!/bin/sh\n"), None);

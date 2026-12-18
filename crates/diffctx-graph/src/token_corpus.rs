@@ -26,7 +26,7 @@ const SHARD_EVICTION_TARGET_FRACTION: f64 = 0.8;
 
 pub struct DocTokens {
     pub term_counts: FxHashMap<String, u32>,
-    pub total_len: u32,
+    pub(crate) total_len: u32,
 }
 
 pub struct TokenCorpus {

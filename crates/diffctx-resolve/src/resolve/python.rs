@@ -14,7 +14,7 @@
 //! statement: a binding adjacent to a call, with nothing but `=` between them.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::index::{ImportRec, Index, Path, Spec, join, scope_path};
@@ -22,8 +22,8 @@ use super::modules::ModuleRes;
 use super::solved::{Gathered, before_deadline, computers_of, gather, reader_of};
 use super::twins;
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
-    UnresolvedReason, plain_relation,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
+    Resolution, Solved, UnresolvedReason, plain_relation,
 };
 use diffctx_facts::facts::lang::python::is_dotted_name;
 use diffctx_facts::facts::{
@@ -37,6 +37,7 @@ use diffctx_snapshot::snapshot::{
 
 mod assigned;
 mod builtin_base;
+use builtin_base::Stop;
 mod metaclass;
 
 /// Annotations that name no class a member could be looked up on: whatever
@@ -66,9 +67,6 @@ fn maybe_ids(entities: &[Entity]) -> Vec<usize> {
     ids
 }
 
-/// A call through an untyped receiver is a candidate for at most this many
-/// methods; past it the list says nothing a reader could use.
-const MAX_CANDIDATES: usize = 24;
 /// How far a chain of inferred types may feed one another.
 const MAX_DEPTH: usize = 6;
 /// How many re-exporting modules a name may pass through.
@@ -192,7 +190,7 @@ enum Lookup {
 /// What a lookup up a class and its bases met.
 #[derive(Default)]
 struct Members {
-    /// The members of the first class, in breadth-first order, that has any.
+    /// The members of the first class, in resolution order, that has any.
     found: Vec<usize>,
     /// Whether a base the repository does not hold, or that nothing binds,
     /// stood in the way.
@@ -228,6 +226,7 @@ struct Engine<'a> {
     /// The type a local is read under while its next assignment is.
     assumed: RefCell<HashMap<(usize, Path, Name), Entity>>,
     bases: RefCell<HashMap<usize, Rc<Vec<Entity>>>>,
+    orders: RefCell<HashMap<usize, Rc<Vec<Stop>>>>,
     imported: RefCell<HashMap<usize, Rc<HashSet<usize>>>>,
     /// The classes of the repository that have a class among their ancestors,
     /// by that ancestor.
@@ -253,6 +252,7 @@ impl<'a> Engine<'a> {
             returns: RefCell::default(),
             assumed: RefCell::default(),
             bases: RefCell::default(),
+            orders: RefCell::default(),
             imported: RefCell::default(),
             subclasses: OnceCell::new(),
             losses: RefCell::default(),
@@ -543,23 +543,10 @@ impl<'a> Engine<'a> {
                 if rec.def.kind != DefKind::Class {
                     continue;
                 }
-                let mut queue: VecDeque<usize> = VecDeque::new();
-                let mut seen: HashSet<usize> = HashSet::new();
-                let first = self.bases(id);
-                queue.extend(first.iter().filter_map(|b| match b {
-                    Entity::Class(c) => Some(*c),
-                    _ => None,
-                }));
-                while let Some(ancestor) = queue.pop_front() {
-                    if !seen.insert(ancestor) {
-                        continue;
+                for stop in self.order(id).iter().skip(1) {
+                    if let Stop::Class(ancestor) = stop {
+                        map.entry(*ancestor).or_default().push(id);
                     }
-                    map.entry(ancestor).or_default().push(id);
-                    let next = self.bases(ancestor);
-                    queue.extend(next.iter().filter_map(|b| match b {
-                        Entity::Class(c) => Some(*c),
-                        _ => None,
-                    }));
                 }
             }
             map
@@ -1385,16 +1372,14 @@ impl<'a> Engine<'a> {
     }
 
     /// The members called `name` of the first metaclass, over the class and its
-    /// bases in breadth-first order, that has any, and whether a metaclass the
+    /// bases in resolution order, that has any, and whether a metaclass the
     /// repository does not hold stood in the way.
     fn metaclass_members(&self, class: usize, name: &Name) -> Members {
-        let mut queue = VecDeque::from([class]);
-        let mut seen = HashSet::new();
         let mut members = Members::default();
-        while let Some(current) = queue.pop_front() {
-            if !seen.insert(current) {
+        for stop in self.order(class).iter() {
+            let &Stop::Class(current) = stop else {
                 continue;
-            }
+            };
             let rec = &self.ix.defs[current];
             let written = (rec.def.signature.as_deref()).and_then(metaclass_name);
             if let Some(text) = written {
@@ -1410,10 +1395,6 @@ impl<'a> Engine<'a> {
                     _ => members.opaque = true,
                 }
             }
-            queue.extend(self.bases(current).iter().filter_map(|base| match base {
-                Entity::Class(b) => Some(*b),
-                _ => None,
-            }));
         }
         members
     }
@@ -1436,7 +1417,7 @@ impl<'a> Engine<'a> {
     fn class_member(&self, class: usize, name: &Name, bases_only: bool) -> Lookup {
         let members = self.class_members(class, name, bases_only);
         match self.ix.primary(&members.found) {
-            Some(id) => {
+            Some(id) if members.unbound.is_empty() => {
                 let found = &self.ix.defs[id];
                 let owner = &self.ix.defs[class];
                 let inherited = !bases_only
@@ -1448,8 +1429,11 @@ impl<'a> Engine<'a> {
                     inherited,
                 }
             }
-            None => {
-                let maybe = self.possible_members(class, &members.unbound, name);
+            _ => {
+                let mut maybe = self.possible_members(class, &members.unbound, name);
+                maybe.extend(&members.found);
+                maybe.sort_unstable();
+                maybe.dedup();
                 if !maybe.is_empty() {
                     Lookup::Maybe(maybe)
                 } else if members.opaque {
@@ -1465,7 +1449,8 @@ impl<'a> Engine<'a> {
 
     /// The members called `name` of the classes of the repository, other than
     /// `class`, named like a base nothing in its file binds: what that base is
-    /// may be any of them, so what a lookup did not find may be theirs.
+    /// may be any of them, so what a lookup found past it, or did not find, may
+    /// be theirs.
     fn possible_members(&self, class: usize, unbound: &[Name], name: &Name) -> Vec<usize> {
         let mut found: Vec<usize> = unbound
             .iter()
@@ -1509,6 +1494,8 @@ impl<'a> Engine<'a> {
             .collect();
         let entities = Rc::new(entities);
         self.bases.borrow_mut().insert(class, Rc::clone(&entities));
+        // An order read while these were being resolved lacks them.
+        self.orders.borrow_mut().clear();
         entities
     }
 

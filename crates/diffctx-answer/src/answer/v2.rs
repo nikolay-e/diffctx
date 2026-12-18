@@ -314,6 +314,7 @@ impl Change {
             },
             delta: def.delta.map(Delta::from),
             origin: def.origin.map(str::to_string),
+            overload: def.overload.clone(),
         }
     }
 }
@@ -845,6 +846,9 @@ pub struct Change {
     /// `moved` or `renamed`, when the pairing says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// Its parameters, when other definitions of its holder share the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) overload: Option<String>,
 }
 
 /// A definition that is a local of another, not one of its own: its uses are the
@@ -1087,9 +1091,11 @@ pub struct RunCoverage {
     /// Definitions the run stopped before it searched and the cap then dropped.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_searched: usize,
-    /// Changed configs whose keys and values the capped text search left out.
+    /// Changed files whose keys and values the capped text search left out, all or some.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub keys_unsearched: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) keys_unsearched_in: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1397,7 +1403,8 @@ impl ImpactV2 {
                 unanalysed: Listing::of(v1.unanalysed_files.clone(), v1.unanalysed_files_omitted),
                 untraced_omitted: v1.untraced_omitted,
                 not_searched: v1.unfinished_omitted,
-                keys_unsearched: v1.key_files_unsearched,
+                keys_unsearched: v1.key_files_unsearched.len(),
+                keys_unsearched_in: v1.key_files_unsearched.clone(),
             },
             empty: v1.empty,
             // Filled below from the document's own leaves.

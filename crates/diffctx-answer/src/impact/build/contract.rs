@@ -1,17 +1,25 @@
-//! The public API a changed definition moves.
+//! The public API a changed definition moves, and the contracts whose source is elsewhere.
 
-use diffctx_base::types::{Fragment, FragmentKind};
+use std::path::{Path, PathBuf};
+
+use once_cell::sync::Lazy;
+use regex::Regex;
+use rustc_hash::FxHashMap;
+
+use diffctx_base::types::{Fragment, FragmentKind, names_word};
 use diffctx_facts::facts::DefKind;
 
+use super::super::callers::is_code_file;
 use super::super::changes::{
     is_public, is_public_by_convention, literal_default_flipped, rel, signature_changed,
-    tool_contract_changed, without_decorators,
+    spelling_files, tool_contract_changed, without_decorators,
 };
 use super::super::dispatch::enclosing_class;
 use super::super::output::{Caller, Contract};
+use super::super::removed::noted_or_default;
 use crate::decide::{self};
 
-use super::context::{Findings, Impact};
+use super::context::{Findings, Impact, held_name};
 use super::definition::Core;
 
 /// Lists the definition as a moved `public_api` contract when its place in the surface changed.
@@ -95,9 +103,100 @@ pub(super) fn note_public_api(
             callers.is_empty(),
             Contract {
                 path: rel(state, core.path()),
-                symbol: core.symbol_name.clone(),
+                symbol: held_name(core, py),
                 kind,
+                overload: py.and_then(|def| def.overload.clone()),
             },
         ));
+    }
+}
+
+/// A type a Java generator annotates as its output; Lombok's bare `@Generated` on a
+/// member marks hand-written code a coverage tool skips.
+static ANNOTATED: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)^@(?:(?:javax|jakarta)\.annotation\.(?:processing\.)?)?Generated\(")
+        .expect("a constant pattern is valid")
+});
+
+/// The generated code files the change edits or whose types its definitions use: what
+/// holds the contract is the source they are generated from, which this tree need not
+/// have, so no caller found here says nothing of its other readers (gh#494).
+pub(super) fn generated_sources(
+    cx: &Impact<'_>,
+    changed_files: &[String],
+    cores: &[&Fragment],
+) -> Vec<Contract> {
+    let state = cx.state;
+    let generated = |path: &String| {
+        is_code_file(path)
+            && (state.run.source())
+                .read_to_string(&state.root_dir.join(path))
+                .is_some_and(|text| {
+                    // By what the file says alone: a directory named `codegen` holds
+                    // the generator as often as its output.
+                    diffctx_graph::fragmentation::is_generated_file(Path::new(""), &text)
+                        || ANNOTATED.is_match(&text)
+                })
+    };
+    let (mut found, written): (Vec<&String>, Vec<&String>) =
+        changed_files.iter().partition(|path| generated(path));
+    let mut texts_in: FxHashMap<String, Vec<&str>> = FxHashMap::default();
+    for core in cores {
+        let texts = texts_in.entry(rel(state, core.path())).or_default();
+        texts.push(&core.content);
+    }
+    let mut used: Vec<String> = Vec::new();
+    for file in state.run.bounded(written) {
+        let Some(texts) = texts_in.get(file) else {
+            continue;
+        };
+        for import in noted_or_default(state, cx.cells.imports_at(file)) {
+            let module = module_path(import.module.as_str(), file);
+            for (name, alias) in &import.names {
+                let local = alias.as_ref().unwrap_or(name).as_str();
+                if !texts.iter().any(|text| names_word(text, local, &[])) {
+                    continue;
+                }
+                let member = module.join(name.as_str());
+                let names = [name.as_str().to_string()];
+                used.extend(
+                    spelling_files(state, cx.cells, file, &names)
+                        .into_iter()
+                        .filter(|path| {
+                            let stem = Path::new(path).with_extension("");
+                            stem.ends_with(&member)
+                                || (module != Path::new("") && stem.ends_with(&module))
+                        })
+                        .filter(generated),
+                );
+            }
+        }
+    }
+    found.extend(&used);
+    found.sort_unstable();
+    found.dedup();
+    found
+        .into_iter()
+        .map(|path| Contract {
+            path: path.clone(),
+            symbol: None,
+            kind: "generated_source",
+            overload: None,
+        })
+        .collect()
+}
+
+/// What an import's module reads as in a file's path: `com.shop.api` and `./api/` are
+/// directories or a file under them, and an empty module is the importer's own directory.
+fn module_path(module: &str, importer: &str) -> PathBuf {
+    let trimmed = module.trim_start_matches(['.', '/']);
+    if trimmed.is_empty() {
+        Path::new(importer)
+            .parent()
+            .map_or_else(PathBuf::new, Path::to_path_buf)
+    } else if trimmed.contains('/') {
+        Path::new(trimmed).with_extension("")
+    } else {
+        PathBuf::from(trimmed.replace("::", "/").replace(['.', '\\'], "/"))
     }
 }

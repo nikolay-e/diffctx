@@ -1,0 +1,39 @@
+name: mut_an_inline_module_is_named_by_its_name_not_by_its_file
+mode: impact
+source: synthetic
+tags: [rust, inline-module, visibility]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "fixture"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod inner {
+          pub fn c() -> i32 {
+              1
+          }
+      }
+
+      pub fn run() -> i32 {
+          inner::c()
+      }
+  changed_files:
+    src/lib.rs: |
+      pub mod inner {
+          pub fn c() -> i32 {
+              1
+          }
+      }
+
+      pub fn run() -> i32 {
+          inner::c()
+      }
+  commit_message: Make the inline module public
+expect:
+  changed: ['src/lib.rs::inner']
+  contracts: [src/lib.rs]
+  # `inner::c` names the module by its path: `run` reads it outside the hunk (fj#514).
+  relations:
+  - {from: src/lib.rs::run, to: src/lib.rs::inner, kind: reads, site: 8}

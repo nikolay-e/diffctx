@@ -818,6 +818,115 @@ fn another_work_trees_move_in_the_window_is_not_the_calls() {
     assert!(!printed.contains(&picked), "{printed}");
 }
 
+/// A commit made while two calls run is the one's whose text commits: the
+/// other, a program the hook cannot read, is told it was left out, whichever is
+/// answered first and whether or not it runs in the background (gh#1224).
+#[test]
+fn a_commit_is_reviewed_in_the_call_whose_text_makes_it() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let (author, peer) = (Session::new(&world, "a"), Session::new(&world, "b"));
+    for (step, (line, background)) in [
+        ("python3 -c pass", false),
+        ("python3 -c pass", true),
+        ("sh -c 'sleep 9' && git commit -q -am later", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        pending_edit(&world, Repo::A, step + 1);
+        let id = format!("t{step}");
+        let commit = Call::new(&id, &work, "git commit -q -am bump; sleep 5");
+        let mut other = Call::new(&id, &work, line);
+        other.background = background;
+        author.pre(&commit);
+        peer.pre(&other);
+        if background {
+            assert_eq!(peer.launched(&other), "");
+        }
+        world.git(&work, &["commit", "-q", "-am", "bump"]);
+        let to_peer = if background {
+            peer.line(&Call::new("next", &work, "echo done"))
+        } else {
+            peer.post(&other, "")
+        };
+        assert!(!to_peer.contains("caller.py"), "{line}: {to_peer}");
+        assert_eq!(to_peer.is_empty(), background, "{line}: {to_peer}");
+        let to_author = author.post(&commit, "");
+        assert!(
+            to_author.contains("caller.py::charge"),
+            "{line}: {to_author}"
+        );
+        let after = peer.line(&Call::new("last", &work, "echo done"));
+        assert_eq!(after, "", "{line}: answered twice");
+    }
+}
+
+/// A call that commits in another work tree is not answered with what a call
+/// of the same session lands where it started (gh#926).
+#[test]
+fn a_call_is_not_headed_by_what_another_lands_where_it_started() {
+    for other_answers_first in [true, false] {
+        let world = hook::world::World::new();
+        let home = world.path(Repo::A);
+        let tree = world.root().join("tree");
+        let at = tree.to_string_lossy();
+        world.git(&home, &["worktree", "add", "-q", "-b", "side", &at, "main"]);
+        std::fs::write(tree.join("tracked.py"), "def total(items):\n    return 7\n")
+            .expect("HARNESS: write");
+        let session = Session::new(&world, "s1");
+        let line = format!("cd '{at}' && git commit -q -am bump");
+        let commit = Call::new("t1", &home, &line).by("agent-1");
+        let pick = Call::new("t2", &home, "git cherry-pick topic").by("agent-2");
+        session.pre(&commit);
+        session.pre(&pick);
+        world.git(&home, &["cherry-pick", "topic"]);
+        let picked = world.git(&home, &["rev-parse", "HEAD"]);
+        world.git(&tree, &["commit", "-q", "-am", "bump"]);
+        if other_answers_first {
+            let printed = session.post(&pick, "");
+            assert!(printed.contains(&picked), "{printed}");
+        }
+        let printed = session.post(&commit, "");
+        assert!(printed.contains("caller.py::charge"), "{printed}");
+        assert!(!printed.contains(&picked), "{printed}");
+        assert!(!printed.contains("did not review"), "{printed}");
+    }
+}
+
+/// A resumed session goes on under a new id, which the transcript it left
+/// names: what it committed before is its own at the next push (gh#1226).
+#[test]
+fn a_push_after_a_resume_names_no_commit_the_session_made_before_it() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    pending_edit(&world, Repo::A, 1);
+    let commit = Call::new("t1", &work, "git commit -q -am bump");
+    let printed = Session::new(&world, "s1").line(&commit);
+    assert!(printed.contains("caller.py::charge"), "{printed}");
+    for (from, to) in [("s1", "s2"), ("s2", "s3")] {
+        let ended = serde_json::json!({
+            "type": "continued-in", "sessionId": from, "continuedInSessionId": to,
+        });
+        std::fs::write(
+            world.root().join(format!("{from}.jsonl")),
+            format!("{ended}\n{{}}\n"),
+        )
+        .expect("HARNESS: write");
+    }
+    let push = "git push -q origin HEAD:main";
+    for (session, foreign) in [("other", true), ("s3", false)] {
+        let printed = Session::new(&world, session).line(&Call::new("t2", &work, push));
+        assert!(printed.contains("diffctx"), "{session}: {printed}");
+        assert_eq!(
+            printed.contains("did not make"),
+            foreign,
+            "{session}: {printed}"
+        );
+        world.git(&work, &["push", "-q", "-f", "origin", "main~1:main"]);
+    }
+}
+
 /// A work tree the line creates and enters is named by it: what it records
 /// there is the call's (gh#920).
 #[test]

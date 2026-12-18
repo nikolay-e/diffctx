@@ -4,7 +4,8 @@
 use tree_sitter::Node;
 
 use super::{Cx, Ty, Walker, path_of};
-use crate::facts::{Name, Receiver, TypeName, UseKind};
+use crate::facts::config::syntax::lines_of;
+use crate::facts::{Fact, Name, Receiver, Ref, Span, TypeName, UseKind};
 
 impl<'t> Walker<'t> {
     pub(super) fn macro_call(&mut self, node: Node<'t>, cx: &Cx, depth: u16) {
@@ -81,6 +82,9 @@ impl<'t> Walker<'t> {
                 continue;
             }
             if !ident(tok) {
+                if tok.kind().ends_with("string_literal") && !self.defining_macro {
+                    self.captures(tok, cx);
+                }
                 i += 1;
                 continue;
             }
@@ -150,6 +154,36 @@ impl<'t> Walker<'t> {
                 }
             }
             i = end + 1;
+        }
+    }
+
+    /// The names a format string reads where it stands: `{GUARD}`, `{GUARD:>4}`, never `{{x}}`.
+    fn captures(&mut self, literal: Node<'t>, cx: &Cx) {
+        let Ok(text) = literal.utf8_text(self.bytes) else {
+            return;
+        };
+        let mut at = 0;
+        while let Some(open) = text[at..].find('{').map(|found| at + found + 1) {
+            let length = (text[open..].bytes())
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                .count();
+            at = open + length.max(usize::from(text[open..].starts_with('{')));
+            let name = &text[open..open + length];
+            if name.starts_with(|c: char| !c.is_ascii_digit())
+                && text[at..].starts_with(['}', ':'])
+                && self.lookup(name).is_none()
+            {
+                let start = literal.start_byte() + open;
+                let line = lines_of(literal).0 + text[..open].matches('\n').count() as u32;
+                self.facts.push(Fact::Reference(Ref {
+                    site: Span::new(start as u32..(start + length) as u32, (line, line)),
+                    enclosing: cx.scope.clone(),
+                    receiver: Receiver::None,
+                    use_kind: UseKind::Read,
+                    name: Name::new(name),
+                    qualifier: Vec::new(),
+                }));
+            }
         }
     }
 }

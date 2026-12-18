@@ -30,6 +30,36 @@ def _span(ref: dict) -> tuple[tuple[int, int], ...]:
     return (span,) if span else ()
 
 
+def _remainder(name: str, listing: object, unreadable: list[str]) -> int:
+    """What a listing counts and does not name: its total less the items shown. A listing without a numeric total says nothing."""
+    total, items = (listing.get("total"), listing.get("items", [])) if isinstance(listing, dict) else (None, None)
+    if not isinstance(total, int) or not isinstance(items, list):
+        unreadable.append(f"listing `{name}` has no total and items")
+        return 0
+    return max(0, total - len(items))
+
+
+def _remainders(data: dict, targets: dict[str, TargetAnswer], resolve: Resolver, unreadable: list[str]) -> tuple[dict, list[str]]:
+    """What each listing counts and names nowhere, by listing; the cap-shed definitions it does name join `targets`, shed.
+    Every listing counts its whole total and names the first items: the rest is counted, named nowhere."""
+    by_set: dict[str, int] = {}
+    named: list[str] = []
+    omitted = data.get("omitted")
+    if omitted:
+        listing = omitted.get("definitions") if isinstance(omitted, dict) else None
+        by_set["omitted"] = _remainder("omitted", listing, unreadable)
+        for item in (listing or {}).get("items", []):
+            gone_key = _ref_key(item["def"], resolve)
+            named.append(gone_key)
+            gone = targets.setdefault(gone_key, TargetAnswer(gone_key))
+            gone.unresolved = gone.unresolved or SHED
+            gone.callers_omitted += _shed_total(item.get("shed", {}))
+    for name, listing in data.get("unlisted", {}).items():
+        if listing:
+            by_set[name] = _remainder(name, listing, unreadable)
+    return by_set, named
+
+
 def _shed_total(shed: dict) -> int:
     return sum(int(shed.get(kind, 0) or 0) for kind in ("resolved", "candidate", "name"))
 
@@ -78,20 +108,11 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
                 AnswerCaller(_ref_key(ref, resolve), evidence, "also_changed", named=_span(ref))
                 for ref in definition.get(field, [])
             ]
-    unnamed = 0
-    omitted = data.get("omitted")
-    if omitted:
-        listing = omitted["definitions"]
-        unnamed = max(0, int(listing["total"]) - len(listing["items"]))
-        attributed = True
-        for item in listing["items"]:
-            gone_key = _ref_key(item["def"], resolve)
-            gone = targets.setdefault(gone_key, TargetAnswer(gone_key))
-            gone.unresolved = gone.unresolved or SHED
-            gone.callers_omitted += _shed_total(item.get("shed", {}))
+    unreadable = [] if isinstance(data.get("definitions"), list) else ["no `definitions` list"]
+    by_set, named_omitted = _remainders(data, targets, resolve, unreadable)
+    attributed = attributed or bool(data.get("omitted"))
+    unnamed = sum(by_set.values())
     unlisted = data.get("unlisted", {})
-    # Every listing of definitions counts its whole total and names the first items: the rest is counted, named nowhere.
-    unnamed += sum(max(0, int(listing["total"]) - len(listing["items"])) for listing in unlisted.values() if listing)
     # A definition the answer files under a role or a layout-only change says what it does not trace: it claims no
     # absence of callers.
     for entered in unlisted.get("entered_by", {}).get("items", []):
@@ -107,13 +128,13 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
     shed_all = int(data.get("summary", {}).get("shed", 0) or 0)
     spans: dict[str, list[tuple[int, int, bool]]] = {}
     listed: set[str] = set()
-    renamed: dict[str, int] = {}
+    renamed: dict[str, list[str]] = {}
     moved: set[str] = set()
     for definition in data.get("definitions", []):
         removed = (definition.get("change") or {}).get("kind") == "removed"
         _note_span(spans, definition, removed)
         if (definition.get("change") or {}).get("origin") == "renamed":
-            renamed[definition["path"]] = renamed.get(definition["path"], 0) + 1
+            renamed.setdefault(definition["path"], []).append(_ref_key(definition, resolve))
         if (definition.get("change") or {}).get("origin") == "moved":
             moved.add(_ref_key(definition, resolve))
         for ref in (*definition.get("also_changed", []), *definition.get("possibly_also_changed", [])):
@@ -131,6 +152,10 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
         unanalysed={u.get("path", "") for u in coverage.get("unanalysed", {}).get("items", [])},
         empty=bool(data.get("empty", False)),
         unnamed_omitted=unnamed,
+        unnamed_by_set={name: count for name, count in sorted(by_set.items()) if count},
+        omitted_definitions=sorted(named_omitted),
+        duplicate_named=sorted({key for key in named_omitted if named_omitted.count(key) > 1}),
+        unreadable=unreadable,
         truncated_unattributed=0 if attributed else shed_all,
         truncated=shed_all,
         deleted=deleted,

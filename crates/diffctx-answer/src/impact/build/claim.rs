@@ -19,7 +19,7 @@ use super::super::unanalysed::{
     unaccounted_rows,
 };
 
-use super::context::{Findings, Impact};
+use super::context::{Findings, Impact, held_name};
 use super::definition::Core;
 use super::role::Role;
 use super::targets::Targets;
@@ -47,7 +47,6 @@ pub(super) fn settle(
     let tests = &cx.tests;
     let by_id = &cx.by_id;
     let untraced = &t.untraced;
-    let core_place = |core: &Fragment| cx.core_place(core);
     let file_of = |f: &Fragment| cx.file_of(f);
     let link = |user: &Fragment, used: &Fragment| cx.link(user, used);
     let core = c.core;
@@ -282,7 +281,7 @@ pub(super) fn settle(
         }
         // Counted in the header, so named: a count of nothing listed
         // tells the reader neither where nor what (#398).
-        let named = core_place(core);
+        let named = cx.told_apart(core, py);
         if absent {
             let named = match entry.as_ref().filter(|_| linkless_role) {
                 Some(role) => format!("{named} \u{2014} {role}"),
@@ -315,11 +314,11 @@ pub(super) fn settle(
         && coverage.all().witness().is_some()
         && !(also_changed.is_empty() && possibly_also_changed.is_empty());
     if only_in_diff && absent {
-        found.untested_called_in_diff.push(core_place(core));
+        found.untested_called_in_diff.push(cx.told_apart(core, py));
     }
     found.changed.push(ChangedSymbol {
         path: rel(state, core.path()),
-        symbol: core.symbol_name.clone(),
+        symbol: held_name(core, py),
         lines: lines_of(&core.id),
         kind: format!("{:?}", core.kind).to_lowercase(),
         commits,

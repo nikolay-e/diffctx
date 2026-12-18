@@ -31,9 +31,10 @@ name: oracle
 #
 # The index cache key is a digest of what decides which snapshots are indexed and how (plan.py `index_key`): the
 # repository's pin, the indexer and toolchain pins, the sampling inputs. A run that changes none of them restores that
-# exact entry and saves nothing; only a miss saves, so one entry holds each index once. corpus.toml's first run also
-# restores the newest entry saved under the earlier per-run keys (`oracle-index-<repo>-<run>-<attempt>`), which are
-# never deleted here.
+# exact entry and saves nothing; only a miss saves, so one entry holds each index once. A run whose downloads were
+# refused (429) saves nothing: its entry would hold the key, and no later run could complete it.
+# corpus.toml's first run also restores the newest entry saved under the earlier per-run keys
+# (`oracle-index-<repo>-<run>-<attempt>`), which are never deleted here.
 #
 # Nothing here has a secret. Indexing runs third-party tooling, so every job holds a read-only token that is not
 # persisted into the checkout, and the oracle hands its indexers a scrubbed environment. The cargo target directory is
@@ -484,8 +485,11 @@ jobs:
           dir="$ORACLE_CACHE/index/${{ matrix.repo }}"
           indexed="$(find "$dir" -name meta.json -newer "$RUNNER_TEMP/index-restored" 2>/dev/null | wc -l | tr -d ' ')"
           held="$(find "$dir" -name meta.json -print -quit 2>/dev/null)"
+          refused="$(grep -rl --include=meta.json '"reason": "rate-limited"' "$dir" 2>/dev/null || true)"
           size="$(du -sh "$dir" 2>/dev/null | cut -f1)"
-          echo "save=$([ "$EXACT" != true ] && [ -n "$held" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          save=false
+          if [ "$EXACT" != true ] && [ -n "$held" ] && [ -z "$refused" ]; then save=true; fi
+          echo "save=$save" >> "$GITHUB_OUTPUT"
           {
             echo "### ${{ matrix.repo }}"
             echo "- index cache: ${size:-none}, restored from: ${MATCHED:-nothing}"
@@ -560,6 +564,11 @@ jobs:
           bin="$(eval/installed-wheel.sh install "$wheel" "$RUNNER_TEMP/wheel")"
           uv run --frozen --directory eval/oracle python run.py selftest --bin "$bin"
 
+      - name: Write the round's plan
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: printf '%s\n' "$MATRIX" > "$RUNNER_TEMP/plan.json"
+
       - name: Join the counters of a blind round and gate every budget
         if: needs.plan.outputs.blind == 'true'
         env:
@@ -569,7 +578,7 @@ jobs:
           mkdir -p "$OUT"
           status=0
           uv run --frozen --directory eval/oracle python run.py blind \
-            --out "$OUT/blind" --gate "$ARTIFACTS"/oracle-blind-* || status=1
+            --plan "$RUNNER_TEMP/plan.json" --out "$OUT/blind" --gate "$ARTIFACTS"/oracle-blind-* || status=1
           cat "$OUT/blind/blind.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
@@ -583,7 +592,8 @@ jobs:
           cd eval/oracle
           status=0
           for budget in default uncapped; do
-            uv run --frozen python run.py merge --out "$OUT/$budget" "$ARTIFACTS"/oracle-part-"$budget"-*
+            uv run --frozen python run.py merge --plan "$RUNNER_TEMP/plan.json" --out "$OUT/$budget" \
+              "$ARTIFACTS"/oracle-part-"$budget"-*
             flags=(--run "$OUT/$budget")
             suites="$ARTIFACTS/oracle-suites"
             if [ "$budget" = default ]; then

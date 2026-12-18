@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,9 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/epoch-push.sh"
 
 
 def _work_repo(tmp_path):
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    # The script calls python3 by name; give it the interpreter running the suite (Argo has none on PATH).
+    path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
+    env = {**os.environ, "PATH": path, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     work = tmp_path / "work"
 
     def git(*args, **kwargs):

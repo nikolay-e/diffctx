@@ -10,7 +10,7 @@ use super::envelope::DisplayPath;
 use super::v2::unlisted::Unreached;
 use super::v2::{Basis, Bound, DefRef, Gap, GuardState, How, ImpactV2, Listing, Range, Standing};
 use super::{Answer, Page};
-use crate::decide::gap::{Site, Via};
+use crate::decide::gap::{Site, Via, first_of};
 use crate::impact::dispatch::base_symbol;
 use crate::impact::output::{reason_names, stops_of};
 use crate::impact::symbol::{MAX_TEXTUAL_SHOWN, MAX_UNTESTED_NAMED, TEXTUAL_MATCH};
@@ -37,6 +37,12 @@ fn placed(path: impl std::fmt::Display, symbol: Option<&str>, lines: &str) -> St
     }
 }
 
+/// A definition by its name alone, or the file.
+pub(crate) fn named(path: &str, symbol: Option<&str>) -> String {
+    let path = DisplayPath(path);
+    symbol.map_or_else(|| path.to_string(), |s| format!("{path}::{s}"))
+}
+
 fn named_or_path(symbol: &Option<String>, path: &str) -> String {
     (symbol.clone()).unwrap_or_else(|| DisplayPath(path).to_string())
 }
@@ -61,40 +67,30 @@ fn candidates(name: &str, uses: usize, sites: &[Site]) -> String {
             .map(|s| format!("{}:{}", DisplayPath(&s.path), s.line))
             .collect()
     };
-    let (calls, reads, embedded) = (at(Via::Call), at(Via::Read), at(Via::Embedded));
-    let unbound = at(Via::Unbound);
+    let (calls, embedded) = (at(Via::Call), at(Via::Embedded));
     let mut parts: Vec<String> = Vec::new();
     if !calls.is_empty() {
         parts.push(format!("possibly called from {}", calls.join(", ")));
     }
-    if !reads.is_empty() {
-        parts.push(format!(
-            "{} read(s) of `.{name}` through a receiver the binding model cannot type ({})",
-            reads.len(),
-            reads.join(", ")
-        ));
-    }
-    if !unbound.is_empty() {
-        parts.push(format!(
-            "{} read(s) of `{name}` no binding in scope settles ({})",
-            unbound.len(),
-            unbound.join(", ")
-        ));
+    for (reads, dot) in [(at(Via::Read), "."), (at(Via::Unbound), "")] {
+        if !reads.is_empty() {
+            parts.push(format!(
+                "{} read(s) of `{dot}{name}` that may be of another `{name}` ({})",
+                reads.len(),
+                reads.join(", ")
+            ));
+        }
     }
     if !embedded.is_empty() {
         let at = embedded.join(", ");
         parts.push(format!("{at} runs code naming it that is not analysed"));
     }
     if sites.is_empty() {
-        return format!("{uses} use(s) of `{name}` no binding settles");
+        return format!("{uses} use(s) of `{name}` that may be of another `{name}`");
     }
     if uses > sites.len() {
         let more = uses - sites.len();
-        parts.push(if sites.is_empty() {
-            format!("{more} use(s) of `{name}` no binding settles, on lines listed above")
-        } else {
-            format!("and {more} more")
-        });
+        parts.push(format!("and {more} more"));
     }
     parts.join("; ")
 }
@@ -127,10 +123,10 @@ pub fn gap_sentence(gap: &Gap) -> String {
             definitions,
             language,
         } => format!(
-            "`{name}` is ambiguous: {definitions} {language} definitions and no binding model to tell them apart, so callers outside its own file are not resolved"
+            "`{name}` is ambiguous: {definitions} {language} definitions and nothing tells them apart, so callers outside its own file are not resolved"
         ),
         Gap::NotModelled { language } => format!(
-            "no binding model reads {language}: calls in its own file and through its types are not traced, so finding none does not mean there are none"
+            "names in {language} are not resolved: calls in its own file and through its types are not traced, so finding none does not mean there are none"
         ),
         Gap::Overridable { via } => {
             format!("calls through {via} are not traced, and no direct caller was found")
@@ -221,6 +217,13 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
     } else {
         String::new()
     };
+    let beside = (doc.definitions.iter())
+        .flat_map(|d| d.rows.iter().filter(|r| r.is_caller() && r.path == d.path))
+        .count();
+    let folded_note = match beside {
+        0 => folded_note,
+        n => format!(" ({n} in the file of the definition){folded_note}"),
+    };
     // Nothing was traced: a count of zero would count what no one looked for.
     if doc.summary.traced == 0
         && !doc.unlisted.layout_only.items.is_empty()
@@ -259,24 +262,37 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     unresolved.retain(|n| seen.insert(n.clone()));
     let unresolved_names = {
-        let page = Page::of(&unresolved, 3, unnamed_open);
-        let shown: Vec<String> = page.shown.iter().map(|n| format!("`{n}`")).collect();
-        match (page.rest(), shown.is_empty()) {
-            (0, _) => shown.join(", "),
-            (more, true) => format!("{more} definition(s)"),
-            (more, false) => format!("{} and {more} more", shown.join(", ")),
+        let names: Vec<String> = unresolved.iter().map(|n| format!("`{n}`")).collect();
+        match names.as_slice() {
+            [] => format!("{unnamed_open} definition(s)"),
+            names => first_of(names, 3, unnamed_open),
         }
+    };
+    let only_open = stops.is_empty() && callers == 0 && open > 0 && open == tally.listed;
+    // No zero is said of a file no tier reads (fj#499).
+    let (unmodelled, beside) = {
+        let (files, left_out, alone) = a.unmodelled();
+        let files: Vec<_> = (files.iter())
+            .map(|p| format!("`{}`", DisplayPath(p)))
+            .collect();
+        let files = (!files.is_empty()).then(|| first_of(&files, 3, left_out));
+        if alone { (files, None) } else { (None, files) }
     };
     let mut phrase = if !stops.is_empty() {
         // A run that stopped has counted what it reached, not what there is: the
         // count is a lower bound and the definitions it never finished are named as
         // such, never counted as callers-free.
-        let mut p = match callers {
-            0 => format!(
-                "no caller found before the run stopped ({})",
+        let mut p = match (callers, &unmodelled) {
+            (0, Some(files)) => format!(
+                "callers unresolved for {files} before the run stopped ({})",
                 reason_names(&stops)
             ),
-            n => format!(
+            (0, None) => format!(
+                "no caller found before the run stopped ({}){}",
+                reason_names(&stops),
+                tally.model_note()
+            ),
+            (n, _) => format!(
                 "{n} caller(s){scope}{folded_note} found before the run stopped ({})",
                 reason_names(&stops)
             ),
@@ -288,30 +304,32 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
                 tally.undetermined
             );
         }
-        if open > 0 {
-            let _ = write!(p, ", callers unresolved for {unresolved_names}");
-        }
         p
-    } else if callers == 0 && open > 0 && open == tally.listed {
+    } else if only_open {
         format!("callers unresolved for {unresolved_names}")
+    } else if let (0, Some(files)) = (callers, &unmodelled) {
+        format!("callers unresolved for {files}")
     } else {
         // A count of nothing is an absence: said as one only with the scope whole.
-        let mut p = match (tally.callers.basis, callers) {
+        let model = tally.model_note();
+        match (tally.callers.basis, callers) {
             (Basis::Unread, 0) if scope.ends_with("analysed files") => {
-                format!("no caller found{scope}")
+                format!("no caller found{scope}{model}")
             }
-            (Basis::Unread, 0) => format!("no caller found{scope} in the analysed scope"),
+            (Basis::Unread, 0) => format!("no caller found{scope} in the analysed scope{model}"),
             // A count without its witness is the least there are: said as that.
             (Basis::Unread, n) => format!("at least {n} caller(s){scope}{folded_note}"),
-            // Whole over the model, whatever the count: the qualifier is the basis's.
-            (Basis::Bounded, n) => format!("{n} caller(s){scope}{folded_note} (heuristic model)"),
-            (Basis::Searched, n) => format!("{n} caller(s){scope}{folded_note}"),
-        };
-        if open > 0 {
-            let _ = write!(p, ", callers unresolved for {unresolved_names}");
+            (Basis::Bounded | Basis::Searched, n) => {
+                format!("{n} caller(s){scope}{folded_note}{model}")
+            }
         }
-        p
     };
+    if open > 0 && !only_open {
+        let _ = write!(phrase, ", callers unresolved for {unresolved_names}");
+    }
+    if let Some(files) = beside {
+        let _ = write!(phrase, ", callers unresolved for {files}");
+    }
     // Word matches are no callers, and no zero either: they are counted where the
     // reader looks first.
     if tally.textual > 0 {
@@ -435,11 +453,16 @@ pub fn unanalysed(out: &mut String, doc: &ImpactV2) {
     {
         let _ = writeln!(out, "{text}");
     }
-    if doc.coverage.keys_unsearched > 0 {
+    let unsearched = &doc.coverage.keys_unsearched_in;
+    if !unsearched.is_empty() {
+        let paths: Vec<String> = (unsearched.iter())
+            .map(|p| DisplayPath(p).to_string())
+            .collect();
         let _ = writeln!(
             out,
-            "(key search capped: the keys and values of {} changed config(s) were not all searched)",
-            doc.coverage.keys_unsearched
+            "(key search capped: not every key and value changed in {} file(s) was searched: {})",
+            paths.len(),
+            first_of(&paths, UNANALYSED_EXAMPLES, 0)
         );
     }
 }
@@ -482,30 +505,22 @@ pub fn header(out: &mut String, a: &Answer) {
     } else {
         doc.inventory.withheld
     };
-    let withheld = |what: &str| {
-        let mut clause = String::new();
-        if withheld_count > 0 {
-            clause = format!(", {withheld_count} {what} withheld by ignore rules");
-        }
-        if tally.not_analysed > 0 {
-            clause.push_str(&format!(", {} not analysed", tally.not_analysed));
-        }
-        if tally.outside_definitions > 0 {
-            clause.push_str(&format!(
-                ", {} with changed code outside any tracked definition",
-                tally.outside_definitions
-            ));
-        }
-        if tally.analysed_in_part > 0 {
-            clause.push_str(&format!(
-                ", {} analysed only in part",
-                tally.analysed_in_part
-            ));
-        }
-        if tally.not_followed > 0 {
-            clause.push_str(&format!(", {} not followed", tally.not_followed));
-        }
-        clause
+    let withheld = |what: &str| -> String {
+        let left_out = format!("{what} withheld by ignore rules");
+        [
+            (withheld_count, left_out.as_str()),
+            (tally.not_analysed, "not analysed"),
+            (
+                tally.outside_definitions,
+                "with changed code outside any tracked definition",
+            ),
+            (tally.analysed_in_part, "analysed only in part"),
+            (tally.not_followed, "not followed"),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, why)| format!(", {n} {why}"))
+        .collect()
     };
     match &doc.symbol {
         Some(symbol) => {
@@ -605,7 +620,8 @@ fn untested(out: &mut String, a: &Answer) {
             .map(ToString::to_string)
             .collect();
         format!(
-            "Changed, no caller found in the analysed scope ({}){link}:",
+            "Changed, no caller found in the analysed scope{} ({}){link}:",
+            a.tally.model_note(),
             why.join("; ")
         )
     };
@@ -750,7 +766,9 @@ pub fn tail(out: &mut String, a: &Answer) {
     named_listed(
         out,
         a,
-        &format!("Named by a changed key or value outside the diff ({TEXTUAL_MATCH}):"),
+        &format!(
+            "Named by a changed key, value or bare file name outside the diff ({TEXTUAL_MATCH}):"
+        ),
         &doc.named.by_key,
         usize::MAX,
         |r| {
@@ -826,16 +844,14 @@ pub fn tail(out: &mut String, a: &Answer) {
             ),
         },
     );
-    listed(
-        out,
-        "Contracts changed:",
-        &doc.contracts,
-        usize::MAX,
-        |c| match &c.symbol {
-            Some(s) => format!("{} {}::{s}", c.kind, DisplayPath(&c.path)),
-            None => format!("{} {}", c.kind, DisplayPath(&c.path)),
-        },
-    );
+    listed(out, "Contracts changed:", &doc.contracts, usize::MAX, |c| {
+        let parameters = c.overload.as_deref().unwrap_or("");
+        let name = named(&c.path, c.symbol.as_deref());
+        if c.kind == "generated_source" {
+            return format!("{name} is generated: the source it comes from is the contract");
+        }
+        format!("{} {name}{parameters}", c.kind)
+    });
     // The omitted entry says how many callers it carries and its own budget.
     let (by_path, by_key) = a.tally.named_dropped;
     // A count is never zeroed: a cap that cannot fit its words gets it in fewer, and

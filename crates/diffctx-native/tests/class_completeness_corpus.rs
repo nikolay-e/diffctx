@@ -235,7 +235,7 @@ fn subject(case: &Case) -> Option<Subject> {
         .removed
         .iter()
         .flatten()
-        .any(|text| Node::parse(text).symbol.as_deref().and_then(bare) == Some(name.clone()));
+        .any(|text| Node::target(text).symbol.as_deref().and_then(bare) == Some(name.clone()));
     let kind = home
         .as_deref()
         .and_then(|path| {

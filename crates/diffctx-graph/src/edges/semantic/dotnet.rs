@@ -216,7 +216,6 @@ impl EdgeBuilder for DotNetEdgeBuilder {
         let mut frag_namespaces: FxHashMap<FragmentId, FxHashSet<String>> = FxHashMap::default();
         let mut partial_to_frags: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
         let mut member_defs: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
-        let mut member_def_files: FxHashMap<String, FxHashSet<&str>> = FxHashMap::default();
         let mut file_ns: FxHashMap<&str, FxHashSet<String>> = FxHashMap::default();
         let mut file_usings: FxHashMap<&str, FxHashSet<String>> = FxHashMap::default();
 
@@ -263,15 +262,10 @@ impl EdgeBuilder for DotNetEdgeBuilder {
             if is_member_def(f) {
                 if let Some(name) = f.symbol_name.as_deref() {
                     if name.len() >= 3 {
-                        let lower = name.to_lowercase();
                         member_defs
-                            .entry(lower.clone())
+                            .entry(name.to_lowercase())
                             .or_default()
                             .push(f.id.clone());
-                        member_def_files
-                            .entry(lower.clone())
-                            .or_default()
-                            .insert(f.path());
                     }
                 }
             }
@@ -365,30 +359,15 @@ impl EdgeBuilder for DotNetEdgeBuilder {
         }
 
         for f in &dn_frags {
-            let own = f.symbol_name.as_deref().map(|s| s.to_lowercase());
-            for m in extract_member_uses(&f.content) {
-                if own.as_deref() == Some(m.as_str()) {
-                    continue;
-                }
-                let Some(def_files) = member_def_files.get(&m) else {
-                    continue;
-                };
-                if def_files.len() > MAX_FILES_PER_NAME {
-                    continue;
-                }
-                let Some(defs) = member_defs.get(&m) else {
-                    continue;
-                };
-                for d in defs {
-                    let dst_path: &str = d.path.as_ref();
-                    if dst_path == f.path() || d == &f.id {
-                        continue;
-                    }
-                    if rel.confirmed(f.path(), dst_path) {
-                        add_edge(&mut edges, &f.id, d, member_weight, reverse_factor);
-                    }
-                }
-            }
+            base::link_member_uses(
+                &mut edges,
+                f,
+                extract_member_uses(&f.content),
+                &member_defs,
+                MAX_FILES_PER_NAME,
+                |user, definer| rel.confirmed(user, definer),
+                (member_weight, reverse_factor),
+            );
         }
 
         for (_, frag_ids) in &partial_to_frags {

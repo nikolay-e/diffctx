@@ -8,14 +8,18 @@ field is never dropped silently.
 
 Normal form:
   schema, empty, tests_known
-  defs: {key: {path, symbol, change, rows, gaps, missed_in}}
+  defs: {key: {path, symbol, change, rows, gaps, missed_in, also_changed, possibly_also_changed}}
     row: {path, symbol, cls, standing, sites, reason, folded_by, tests}
-    gap: {cls, text}
+    gap: {cls, text, own}                  own: stated in definitions[].gaps, not only in a coverage group (what the case judge reads)
+    missed_in: [{path, lines}]
+    also_changed / possibly_also_changed: [{path, symbol, sites}]   users the range changes too (resolved / candidate)
   unlisted: sorted ["path::symbol"]        definitions named but with no rows
   no_caller: sorted ["path::symbol"]       the part of unlisted that states an absence (`unlisted.no_caller`)
   bound: "precise" | "model" | None        what the answer's absence claims rest on (`summary.bound`); None = no claim
   removed: sorted ["path::symbol" | path]
-  refs: sorted [[kind, path, target]]      stale / named-by / collection reads
+  refs: sorted [[kind, path, target, line]]  stale / named-by / collection reads, each with its line
+  changed_files: sorted [path]             what a collection read is matched against
+  symbol, spelled: the queried name no file defines, and [[path, line]] rows that spell it
   contracts: sorted [[path, symbol, kind]]
   run_gaps: sorted [str]                   limits, unanalysed, withheld, ...
   unmapped: sorted [str]
@@ -113,6 +117,8 @@ V2_DEF_CONSUMED = {
     "gaps",
     "shed",
     "missed_in",
+    "also_changed",
+    "possibly_also_changed",
     "folded",
     "entry",
     "local_of",  # joined with its same-named twin by `merge_def`
@@ -151,6 +157,8 @@ def v2_gap_class(gap):
     kind = gap.get("kind")
     if kind == "unlanded":
         return "common_word" if (gap.get("uses") or 0) > COMMON_WORD_LINES else "unresolved_reads"
+    if kind == "name_unsearched":
+        return "common_word"
     return kind or "other"
 
 
@@ -169,6 +177,33 @@ def _node(entry):
     path = entry.get("path", "")
     symbol = entry.get("symbol")
     return f"{path}::{symbol}" if symbol else path
+
+
+def _line(item):
+    value = item.get("line")
+    return value if isinstance(value, int) else 0
+
+
+def _missed(entry):
+    if isinstance(entry, dict):
+        return {"path": entry.get("path", ""), "lines": [n for n in entry.get("lines") or [] if isinstance(n, int)]}
+    return {"path": entry, "lines": []}
+
+
+def _span(text):
+    first, _, last = (text or "").partition("-")
+    try:
+        return list(range(int(first), int(last or first) + 1))
+    except ValueError:
+        return []
+
+
+def _users(items):
+    return [{"path": u.get("path", ""), "symbol": u.get("symbol"), "sites": _span(u.get("lines"))} for u in items or []]
+
+
+def _file_paths(items):
+    return sorted({f if isinstance(f, str) else f.get("path", "") for f in items if isinstance(f, (str, dict))} - {""})
 
 
 def _tests_v1(caller):
@@ -193,7 +228,7 @@ def merge_def(into, other):
     """One definition from two entries: the answer names a same-named nested def once per scope
     (`local_of`), an owner-qualified member under another name. The corpus gate judges a target
     over every definition it covers, so the comparison joins them."""
-    for field in ("rows", "gaps", "missed_in"):
+    for field in ("rows", "gaps", "missed_in", "also_changed", "possibly_also_changed"):
         into[field] = into[field] + [x for x in other[field] if x not in into[field]]
     into["change"] = into["change"] or other["change"]
     return into
@@ -244,8 +279,8 @@ def _v1(doc):
         gaps = []
         unresolved = ch.get("unresolved")
         for text in [unresolved] if isinstance(unresolved, str) else (unresolved or []):
-            gaps.append({"cls": v1_gap_class(text), "text": text})
-        missed = [m.get("path", "") if isinstance(m, dict) else m for m in ch.get("missed_in") or []]
+            gaps.append({"cls": v1_gap_class(text), "text": text, "own": True})
+        missed = [_missed(m) for m in ch.get("missed_in") or []]
         entry = {
             "path": ch.get("path", ""),
             "symbol": ch.get("symbol"),
@@ -254,6 +289,8 @@ def _v1(doc):
             "rows": rows,
             "gaps": gaps,
             "missed_in": missed,
+            "also_changed": [],
+            "possibly_also_changed": [],
         }
         _add_def(defs, entry)
     unlisted = set()
@@ -270,11 +307,11 @@ def _v1(doc):
             run_gaps.add(name)
     refs = set()
     for item in doc.get("stale_references") or []:
-        refs.add(("stale", item.get("path", ""), item.get("target", "")))
+        refs.add(("stale", item.get("path", ""), item.get("target", ""), _line(item)))
     for item in doc.get("named_by") or []:
-        refs.add(("named", item.get("path", ""), item.get("target", "")))
+        refs.add(("named", item.get("path", ""), item.get("target", ""), _line(item)))
     for item in doc.get("collection_reads") or []:
-        refs.add(("collection", item.get("path", ""), item.get("collection", "")))
+        refs.add(("collection", item.get("path", ""), item.get("collection", ""), _line(item)))
     contracts = {(c.get("path", ""), c.get("symbol"), c.get("kind")) for c in doc.get("contracts") or []}
     removed = {k for k, d in defs.items() if d["change"] == "removed"}
     return {
@@ -287,6 +324,9 @@ def _v1(doc):
         "bound": None,
         "removed": sorted(removed),
         "refs": sorted(map(list, refs)),
+        "changed_files": _file_paths(doc.get("changed_files") or []),
+        "symbol": None,
+        "spelled": [],
         "contracts": sorted(map(list, contracts), key=str),
         "run_gaps": sorted(run_gaps),
         "unmapped": sorted(unmapped),
@@ -319,16 +359,18 @@ def _v2(doc):  # noqa: C901
                     "tests": _tests_v2(r),
                 }
             )
-        gaps = [_v2_gap(g) for g in d.get("gaps") or []]
+        seen = [_v2_gap(g) for g in d.get("gaps") or []]
+        gaps = [{**g, "own": True} for g in seen]
         coverage = d.get("coverage") or {}
         for kind in ("calls", "reads"):
             cov = coverage.get(kind) or {}
             for g in cov.get("gaps") or []:
-                if not any(_v2_gap(g) == known for known in gaps):
+                if _v2_gap(g) not in seen:
+                    seen.append(_v2_gap(g))
                     gaps.append(_v2_gap(g))
             if cov.get("complete") is False and not cov.get("gaps"):
                 gaps.append({"cls": "partial", "text": f"{kind} partial, no gap named", "sites": []})
-        missed = [m.get("path", "") for m in d.get("missed_in") or []]
+        missed = [_missed(m) for m in d.get("missed_in") or []]
         entry = {
             "path": d.get("path", ""),
             "symbol": d.get("symbol"),
@@ -337,6 +379,8 @@ def _v2(doc):  # noqa: C901
             "rows": rows,
             "gaps": gaps,
             "missed_in": missed,
+            "also_changed": _users(d.get("also_changed")),
+            "possibly_also_changed": _users(d.get("possibly_also_changed")),
         }
         _add_def(defs, entry)
     unlisted, no_caller = set(), set()
@@ -375,14 +419,15 @@ def _v2(doc):  # noqa: C901
         run_gaps.add("omitted")
     refs = set()
     for item in _items(doc.get("stale")):
-        refs.add(("stale", item.get("path", ""), item.get("target", "")))
+        refs.add(("stale", item.get("path", ""), item.get("target", ""), _line(item)))
     named = doc.get("named") or {}
     for item in _items(named.get("by_path")):
-        refs.add(("named", item.get("path", ""), item.get("target", "")))
+        refs.add(("named", item.get("path", ""), item.get("target", ""), _line(item)))
     for item in _items(named.get("by_key")):
-        refs.add(("named_key", item.get("path", ""), item.get("target", "")))
+        refs.add(("named_key", item.get("path", ""), item.get("target", ""), _line(item)))
     for item in _items(named.get("collections")):
-        refs.add(("collection", item.get("path", ""), item.get("collection", "")))
+        refs.add(("collection", item.get("path", ""), item.get("collection", ""), _line(item)))
+    spelled = doc.get("spelled") if isinstance(doc.get("spelled"), dict) else {}
     contracts = {(c.get("path", ""), c.get("symbol"), c.get("kind")) for c in _items(doc.get("contracts"))}
     removed = {k for k, d in defs.items() if d["change"] == "removed"}
     for item in _items(doc.get("deleted_modules")):
@@ -397,6 +442,9 @@ def _v2(doc):  # noqa: C901
         "bound": (doc.get("summary") or {}).get("bound"),
         "removed": sorted(removed),
         "refs": sorted(map(list, refs)),
+        "changed_files": _file_paths(_items((doc.get("inventory") or {}).get("changed"))),
+        "symbol": doc.get("symbol"),
+        "spelled": sorted([r.get("path", ""), _line(r)] for r in _items(spelled.get("rows"))),
         "contracts": sorted(map(list, contracts), key=str),
         "run_gaps": sorted(run_gaps),
         "unmapped": sorted(unmapped),

@@ -518,9 +518,7 @@ impl EdgeBuilder for RustEdgeBuilder {
             frontier = found;
         }
 
-        let mut result: Vec<PathBuf> = discovered.into_iter().collect();
-        result.sort();
-        result
+        base::sorted(discovered)
     }
 }
 

@@ -93,6 +93,7 @@ effective_config -> resource
 effective_config -> scoring
 effective_config -> tokenizer
 excerpt -> types
+facts -> languages
 facts -> parsers
 facts -> snapshot
 filtering -> config
@@ -145,6 +146,7 @@ impact -> container
 impact -> decide
 impact -> facts
 impact -> fit
+impact -> fragmentation
 impact -> grep
 impact -> keytable
 impact -> languages

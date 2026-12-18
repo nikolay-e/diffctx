@@ -17,6 +17,7 @@ use super::MAX_REMOVED_NAME_HITS;
 use super::deliver::relation_rank;
 use super::dispatch::{base_symbol, merge_by_symbol};
 use super::output::{Caller, ChangedSymbol, Unknown};
+use super::tests_reach::TestsReach;
 use super::unanalysed::unaccounted_rows;
 
 /// The fragment that spans a changed definition: the one of its name
@@ -151,16 +152,19 @@ pub(super) fn scoped_by_the_resolver<'a>(
 
 /// The definition a fragment that owns a line of use is a piece of: the function
 /// around a local variable, an anonymous arrow, a chunk of a long function, the
-/// class holding a field, the test function around a def or class declared inside
-/// its body (a test's own fixture, never a test). Any other fragment stands for
-/// itself.
-pub(super) fn lifted_caller<'a>(frags: &[&'a Fragment], source: &'a Fragment) -> &'a Fragment {
+/// class holding a field, the test function around a def, fn or class declared inside
+/// its body (a test's own fixture or helper, never a test). Any other fragment stands
+/// for itself.
+pub(super) fn lifted_caller<'a>(
+    frags: &[&'a Fragment],
+    source: &'a Fragment,
+    tests: &TestsReach<'_>,
+) -> &'a Fragment {
     let anonymous = source.kind == FragmentKind::Function && source.symbol_name.is_none();
     let field = source.kind == FragmentKind::Property;
     let chunk = source.kind == FragmentKind::Chunk;
-    let in_a_test = matches!(source.kind, FragmentKind::Function | FragmentKind::Class)
-        && diffctx_base::testfiles::is_test_path(Path::new(source.path()));
-    if source.kind != FragmentKind::Variable && !anonymous && !field && !chunk && !in_a_test {
+    let def = !anonymous && matches!(source.kind, FragmentKind::Function | FragmentKind::Class);
+    if source.kind != FragmentKind::Variable && !anonymous && !field && !chunk && !def {
         return source;
     }
     let parent = source.symbol_name.as_deref().map(base_symbol);
@@ -168,7 +172,7 @@ pub(super) fn lifted_caller<'a>(frags: &[&'a Fragment], source: &'a Fragment) ->
         .iter()
         .copied()
         .filter(|f| {
-            (f.kind == FragmentKind::Function
+            (f.kind == FragmentKind::Function && (!def || tests.is_test(f))
                 || (anonymous && f.kind == FragmentKind::Variable)
                 || (field && f.kind.is_container())
                 || (chunk
@@ -271,9 +275,7 @@ pub(super) fn cell_unknown(gap: &decide::gap::Gap, name: &str) -> Unknown {
         decide::gap::Gap::Dispatched { via } => Unknown::Dispatched {
             trait_name: via.clone(),
         },
-        other => Unknown::Uncovered {
-            why: other.to_string(),
-        },
+        _ => Unknown::Uncovered,
     }
 }
 

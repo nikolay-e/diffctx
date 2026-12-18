@@ -116,9 +116,19 @@ const NOT_TRACED: &[&str] = &[
     "(partial",
 ];
 
-pub(crate) fn absence_claims(markdown: &str) -> Vec<String> {
-    let mut claims: Vec<String> = ABSENCE_CLAIMS
-        .iter()
+/// Said of a change no tier reads, a zero is a claim however it is worded (fj#499).
+const UNMODELLED_CLAIMS: &[&str] = &[
+    "no caller found",
+    "no static caller found",
+    "no reference found",
+    "nothing references it",
+];
+
+/// `unmodelled`: every file the case changes is one no tier reads
+/// ([`Repo::unmodelled`]), so any zero is an absence claimed.
+pub(crate) fn absence_claims(markdown: &str, unmodelled: bool) -> Vec<String> {
+    let extra = if unmodelled { UNMODELLED_CLAIMS } else { &[] };
+    let mut claims: Vec<String> = (ABSENCE_CLAIMS.iter().chain(extra))
         .filter(|phrase| markdown.contains(*phrase))
         .map(|phrase| (*phrase).to_string())
         .collect();
@@ -130,7 +140,7 @@ pub(crate) fn absence_claims(markdown: &str) -> Vec<String> {
         let after = &markdown[at + ZERO_CALLERS.len()..];
         !digit_before && !after.starts_with(" without a static test link")
     });
-    if counted_zero && NOT_TRACED.iter().any(|p| markdown.contains(p)) {
+    if counted_zero && (unmodelled || NOT_TRACED.iter().any(|p| markdown.contains(p))) {
         claims.push(ZERO_CALLERS.to_string());
     }
     claims

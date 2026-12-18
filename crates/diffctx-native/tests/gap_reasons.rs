@@ -1403,3 +1403,450 @@ fn a_subtree_the_range_left_alone_is_named_as_the_cause() {
         }
     }
 }
+
+/// A file no parser reads that spells the name keeps the definition's first gap an
+/// unaccounted one, so the candidate gap behind it is told from the gap list.
+const UNPARSED_SPELLER: (&str, &str) = ("bad.py", "def broken(:\n    o.inner(7)\n");
+
+fn uncalled_inner_with_uses(count: usize) -> TempDir {
+    let calls: String = (1..=count)
+        .map(|k| format!("def f{k}(o):\n    o.inner({k})\n\n\n"))
+        .collect();
+    repo(
+        &[
+            ("lib.py", "def inner(m):\n    return m\n"),
+            ("app.py", &calls),
+            UNPARSED_SPELLER,
+        ],
+        &[("lib.py", "def inner(m):\n    return m.strip()\n")],
+    )
+}
+
+fn definition_under_budget(repo: &std::path::Path, budget: &str) -> serde_json::Value {
+    let out = diffctx_unclocked()
+        .current_dir(repo)
+        .args([
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "json",
+            "--budget",
+            budget,
+        ])
+        .output()
+        .expect("run diffctx");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("impact JSON")
+}
+
+fn unlanded_of(doc: &serde_json::Value) -> Option<serde_json::Value> {
+    let gaps = doc["definitions"]
+        .as_array()?
+        .iter()
+        .find(|d| d["symbol"] == "inner")?["gaps"]
+        .as_array()?
+        .clone();
+    gaps.into_iter().find(|g| g["kind"] == "unlanded")
+}
+
+/// A cap that binds takes the names of the uses no binding settles before it takes a
+/// definition: the count stays, the sites go.
+#[test]
+fn a_cap_sheds_the_sites_of_a_candidate_gap_and_keeps_its_count() {
+    let tmp = uncalled_inner_with_uses(5);
+    let named = unlanded_of(&definition_under_budget(tmp.path(), "100000")).expect("unlanded gap");
+    assert_eq!(named["uses"], 5);
+    assert_eq!(named["sites"].as_array().map(Vec::len), Some(3), "{named}");
+    let shed = unlanded_of(&definition_under_budget(tmp.path(), "440")).expect("unlanded gap");
+    assert_eq!(shed["uses"], 5, "{shed}");
+    assert!(shed.get("sites").is_none(), "{shed}");
+}
+
+/// A gap that names every use has nothing to shed: a cap too tight for it takes the
+/// definition into the omitted entry whole, never leaves it with a count and no sites.
+#[test]
+fn a_cap_does_not_shed_the_sites_of_a_gap_that_names_every_use() {
+    let tmp = uncalled_inner_with_uses(3);
+    let doc = definition_under_budget(tmp.path(), "440");
+    assert!(unlanded_of(&doc).is_none(), "{doc:#}");
+    let omitted = &doc["omitted"]["definitions"]["items"];
+    assert_eq!(omitted[0]["def"]["symbol"], "inner", "{doc:#}");
+}
+
+/// A deleted module names its first three importers and counts the rest.
+#[test]
+fn a_deleted_module_names_three_importers_and_counts_the_others() {
+    let models: String = (0..10)
+        .map(|k| format!("class Model{k}:\n    name = \"\"\n    id = 0\n\n\n"))
+        .collect();
+    let users: Vec<(String, String)> = (1..=5)
+        .map(|k| {
+            (
+                format!("app/use{k}.py"),
+                format!(
+                    "from pkg.schema import Model0\n\n\ndef build{k}():\n    return Model0()\n"
+                ),
+            )
+        })
+        .collect();
+    let tmp = TempDir::new().expect("tempdir");
+    let dir = tmp.path();
+    support::init_repo(dir);
+    write(dir, "pkg/__init__.py", "");
+    write(dir, "pkg/schema.py", &models);
+    for (path, text) in &users {
+        write(dir, path, text);
+    }
+    support::commit_all(dir, "initial");
+    std::fs::remove_file(dir.join("pkg/schema.py")).expect("delete the module");
+    support::commit_all(dir, "drop the schema module");
+    let md = String::from_utf8(impact(dir, "md").stdout).expect("markdown");
+    assert!(
+        md.contains("imported by app/use1.py, app/use2.py, app/use3.py and 2 more"),
+        "{md}"
+    );
+}
+
+/// A file only of a language no cell binds is a generic "no model": the candidate use
+/// the definition has is named before it, and the file is counted among the other limits.
+#[test]
+fn a_candidate_use_is_named_before_a_file_of_a_language_no_cell_binds() {
+    let tmp = repo(
+        &[
+            (
+                "cart.py",
+                "class Cart:\n    def compute_total(self):\n        return 1\n",
+            ),
+            (
+                "run.py",
+                "def run(cart):\n    return cart.compute_total()\n",
+            ),
+            ("conf.yaml", "hook: compute_total\n"),
+        ],
+        &[(
+            "cart.py",
+            "class Cart:\n    def compute_total(self):\n        return 2\n",
+        )],
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("markdown");
+    assert!(
+        md.contains("callers not resolved: possibly called from run.py:2; 1 other limit(s)"),
+        "{md}"
+    );
+}
+
+/// A removed overload is told from the ones its holder kept by its parameters, as an
+/// edited one is (gh#1122): the contract it was names the one that went.
+#[test]
+fn a_removed_overload_is_named_by_its_parameters() {
+    let mapper = |second: &str| {
+        format!(
+            "package a;\n\npublic class Mapper {{\n    public String toData(String name) {{\n        return name;\n    }}\n{second}}}\n"
+        )
+    };
+    let both = mapper(
+        "\n    public String toData(String name, int count) {\n        return name + count;\n    }\n",
+    );
+    let one = mapper("");
+    let tmp = repo(
+        &[
+            ("src/Mapper.java", both.as_str()),
+            (
+                "src/Use.java",
+                "package a;\n\npublic class Use {\n    String go(Mapper m) {\n        return m.toData(\"x\", 2);\n    }\n}\n",
+            ),
+        ],
+        &[("src/Mapper.java", one.as_str())],
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("markdown");
+    assert!(
+        md.contains("removed_api src/Mapper.java::toData(String name, int count)"),
+        "{md}"
+    );
+}
+
+/// A class that lost a field is changed in its own place: its kind and lines are the
+/// head's, whatever row the removed field has.
+#[test]
+fn a_class_that_lost_a_field_is_listed_as_the_class_it_is_where_it_stands() {
+    let tmp = repo(
+        &[
+            (
+                "m.py",
+                "\n\nclass Cfg:\n    a: int = 1\n    b: int = 2\n    c: int = 3\n",
+            ),
+            (
+                "u.py",
+                "from m import Cfg\n\n\ndef make():\n    return Cfg(1, 2, 3)\n",
+            ),
+        ],
+        &[("m.py", "\n\nclass Cfg:\n    a: int = 1\n    c: int = 3\n")],
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+    let class = doc["definitions"]
+        .as_array()
+        .and_then(|all| all.iter().find(|d| d["symbol"] == "Cfg"))
+        .unwrap_or_else(|| panic!("no definition Cfg: {doc:#}"));
+    assert_eq!(class["kind"], "class", "{doc:#}");
+    assert_eq!(class["lines"], "3-5", "{doc:#}");
+}
+
+/// A field that moved to another class, its old holder's readers still naming it: the
+/// removal row is the field's, at the lines it had, and an accessor a reader spells for
+/// a field (`getTimeout`) is a possible reader of it.
+#[test]
+fn a_field_that_moved_is_removed_at_its_old_lines_with_the_readers_a_field_has() {
+    let foo = |field: &str| {
+        format!("package a;\n\npublic class Foo {{\n    public int one = 1;\n{field}}}\n")
+    };
+    let bar = |field: &str| format!("package a;\n\npublic class Bar {{\n{field}}}\n");
+    let timeout = "    public int timeout = 30;\n";
+    let (before, after) = (foo(timeout), foo(""));
+    let (bar_before, bar_after) = (bar(""), bar(timeout));
+    let tmp = repo(
+        &[
+            ("src/Foo.java", before.as_str()),
+            ("src/Bar.java", bar_before.as_str()),
+            (
+                "src/Use.java",
+                "package a;\n\npublic class Use {\n    int go(Foo f) {\n        return f.timeout;\n    }\n    int via(Foo f) {\n        return f.getTimeout();\n    }\n}\n",
+            ),
+        ],
+        &[
+            ("src/Foo.java", after.as_str()),
+            ("src/Bar.java", bar_after.as_str()),
+        ],
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("markdown");
+    assert!(
+        md.contains("- src/Foo.java::Foo.timeout (removed; was 5-5)\n  - callers not resolved: possibly called from src/Use.java:8"),
+        "{md}"
+    );
+}
+
+/// Where an impact answer names `symbol`: the kind of its `definitions` row, or `no_caller`
+/// when only `unlisted.no_caller` lists it (a definition nothing calls has no row of its own).
+fn named_as<'a>(doc: &'a serde_json::Value, symbol: &str) -> Option<&'a str> {
+    let row = (doc["definitions"].as_array().into_iter().flatten())
+        .find(|d| d["symbol"] == symbol)
+        .and_then(|d| d["change"]["kind"].as_str());
+    let unlisted = (doc["unlisted"]["no_caller"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten())
+    .any(|u| u["symbol"] == symbol);
+    row.or(unlisted.then_some("no_caller"))
+}
+
+/// A field lifted into a base class that already existed is the same field in another
+/// holder: never an addition. Read from outside the range it is an `edited` row; with no
+/// reader it is still named, in `unlisted.no_caller`, and not as an `added` row.
+#[test]
+fn a_field_lifted_into_an_existing_base_is_an_edit_with_or_without_readers() {
+    const BEFORE: &str = "class Parameter:\n    name = \"p\"\n\n\nclass Argument(Parameter):\n    kind = 1\n\n\nclass Option(Parameter):\n    flag = 2\n    help = None\n";
+    const AFTER: &str = "class Parameter:\n    name = \"p\"\n    help = None\n\n\nclass Argument(Parameter):\n    kind = 1\n\n\nclass Option(Parameter):\n    flag = 2\n";
+    const READER: &str =
+        "from params import Option\n\n\ndef option(o: Option) -> str:\n    return str(o.help)\n";
+    let impact_of = |files: &[(&str, &str)]| -> serde_json::Value {
+        let tmp = repo(files, &[("params.py", AFTER)]);
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON")
+    };
+    let doc = impact_of(&[("params.py", BEFORE)]);
+    let named = named_as(&doc, "Parameter.help");
+    assert!(
+        named.is_some_and(|kind| kind != "added"),
+        "no reader: {named:?}: {doc:#}"
+    );
+    let doc = impact_of(&[("params.py", BEFORE), ("page.py", READER)]);
+    assert_eq!(
+        named_as(&doc, "Parameter.help"),
+        Some("edited"),
+        "a reader outside the range: {doc:#}"
+    );
+}
+
+/// A class whose first member is typed by another class names that class at the byte the
+/// member starts, past the class's own header: it does not extend it, so a field that
+/// moved from the one to the other still left its old holder.
+#[test]
+fn a_field_that_moved_to_the_class_a_first_member_is_typed_by_is_still_removed() {
+    let foo = |field: &str| {
+        format!(
+            "package a;\n\npublic class Foo {{\n    Bar peer;\n    Bar make() {{ return peer; }}\n{field}}}\n"
+        )
+    };
+    let bar = |field: &str| format!("package a;\n\npublic class Bar {{\n{field}}}\n");
+    let timeout = "    public int timeout = 30;\n";
+    let (before, after) = (foo(timeout), foo(""));
+    let (bar_before, bar_after) = (bar(""), bar(timeout));
+    let tmp = repo(
+        &[
+            ("src/Foo.java", before.as_str()),
+            ("src/Bar.java", bar_before.as_str()),
+        ],
+        &[
+            ("src/Foo.java", after.as_str()),
+            ("src/Bar.java", bar_after.as_str()),
+        ],
+    );
+    let md = String::from_utf8(impact(tmp.path(), "md").stdout).expect("markdown");
+    assert!(
+        md.contains("- src/Foo.java::Foo.timeout (removed; was 6-6)"),
+        "{md}"
+    );
+}
+
+/// A Go string constant names a callable only where its package resolves names by string: a
+/// lookup in another directory is another package's, and says nothing of this one's strings.
+#[test]
+fn a_go_string_constant_is_a_possible_call_only_in_a_package_that_looks_names_up() {
+    const GO_MOD: &str = "module example.com/app\n\ngo 1.22\n";
+    const PRICING: &str = "package pricing\n\ntype Pricing struct{}\n\nfunc (Pricing) Total(items []int) int {\n\treturn len(items)\n}\n";
+    const PRICING_CHANGED: &str = "package pricing\n\ntype Pricing struct{}\n\nfunc (Pricing) Total(items []int) int {\n\treturn len(items) + 1\n}\n";
+    const LABELS: &str = "package labels\n\nconst Heading = \"Total\"\n";
+    const LABELS_LOOKING: &str = "package labels\n\nimport \"reflect\"\n\nconst Heading = \"Total\"\n\nfunc Find(p any, name string) {\n\treflect.ValueOf(p).MethodByName(name).Call(nil)\n}\n";
+    const DISPATCH: &str = "package app\n\nimport \"reflect\"\n\nfunc Go(p any, name string) {\n\treflect.ValueOf(p).MethodByName(name).Call(nil)\n}\n";
+    let missed = |labels: &str| {
+        let tmp = repo(
+            &[
+                ("go.mod", GO_MOD),
+                ("pricing/pricing.go", PRICING),
+                ("labels/labels.go", labels),
+                ("app/dispatch.go", DISPATCH),
+            ],
+            &[("pricing/pricing.go", PRICING_CHANGED)],
+        );
+        let doc: serde_json::Value =
+            serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+        let definition = doc["definitions"]
+            .as_array()
+            .and_then(|all| all.iter().find(|d| d["symbol"] == "Total"))
+            .unwrap_or_else(|| panic!("no definition Total: {doc:#}"));
+        (definition["missed_in"].as_array().into_iter().flatten())
+            .filter_map(|file| file["path"].as_str().map(str::to_string))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(missed(LABELS_LOOKING), ["labels/labels.go"]);
+    assert_eq!(missed(LABELS), Vec::<String>::new());
+}
+
+/// A field the subclass keeps while the base gains one of the same name is a lift only when the
+/// subclass's own copy changed: one whose tokens held (a comment) is no source, so the base's
+/// field is new and named nowhere without a reader, and one whose value changed is paired with
+/// it and arrives as an edit, named whether or not anything reads it.
+#[test]
+fn a_kept_subclass_field_pairs_with_the_base_field_only_when_its_own_tokens_changed() {
+    const BEFORE: &str = "class Parameter:\n    name = 1\n\n\nclass Option(Parameter):\n    help = None\n    flag = 2\n";
+    let after = |base_help: &str, sub_help: &str| {
+        format!(
+            "class Parameter:\n    name = 1\n{base_help}\n\nclass Option(Parameter):\n{sub_help}    flag = 2\n"
+        )
+    };
+    let impact_of = |head: &str| -> serde_json::Value {
+        let tmp = repo(&[("params.py", BEFORE)], &[("params.py", head)]);
+        serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON")
+    };
+    let doc = impact_of(&after("    help = None\n", "    help = None  # doc\n"));
+    assert_eq!(
+        named_as(&doc, "Parameter.help"),
+        None,
+        "a comment on the kept copy pairs nothing: {doc:#}"
+    );
+    let doc = impact_of(&after("    help = None\n", "    help = \"x\"\n"));
+    let named = named_as(&doc, "Parameter.help");
+    assert!(
+        matches!(named, Some("edited" | "no_caller")),
+        "a revalued kept copy pairs: {named:?}: {doc:#}"
+    );
+}
+
+/// A kept subclass field is the source of a base field's lift only when the base field is the
+/// copy the subclass held: its value and its annotation are the old ones. A base field of another
+/// value, or another type, is a new field, and with no reader it shows no row.
+#[test]
+fn a_kept_subclass_field_is_lifted_only_into_a_base_field_of_its_old_value_and_type() {
+    const BEFORE: &str = "class Parameter:\n    name = 1\n\n\nclass Option(Parameter):\n    help = None\n    flag = 2\n";
+    let kind_of_base_field = |base_help: &str| {
+        let head = format!(
+            "class Parameter:\n    name = 1\n{base_help}\n\nclass Option(Parameter):\n    help = \"x\"\n    flag = 2\n"
+        );
+        let tmp = repo(&[("params.py", BEFORE)], &[("params.py", head.as_str())]);
+        let doc: serde_json::Value =
+            serde_json::from_slice(&impact(tmp.path(), "json").stdout).expect("impact JSON");
+        let found = doc["definitions"]
+            .as_array()
+            .and_then(|all| all.iter().find(|d| d["symbol"] == "Parameter.help"))
+            .map(|d| d["change"]["kind"].clone());
+        (found, doc)
+    };
+    for (base_help, what) in [
+        ("    help = 5\n", "another value"),
+        ("    help: int = None\n", "another annotation"),
+    ] {
+        let (kind, doc) = kind_of_base_field(base_help);
+        assert_eq!(kind, None, "{what} is no lift: {doc:#}");
+    }
+}
+
+/// A read of a file the cells opened that fails is a limit of the run, whichever side it struck
+/// and whether or not a search names the file in a gap of its own: the gap says which callers are
+/// open, the limit says the run did not finish looking. Every blob read of the run is struck in
+/// turn, on each side, and every strike the run reports having made is in the answer's limits.
+#[cfg(unix)]
+#[test]
+fn every_struck_read_of_a_run_is_a_limit_of_it_whichever_side_and_gap_name_the_file() {
+    let tmp = lib_spellers();
+    let scratch = TempDir::new().expect("tempdir");
+    let no_cache = scratch.path().join("no-cache");
+    std::fs::write(&no_cache, "").expect("write");
+    let no_cache = no_cache.to_str().expect("utf-8 path");
+    let (mut struck, mut unrecorded) = (0, Vec::new());
+    for side in ["head", "base"] {
+        for n in 0..500 {
+            let strike = format!("{side}:{n}");
+            let out = diffctx_unclocked()
+                .envs([
+                    ("DIFFCTX_CACHE_DIR", no_cache),
+                    ("DIFFCTX_TEST_READ_FAULT", strike.as_str()),
+                ])
+                .current_dir(tmp.path())
+                .args([
+                    "--diff",
+                    "HEAD~1..HEAD",
+                    "--mode",
+                    "impact",
+                    "-q",
+                    "-f",
+                    "json",
+                ])
+                .output()
+                .expect("run diffctx");
+            if !String::from_utf8_lossy(&out.stderr).contains("failed on purpose") {
+                break;
+            }
+            let Ok(doc) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+                continue;
+            };
+            struck += 1;
+            let recorded = doc["coverage"]["limits"]
+                .as_array()
+                .is_some_and(|limits| limits.iter().any(|reason| reason == "read_failed"));
+            if !recorded {
+                unrecorded.push(format!("{strike}: {:#}", doc["coverage"]));
+            }
+        }
+    }
+    assert!(struck >= 4, "too few struck reads answered: {struck}");
+    assert!(
+        unrecorded.is_empty(),
+        "a lost read is no limit of the run: {unrecorded:#?}"
+    );
+}

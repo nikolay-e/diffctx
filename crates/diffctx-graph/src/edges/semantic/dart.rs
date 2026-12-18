@@ -9,7 +9,7 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
 use super::super::base::{
-    self, EdgeBuilder, FragmentIndex, add_edge, add_edges_from_ids, discover_by_refs, link_by_name,
+    self, EdgeBuilder, FragmentIndex, add_edges_from_ids, discover_by_refs, link_by_name,
 };
 
 fn is_dart_file(path: &Path) -> bool {
@@ -142,17 +142,13 @@ impl EdgeBuilder for DartEdgeBuilder {
                     continue;
                 }
                 if let Some(dst_ids) = name_to_defs.get(ident) {
-                    for dst_id in dst_ids {
-                        if dst_id != &f.id {
-                            add_edge(
-                                &mut edges,
-                                &f.id,
-                                dst_id,
-                                inheritance_weight,
-                                reverse_factor,
-                            );
-                        }
-                    }
+                    add_edges_from_ids(
+                        &mut edges,
+                        &f.id,
+                        dst_ids,
+                        inheritance_weight,
+                        reverse_factor,
+                    );
                 }
             }
         }

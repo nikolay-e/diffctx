@@ -1,0 +1,40 @@
+name: py_field_moved_to_a_sibling_class_is_removed_from_the_first
+mode: impact
+source: fj#486
+tags: [python, move, removed, fields]
+repo:
+  initial_files:
+    params.py: |
+      class Argument:
+          kind = 1
+          help = None
+
+
+      class Option:
+          flag = 2
+    page.py: |
+      from params import Argument
+
+
+      def argument(a: Argument) -> str:
+          return str(a.help)
+  changed_files:
+    params.py: |
+      class Argument:
+          kind = 1
+
+
+      class Option:
+          flag = 2
+          help = None
+  commit_message: Move help to Option
+# fj#486, the sibling direction: Argument.help is gone for its reader, whatever
+# class the line went to. Its read also hedges the field Option gained: the
+# binding does not carry the type it read the name through.
+expect:
+  removed: ['params.py::Argument.help']
+  relations:
+  - {from: 'page.py::argument', to: 'params.py::Argument.help', kind: reads, resolution: resolved}
+  partial:
+    params.py::Option.help:
+      reads: unlanded

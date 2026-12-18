@@ -105,7 +105,8 @@ pub(super) struct TestsReach<'a> {
     /// Fragments outside test files that sit in a test scope the framework
     /// itself makes: a Rust `#[test]` in an inline `mod tests` (#528), Vitest's
     /// in-source block, a `unittest.TestCase`, a `TEST_CASE` (the scope that holds
-    /// an occurrence decides, never the file's path).
+    /// an occurrence decides, never the file's path). A fn declared in a named fn of
+    /// the scope is that test's helper, lifted to it (`lifted_caller`), never a test.
     inline_tests: FxHashSet<&'a FragmentId>,
     /// The test scopes themselves, by the path the answer prints: a use inside one
     /// belongs to a test although the fragment that holds it is no test's own (a
@@ -255,28 +256,33 @@ impl<'a> TestsReach<'a> {
         }
         diffctx_base::profile::count("impact.tests.loaded_read", loaded_read);
         let declared = TestFilter::new(declared);
-        let inline_tests: FxHashSet<&FragmentId> = state
-            .all_fragments
-            .iter()
-            .filter(|f| {
-                tests_at.get(f.path()).is_some_and(|spans| {
-                    spans
-                        .iter()
-                        .any(|&(a, b)| a <= f.start_line() && f.end_line() <= b)
-                })
+        let within = |f: &Fragment, (a, b): (u32, u32)| a <= f.start_line() && f.end_line() <= b;
+        let in_span = |f: &Fragment| {
+            tests_at
+                .get(f.path())
+                .is_some_and(|spans| spans.iter().any(|&s| within(f, s)))
+        };
+        let helper = |f: &Fragment| {
+            let file = rel_of.get(f.path()).and_then(|shown| by_rel.get(shown));
+            file.into_iter().flatten().any(|g| {
+                g.kind == FragmentKind::Function
+                    && g.symbol_name.is_some()
+                    && in_span(g)
+                    && g.line_count() > f.line_count()
+                    && within(f, (g.start_line(), g.end_line()))
             })
+        };
+        let inline_tests: FxHashSet<&FragmentId> = (state.all_fragments.iter())
+            .filter(|f| in_span(f) && (f.kind != FragmentKind::Function || !helper(f)))
             .map(|f| &f.id)
             .collect();
         let test_spans: FxHashMap<String, Vec<(u32, u32)>> = tests_at
             .iter()
             .filter_map(|(spelled, spans)| Some((rel_of.get(spelled)?.clone(), spans.clone())))
             .collect();
-        let test_fragments: Vec<&Fragment> = state
-            .all_fragments
-            .iter()
+        let test_fragments: Vec<&Fragment> = (state.all_fragments.iter())
             .filter(|f| {
-                is_test_by_path.get(f.path()).copied().unwrap_or(false)
-                    || inline_tests.contains(&f.id)
+                is_test_by_path.get(f.path()) == Some(&true) || inline_tests.contains(&f.id)
             })
             .collect();
         let test_fragment_files: FxHashSet<&str> =
@@ -432,13 +438,7 @@ impl<'a> TestsReach<'a> {
         listed: Listed<'_>,
     ) -> Vec<(String, Option<String>)> {
         if self.is_test(caller) {
-            return vec![(
-                caller.path().to_string(),
-                caller
-                    .symbol_name
-                    .as_deref()
-                    .map(|n| base_symbol(n).to_string()),
-            )];
+            return vec![named_test(caller)];
         }
         // A chunk inside a long function is named `main[88]`; the test
         // names `main`.
@@ -461,12 +461,7 @@ impl<'a> TestsReach<'a> {
                             && spelled.find(t.content.as_bytes()).is_some()
                             && link(t, caller)
                     })
-                    .map(|t| {
-                        (
-                            t.path().to_string(),
-                            t.symbol_name.as_deref().map(|n| base_symbol(n).to_string()),
-                        )
-                    }),
+                    .map(named_test),
             );
         }
         found
@@ -591,7 +586,7 @@ impl<'a> TestsReach<'a> {
                 // A use in a local variable or an arrow is the function's: it is
                 // the function a test calls.
                 let user = self.by_rel.get(&file).and_then(|fragments| {
-                    cell_caller(fragments, line).map(|user| lifted_caller(fragments, user))
+                    cell_caller(fragments, line).map(|user| lifted_caller(fragments, user, self))
                 });
                 let scoped =
                     user.is_none_or(|user| !self.is_test(user)) && self.in_test_span(&file, line);
@@ -829,14 +824,7 @@ impl<'a> TestsReach<'a> {
             }
             for up in &next {
                 if self.is_test(up) {
-                    found.push(TestLink {
-                        path: up.path().to_string(),
-                        name: up
-                            .symbol_name
-                            .as_deref()
-                            .map(|n| base_symbol(n).to_string()),
-                        via: None,
-                    });
+                    found.extend(direct(up, None, Listed::Never));
                 } else {
                     found.extend(direct(
                         up,
@@ -983,6 +971,15 @@ impl<'a> TestsReach<'a> {
         self.named.contains(caller.path())
             || self.test_fragments.iter().any(|t| reaches_file(t, caller))
     }
+}
+
+/// A test function as a link names it: its file and its name.
+fn named_test(test: &Fragment) -> (String, Option<String>) {
+    let name = test
+        .symbol_name
+        .as_deref()
+        .map(|n| base_symbol(n).to_string());
+    (test.path().to_string(), name)
 }
 
 /// The line spans of `spelled` (as the answer prints it, `shown`) that the

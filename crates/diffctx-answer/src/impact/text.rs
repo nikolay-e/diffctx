@@ -18,12 +18,13 @@ use super::output::{ImpactOutput, TestLink, reason_names, stops_of};
 use super::symbol::{
     MAX_ALSO_CHANGED_SHOWN, MAX_CANDIDATES_SHOWN, TEXTUAL_MATCH, TOO_COMMON_NAMED,
 };
-use crate::answer::render::{self as rendered, gap_sentence, label, place};
+use crate::answer::render::{self as rendered, gap_sentence, label, named, place};
 use crate::answer::v2::{
     Bound, Class, DefRef, Definition, Fold, Gap, GuardState, LocalOf, RangeKind, Row, Spelled,
     Standing,
 };
 use crate::answer::{Answer, Page, RenderCtx, absence_of};
+use crate::decide::gap::first_of;
 
 const NOT_ESTABLISHED: &str = "tests not established";
 
@@ -46,7 +47,7 @@ pub(super) fn render(output: &ImpactOutput, compact: bool) -> String {
     if let Some(needed) = doc.fit.least {
         let _ = writeln!(
             out,
-            "(budget too small: the least this answer can say takes {needed} tokens, over the {} asked; `--budget {needed}` or a larger one delivers it without this note)",
+            "(budget too small: the least this answer can say takes {needed} tokens, over the {} asked; a budget of {needed} or more (--budget, budget_tokens) delivers it without this note)",
             doc.fit.cap
         );
     }
@@ -81,15 +82,13 @@ fn write_answer(out: &mut String, a: &Answer) {
     }
     let scope = doc.coverage.scope.complete();
     if doc.empty {
-        if doc.unlisted.layout_only.items.is_empty() || doc.summary.traced > 0 {
+        if (doc.unlisted.layout_only.items.is_empty() || doc.summary.traced > 0)
+            && a.unmodelled().0.is_empty()
+        {
             let _ = writeln!(
                 out,
                 "No resolved static callers outside the diff in the analysed scope{}.",
-                if a.tally.bound == Some(Bound::Model) {
-                    " (heuristic model)"
-                } else {
-                    ""
-                }
+                a.tally.model_note()
             );
         }
         // What the claim stands on is shown: the definitions only the range's own
@@ -148,7 +147,7 @@ fn write_answer(out: &mut String, a: &Answer) {
             out,
             "- {} changed method(s) implementing `{t}` (calls through `dyn {t}` or a generic bound are not resolved): {}",
             Page::of(&members, TOO_COMMON_NAMED, 0).total,
-            named_list(&members)
+            named_list(&members, 0)
         );
     }
     rendered::tail(out, a);
@@ -221,7 +220,7 @@ fn write_spelled(out: &mut String, a: &Answer, symbol: &str, spelled: &Spelled) 
     for row in &spelled.rows {
         let _ = writeln!(out, "  - {}:{}", DisplayPath(&row.path), row.line);
     }
-    let listed = Page::of(&spelled.rows, usize::MAX, 0).total;
+    let listed = spelled.rows.len();
     if spelled.files > listed {
         let _ = writeln!(out, "  - and {} more", spelled.files - listed);
     }
@@ -242,13 +241,9 @@ fn write_inside_only(out: &mut String, a: &Answer) {
     }
     let page = Page::of(&inside, TOO_COMMON_NAMED, 0);
     let users = |all: &[DefRef], lead: &str| -> Option<String> {
-        let page = Page::of(all, MAX_ALSO_CHANGED_SHOWN, 0);
-        let shown: Vec<String> = page.shown.iter().map(label).collect();
-        let more = match page.rest() {
-            0 => String::new(),
-            n => format!(" and {n} more"),
-        };
-        (!shown.is_empty()).then(|| format!("{lead} {}{more}", shown.join(", ")))
+        let names: Vec<String> = all.iter().map(label).collect();
+        (!names.is_empty())
+            .then(|| format!("{lead} {}", first_of(&names, MAX_ALSO_CHANGED_SHOWN, 0)))
     };
     let named: Vec<String> = page
         .shown
@@ -290,10 +285,11 @@ fn write_deleted_modules(out: &mut String, a: &Answer) {
     let modules = &a.doc.deleted_modules;
     for m in &modules.items {
         let found = if !m.importers.is_empty() {
-            let more = m
-                .more_importers
-                .map_or_else(String::new, |n| format!(" and {n} more"));
-            format!("imported by {}{more}", m.importers.join(", "))
+            let more = m.more_importers.unwrap_or(0);
+            format!(
+                "imported by {}",
+                first_of(&m.importers, m.importers.len(), more)
+            )
         } else if m.dynamic_import {
             "no importer found; imports computed at run time are not read".to_string()
         } else {
@@ -315,34 +311,19 @@ fn write_deleted_modules(out: &mut String, a: &Answer) {
 }
 
 fn write_unfinished(out: &mut String, a: &Answer, stalled: &[&Definition]) {
-    let page = Page::of(stalled, TOO_COMMON_NAMED, a.doc.coverage.not_searched);
-    let total = page.total;
+    let unnamed = a.doc.coverage.not_searched;
+    let total = stalled.len() + unnamed;
     if total == 0 {
         return;
     }
-    let names: Vec<String> = page
-        .shown
-        .iter()
-        .map(|d| match &d.symbol {
-            Some(name) => format!("{}::{name}", DisplayPath(&d.path)),
-            None => DisplayPath(&d.path).to_string(),
-        })
-        .collect();
-    let more = page.rest();
+    let names = match stalled {
+        [] => String::new(),
+        _ => format!(": {}", named_list(stalled, unnamed)),
+    };
     let _ = writeln!(
         out,
-        "- callers not determined for {total} changed definition(s): the run stopped ({}) before they were searched{}{}",
+        "- callers not determined for {total} changed definition(s): the run stopped ({}) before they were searched{names}",
         reason_names(&stops_of(&a.doc.coverage.limits)),
-        if names.is_empty() {
-            String::new()
-        } else {
-            format!(": {}", names.join(", "))
-        },
-        if more > 0 && !names.is_empty() {
-            format!(", and {more} more")
-        } else {
-            String::new()
-        },
     );
 }
 
@@ -358,11 +339,12 @@ fn write_omitted(out: &mut String, a: &Answer) {
         .items
         .iter()
         .map(|d| {
-            let name = match &d.def.symbol {
-                Some(symbol) => format!("{}::{symbol}", DisplayPath(&d.def.path)),
-                None => DisplayPath(&d.def.path).to_string(),
+            let name = named(&d.def.path, d.def.symbol.as_deref());
+            let callers = match d.shed.total() {
+                0 => String::new(),
+                n => format!(" ({n} caller(s))"),
             };
-            format!("{name}:{} ({})", d.def.lines, d.shed.total())
+            format!("{name}:{}{callers}", d.def.lines)
         })
         .collect();
     let callers_omitted = omitted.shed.total();
@@ -370,7 +352,7 @@ fn write_omitted(out: &mut String, a: &Answer) {
     // trimmed list ends in how many it left out.
     let _ = writeln!(
         out,
-        "- {count} changed definition(s) omitted: the answer cap; `--budget {}` shows them{}. Finding no callers here does not mean there are none.{}",
+        "- {count} changed definition(s) omitted: the answer cap; a budget of {} (--budget, budget_tokens) shows them{}. Finding no callers here does not mean there are none.{}",
         omitted.needs,
         if callers_omitted > 0 {
             format!(" (their {callers_omitted} caller(s) are not listed)")
@@ -404,32 +386,18 @@ fn write_too_common(out: &mut String, symbols: &[&Definition]) {
     languages.dedup();
     let _ = writeln!(
         out,
-        "- {} changed definition(s) with names too common to trace by name ({} has no binding model here; callers not resolved): {}",
-        Page::of(symbols, TOO_COMMON_NAMED, 0).total,
+        "- {} changed definition(s) with names too common to trace by name ({} names are not resolved here): {}",
+        symbols.len(),
         languages.join(", "),
-        named_list(symbols)
+        named_list(symbols, 0)
     );
 }
 
-fn named_list(symbols: &[&Definition]) -> String {
-    let page = Page::of(symbols, TOO_COMMON_NAMED, 0);
-    let names: Vec<String> = page
-        .shown
-        .iter()
-        .map(|d| {
-            format!(
-                "{}::{}",
-                DisplayPath(&d.path),
-                d.symbol.as_deref().unwrap_or("?")
-            )
-        })
+fn named_list(symbols: &[&Definition], omitted: usize) -> String {
+    let names: Vec<String> = (symbols.iter())
+        .map(|d| named(&d.path, d.symbol.as_deref()))
         .collect();
-    let more = page.rest();
-    if more > 0 {
-        format!("{}, and {more} more", names.join(", "))
-    } else {
-        names.join(", ")
-    }
+    first_of(&names, TOO_COMMON_NAMED, omitted)
 }
 
 /// The tests that reach a caller, as the entries print them: each `path::name`
@@ -518,6 +486,8 @@ fn reason_text(reason: Option<&str>) -> &'static str {
             "the name now binds to another definition; this use may have meant the removed one"
         }
         Some("global") => "a global; which scripts load it is not traced",
+        Some("dispatch") => "through a supertype",
+        Some("overloaded") => "which overload is not resolved",
         _ => "binding unresolved",
     }
 }
@@ -576,12 +546,14 @@ fn write_definition(out: &mut String, a: &Answer, d: &Definition, scope: bool) {
         (Some(role), None) => format!(" \u{2014} {role}"),
         (None, None) => String::new(),
     };
+    let overload = d.change.as_ref().and_then(|c| c.overload.as_deref());
+    let symbol = (d.symbol.as_ref()).map(|s| format!("{s}{}", overload.unwrap_or("")));
     let _ = writeln!(
         out,
         "- {}{commits}{note}",
-        place(&d.path, d.symbol.as_deref(), &lines)
+        place(&d.path, symbol.as_deref(), &lines)
     );
-    if let Some(gap) = d.limit() {
+    if let Some(gap) = d.limit().filter(|gap| !said_by_rows(d, gap, a.ctx.compact)) {
         // A read nothing types leaves the reads undetermined and the calls known:
         // said apart, so the second does not read as the first.
         if d.coverage.calls.complete()
@@ -636,7 +608,11 @@ fn write_definition(out: &mut String, a: &Answer, d: &Definition, scope: bool) {
                 );
             }
             (true, false) => {
-                let _ = writeln!(out, "  - no reference found in the analysed scope");
+                let _ = writeln!(
+                    out,
+                    "  - no reference found in the analysed scope{}",
+                    a.tally.model_note()
+                );
             }
             (false, _) => {}
         }
@@ -719,18 +695,11 @@ fn write_also_changed(out: &mut String, d: &Definition) {
     if d.also_changed.is_empty() {
         return;
     }
-    let page = Page::of(&d.also_changed, MAX_ALSO_CHANGED_SHOWN, 0);
-    let shown: Vec<String> = page.shown.iter().map(label).collect();
-    let more = page.rest();
+    let names: Vec<String> = d.also_changed.iter().map(label).collect();
     let _ = writeln!(
         out,
-        "  - also changed in this diff: {}{}",
-        shown.join(", "),
-        if more > 0 {
-            format!(" and {more} more")
-        } else {
-            String::new()
-        }
+        "  - also changed in this diff: {}",
+        first_of(&names, MAX_ALSO_CHANGED_SHOWN, 0)
     );
 }
 
@@ -788,17 +757,36 @@ fn write_reexports(out: &mut String, d: &Definition) {
     }
 }
 
+fn possible(d: &Definition) -> impl Iterator<Item = &Row> {
+    (d.rows.iter()).filter(|r| r.standing == Standing::Candidate)
+}
+
+/// Whether every use the definition's one gap names is a possible caller listed below
+/// it: a site is said once, by the row that also names the caller and its test.
+fn said_by_rows(d: &Definition, gap: &Gap, compact: bool) -> bool {
+    let Gap::Unlanded { uses, sites, .. } = gap else {
+        return false;
+    };
+    !compact
+        && d.gaps.len() == 1
+        && *uses == sites.len()
+        && possible(d).count() <= MAX_CANDIDATES_SHOWN
+        && (sites.iter())
+            .all(|site| possible(d).any(|r| r.path == site.path && r.sites.contains(&site.line)))
+}
+
 fn write_candidate_callers(out: &mut String, d: &Definition, compact: bool) {
-    let candidates: Vec<&Row> = d
-        .rows
-        .iter()
-        .filter(|r| r.standing == Standing::Candidate)
-        .collect();
+    let candidates: Vec<&Row> = possible(d).collect();
     let shown = if compact { 0 } else { MAX_CANDIDATES_SHOWN };
     for r in candidates.iter().take(shown) {
+        let test = if r.guard.state == GuardState::Linked {
+            format!(" \u{2014} {}", guard_text(r))
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
-            "  - possibly called from {} ({})",
+            "  - possibly called from {} ({}){test}",
             place(&r.path, r.symbol.as_deref(), &r.lines),
             reason_text(r.reason.as_deref())
         );

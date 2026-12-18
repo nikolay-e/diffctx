@@ -1,0 +1,26 @@
+name: gh796_a_stored_patch_has_no_keys_to_search_for
+mode: impact
+source: gh#796
+issue_state: open
+tags: [config, patch, mentions, precision]
+repo:
+  initial_files:
+    calc.py: |
+      def total(rate):
+          return rate * 2
+    main.py: |
+      from calc import total
+
+      print(total(3))
+  changed_files:
+    notes/fix.patch: |
+      diff --git a/calc.py b/calc.py
+      --- a/calc.py
+      +++ b/calc.py
+      @@ -1,2 +1,2 @@
+       def total(rate):
+      -    return rate * 2
+      +    return rate * 3
+  commit_message: Store a patch nothing names
+expect:
+  discloses: false

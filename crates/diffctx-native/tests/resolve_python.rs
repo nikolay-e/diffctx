@@ -205,6 +205,10 @@ const RED: &[(&str, &str)] = &[
         "the resolver records no relation for the call under the `__main__` guard; the impact answer names the script through its entry-point rule",
     ),
     (
+        "impact/python/mutx_py_removed_function_called_from_a_main_guard_of_another_file_is_a_stranded_caller",
+        "as for `py_main_guard_of_another_file_is_a_caller`: the script's guard calls the name its import binds, and the impact layer names it a stranded caller by the same entry-point rule (fj#507)",
+    ),
+    (
         "impact/python/py_removed_defaulted_field_construction_arguments_are_read_by_their_text",
         "every build() instantiates `Item`, which is true at the resolver's layer; keeping only the constructions whose arguments can fill the removed field is the impact layer's removed-field rule",
     ),
@@ -243,6 +247,27 @@ const RED: &[(&str, &str)] = &[
     (
         "impact/python/py_module_renamed_with_an_edit_keeps_the_row_of_a_definition_it_did_not_touch",
         "the row of a definition a renamed and edited module left untouched is the pipeline's change pairing; the resolver states no row",
+    ),
+    (
+        "impact/python/mut_a_changed_constructor_of_a_changed_class_keeps_the_super_call_a_caller",
+        "a subclass is a type use of its base, which the untyped suite does not list, and its \
+         `super().__init__()` is no call the resolver binds to the class: the callers of a changed \
+         constructor are the impact layer's rule",
+    ),
+    (
+        "symbol/python/mut_a_nested_def_of_the_same_name_is_defined_by_itself_not_by_its_enclosing_def",
+        "the symbol answer lists the locals that share a name with a definition \
+         (`sibling_locals`); the resolver holds the module-level `handler` of each file only",
+    ),
+    (
+        "symbol/python/py_local_function_beside_a_nested_method_of_its_name_is_complete",
+        "the resolver holds the nested method `K.helper` under the queried name; the symbol \
+         answer tells that declaration from the local `helper` and lists the local",
+    ),
+    (
+        "symbol/python/mut_package_named_inside_a_submodule_import_path_stays_a_textual_candidate",
+        "the queried symbol is a package: the symbol answer names its `__init__.py` as the \
+         definition; the resolver has no definition for a module",
     ),
     (
         "impact/python/py_removed_defaulted_field_of_an_undecorated_class_keeps_the_class_row",

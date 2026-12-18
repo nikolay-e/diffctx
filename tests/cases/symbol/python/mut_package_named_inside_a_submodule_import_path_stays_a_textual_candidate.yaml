@@ -1,0 +1,31 @@
+name: mut_package_named_inside_a_submodule_import_path_stays_a_textual_candidate
+mode: symbol
+source: synthetic
+issue_state: closed
+tags: [python, module, imports, decoy, mutation]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/report_tools/__init__.py: ""
+    pkg/report_tools/sub.py: |
+      def helper():
+          return 1
+    pkg/main.py: |
+      from pkg.report_tools import sub
+
+
+      def run():
+          return sub.helper()
+    pkg/other.py: |
+      from pkg import report_tools
+query:
+  symbol: report_tools
+expect:
+  definitions: [pkg/report_tools/__init__.py]
+  relations:
+    - {from: pkg/other.py, to: pkg/report_tools/__init__.py, kind: imports, resolution: resolved, site: 1}
+  exact: false
+  partial:
+    pkg/report_tools/__init__.py:
+      calls: unlanded
+      reads: unlanded

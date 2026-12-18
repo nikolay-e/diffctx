@@ -14,7 +14,7 @@ use super::super::coverage::{uncovered_symbol, unfinished_symbol};
 use super::super::dispatch::base_symbol;
 use super::super::output::{ChangedSymbol, Unknown};
 
-use super::context::{Findings, Impact};
+use super::context::{Findings, Impact, held_name};
 use super::targets::Targets;
 
 /// A queried name no cell read, and the definitions of files a cell lost: said, not left out.
@@ -84,9 +84,7 @@ pub(super) fn unread(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             unresolved: Some(if untiered {
                 Unknown::NotModelled { language }
             } else {
-                Unknown::Uncovered {
-                    why: not_traced.to_string(),
-                }
+                Unknown::Uncovered
             }),
             ..ChangedSymbol::bare(
                 rel(state, core.path()),
@@ -140,7 +138,7 @@ pub(super) fn unfinished(
             if !skipped {
                 found.changed.push(unfinished_symbol(
                     rel(state, core.path()),
-                    core.symbol_name.clone(),
+                    held_name(core, t.cell_defs.get(&core.id)),
                     lines_of(&core.id),
                     format!("{:?}", core.kind).to_lowercase(),
                     &stops,

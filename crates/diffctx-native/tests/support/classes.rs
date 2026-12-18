@@ -685,6 +685,8 @@ pub(crate) enum SubjectKind {
     // Declared in a Python file whose stem no import can name (`rotate-key.py`):
     // no file spells it bare, and a string naming it may read it through the module.
     Script,
+    // A Rust module: a path names it (`inner::c`), a call `inner(x)` never does.
+    Module,
 }
 
 // How a spelling of the subject is written.
@@ -705,7 +707,7 @@ impl SubjectKind {
             Self::Reachable | Self::Method => false,
             Self::Local => true,
             Self::Literal => shape == Shape::Region,
-            Self::Field | Self::Script => shape != Shape::Name,
+            Self::Field | Self::Script | Self::Module => shape != Shape::Name,
         }
     }
 }
@@ -724,6 +726,8 @@ pub(crate) fn subject_kind(path: &str, text: &str, name: &str) -> SubjectKind {
         SubjectKind::Script
     } else if literal_value(text, name) {
         SubjectKind::Literal
+    } else if lang(path) == Some(Lang::Rust) && rust_module(text, name) {
+        SubjectKind::Module
     } else if lang(path) == Some(Lang::Python) && python_field(text, name) {
         SubjectKind::Field
     } else if lang(path) == Some(Lang::Php) && php_method(text, name) {
@@ -733,6 +737,16 @@ pub(crate) fn subject_kind(path: &str, text: &str, name: &str) -> SubjectKind {
     } else {
         SubjectKind::Reachable
     }
+}
+
+// Every declaration of `name` is a module, and no function is called so.
+fn rust_module(text: &str, name: &str) -> bool {
+    let name = regex::escape(name);
+    let module = rx(&format!(
+        r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+{name}\b"
+    ));
+    let function = rx(&format!(r"\bfn\s+{name}\b"));
+    module.is_match(text) && !function.is_match(text)
 }
 
 fn importable(path: &str) -> bool {
@@ -924,12 +938,14 @@ fn blanked(text: &str) -> String {
 }
 
 // Every declaration of `name` by `const`, `let`, `var` or `function` is
-// inside braces and not exported. An ambient module exports all it declares.
+// inside braces, or at the top of an ES module, and not exported: a module's
+// own names reach no other file. An ambient module exports all it declares.
 fn script_local(text: &str, name: &str) -> bool {
     let code = blanked(text);
     if rx(r"\bdeclare\s+(?:module|global|namespace)\b").is_match(&code) {
         return false;
     }
+    let module = rx(r"(?m)^[ \t]*(?:import[ \t]+[\w{*]|export\b)").is_match(&code);
     let declares = rx(&format!(
         r"(?m)(?P<export>\bexport\s+(?:default\s+)?)?\b(?:const|let|var|function\*?)\s+{}\b",
         regex::escape(name)
@@ -938,7 +954,7 @@ fn script_local(text: &str, name: &str) -> bool {
     for held in declares.captures_iter(&code) {
         let at = held.get(0).map_or(0, |m| m.start());
         let depth = code[..at].matches('{').count() as i64 - code[..at].matches('}').count() as i64;
-        if held.name("export").is_some() || depth < 1 {
+        if held.name("export").is_some() || (depth < 1 && !module) {
             return false;
         }
         found = true;

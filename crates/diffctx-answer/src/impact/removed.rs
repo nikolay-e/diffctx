@@ -377,6 +377,7 @@ pub(super) fn removed_definitions(
             path: path_at_base.clone(),
             symbol: Some(name.clone()),
             kind: "removed_api",
+            overload: None,
         });
         out.push((
             ChangedSymbol {
@@ -394,35 +395,6 @@ pub(super) fn removed_definitions(
         ));
     }
     out
-}
-
-/// What a removed route handler leaves unsaid: its clients reach it over HTTP, which
-/// no model traces. The test lines that request the route are named.
-pub(super) fn removed_route(
-    state: &ScoredState,
-    diff_range: Option<&str>,
-    is_test_file: &dyn Fn(&str) -> bool,
-    route: &diffctx_facts::facts::Framework,
-) -> Unknown {
-    let label = route.label.as_deref().unwrap_or("");
-    let verb = route.verb.as_ref().map(|v| v.as_str());
-    let requests: Vec<String> = super::runs::route_requests(state, diff_range, &[(verb, label)])
-        .into_iter()
-        .filter(|(path, _)| is_test_file(path))
-        .map(|(path, line)| format!("{path}:{line}"))
-        .take(3)
-        .collect();
-    let named = if requests.is_empty() {
-        String::new()
-    } else {
-        format!("; requested by {}", requests.join(", "))
-    };
-    Unknown::Uncovered {
-        why: format!(
-            "removed route {} {label}: its clients request it over HTTP, which no model traces{named}",
-            verb.unwrap_or("ANY"),
-        ),
-    }
 }
 
 pub(super) const PROJECT_MANIFESTS: &[&str] = &[
@@ -504,6 +476,8 @@ pub(super) fn dead_modules(
         importers.dedup();
         // A definition whose name a file outside what reads it spells, or that was
         // never searched as text, keeps its row: the module's line has no room for it.
+        // So does a route whose client requests it by key: that reaches the handler
+        // without an import.
         let global = cell.names_are_global();
         let unnamed = |c: &ChangedSymbol| {
             global
@@ -513,9 +487,12 @@ pub(super) fn dead_modules(
         };
         let keeps_row = |c: &ChangedSymbol| {
             unnamed(c)
-                || c.callers
-                    .iter()
-                    .any(|k| k.evidence != "candidate" || global || importers.contains(&k.path))
+                || c.callers.iter().any(|k| {
+                    k.evidence != "candidate"
+                        || global
+                        || importers.contains(&k.path)
+                        || k.reason == Some(super::cells::KEY_MATCH)
+                })
                 || !c.missed_in.is_empty()
                 || c.coverage.all().gaps().iter().any(|gap| {
                     *gap == decide::gap::Gap::NameUnsearched

@@ -1,22 +1,30 @@
 //! The alias closure and the value positions of occurrences (`occurrence::alias`),
 //! on real sources read by the shipped extractors. Nothing runs diffctx.
 
+mod snapshot_fixture;
+
 use std::ops::Range;
 use std::sync::Arc;
 
+use diffctx_facts::facts::lang::c::CExtractor;
 use diffctx_facts::facts::lang::go::GoExtractor;
 use diffctx_facts::facts::lang::python::PythonExtractor;
 use diffctx_facts::facts::lang::rust::RustExtractor;
 use diffctx_facts::facts::lang::typescript::TypeScript;
 use diffctx_facts::facts::{
-    DefKind, Extractor, Fact, FileFacts, ModulePath, Name, ProjectId, Scope, UseKind,
+    DefKind, Extractor, Fact, FactsCache, FileFacts, ModulePath, Name, ProjectId, Scope, UseKind,
+    facts_of,
 };
 use diffctx_occurrence::tokens::occurrence::{
-    Alias, AliasBound, AliasScope, Basis, Case, MAX_ALIAS_HOPS, MAX_ALIAS_NAMES, Outcome, Reason,
-    ValuePlace, callee_of, close_aliases, scan, value_use,
+    Alias, AliasBound, AliasScope, Basis, Case, Entry, FileOutcomes, MAX_ALIAS_HOPS,
+    MAX_ALIAS_NAMES, Outcome, Reason, ValuePlace, View, callee_of, close_aliases, outcomes, scan,
+    value_use,
 };
-use diffctx_resolve::resolve::Relation;
-use diffctx_snapshot::snapshot::{RepoPath, RunBudget};
+use diffctx_resolve::resolve::{
+    Binding, CResolver, Definition, PythonResolver, Relation, SqlResolver,
+};
+use diffctx_snapshot::snapshot::{AnalysisContext, RangeSpec, RepoPath, RunBudget, Side, SideTag};
+use snapshot_fixture::Repo;
 
 type Found = Option<(Outcome, Basis)>;
 
@@ -310,11 +318,11 @@ fn a_function_read_before_a_bare_range_dot_is_a_hedged_read_not_a_receiver_of_a_
 
 #[test]
 fn an_enum_member_initialized_with_a_function_is_no_assignment_of_a_name() {
-    let source = "export function f() {}\nexport enum E { A = f }\n";
+    let source = "export function f() {}\nexport enum E {\n  A = f\n}\n";
     let file = read(&TypeScript, source);
     assert_eq!(
         uses(&file, source, "f", DefKind::Function),
-        vec![(2, unplaced())]
+        vec![(3, unplaced())]
     );
 }
 
@@ -370,5 +378,179 @@ fn a_write_to_an_undeclared_name_makes_a_global_that_keeps_its_scope() {
     assert_eq!(
         uses(&file, source, "f", DefKind::Function),
         vec![(3, alias("g", inside(&file, "run"), Basis::Assignment))]
+    );
+}
+
+#[test]
+fn a_local_a_namespace_body_declares_is_in_force_by_the_scope_of_that_namespace() {
+    let source =
+        "function h() {}\nnamespace N {\n  try {\n    h();\n  } catch (g) {\n    g = f;\n  }\n}\n";
+    let file = read(&TypeScript, source);
+    assert_eq!(
+        uses(&file, source, "f", DefKind::Function),
+        vec![(6, alias("g", inside(&file, "N"), Basis::Assignment))]
+    );
+}
+
+#[test]
+fn only_the_metadata_of_an_annotated_hands_a_function_back_as_a_value() {
+    let source = "from typing import Annotated, List\n\ndef f():\n    pass\n\na: Annotated[int, f]\nb: Annotated[f, \"doc\"]\nc: List[int, f]\n";
+    let file = python(source);
+    assert_eq!(
+        uses(&file, source, "f", DefKind::Function),
+        vec![(6, leak(ValuePlace::Element)), (7, None), (8, None)]
+    );
+}
+
+#[test]
+fn a_comma_inside_a_group_before_an_annotated_element_makes_no_metadata() {
+    let source = "from typing import Annotated, Dict\n\ndef f():\n    pass\n\na: Annotated[Dict[int, str] | f, \"doc\"]\n";
+    let file = python(source);
+    assert_eq!(uses(&file, source, "f", DefKind::Function), vec![(6, None)]);
+}
+
+#[test]
+fn a_type_a_typedef_names_before_its_own_name_is_aliased_by_it() {
+    let source = "struct Widget {\n    int n;\n};\ntypedef struct Widget Gadget;\n";
+    let file = read(&CExtractor, source);
+    assert_eq!(
+        uses(&file, source, "Widget", DefKind::Struct),
+        vec![(4, alias("Gadget", module(), Basis::TypeAlias))]
+    );
+}
+
+#[test]
+fn a_function_handed_to_a_call_is_an_argument_whatever_other_locals_the_file_binds() {
+    let source = "function f() {}\nexport function run(h) {\n  var g;\n  h(f);\n  return g;\n}\n";
+    let file = read(&TypeScript, source);
+    assert_eq!(
+        uses(&file, source, "f", DefKind::Function),
+        vec![(4, leak(ValuePlace::Argument))]
+    );
+}
+
+/// One repository read by the Python, C and SQL resolvers at once: a subject of one
+/// language read in files of another, which no single-language world holds.
+struct Mixed {
+    _repo: Repo,
+    files: Vec<FileFacts>,
+    bindings: Vec<Binding>,
+    definitions: Vec<Definition>,
+    texts: Vec<(String, String)>,
+}
+
+fn mixed(files: &[(&str, &str)]) -> Mixed {
+    let repo = Repo::init();
+    for (path, text) in files {
+        repo.write(path, text);
+    }
+    let head = repo.commit("snapshot");
+    let ctx = AnalysisContext::new(
+        repo.root.clone(),
+        RangeSpec::At(Side::Tree(head)),
+        RunBudget::default(),
+    )
+    .expect("an analysis context");
+    let cache = FactsCache::disabled();
+    let python = PythonResolver::open(&ctx, SideTag::Head, &cache).expect("the side resolves");
+    let c = CResolver::open(&ctx, SideTag::Head, &cache).expect("the side resolves");
+    let sql = SqlResolver::open(&ctx, SideTag::Head, &cache).expect("the side resolves");
+    let mut bindings = python.bindings().to_vec();
+    bindings.extend_from_slice(c.bindings());
+    bindings.extend_from_slice(sql.bindings());
+    let mut definitions = python.definitions().to_vec();
+    definitions.extend_from_slice(c.definitions());
+    definitions.extend_from_slice(sql.definitions());
+    let files_read = files
+        .iter()
+        .map(|(path, _)| {
+            let path = RepoPath::new(path).expect("a repository path");
+            facts_of(&ctx, SideTag::Head, &cache, &path)
+                .expect("the facts of a file")
+                .expect("a source file")
+        })
+        .collect();
+    Mixed {
+        files: files_read,
+        bindings,
+        definitions,
+        texts: files
+            .iter()
+            .map(|(path, text)| (path.to_string(), text.to_string()))
+            .collect(),
+        _repo: repo,
+    }
+}
+
+impl Mixed {
+    fn outcomes(&self, subject: (&str, &str), file: &str, name: &str) -> FileOutcomes {
+        let subject = self
+            .definitions
+            .iter()
+            .find(|def| def.file.as_str() == subject.0 && def.key.local.name.as_str() == subject.1)
+            .expect("the subject is a definition of the snapshot");
+        let facts = (self.files.iter())
+            .find(|facts| facts.path.as_str() == file)
+            .expect("the facts of a file of the snapshot");
+        let text = &(self.texts.iter())
+            .find(|(path, _)| path == file)
+            .expect("a file of the snapshot")
+            .1;
+        let view = View::new(&self.files, &self.bindings, &self.definitions);
+        outcomes(&view, facts, text.as_bytes(), subject, &[name])
+    }
+}
+
+fn on(found: &FileOutcomes, line: u32) -> (&'static str, &'static str, Option<Relation>) {
+    let here: Vec<&Entry> = (found.entries.iter())
+        .filter(|entry| entry.occurrence.line == line)
+        .collect();
+    assert_eq!(here.len(), 1, "line {line}: {found:#?}");
+    (
+        here[0].outcome.as_str(),
+        here[0].basis_str(),
+        here[0].relation,
+    )
+}
+
+const TOTAL_PY: &str = "def total(items):\n    return sum(items)\n";
+
+#[test]
+fn a_sql_definition_of_the_name_is_another_definition_to_a_subject_of_another_language() {
+    let world = mixed(&[
+        ("src/total.py", TOTAL_PY),
+        (
+            "db/V1__total.sql",
+            "CREATE FUNCTION total() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;\n",
+        ),
+        ("db/V2__use.sql", "SELECT total();\n"),
+    ]);
+    let found = world.outcomes(("src/total.py", "total"), "db/V2__use.sql", "total");
+    assert_eq!(
+        on(&found, 1),
+        ("not_ours", "other_definition", Some(Relation::Calls)),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_c_definition_and_its_prototype_are_other_definitions_to_a_subject_of_another_language() {
+    let world = mixed(&[
+        ("src/total.py", TOTAL_PY),
+        ("src/total.h", "int total(void);\n"),
+        (
+            "src/total.c",
+            "#include \"total.h\"\n\nint total(void) {\n    return 1;\n}\n",
+        ),
+        (
+            "src/run.c",
+            "#include \"total.h\"\n\nint run(void) {\n    return total();\n}\n",
+        ),
+    ]);
+    let found = world.outcomes(("src/total.py", "total"), "src/run.c", "total");
+    assert_eq!(
+        on(&found, 4),
+        ("not_ours", "other_definition", Some(Relation::Calls)),
+        "{found:#?}"
     );
 }

@@ -103,16 +103,17 @@ fn has_generated_content_marker(content: &str) -> bool {
     if header.contains("do not edit") && header.contains("generat") {
         return true;
     }
-    for marker in GENERATED_CONTENT_MARKERS {
-        let Some(at) = header.find(marker) else {
-            continue;
-        };
-        let next = header[at + marker.len()..].chars().next();
-        if *marker != "@generated" || next.is_none_or(|c| !c.is_ascii_lowercase()) {
-            return true;
-        }
-    }
-    false
+    GENERATED_CONTENT_MARKERS.iter().any(|marker| {
+        header.lines().any(|line| {
+            let Some((before, after)) = line.split_once(marker) else {
+                return false;
+            };
+            // Alone or indented it is an annotation: Lombok's, on hand-written code.
+            let annotates = before.trim().is_empty() && (!before.is_empty() || after.is_empty());
+            *marker != "@generated"
+                || !(annotates || after.starts_with(|c: char| c.is_ascii_lowercase()))
+        })
+    })
 }
 
 pub fn is_generated_file(path: &Path, content: &str) -> bool {

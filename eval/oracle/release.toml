@@ -7,16 +7,23 @@
 # `<field>_is` (equality) over that file's fields, and `<field> = "read"` for a field that must be present and has no
 # limit yet. A list field counts as its length; a sub-table `[gate.<field>]` holds the thresholds each element of that list
 # must meet; `names_all` in it lists the elements (by their `name`) that must be present. A field the evidence lacks is
-# "not measured", never a pass. The reserved keys are `evidence`, `rows_of`, `budgets`, `required`, `zero`, `names_all`,
-# `data_among`, `upper_bound_numerator`, `tier_table_tag`, `manifest`, `repo` and `branch`; any other key without a suffix
-# is a configuration error.
+# "not measured", never a pass. The reserved keys are `evidence`, `rows_of`, `budgets`, `required`, `zero`, `zero_uncapped`,
+# `names_all`, `data_among`, `upper_bound_numerator`, `tree_version_file`, `manifest`, `repo` and `branch`; any other key
+# without a suffix is a configuration error. A line named in `zero` is judged by its value alone, a real number that must be 0 (its
+# status label decides nothing; no value, or one that is no number, is not measured); `zero_<budget>` names such lines
+# asked of that budget only.
 
 [ci]
-# `ci.yml` push run on the sha: every job of it.
+# `ci.yml` run on the sha, a push or a pull_request one with that `headSha`: every job of it, and the status checks the
+# protected branch requires (`required`, read with the owner's `gh`) each present and succeeded. A skipped job passes
+# nothing: `required_unpassed` lists the required checks that did not succeed, skipped ones included, and a push run
+# skips jobs the pull_request run runs. Other skipped jobs are named in `skipped_names`, not judged.
 evidence = "ci.json"
 jobs_min = 1
 failed_max = 0
 unfinished_max = 0
+required_min = 1
+required_unpassed_max = 0
 
 [d5_lists]
 # Counted by the script itself from the files as they are at the sha: rows that are neither blank nor comments.
@@ -43,16 +50,26 @@ occurrence_survivors_max = 0
 decide_survivors_max = 0
 
 [scip_oracle]
-# `measure.py` then `report.py` at each budget: `<evidence dir>/oracle-<budget>/report.json` beside a `sha` file. Every
-# verdict line of a required gate passes at every budget (a lane too thin to measure is not a pass); any line failing,
-# of any gate, is red.
+# `oracle.json` {set, scope} and, from `measure.py` then `report.py` at each budget,
+# `<evidence dir>/oracle-<budget>/report.json` beside a `sha` file. The run is the full ordinary corpus (`corpus.toml`).
+# Every verdict line of a required gate passes at every budget (a lane too thin to measure is not a pass); any line
+# failing, of any gate, is red; the `zero` lines are read counts that must be 0 at every budget, `missing_uncapped` (definitions
+# missing from an answer) at the uncapped budget alone.
+evidence = "oracle.json"
+scope_is = "full"
+set_is = "corpus"
 budgets = ["default", "uncapped"]
-required = ["safety.incomplete_complete", "safety.not_ours_by_place", "safety.false_fold", "coverage.indexed_share", "coverage.measured_share"]
+required = ["safety.incomplete_complete", "safety.not_ours_by_place", "safety.false_fold", "coverage.indexed_share", "coverage.measured_share", "coverage.answered_groups_without_cells"]
+zero = ["safety.silent_loss"]
+zero_uncapped = ["safety.missing_uncapped"]
 
 [holdout]
-# `gate_evidence.py holdout --run ID`: `holdout-<budget>/report.json` and `sha`, and `holdout.json` {set, first_run}; `zero` lines are read counts that must be 0.
+# `gate_evidence.py holdout --run ID`: `holdout-<budget>/report.json` and `sha`, and `holdout.json` {set, first_run, scope,
+# held_out}; `held_out` is true only for a set `seeds/draw.toml` marks as a holdout; `zero` lines are read counts that must be 0.
 evidence = "holdout.json"
 first_run_is = true
+scope_is = "full"
+held_out_is = true
 set = "read"
 budgets = ["default", "uncapped"]
 required = ["safety.incomplete_complete", "safety.false_fold"]
@@ -137,15 +154,18 @@ evidence = "verifier.json"
 verdict_is = "PASS"
 
 [precise]
-# `gate_evidence.py precise --run ID` from the blind counters; `tier_table_sha` must be the commit tagged `tier_table_tag`
-# (the freeze, before round 1); `readme_mismatch` counts README tier-table cells that differ from the `PRECISE` ones.
+# `gate_evidence.py precise --run ID` from the blind counters. The judge reads the declared cells itself: `PRECISE` in
+# `crates/diffctx-resolve/src/vocabulary.rs` at the judged sha (a const it cannot parse is not measured, never empty).
+# `tier_table_sha` must be that sha; every declared cell must be in `cells` and meet `[precise.cells]` (an absent one is
+# red), and cells nobody declared are not judged. With nothing declared no cell is needed, and the three counts still hold.
+# `readme_mismatch` counts README tier-table cells that differ from the declared ones.
 evidence = "precise.json"
-tier_table_tag = "tier-table-frozen"
-cells_min = 1
 readme_mismatch_max = 0
+unconditional_absences_max = 0
+phrasing_checks_min = 1
 
 [precise.cells]
-# Each element of `cells`: `false` unconditional answers among `n`, on blind data only, `upper_bound` = numerator / `n`.
+# Each element of `cells` that `PRECISE` declares: `false` unconditional answers among `n`, on blind data only, `upper_bound` = numerator / `n`.
 # Seeds 7 and 8 are the PRECISE shadow (owner, 2026-12-08): their absence counters (`blind.py`) feed `n` here and no other gate.
 false_max = 0
 n_min = 300
@@ -170,9 +190,10 @@ hook_property_bash5_is = true
 door_parity_mismatches_max = 0
 
 [channel_parity]
-# `gate_evidence.py channel-parity --run ID` on the `channel-parity.yml` run of the sha.
+# `gate_evidence.py channel-parity --run ID` on the `channel-parity.yml` run of the sha; `version` must be the one the tree
+# carries at the sha, as for smoke.
 evidence = "channel_parity.json"
-version = "read"
+tree_version_file = "src/diffctx/version.py"
 channels_min = 1
 mismatched_max = 0
 
@@ -190,7 +211,9 @@ apps_reviews_min = 50
 working_days_min = 5
 partial_deadline = "read"
 partial_deadline_share_max = 0.01
+partial_limit = "read"
 delivery_breaks_max = 0
+mcp_calls_min = 1
 mcp_failures_max = 0
 per_repo = "read"
 

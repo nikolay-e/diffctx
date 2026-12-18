@@ -505,7 +505,6 @@ impl EdgeBuilder for JVMEdgeBuilder {
         let mut class_files: FxHashMap<String, FxHashSet<&str>> = FxHashMap::default();
         let mut fqn_to_frags: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
         let mut member_defs: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
-        let mut member_def_files: FxHashMap<String, FxHashSet<&str>> = FxHashMap::default();
         // Members whose name is too short to link by name alone, keyed by
         // the container they are declared in: `object UI { const val DP }`.
         let mut owned_short_members: FxHashMap<(String, String), Vec<FragmentId>> =
@@ -540,15 +539,10 @@ impl EdgeBuilder for JVMEdgeBuilder {
                                 .push(f.id.clone());
                         }
                     } else if name.len() >= 3 {
-                        let lower = name.to_lowercase();
                         member_defs
-                            .entry(lower.clone())
+                            .entry(name.to_lowercase())
                             .or_default()
                             .push(f.id.clone());
-                        member_def_files
-                            .entry(lower.clone())
-                            .or_default()
-                            .insert(f.path());
                     }
                 }
             }
@@ -842,29 +836,15 @@ impl EdgeBuilder for JVMEdgeBuilder {
                 continue;
             }
             let own = jf.symbol_name.as_deref().map(|s| s.to_lowercase());
-            for m in extract_member_uses(&jf.content) {
-                if own.as_deref() == Some(m.as_str()) {
-                    continue;
-                }
-                let Some(def_files) = member_def_files.get(&m) else {
-                    continue;
-                };
-                if def_files.len() > MAX_FILES_PER_NAME {
-                    continue;
-                }
-                let Some(defs) = member_defs.get(&m) else {
-                    continue;
-                };
-                for d in defs {
-                    let dst_path: &str = d.path.as_ref();
-                    if dst_path == jf.path() || d == &jf.id {
-                        continue;
-                    }
-                    if rel.confirmed(jf.path(), dst_path) {
-                        add_edge(&mut edges, &jf.id, d, member_weight, reverse_factor);
-                    }
-                }
-            }
+            base::link_member_uses(
+                &mut edges,
+                jf,
+                extract_member_uses(&jf.content),
+                &member_defs,
+                MAX_FILES_PER_NAME,
+                |user, definer| rel.confirmed(user, definer),
+                (member_weight, reverse_factor),
+            );
             // A Java method calls a sibling of its own file with no
             // qualifier — `map(x)` in `toDto` — which the dotted member uses
             // never see (#496). Scala's `apply` and paren-less calls make a
@@ -971,9 +951,7 @@ impl EdgeBuilder for JVMEdgeBuilder {
             frontier = new_files;
         }
 
-        let mut result: Vec<PathBuf> = discovered.into_iter().collect();
-        result.sort();
-        result
+        base::sorted(discovered)
     }
 }
 

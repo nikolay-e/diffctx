@@ -1,0 +1,45 @@
+name: fj486_two_annotations_lifted_into_a_new_base_are_shown_not_paired
+mode: impact
+source: fj#486
+tags: [python, move, fields, inheritance]
+repo:
+  initial_files:
+    params.py: |
+      class Argument:
+          kind = 1
+          help: str | None
+
+
+      class Option:
+          flag = 2
+          help: str | None
+    page.py: |
+      from params import Argument, Option
+
+
+      def argument(a: Argument) -> str:
+          return str(a.help)
+
+
+      def option(o: Option) -> str:
+          return str(o.help)
+  changed_files:
+    params.py: |
+      class Mixin:
+          help: str | None
+
+
+      class Argument(Mixin):
+          kind = 1
+
+
+      class Option(Mixin):
+          flag = 2
+  commit_message: Lift help into a new Mixin
+# fj#486: the new base takes the annotation of two classes. Two removals compete
+# for one arrival, so nothing says which moved: the field is shown where it landed.
+# The new base is a class of its own, and both classes took it as a base (a new
+# base is an order and constructor contract), so the three classes are rows too.
+expect:
+  removed: []
+  changed: ['params.py::Mixin.help', 'params.py::Mixin', 'params.py::Argument', 'params.py::Option']

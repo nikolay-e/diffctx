@@ -1,0 +1,91 @@
+name: gh777_a_lombok_accessor_call_is_a_caller_of_its_field
+mode: impact
+source: gh#777
+issue_state: open
+tags: [java, lombok, derived-member, decoy]
+repo:
+  initial_files:
+    src/main/java/shop/Card.java: |
+      package shop;
+
+      import lombok.AccessLevel;
+      import lombok.Getter;
+      import lombok.Setter;
+
+      @Getter
+      @Setter
+      public class Card {
+          private String owner;
+          private boolean isActive;
+          @Getter(AccessLevel.NONE)
+          private int pin;
+      }
+    src/main/java/shop/Deck.java: |
+      package shop;
+
+      public class Deck {
+          Object who(Card card) {
+              return card.getOwner();
+          }
+
+          void give(Card card, String name) {
+              card.setOwner(name);
+          }
+
+          boolean live(Card card) {
+              return card.isActive();
+          }
+      }
+    src/main/java/shop/Safe.java: |
+      package shop;
+
+      public class Safe {
+          private Object owner;
+
+          public Object getOwner() {
+              return owner;
+          }
+      }
+    src/main/java/shop/Locker.java: |
+      package shop;
+
+      public class Locker {
+          Object who(Safe safe) {
+              return safe.getOwner();
+          }
+      }
+  changed_files:
+    src/main/java/shop/Card.java: |
+      package shop;
+
+      import lombok.AccessLevel;
+      import lombok.Getter;
+      import lombok.Setter;
+
+      @Getter
+      @Setter
+      public class Card {
+          private Object owner;
+          private boolean isActive;
+          @Getter(AccessLevel.NONE)
+          private int pin;
+      }
+  commit_message: "card: widen owner"
+# Lombok writes getOwner() and setOwner() from the field: a call of either uses the
+# field. Locker calls the getter another class writes by hand.
+expect:
+  changed: [src/main/java/shop/Card.java::Card.owner]
+  relations:
+  - from: src/main/java/shop/Deck.java::Deck.who
+    to: src/main/java/shop/Card.java::Card.owner
+    kind: calls
+    resolution: resolved
+    site: 5
+  - from: src/main/java/shop/Deck.java::Deck.give
+    to: src/main/java/shop/Card.java::Card.owner
+    kind: calls
+    resolution: resolved
+    site: 9
+  exact: true
+  decoys:
+    src/main/java/shop/Card.java::Card.owner: [src/main/java/shop/Locker.java, src/main/java/shop/Safe.java]

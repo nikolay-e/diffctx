@@ -1,0 +1,70 @@
+name: gh494_a_mapper_filling_a_generated_type_names_its_source_as_the_contract
+mode: impact
+source: gh#494
+issue_state: open
+tags: [java, contract, generated]
+# The model is written by a generator from a spec of another repository: the only
+# mark is the annotation on the type. A hand-written class whose method is excused
+# from coverage by Lombok's annotation of the same name is no such file.
+repo:
+  initial_files:
+    src/main/java/com/shop/api/model/OrderDto.java: |
+      package com.shop.api.model;
+
+      import java.util.Objects;
+      import javax.annotation.Generated;
+
+      @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.4.0")
+      public class OrderDto {
+          private String status;
+
+          public String getStatus() {
+              return status;
+          }
+
+          public void setStatus(String status) {
+              this.status = status;
+          }
+      }
+    src/main/java/com/shop/Labels.java: |
+      package com.shop;
+
+      import lombok.Generated;
+
+      public class Labels {
+          @Generated
+          public String clean(String status) {
+              return status.strip();
+          }
+      }
+    src/main/java/com/shop/OrderMapper.java: |
+      package com.shop;
+
+      import com.shop.api.model.OrderDto;
+      import com.shop.Labels;
+
+      public class OrderMapper {
+          public OrderDto toDto(String status, Labels labels) {
+              OrderDto dto = new OrderDto();
+              dto.setStatus(labels.clean(status));
+              return dto;
+          }
+      }
+  changed_files:
+    src/main/java/com/shop/OrderMapper.java: |
+      package com.shop;
+
+      import com.shop.api.model.OrderDto;
+      import com.shop.Labels;
+
+      public class OrderMapper {
+          public OrderDto toDto(String status, Labels labels) {
+              OrderDto dto = new OrderDto();
+              dto.setStatus(labels.clean(status).toLowerCase());
+              return dto;
+          }
+      }
+  commit_message: "orders: a lower-case status"
+expect:
+  contracts: [src/main/java/com/shop/api/model/OrderDto.java]
+  not_contracts: [src/main/java/com/shop/Labels.java, src/main/java/com/shop/OrderMapper.java]

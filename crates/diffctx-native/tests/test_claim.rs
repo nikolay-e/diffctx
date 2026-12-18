@@ -182,3 +182,232 @@ fn an_unclosed_search_says_so_in_the_text_and_claims_no_absence() {
     assert!(!md.contains("\u{2014} no static test link"), "{md}");
     assert!(!md.contains("no static test link found"), "{md}");
 }
+
+#[test]
+fn a_changed_field_is_named_with_its_class_so_two_classes_fields_of_one_name_stay_apart() {
+    const MANIFEST: (&str, &str) = (
+        "Cargo.toml",
+        "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    let seed = Seed {
+        name: "two classes hold a field of one name",
+        files: &[
+            MANIFEST,
+            (
+                "src/lib.rs",
+                "pub struct A {\n    pub limit: u32,\n}\n\npub struct B {\n    pub limit: u32,\n}\n\npub fn run(a: &A) -> u32 {\n    a.limit\n}\n",
+            ),
+        ],
+        changed: (
+            "src/lib.rs",
+            "pub struct A {\n    pub limit: u64,\n}\n\npub struct B {\n    pub limit: u64,\n}\n\npub fn run(a: &A) -> u32 {\n    a.limit as u32\n}\n",
+        ),
+        definition: "",
+        rows: &[],
+    };
+    let (doc, md) = answer(&seed);
+    let mut symbols: Vec<&str> = doc["definitions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(
+            doc["unlisted"]["no_caller"]["items"]
+                .as_array()
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(|d| d["symbol"].as_str())
+        .collect();
+    symbols.sort_unstable();
+    assert_eq!(symbols, ["A.limit", "B.limit", "run"], "{md}");
+}
+
+#[test]
+fn a_changed_file_of_no_family_opens_no_cell_so_a_deleted_module_blames_no_computed_import() {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    let loader = "export async function load(name: string) {\n  return import(name + 1);\n}\n";
+    fill_steps(
+        root,
+        &[&[
+            ("NOTICE", "v1\n"),
+            ("old/__init__.py", ""),
+            (
+                "old/legacy.py",
+                "def old_rate(x):\n    return x * 2\n\n\ndef old_tax(x):\n    return x * 3\n",
+            ),
+            ("web/loader.ts", loader),
+        ]],
+    );
+    support::git(root, &["rm", "-q", "old/legacy.py"]);
+    support::write(root, "NOTICE", "v2\n");
+    support::commit_all(root, "drop the module");
+    let out = diffctx()
+        .current_dir(root)
+        .args(["--diff", "HEAD~1..HEAD", "--mode", "impact", "-f", "md"])
+        .args(["-q", "--timeout", NO_WALL_DEADLINE])
+        .output()
+        .expect("run diffctx");
+    let md = String::from_utf8(out.stdout).expect("utf8");
+    assert!(
+        md.contains("deleted module old/legacy.py: 2 definition(s), no importers"),
+        "{md}"
+    );
+    assert!(!md.contains("computed at run time"), "{md}");
+}
+
+/// A deleted module is imported by computed paths wherever a head file of its family holds one,
+/// whatever the file's bindings are: a script whose only bindings are imports, an inline script
+/// of a page (a file outside the family's extensions), one that holds a call.
+#[test]
+fn a_computed_import_in_a_file_the_cell_reads_by_its_bindings_hedges_a_deleted_module() {
+    const LEGACY: &str = "export function oldRate(x: number) {\n  return x * 2;\n}\n\nexport function oldTax(x: number) {\n  return x * 3;\n}\n";
+    const POLYFILL: &str = "export const x = 1;\nexport function boot() {}\n";
+    let computed = "await import(\"./a\" + \"b\");\n";
+    let fixtures = [
+        (
+            "web/boot.ts",
+            format!("import {{ x }} from \"./polyfill\";\n{computed}"),
+        ),
+        (
+            "web/index.html",
+            format!("<script type=\"module\">\nimport \"./polyfill.js\";\n{computed}</script>\n"),
+        ),
+        (
+            "web/index.html",
+            format!("<script>\nboot();\n{computed}</script>\n"),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (at, (path, content)) in fixtures.iter().enumerate() {
+        let tmp = TempDir::new().expect("tempdir");
+        let root = tmp.path();
+        fill_steps(
+            root,
+            &[&[
+                ("old/legacy.ts", LEGACY),
+                ("web/polyfill.ts", POLYFILL),
+                (path, content),
+            ]],
+        );
+        support::git(root, &["rm", "-q", "old/legacy.ts"]);
+        support::commit_all(root, "drop the module");
+        let out = diffctx()
+            .current_dir(root)
+            .args(["--diff", "HEAD~1..HEAD", "--mode", "impact", "-f", "md"])
+            .args(["-q", "--timeout", NO_WALL_DEADLINE])
+            .output()
+            .expect("run diffctx");
+        let md = String::from_utf8(out.stdout).expect("utf8");
+        if !md.contains("no importer found; imports computed at run time are not read") {
+            failures.push(format!("fixture {at} ({path}):\n{md}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A file whose only fact is a computed import has no definition and no binding, and is read
+/// all the same: a deleted module is imported by it as much as by any other.
+#[test]
+fn a_file_that_only_computes_an_import_hedges_a_deleted_module() {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    fill_steps(
+        root,
+        &[&[
+            (
+                "old/legacy.ts",
+                "export function oldRate(x: number) {\n  return x * 2;\n}\n",
+            ),
+            ("web/boot.ts", "await import(\"./a\" + \"b\");\n"),
+        ]],
+    );
+    support::git(root, &["rm", "-q", "old/legacy.ts"]);
+    support::commit_all(root, "drop the module");
+    let out = diffctx()
+        .current_dir(root)
+        .args(["--diff", "HEAD~1..HEAD", "--mode", "impact", "-f", "md"])
+        .args(["-q", "--timeout", NO_WALL_DEADLINE])
+        .output()
+        .expect("run diffctx");
+    let md = String::from_utf8(out.stdout).expect("utf8");
+    assert!(
+        md.contains("no importer found; imports computed at run time are not read"),
+        "{md}"
+    );
+}
+
+/// A cell reads the changed lines of the files of its own family only: an edit inside a
+/// function of one language is no "changed code outside every definition" for the cell of the
+/// other, which holds no definition of that file.
+#[test]
+fn an_edit_inside_a_definition_is_no_outside_code_for_the_cell_of_another_language() {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    fill_steps(
+        root,
+        &[
+            &[
+                ("pkg/a.py", "def f(x):\n    return x + 1\n"),
+                (
+                    "web/b.ts",
+                    "export function g(x: number) {\n  return x + 1;\n}\n",
+                ),
+            ],
+            &[
+                ("pkg/a.py", "def f(x):\n    return x + 2\n"),
+                (
+                    "web/b.ts",
+                    "export function g(x: number) {\n  return x + 2;\n}\n",
+                ),
+            ],
+        ],
+    );
+    let out = diffctx()
+        .current_dir(root)
+        .args(["--diff", "HEAD~1..HEAD", "--mode", "impact", "-f", "json"])
+        .args(["-q", "--timeout", NO_WALL_DEADLINE])
+        .output()
+        .expect("run diffctx");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("a JSON answer");
+    assert_eq!(
+        doc["coverage"],
+        serde_json::json!({"scope": {"complete": true}}),
+        "{doc:#}"
+    );
+}
+
+#[test]
+fn a_queried_name_defined_only_in_a_file_whose_read_failed_is_not_answered_as_absent() {
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path();
+    fill_steps(
+        root,
+        &[&[
+            ("lib.py", "def only_here(a):\n    return a\n"),
+            ("other.py", "x = 1\n"),
+        ]],
+    );
+    let out = diffctx()
+        .current_dir(root)
+        .env("DIFFCTX_TEST_LOSS", "read_failed:0")
+        .args([".", "--symbol", "only_here", "--mode", "impact", "-f", "md"])
+        .args(["-q", "--timeout", NO_WALL_DEADLINE])
+        .output()
+        .expect("run diffctx");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("a read failed (lib.py)") && text.contains("does not mean there are none"),
+        "{text}"
+    );
+}

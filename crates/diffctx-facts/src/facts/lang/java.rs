@@ -34,7 +34,8 @@
 //!   qualifier for `f().m()`, `Unknown` with an empty qualifier for any other
 //!   expression, `None` for a name the resolver finds in scope, package or
 //!   imports. `new T(..)` is an `Instantiate`; `T::m` and `x::m` are
-//!   `PassAsValue`.
+//!   `PassAsValue`. A call inside the chain is its name with `()` after it: `a.b().f()`
+//!   is `f` with `[a, b()]`.
 //! - A local's `site` is the range it is visible in: from the end of its binding
 //!   to the end of its scope.
 //! - A method that states `@Override` has an `Override` reference to its own

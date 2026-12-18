@@ -1,0 +1,54 @@
+name: java_call_on_a_subclass_that_overrides_never_runs_the_base_method
+mode: impact
+source: fj#364
+issue_state: open
+# A call through the base may run an override; a call resolved to the override runs no base.
+tags: [java, inheritance, dispatch, decoy]
+repo:
+  initial_files:
+    src/main/java/a/Base.java: |
+      package a;
+
+      public class Base {
+        public String save() {
+          return "base";
+        }
+      }
+    src/main/java/a/Audited.java: |
+      package a;
+
+      public class Audited extends Base {
+        @Override
+        public String save() {
+          return "audited";
+        }
+      }
+    src/main/java/a/Shop.java: |
+      package a;
+
+      public class Shop {
+        String through(Base base) {
+          return base.save();
+        }
+
+        String own(Audited audited) {
+          return audited.save();
+        }
+      }
+  changed_files:
+    src/main/java/a/Base.java: |
+      package a;
+
+      public class Base {
+        public String save() {
+          return "saved";
+        }
+      }
+expect:
+  # Audited.save overriding Base.save is a true relation the case does not pin:
+  # the decoy is the call through the subclass.
+  exact: false
+  relations:
+  - {from: "src/main/java/a/Shop.java::Shop.through", to: "src/main/java/a/Base.java::Base.save", kind: calls, site: 5}
+  decoys:
+    "src/main/java/a/Base.java::Base.save": ["src/main/java/a/Shop.java::Shop.own"]

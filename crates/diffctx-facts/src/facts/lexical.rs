@@ -17,6 +17,7 @@ type Ranges = Vec<(Range<u32>, Lexical)>;
 /// strings that name things (Shell, HCL and YAML keep their comments out, Shell its heredoc bodies).
 struct Row {
     languages: &'static [Language],
+    /// Comments, and what only closes a thing its opening already named.
     comments: &'static str,
     /// A literal. Its named children that are not `text` are code: a kind left
     /// out of `text` only widens what an occurrence can be.
@@ -29,7 +30,7 @@ struct Row {
 #[rustfmt::skip]
 const TABLE: &[Row] = &[
     Row { languages: &[Language::Python], comments: "comment", strings: "string", text: "string_start string_content string_end", code_in: "" },
-    Row { languages: &[Language::JavaScript, Language::TypeScript, Language::Html, Language::Astro], comments: "comment html_comment", strings: "string template_string template_literal_type", text: "string_fragment escape_sequence html_character_reference", code_in: "" },
+    Row { languages: &[Language::JavaScript, Language::TypeScript, Language::Html, Language::Astro], comments: "comment html_comment jsx_closing_element", strings: "string template_string template_literal_type", text: "string_fragment escape_sequence html_character_reference", code_in: "" },
     Row { languages: &[Language::Rust], comments: "line_comment block_comment", strings: "string_literal raw_string_literal char_literal", text: "string_content escape_sequence", code_in: "token_tree" },
     Row { languages: &[Language::Kotlin], comments: "line_comment multiline_comment", strings: "string_literal character_literal", text: "string_content character_escape_seq", code_in: "" },
     Row { languages: &[Language::Java], comments: "line_comment block_comment", strings: "string_literal character_literal", text: "string_fragment multiline_string_fragment escape_sequence", code_in: "" },

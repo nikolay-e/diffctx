@@ -36,7 +36,7 @@ pub(super) fn trace<'t>(
             let frags = files
                 .fragments
                 .get(diffctx_base::paths::join_native(&state.root_dir, &row.path).as_str())?;
-            cell_caller(frags, site).map(|f| lifted_caller(frags, f))
+            cell_caller(frags, site).map(|f| lifted_caller(frags, f, &cx.tests))
         }) else {
             return row;
         };
@@ -78,7 +78,7 @@ pub(super) fn trace<'t>(
         {
             found.layout_only.push(raw_place(
                 &entry.file,
-                Some(entry.name.as_str()).filter(|_| entry.symbol().is_some()),
+                entry.symbol().as_deref(),
                 &format!("{}-{}", entry.lines.0, entry.lines.1),
             ));
             continue;

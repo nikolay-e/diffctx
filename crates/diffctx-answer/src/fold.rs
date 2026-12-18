@@ -9,6 +9,10 @@
 use diffctx_facts::facts::{DefKind, Language};
 use diffctx_resolve::resolve::Relation;
 
+/// The reason a candidate row carries when only a name links it, through a receiver
+/// nothing types: the one candidate reason `rule` folds.
+pub(crate) const UNTYPED_RECEIVER: &str = "receiver_unresolved";
+
 /// Why a row is folded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Rule {
@@ -20,7 +24,8 @@ pub(crate) enum Rule {
     DeclaredType,
     /// A call that still works: only parameters with defaults were added.
     CheckTheDefault,
-    /// A row only a name links, through a receiver nothing types.
+    /// A row only a name links, through a receiver nothing types. A candidate with
+    /// another reason (a call through a supertype, an overload) is listed with it.
     UntypedReceiver,
     /// Only comments changed: the definition's code is as it was.
     NoCodeChange,
@@ -58,12 +63,12 @@ pub(crate) struct Basis {
 }
 
 /// The rule that folds a row of a definition with this `basis`, if the table has
-/// one. `candidate`: the row is a candidate. `runtime`: the row is a Python
+/// one. `candidate`: why the row is a candidate, if it is one. `runtime`: the row is a Python
 /// annotation a framework may execute.
 pub(crate) fn rule(
     basis: &Basis,
     relation: Relation,
-    candidate: bool,
+    candidate: Option<&str>,
     runtime: bool,
 ) -> Option<Rule> {
     use DefKind::{
@@ -73,7 +78,9 @@ pub(crate) fn rule(
     // the decorator wraps and every annotation a framework runs are the same. A
     // candidate keeps its own rule below.
     let code_untouched = !(basis.signature || basis.body || basis.decorators);
-    if code_untouched && !candidate && matches!(basis.kind, Function | Method | Constructor | Class)
+    if code_untouched
+        && candidate.is_none()
+        && matches!(basis.kind, Function | Method | Constructor | Class)
     {
         return Some(Rule::NoCodeChange);
     }
@@ -94,8 +101,8 @@ pub(crate) fn rule(
             | DefKind::Field
             | DefKind::Property
     );
-    if candidate && foldable_kind {
-        return Some(Rule::UntypedReceiver);
+    if let (Some(reason), true) = (candidate, foldable_kind) {
+        return (reason == UNTYPED_RECEIVER).then_some(Rule::UntypedReceiver);
     }
     // A dynamic import (`import(…)`, `React.lazy`, `importlib.import_module`) is a
     // use of what it reaches, never an import: it is the only `Imports` row a
@@ -151,26 +158,29 @@ struct Param {
     optional: bool,
 }
 
-/// The text before the parameter list, the parameters, and the text after it.
-fn parameters(signature: &str, name: &str) -> Option<(String, Vec<Param>, String)> {
-    let squeezed = |s: &str| s.split_whitespace().collect::<String>();
+/// Where the parameter list of the definition called `name` opens and closes.
+fn parentheses(signature: &str, name: &str) -> Option<(usize, usize)> {
     let open = opening_paren(signature, name)?;
     let mut depth = 0usize;
-    let mut close = None;
     for (at, c) in signature[open..].char_indices() {
         match c {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => {
                 depth = depth.checked_sub(1)?;
                 if depth == 0 {
-                    close = Some(open + at);
-                    break;
+                    return Some((open, open + at));
                 }
             }
             _ => {}
         }
     }
-    let close = close?;
+    None
+}
+
+/// The text before the parameter list, the parameters, and the text after it.
+fn parameters(signature: &str, name: &str) -> Option<(String, Vec<Param>, String)> {
+    let squeezed = |s: &str| s.split_whitespace().collect::<String>();
+    let (open, close) = parentheses(signature, name)?;
     let inner = &signature[open + 1..close];
     let mut params = Vec::new();
     let mut depth = 0i32;
@@ -197,6 +207,13 @@ fn parameters(signature: &str, name: &str) -> Option<(String, Vec<Param>, String
         params,
         squeezed(&signature[close + 1..]),
     ))
+}
+
+/// The parameter list as the signature writes it, on one line: `(String name, int n)`.
+pub(crate) fn written_parameters(signature: &str, name: &str) -> Option<String> {
+    let (open, close) = parentheses(signature, name)?;
+    let words: Vec<&str> = signature[open..=close].split_whitespace().collect();
+    Some(words.join(" "))
 }
 
 /// The `(` that opens the parameters of the definition called `name`.
@@ -456,7 +473,7 @@ mod tests {
                 Relation::Reexports,
             ] {
                 assert_eq!(
-                    rule(&comment_only(kind), relation, false, false),
+                    rule(&comment_only(kind), relation, None, false),
                     Some(Rule::NoCodeChange),
                     "{kind:?} {relation:?}"
                 );
@@ -466,12 +483,16 @@ mod tests {
         // rule of its own.
         let function = comment_only(DefKind::Function);
         assert_eq!(
-            rule(&function, Relation::TypeUses, false, true),
+            rule(&function, Relation::TypeUses, None, true),
             Some(Rule::NoCodeChange)
         );
         assert_eq!(
-            rule(&function, Relation::Calls, true, false),
+            rule(&function, Relation::Calls, Some(UNTYPED_RECEIVER), false),
             Some(Rule::UntypedReceiver)
+        );
+        assert_eq!(
+            rule(&function, Relation::Calls, Some("dispatch"), false),
+            None
         );
         // Code that changed is the table's other rows, never this one.
         for edited in [
@@ -489,7 +510,7 @@ mod tests {
             },
         ] {
             assert_ne!(
-                rule(&edited, Relation::Calls, false, false),
+                rule(&edited, Relation::Calls, None, false),
                 Some(Rule::NoCodeChange)
             );
         }
@@ -498,7 +519,7 @@ mod tests {
             rule(
                 &comment_only(DefKind::Interface),
                 Relation::TypeUses,
-                false,
+                None,
                 false
             ),
             Some(Rule::NoCodeChange)

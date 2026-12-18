@@ -10,7 +10,6 @@ use crate::decide::{self};
 use super::super::mentions::{named_by_path, stale_references, twin_references};
 
 use super::super::IMPACT_TOKEN_CAP;
-use super::super::MAX_CONTRACTS;
 use super::super::callers::is_code_file;
 use super::super::changes::{changed_rels, is_schema_file, layout_files, rel, unread_namers};
 use super::super::deliver::proves_empty;
@@ -23,6 +22,7 @@ use super::super::unanalysed::{
 };
 
 use super::context::{Findings, Impact};
+use super::contract::generated_sources;
 use super::targets::Targets;
 
 pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> ImpactOutput {
@@ -62,14 +62,13 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
                 path: path.clone(),
                 symbol: None,
                 kind: "schema",
+                overload: None,
             });
         }
     }
 
     public_api.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.path.cmp(&b.1.path)));
     contracts.extend(public_api.into_iter().map(|(_, c)| c));
-    let contracts_omitted = contracts.len().saturating_sub(MAX_CONTRACTS);
-    contracts.truncate(MAX_CONTRACTS);
     // Pack's rule, not a list of our own: a run-wide stop, or a per-file
     // limit on a changed file. The graph's per-node cap is routine and stays
     // out; the callers it cut an edge from are recovered per definition.
@@ -90,6 +89,9 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     } else {
         (Vec::new(), changed)
     };
+    if query.is_none() {
+        contracts.extend(generated_sources(cx, &changed_files, cores));
+    }
     let (mut named_by, named_by_path_omitted) = {
         let _named = diffctx_base::profile::phase("impact.named_by");
         let (mut named, omitted) = named_by_path(state, cells, analysed);
@@ -153,7 +155,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
             .iter()
             .filter(|f| {
                 f.reason == "content_untraced"
-                    && cells.of(&f.path).is_some_and(|cell| cell.is_bound(&f.path))
+                    && cells.reading(&f.path).is_some_and(|c| c.is_bound(&f.path))
             })
             .map(|f| f.path.clone())
             .collect();
@@ -165,7 +167,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
             .filter(|f| {
                 cell_read.contains(&f.path)
                     && cells
-                        .of(&f.path)
+                        .reading(&f.path)
                         .is_some_and(decide::cell::Cell::consumed_outside)
             })
             .cloned()
@@ -306,13 +308,13 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         named_by_path_omitted,
         named_by_key_omitted,
         key_searches,
-        key_files_unsearched,
+        key_files_unsearched: key_files_unsearched.into_iter().collect(),
         collection_reads,
         collection_reads_omitted,
         commit_count: state.commit_count,
         changed,
         contracts,
-        contracts_omitted,
+        contracts_omitted: 0,
         limits,
         tests_known: tests.any(),
         untested_definitions,

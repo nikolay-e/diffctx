@@ -368,6 +368,43 @@ pub(crate) fn add_edges_from_ids(
     }
 }
 
+/// Links a fragment to every definition of the members it uses, in the other files `related`
+/// says it already names; a member defined in over `max_files` files links nothing.
+pub(crate) fn link_member_uses(
+    edges: &mut EdgeDict,
+    user: &Fragment,
+    uses: impl IntoIterator<Item = String>,
+    defs: &FxHashMap<String, Vec<FragmentId>>,
+    max_files: usize,
+    related: impl Fn(&str, &str) -> bool,
+    (weight, reverse_factor): (f64, f64),
+) {
+    let own = user.symbol_name.as_deref().map(str::to_lowercase);
+    for member in uses {
+        let Some(defs) = defs.get(&member).filter(|_| own.as_ref() != Some(&member)) else {
+            continue;
+        };
+        let mut files: FxHashSet<&str> = FxHashSet::default();
+        let spread = defs
+            .iter()
+            .any(|d| files.insert(&d.path) && files.len() > max_files);
+        if spread {
+            continue;
+        }
+        for d in defs {
+            if *d.path != *user.path() && related(user.path(), &d.path) {
+                add_edge(edges, &user.id, d, weight, reverse_factor);
+            }
+        }
+    }
+}
+
+pub(crate) fn sorted(paths: FxHashSet<PathBuf>) -> Vec<PathBuf> {
+    let mut sorted: Vec<PathBuf> = paths.into_iter().collect();
+    sorted.sort();
+    sorted
+}
+
 pub(crate) fn link_by_name(
     src_id: &FragmentId,
     name: &str,

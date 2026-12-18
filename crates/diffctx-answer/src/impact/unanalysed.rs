@@ -210,14 +210,13 @@ pub(super) fn unanalysed_files(state: &ScoredState, changed: &[String]) -> Vec<U
             // document or a binary has no other consumer, a schema is listed
             // as a contract and a layout edit reaches no reader; anything
             // else read as a clean zero while its readers went unsearched.
-            // An extensionless shell script is code by its shebang, and the
-            // shell model reads it (#541).
+            // An extensionless script is code by the interpreter it names (#541).
             let script = || {
                 Path::new(path).extension().is_none()
                     && source
                         .read_to_string(&state.root_dir.join(path))
                         .is_some_and(|t| {
-                            diffctx_base::languages::sniff_language(path, &t) == Some("bash")
+                            diffctx_base::languages::sniff_language(path, &t).is_some()
                         })
             };
             if !is_code_file(path) && !script() {
@@ -419,13 +418,31 @@ fn holds_no_command(path: &str) -> bool {
         )
 }
 
+/// The keys of a GitHub workflow whose words the platform defines: an event, a
+/// permission, a runner. `contents: read` names no function `read` (fj#384).
+const PLATFORM_KEYS: &str = "on permissions types branches shell runs-on";
+
+/// Whether the words of `line` in the workflow `path` are the platform's, by the key
+/// that opens the line or the one it sits under.
+pub(super) fn platform_words(state: &ScoredState, path: &str, line: u32, row: &str) -> bool {
+    let listed = |row: &str| {
+        let key = row.trim().trim_start_matches("- ").split(':').next();
+        key.is_some_and(|key| PLATFORM_KEYS.split(' ').any(|k| k == key))
+    };
+    path.starts_with(".github/workflows/")
+        && (listed(row)
+            || (state.run.source())
+                .read_to_string(&state.root_dir.join(path))
+                .is_some_and(|text| header_above(&text, line).is_some_and(listed)))
+}
+
 /// Whether a file outside code can name a definition: a document mentions a name
 /// without reading it, and a dump of data or a lockfile holds no call.
 fn reads_a_name(path: &str) -> bool {
     !is_document(path)
         && !matches!(
             extension(path).as_str(),
-            "diff" | "patch" | "lock" | "tex" | "bib" | "txt" | "csv" | "tsv" | "log" | "svg"
+            "lock" | "tex" | "bib" | "txt" | "csv" | "tsv" | "log" | "svg"
         )
 }
 
@@ -698,6 +715,7 @@ impl UntracedNamers {
             if (changed.contains(path) && !unread_code(path))
                 || !reads_a_name(path)
                 || super::mentions::commented_in(path, text)
+                || platform_words(state, path, *line, text)
             {
                 continue;
             }

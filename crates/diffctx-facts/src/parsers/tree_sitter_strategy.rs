@@ -6,11 +6,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::time::{Duration, Instant};
 use tree_sitter::{Language, Node, ParseOptions, Parser, Tree};
 
-use diffctx_base::types::{Fragment, FragmentId, FragmentKind, extract_identifiers};
+use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 use diffctx_config::config::parsers::PARSERS;
-use diffctx_config::config::tokenization::TOKENIZATION;
 
-use super::{FragmentationStrategy, create_code_gap_fragments, create_snippet};
+use super::{FragmentationStrategy, create_code_gap_fragments, fragment_of};
 
 mod lang_config;
 mod node_kind;
@@ -824,23 +823,18 @@ impl<'a, 't> Walk<'a, 't> {
                 return true;
             }
         }
-        let Some(snippet) = create_snippet(self.lines, start, end) else {
+        let span = (start, end);
+        let Some(mut fragment) =
+            fragment_of(self.path, self.lines, span, FragmentKind::from_str(kind))
+        else {
             return false;
         };
-        let identifiers =
-            extract_identifiers(&snippet, TOKENIZATION.fragment_min_identifier_length);
+        fragment.symbol_name = sym_name.map(str::to_string);
         if kind == "chunk" {
-            self.chunks.insert((start, end), self.fragments.len());
+            self.chunks.insert(span, self.fragments.len());
         }
-        self.fragments.push(Fragment {
-            id: FragmentId::new(Arc::clone(self.path), start, end),
-            kind: FragmentKind::from_str(kind),
-            content: Arc::from(snippet),
-            identifiers,
-            token_count: 0,
-            symbol_name: sym_name.map(|s| s.to_string()),
-        });
-        self.covered.push((start, end));
+        self.fragments.push(fragment);
+        self.covered.push(span);
         true
     }
 
@@ -1054,7 +1048,7 @@ impl FragmentationStrategy for TreeSitterStrategy {
             ..
         } = walk;
 
-        let gap_frags = create_code_gap_fragments(Arc::clone(&path), &lines, &covered);
+        let gap_frags = create_code_gap_fragments(&path, &lines, &covered);
         fragments.extend(gap_frags);
 
         if matches!(config.ts_name, "html" | "svelte") {
@@ -1237,25 +1231,14 @@ fn fragment_embedded_source(
     let snippet_lines: Vec<&str> = snippet.split('\n').collect();
     let mut walk = Walk::new(snippet.as_bytes(), path, &snippet_lines, config, &def_kinds);
     walk.extract_definitions(&tree.root_node(), 0);
-    let embedded = walk.fragments;
-
     // Fragment lines are 1-based within the snippet; the snippet's line 1 is
     // the raw_text node's start line in the file.
     let offset = node_start_line(raw_text) - 1;
-    for f in embedded {
-        fragments.push(Fragment {
-            id: diffctx_base::types::FragmentId::new(
-                Arc::clone(path),
-                f.id.start_line + offset,
-                f.id.end_line + offset,
-            ),
-            kind: f.kind,
-            content: f.content,
-            identifiers: f.identifiers,
-            token_count: f.token_count,
-            symbol_name: f.symbol_name,
-        });
-    }
+    fragments.extend(walk.fragments.into_iter().map(|mut f| {
+        let (start, end) = (f.id.start_line + offset, f.id.end_line + offset);
+        f.id = FragmentId::new(Arc::clone(path), start, end);
+        f
+    }));
 }
 
 #[cfg(test)]
@@ -1836,7 +1819,7 @@ mod grammar_tests {
             frags.len()
         );
         for f in &frags {
-            // +1: create_snippet appends a trailing '\n' when the source
+            // +1: `fragment_of` appends a trailing '\n' when the source
             // line lacks one, so a whole-line fragment can be exactly one
             // byte longer than the (newline-free) source.
             assert!(

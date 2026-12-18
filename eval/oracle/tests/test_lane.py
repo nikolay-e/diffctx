@@ -220,21 +220,6 @@ def test_each_entry_of_the_matrix_runs_in_the_lane_of_its_language_and_states_it
     assert fast and all(entry["lane"] == entry["language"] and entry["fast"] for entry in fast)
 
 
-def test_merge_joins_the_parts_and_refuses_parts_of_two_engines(tmp_path: Path):
-    import merge
-
-    for name, engine, row in (("a", "diffctx 9", "1"), ("b", "diffctx 9", "2"), ("c", "diffctx 8", "3")):
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "run.json").write_text(json.dumps({"engine": engine, "budget": None, "fresh": True}))
-        (tmp_path / name / "commits.jsonl").write_text(json.dumps({"repo": row}))  # no trailing newline, as a part may end
-
-    merge.merge([tmp_path / "a", tmp_path / "b"], tmp_path / "merged")
-
-    assert [json.loads(line)["repo"] for line in (tmp_path / "merged" / "commits.jsonl").read_text().splitlines()] == ["1", "2"]
-    with pytest.raises(SystemExit, match="one engine"):
-        merge.merge([tmp_path / "a", tmp_path / "c"], tmp_path / "bad")
-
-
 def test_a_fast_lane_asks_for_the_fast_commit_count_and_a_retry_only_on_the_first_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

@@ -60,6 +60,17 @@ fn holds(holder: &DefKey, member: &DefKey) -> bool {
 
 const DATA_MEMBERS: [DefKind; 3] = [DefKind::Field, DefKind::Variable, DefKind::Constant];
 
+/// Where a definition moved from, when nothing it says changed.
+fn moved_as_it_was(d: &SemanticDef) -> Option<&DefKey> {
+    match &d.change {
+        DefChange::Changed {
+            origin: Origin::Moved { from },
+            delta,
+        } if !(delta.signature || delta.body || delta.visibility || delta.decorators) => Some(from),
+        _ => None,
+    }
+}
+
 /// A data member whose holder is built from it, and the kind of definition holding it.
 const HOLDERS: [(Family, DefKind, DefKind); 4] = [
     (Family::Python, DefKind::Field, DefKind::Class),
@@ -96,17 +107,6 @@ impl Cell {
                     .any(|file| within_scope(&self.scope, file.as_str()))
             })
             .collect();
-        // A field that changed class and nothing else (into the subclass that
-        // inherited it, out to a new base) is the same field: the classes it
-        // moved between are what changed.
-        let moved_as_it_was = |d: &SemanticDef| {
-            self.family == Family::Python
-                && matches!(&d.change, DefChange::Changed { origin: Origin::Moved { .. }, delta }
-                    if !(delta.signature || delta.body || delta.visibility || delta.decorators))
-                && self.definition(&d.key).is_some_and(|def| {
-                    DATA_MEMBERS.contains(&def.kind) && !def.key.local.container.is_empty()
-                })
-        };
         // A file git renames byte for byte took its definitions along: their
         // place changed, nothing they say did (#593). The stale readers of the
         // old path are the file-level channel's.
@@ -119,19 +119,14 @@ impl Cell {
             .filter_map(|c| Some((c.from.as_ref()?, &c.path)))
             .collect();
         let moved_with_its_file = |d: &SemanticDef| {
-            matches!(&d.change, DefChange::Changed { origin: Origin::Moved { .. }, delta }
-                if !(delta.signature || delta.body || delta.visibility || delta.decorators))
+            moved_as_it_was(d).is_some()
                 && matches!((&d.base, &d.head), (Some(from), Some(to))
                     if pure_moves.contains(&(from, to)))
         };
+        let (moved, lifted) = self.moved_declarations(&python)?;
         let python: Vec<_> = python
             .into_iter()
-            .filter(|&d| !moved_as_it_was(d) && !moved_with_its_file(d))
-            .collect();
-        let moved = self.moved_declarations(&python)?;
-        let python: Vec<_> = python
-            .into_iter()
-            .filter(|d| !moved.contains(&d.key))
+            .filter(|&d| !moved.contains(&d.key) && !moved_with_its_file(d))
             .collect();
         // A decorated function, method or class is never set aside as a doc or
         // layout edit: a decorator may read the docstring (CLI help, routes), and
@@ -216,6 +211,7 @@ impl Cell {
                         stale: vec![d.key.clone()],
                         unpaired,
                         public,
+                        overload: self.overload(SideTag::Base, file, &d.key)?,
                         ..Changed::default()
                     };
                     // A class that lost its constructor or a field is changed like
@@ -252,9 +248,12 @@ impl Cell {
                             );
                         }
                     }
-                    removed.push(gone);
+                    if !lifted.contains_key(&d.key) {
+                        removed.push(gone);
+                    }
                 }
-                _ if folded(d) => {}
+                _ if folded(d)
+                    || (lifted.contains_key(&d.key) && !matches!(d.change, DefChange::Added)) => {}
                 change => {
                     let in_file =
                         |file: &RepoPath| self.defs_in(file.as_str()).find(|def| def.key == d.key);
@@ -275,7 +274,7 @@ impl Cell {
                     // unaccounted: `whole` sets decorated ones aside, `wholes` does not.
                     let unaccounted = wholes.get(&d.key) == Some(&Whole::Unaccounted);
                     let how = match change {
-                        DefChange::Added => How::Added,
+                        DefChange::Added if !lifted.contains_key(&d.key) => How::Added,
                         _ => How::Edited {
                             layout_only: layout_only(d),
                         },
@@ -292,7 +291,7 @@ impl Cell {
                             origin: Origin::Moved { from } | Origin::Renamed { from },
                             ..
                         } => vec![from.clone()],
-                        _ => Vec::new(),
+                        _ => lifted.get(&d.key).map_or_else(Vec::new, Clone::clone),
                     };
                     // A definition that moved while a file still names the old
                     // path is a removal as well: what names it broke, and says so
@@ -340,9 +339,15 @@ impl Cell {
                     // place in the surface moves with its signature, not its name.
                     let reshaped_here = reshaped.iter().any(|r| r.key == d.key);
                     let api = self.surface_moved(d, change, reshaped_here);
+                    // Its lines moved as they were, but to another holder: other code reaches it now.
+                    let rehomed = lifted.contains_key(&d.key)
+                        || matches!(change, DefChange::Changed { origin: Origin::Moved { from }, .. }
+                            if from.local.container != d.key.local.container);
+                    let overload = self.overload(SideTag::Head, &def.file, &d.key)?;
                     for mut changed in self.report_as(def, how, stale, unpaired, true) {
+                        changed.overload.clone_from(&overload);
                         changed.basis.clone_from(&basis);
-                        changed.not_layout = decorated.contains(&d.key) || unaccounted;
+                        changed.not_layout = decorated.contains(&d.key) || unaccounted || rehomed;
                         changed.api =
                             api && changed.subjects.first().is_some_and(|s| s.key == d.key);
                         if changed.subjects.first().is_some_and(|s| s.key == d.key) {
@@ -741,6 +746,21 @@ impl Cell {
             .collect())
     }
 
+    /// Whether a handler of `file` at the head serves the route: the one that did was
+    /// renamed or moved, and its clients still reach it.
+    pub(crate) fn serves(&self, file: &str, route: &Framework) -> Result<bool> {
+        let entries = self.framework_entries_in(SideTag::Head, &RepoPath::new(file)?)?;
+        Ok(entries.is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                entry.kind == EntryKind::Route
+                    && entry.framework.as_ref().is_some_and(|served| {
+                        served.label == route.label
+                            && (served.verb.is_none() || served.verb == route.verb)
+                    })
+            })
+        }))
+    }
+
     /// Whether the definition at the head is a function, method or class with
     /// decorators, or a field, type or variant with attributes or annotations
     /// written before it (a Go name's only decorator is its export).
@@ -846,23 +866,86 @@ impl Cell {
         })
     }
 
-    /// A field declaration only the base side has, with an equal one at the head
-    /// in a base of its class: it was lifted into that base and is the same
-    /// field. Pushed down into a subclass it is gone for the base's other users.
-    /// Annotation-only fields have no body to pair them by.
-    fn moved_declarations(&self, entries: &[&SemanticDef]) -> Result<FxHashSet<DefKey>> {
+    /// Whether the fields lifted from `from` into `to`, a class the range adds, left the
+    /// subclass's data members in the order they had: its base ones are the new base's
+    /// followed by those it keeps. Without that proof the class and the fields are shown.
+    fn lifted_in_order(
+        &self,
+        entries: &[&SemanticDef],
+        base_file: &RepoPath,
+        from: &DefKey,
+        to: &DefKey,
+    ) -> Result<bool> {
+        let (Some(sub), Some(base)) = (self.owner_class(from), self.owner_class(to)) else {
+            return Ok(false);
+        };
+        let (Some(sub_at), Some(base_at)) = (self.definition(&sub), self.definition(&base)) else {
+            return Ok(false);
+        };
+        let data = |side, file: &RepoPath, class: &DefKey| -> Result<Option<Vec<_>>> {
+            Ok(self.members(side, file, class)?.map(|members| {
+                (members.into_iter())
+                    .filter(|(_, data)| *data)
+                    .map(|(key, _)| key.local.name)
+                    .collect()
+            }))
+        };
+        let (Some(before), Some(lifted), Some(kept)) = (
+            data(SideTag::Base, base_file, &sub)?,
+            data(SideTag::Head, &base_at.file, &base)?,
+            data(SideTag::Head, &sub_at.file, &sub)?,
+        ) else {
+            return Ok(false);
+        };
+        Ok(before == [lifted, kept].concat()
+            && (entries.iter()).any(|c| matches!(c.change, DefChange::Added) && holds(&c.key, to)))
+    }
+
+    /// The fields lifted into a base class, which every reader still reaches through the
+    /// subclass: never removed. Returns the keys folded away on both sides (a lift into a
+    /// base the range adds that keeps the subclass's member order, or a field the file took
+    /// along), and every lift's keys, a receiver mapped to the sources it took that no
+    /// longer exist (their readers are its, as of a move). A source with two candidate
+    /// receivers is shown as it is.
+    fn moved_declarations(
+        &self,
+        entries: &[&SemanticDef],
+    ) -> Result<(FxHashSet<DefKey>, FxHashMap<DefKey, Vec<DefKey>>)> {
+        let (mut dropped, mut lifted) = (FxHashSet::default(), FxHashMap::default());
         if self.family != Family::Python {
-            return Ok(FxHashSet::default());
+            return Ok((dropped, lifted));
         }
         struct Field<'a> {
             entry: &'a SemanticDef,
             declaration: Def,
+        }
+        for d in entries {
+            let (Some(from), Some(file)) = (moved_as_it_was(d), &d.base) else {
+                continue;
+            };
+            let same_class =
+                !d.key.local.container.is_empty() && from.local.container == d.key.local.container;
+            if (self.definition(&d.key)).is_some_and(|def| DATA_MEMBERS.contains(&def.kind))
+                && (same_class
+                    || (self.derives_from(from, &d.key)
+                        && self.lifted_in_order(entries, file, from, &d.key)?))
+            {
+                dropped.insert(d.key.clone());
+            }
         }
         let mut gone: Vec<Field<'_>> = Vec::new();
         let mut added: Vec<Field<'_>> = Vec::new();
         for &entry in entries {
             let (side, file, into) = match (&entry.change, &entry.base, &entry.head) {
                 (DefChange::Removed, Some(file), None) => (SideTag::Base, file, &mut gone),
+                (
+                    DefChange::Changed {
+                        origin: Origin::Same,
+                        ..
+                    },
+                    Some(file),
+                    Some(_),
+                ) if !own_tokens_held(entry) => (SideTag::Base, file, &mut gone),
                 (DefChange::Added, None, Some(file)) => (SideTag::Head, file, &mut added),
                 _ => continue,
             };
@@ -873,21 +956,31 @@ impl Cell {
                 into.push(Field { entry, declaration });
             }
         }
-        let mut moved = FxHashSet::default();
-        for from in &gone {
-            for to in added.iter().filter(|to| {
+        let pairs = gone.iter().filter_map(|from| {
+            let mut receivers = added.iter().filter(|to| {
                 to.entry.key.local.name == from.entry.key.local.name
-                    && to.declaration.signature == from.declaration.signature
-                    && to.declaration.body_hash == from.declaration.body_hash
                     && to.declaration.visibility == from.declaration.visibility
                     && to.declaration.decorators == from.declaration.decorators
+                    && (from.entry.head.is_none()
+                        || (to.declaration.signature == from.declaration.signature
+                            && to.declaration.body_hash == from.declaration.body_hash))
                     && self.derives_from(&from.entry.key, &to.entry.key)
-            }) {
-                moved.insert(from.entry.key.clone());
-                moved.insert(to.entry.key.clone());
+            });
+            let only = receivers.next()?;
+            receivers.next().is_none().then_some((from, only))
+        });
+        for (from, to) in pairs {
+            let (a, b) = (&from.entry.key, &to.entry.key);
+            lifted.entry(a.clone()).or_default();
+            let sources = lifted.entry(b.clone()).or_default();
+            if let (None, Some(file)) = (&from.entry.head, &from.entry.base) {
+                sources.push(a.clone());
+                if self.lifted_in_order(entries, file, a, b)? {
+                    dropped.extend([a.clone(), b.clone()]);
+                }
             }
         }
-        Ok(moved)
+        Ok((dropped, lifted))
     }
 
     /// A top-level Python name the old module still offers: it imports the name from a
@@ -924,12 +1017,28 @@ impl Cell {
             .and_then(|facts| facts.defs().find(|d| d.local == key.local).cloned()))
     }
 
+    /// The parameters of a definition whose name others of its holder share.
+    fn overload(&self, side: SideTag, file: &RepoPath, key: &DefKey) -> Result<Option<String>> {
+        let Some(facts) = facts_of(&self.ctx, side, &self.cache, file)? else {
+            return Ok(None);
+        };
+        let (name, holder) = (&key.local.name, &key.local.container);
+        let twins: Vec<&Def> = (facts.defs())
+            .filter(|d| d.local.name == *name && d.local.container == *holder)
+            .collect();
+        let own = (twins.iter()).find(|d| twins.len() > 1 && d.local == key.local);
+        Ok(own
+            .and_then(|d| d.signature.as_deref())
+            .and_then(|s| fold::written_parameters(s, name.as_str())))
+    }
+
     /// The module's default export when it changed its form and nothing else: `export
     /// default (a) => …` became `export default function name(a) { … }`, or `export
     /// default f` over a constant. The facts see the removal of `default` and a new
     /// named definition; the export is one, so the two are one rename of it (with the
     /// signature compared, since the name was never part of it), and neither is an
-    /// export removed or added. The second list holds the keys the pair replaces.
+    /// export removed or added. The second list holds the keys the pair replaces. A
+    /// named definition the range changed keeps its own row: only the removal goes.
     fn reshaped_defaults(&self, defs: &[SemanticDef]) -> Result<(Vec<SemanticDef>, Vec<DefKey>)> {
         let mut pairs = Vec::new();
         let mut away = Vec::new();
@@ -954,23 +1063,24 @@ impl Cell {
             }) else {
                 continue;
             };
-            let Some(added) = defs.iter().find(|d| {
-                matches!(d.change, DefChange::Added)
-                    && d.head.as_ref() == Some(file)
-                    && d.key.local.name == local
-                    && d.key.local.container.is_empty()
-                    && d.key.project == gone.key.project
-                    && d.key.module == gone.key.module
-            }) else {
-                continue;
-            };
+            let after =
+                (head.defs()).find(|d| d.local.name == local && d.local.container.is_empty());
             let before = self.declared(SideTag::Base, file, &gone.key)?;
-            let after = self.declared(SideTag::Head, file, &added.key)?;
             let (Some(before), Some(after)) = (before, after) else {
                 continue;
             };
+            let key = DefKey {
+                local: after.local.clone(),
+                ..gone.key.clone()
+            };
+            away.push(gone.key.clone());
+            match defs.iter().find(|d| d.key == key).map(|d| &d.change) {
+                None => {}
+                Some(DefChange::Added) => away.push(key.clone()),
+                Some(_) => continue,
+            }
             pairs.push(SemanticDef {
-                key: added.key.clone(),
+                key,
                 change: DefChange::Changed {
                     origin: Origin::Renamed {
                         from: gone.key.clone(),
@@ -984,8 +1094,6 @@ impl Cell {
                 base: Some(file.clone()),
                 head: Some(file.clone()),
             });
-            away.push(gone.key.clone());
-            away.push(added.key.clone());
         }
         Ok((pairs, away))
     }

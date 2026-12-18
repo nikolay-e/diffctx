@@ -288,11 +288,6 @@ pub(crate) fn build_diff_context_in_memory(
 
     let effective_budget = budget_tokens.unwrap_or(BUDGET.unlimited);
 
-    let discovered_arc: FxHashSet<Arc<str>> = discovered_paths
-        .iter()
-        .map(|s| Arc::from(s.as_str()))
-        .collect();
-
     // The corpus harness has no timeout contract; before #210 it inherited
     // whatever ceiling the last in-process run left behind.
     let _diffctx::pipeline::ScoredFragments {
@@ -309,7 +304,7 @@ pub(crate) fn build_diff_context_in_memory(
         &diff_text,
         &config,
         tree_root.as_deref(),
-        Some(&discovered_arc),
+        true,
         &run,
     );
 

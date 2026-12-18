@@ -568,7 +568,7 @@ fn a_function_the_grammar_parked_under_an_error_node_is_read() {
 /// parse loss; that is the claim, and the facts are what it leaves.
 #[test]
 fn every_declaration_outside_a_parse_error_is_read() {
-    let shapes: [(&str, &[&str], &[&str]); 8] = [
+    let shapes: [(&str, &[&str], &[&str]); 10] = [
         (
             "func F() {\n\tA()\n} $\n\nfunc G() {\n\tB()\n}\n",
             &["F", "G"],
@@ -600,6 +600,16 @@ fn every_declaration_outside_a_parse_error_is_read() {
             "type T struct{}\n$ func (t T) F() { A() }\n",
             &["T", "T.F"],
             &["A"],
+        ),
+        (
+            "var (\n\tx = A() $\n)\n\nfunc G() { B() }\n",
+            &["x", "G"],
+            &["A", "B"],
+        ),
+        (
+            "var (\n\tx = A()\n\t$\n\ty = B()\n)\n",
+            &["x", "y"],
+            &["A", "B"],
         ),
     ];
     for (body, defs, calls) in shapes {

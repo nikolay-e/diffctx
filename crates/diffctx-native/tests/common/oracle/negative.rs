@@ -771,12 +771,22 @@ fn a_contract_entry_that_is_no_file_fails_the_load() -> Result<(), Failed> {
 
 /// A partial answer's zero is a claim whichever way it says callers were left out.
 fn a_zero_beside_not_determined_is_a_claim() -> Result<(), Failed> {
-    let said =
-        absence_claims("1 changed file(s), 0 caller(s) outside the diff; callers not determined");
-    let counted = absence_claims("1 changed file(s), 3 caller(s) outside the diff");
+    let said = absence_claims(
+        "1 changed file(s), 0 caller(s) outside the diff; callers not determined",
+        false,
+    );
+    let counted = absence_claims("1 changed file(s), 3 caller(s) outside the diff", false);
     if said.is_empty() || !counted.is_empty() {
         return Err(Failed::from(format!(
             "a zero beside `not determined` gave {said:?}; a plain count gave {counted:?}"
+        )));
+    }
+    // Of a change no tier reads, a bare zero is a claim too; of a tiered one, a count.
+    let zero = "1 changed file(s), 0 caller(s) outside the diff";
+    let (untiered, tiered) = (absence_claims(zero, true), absence_claims(zero, false));
+    if untiered.is_empty() || !tiered.is_empty() {
+        return Err(Failed::from(format!(
+            "a bare zero of an unmodelled change gave {untiered:?}; of a tiered one {tiered:?}"
         )));
     }
     Ok(())

@@ -2,7 +2,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use diffctx_base::types::{EdgeCategory, Fragment, FragmentId};
 use diffctx_config::config::graph_filtering::GRAPH_FILTERING;
@@ -13,7 +13,7 @@ pub struct CsrGraph {
     pub indptr: Vec<u32>,
     pub indices: Vec<u32>,
     pub weights: Vec<f64>,
-    pub out_weight_sum: Vec<f64>,
+    pub(crate) out_weight_sum: Vec<f64>,
     pub node_to_idx: FxHashMap<FragmentId, u32>,
     pub idx_to_node: Vec<FragmentId>,
 }
@@ -27,7 +27,7 @@ pub struct EdgeCapStats {
     /// Edge count after merge + hub suppression, before cap.
     pub edges_before_cap: usize,
     /// Edge count after cap.
-    pub edges_after_cap: usize,
+    pub(crate) edges_after_cap: usize,
     /// Edges discarded by the cap (lowest-weight neighbors of overfull nodes).
     pub edges_dropped_by_cap: usize,
     /// Number of source nodes that had > `max_per_node` outgoing edges
@@ -187,10 +187,6 @@ impl Graph {
         self.edge_categories.for_each(f)
     }
 
-    pub fn categorized_edge_count(&self) -> usize {
-        self.edge_categories.entries.len()
-    }
-
     pub fn node_count(&self) -> usize {
         self.fwd_csr().map_or(0, |fwd| fwd.n)
     }
@@ -201,7 +197,7 @@ impl Graph {
 
     /// The forward and reverse CSR of an assembled graph, which every graph with
     /// a node is.
-    pub fn to_csr(&self) -> &(CsrGraph, CsrGraph) {
+    pub(crate) fn to_csr(&self) -> &(CsrGraph, CsrGraph) {
         self.csr_cache
             .as_ref()
             .expect("a graph with nodes is assembled with its CSR")
@@ -251,7 +247,7 @@ impl Graph {
     /// Ego scores from seeds with a starting weight each: a seed at `w` is a
     /// seed whose every path is scaled by `w`, which is how a change is
     /// lifted to the file that contains it at the containment discount.
-    pub fn ego_graph_weighted(
+    pub(crate) fn ego_graph_weighted(
         &self,
         seeds: &FxHashMap<FragmentId, f64>,
         radius: usize,
@@ -389,7 +385,7 @@ impl SuppressionFactors {
             in_degree[e.dst as usize] += 1;
         }
 
-        let mut sem_out_files: FxHashMap<u32, FxHashSet<&str>> = FxHashMap::default();
+        let mut sem_out_files: FxHashMap<u32, rustc_hash::FxHashSet<&str>> = FxHashMap::default();
         for e in edges {
             if e.category == EdgeCategory::Semantic {
                 sem_out_files
@@ -667,7 +663,7 @@ fn is_valid_edge(e: &CompactEdge) -> bool {
 /// Builds both the CSR and the category table from the *same* filtered,
 /// already-capped `edges` vector. Deriving `edge_categories` here instead
 /// of accepting it as a separately pre-cap parameter is what guarantees
-/// `Graph::categorized_edge_count() == Graph::edge_count()` always --
+/// the categories count what `Graph::edge_count()` counts --
 /// previously the category table was built from the pre-cap edge set in
 /// both callers, so it disagreed with the CSR whenever the cap actually
 /// fired (capped-away edges exported with `weight: 0.0`, `edge_count`
@@ -1127,7 +1123,7 @@ mod tests {
             id,
             kind: diffctx_base::types::FragmentKind::Function,
             content: Arc::from(""),
-            identifiers: FxHashSet::default(),
+            identifiers: Default::default(),
             token_count: 10,
             symbol_name: None,
         }
@@ -1155,7 +1151,7 @@ mod tests {
             1,
             "only the valid a->b edge should survive"
         );
-        assert_eq!(graph.categorized_edge_count(), 1);
+        assert_eq!(graph.edge_categories.entries.len(), 1);
         assert_eq!(graph.forward_edge_weight(&a, &b), Some(1.0));
         assert!(
             graph.forward_edge_weight(&a, &a).is_none(),
@@ -1189,7 +1185,7 @@ mod tests {
             "the cap must actually fire for this test to be meaningful"
         );
         assert_eq!(
-            graph.categorized_edge_count(),
+            graph.edge_categories.entries.len(),
             graph.edge_count(),
             "the category table must be capped alongside the CSR"
         );

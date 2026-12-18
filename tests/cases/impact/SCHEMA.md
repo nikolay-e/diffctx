@@ -207,7 +207,9 @@ Everything is optional; an absent field asserts nothing.
   `no_negative_claims` runs `-f md` too and fails on an absence claim
   ("nothing calls them", "No resolved static callers", "No changes to
   analyse", a count of `0 caller(s)` beside a note that callers were not
-  traced).
+  traced). Of a change no tier reads (every touched file Tier 3), any
+  `0 caller(s)`, "no caller found", "no static caller found", "no reference
+  found" and "nothing references it" are claims too (fj#499).
 
 ## Text form
 

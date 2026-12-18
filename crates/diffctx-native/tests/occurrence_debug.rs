@@ -501,3 +501,239 @@ fn a_holder_with_a_row_of_its_own_still_open_is_not_complete_whatever_it_holds()
     assert!(own_rows_open, "a candidate stays on the class: {lines:?}");
     assert_eq!(holder[0]["complete"], false, "{}", holder[0]);
 }
+
+#[test]
+fn a_call_that_names_nothing_is_a_candidate_only_in_a_project_that_may_reach_the_definition() {
+    let repo = Repo {
+        family: Family::Php,
+        base: files(&[
+            (
+                "a/package.json",
+                "{\"name\": \"a\", \"version\": \"1.0.0\"}\n",
+            ),
+            (
+                "b/package.json",
+                "{\"name\": \"b\", \"version\": \"1.0.0\"}\n",
+            ),
+            (
+                "a/greet.php",
+                "<?php\n\nfunction greet()\n{\n    return 1;\n}\n",
+            ),
+            (
+                "a/here.php",
+                "<?php\n\nfunction runHere($callback)\n{\n    return $callback();\n}\n",
+            ),
+            (
+                "b/there.php",
+                "<?php\n\nfunction runThere($callback)\n{\n    return $callback();\n}\n",
+            ),
+        ]),
+        change: files(&[(
+            "a/greet.php",
+            "<?php\n\nfunction greet()\n{\n    return 2;\n}\n",
+        )]),
+        caller: None,
+        definition: "a/greet.php".to_string(),
+        symbol: "greet".to_string(),
+    };
+    assert_eq!(
+        reasons_of(repo, "a/greet.php::greet", "calls"),
+        ["candidate at a/here.php:5"],
+        "`b` declares no dependency on `a`: its `$callback()` cannot reach `greet`"
+    );
+}
+
+const OTHER_JAVA: &str = "package shop;
+
+public class Other {
+    public String viaUnknown(String raw) {
+        return find().cleaned(raw);
+    }
+
+    public String bare(String raw) {
+        return cleaned(raw);
+    }
+
+    public String viaShown(String raw) {
+        return find().shown(raw);
+    }
+}
+";
+
+fn labels(cleaned: &str, shown: &str) -> String {
+    format!(
+        "package shop;
+
+public class Labels {{
+    private String cleaned(String raw) {{
+        return {cleaned};
+    }}
+
+    public String of(String raw) {{
+        return cleaned(raw);
+    }}
+
+    public String shown(String raw) {{
+        return {shown};
+    }}
+}}
+"
+    )
+}
+
+fn changed_labels(symbol: &str, base: String, change: String) -> Repo {
+    Repo {
+        family: Family::Java,
+        base: files(&[
+            ("shop/Labels.java", base.as_str()),
+            ("shop/Other.java", OTHER_JAVA),
+        ]),
+        change: files(&[("shop/Labels.java", change.as_str())]),
+        caller: None,
+        definition: "shop/Labels.java".to_string(),
+        symbol: symbol.to_string(),
+    }
+}
+
+#[test]
+fn a_private_method_is_named_by_another_file_only_where_its_own_class_could_be_meant() {
+    let repo = changed_labels(
+        "cleaned",
+        labels("raw.strip()", "raw"),
+        labels("raw.strip().toLowerCase()", "raw"),
+    );
+    assert_eq!(
+        reasons_of(repo, "shop/Labels.java::Labels.cleaned", "calls"),
+        ["candidate at shop/Other.java:9"],
+        "`find().cleaned(raw)` cannot name a private method of `Labels` (a call through a \
+         receiver of no known type is by its name alone); the bare `cleaned(raw)` that no \
+         binding explains is not by its name alone, so it stays"
+    );
+}
+
+#[test]
+fn a_public_method_stays_named_by_another_file_through_a_receiver_of_no_known_type() {
+    let repo = changed_labels(
+        "shown",
+        labels("raw.strip()", "raw"),
+        labels("raw.strip()", "raw.trim()"),
+    );
+    assert_eq!(
+        reasons_of(repo, "shop/Labels.java::Labels.shown", "calls"),
+        ["candidate at shop/Other.java:13"]
+    );
+}
+
+const IMPORTER_TS: &str = "import { helper } from './a';
+
+export function run(o: any) {
+  return o.helper(1);
+}
+";
+
+const STRANGER_TS: &str = "export function other(o: any) {
+  return o.helper(1);
+}
+";
+
+const EXPORTS_BY_STATEMENT: &str = "function keep(): number {\n  return 1;\n}\nexport { keep };\n";
+
+/// The `calls` reasons of the private top-level `helper` of `a.ts` that changed, with `exports`
+/// and then `extra` written in `a.ts`, over a file that imports it and one that does not.
+fn private_helper_calls(exports: &str, extra: &str) -> Vec<String> {
+    let home = |body: &str| {
+        format!("{exports}{extra}\nfunction helper(x: number): number {{\n  return {body};\n}}\n")
+    };
+    let repo = Repo {
+        family: Family::TypeScript,
+        base: files(&[
+            ("a.ts", home("x").as_str()),
+            ("b.ts", IMPORTER_TS),
+            ("c.ts", STRANGER_TS),
+        ]),
+        change: files(&[("a.ts", home("x + 1").as_str())]),
+        caller: None,
+        definition: "a.ts".to_string(),
+        symbol: "helper".to_string(),
+    };
+    reasons_of(repo, "a.ts::helper", "calls")
+}
+
+#[test]
+fn a_private_name_is_taken_for_a_use_in_a_file_that_imports_it_and_not_in_one_that_does_not() {
+    assert_eq!(
+        private_helper_calls(EXPORTS_BY_STATEMENT, ""),
+        ["candidate at b.ts:4"]
+    );
+}
+
+#[test]
+fn a_module_that_exports_only_by_declaration_keeps_its_private_name() {
+    assert_eq!(
+        private_helper_calls("export function keep(): number {\n  return 1;\n}\n", ""),
+        ["candidate at b.ts:4"]
+    );
+}
+
+#[test]
+fn a_longer_word_that_holds_the_private_name_is_no_property_of_it() {
+    assert_eq!(
+        private_helper_calls(
+            EXPORTS_BY_STATEMENT,
+            "export const tag = other.helperTwo;\n"
+        ),
+        ["candidate at b.ts:4"]
+    );
+}
+
+#[test]
+fn a_private_name_passed_as_an_argument_is_not_a_property_it_is_read_off() {
+    assert_eq!(
+        private_helper_calls(
+            EXPORTS_BY_STATEMENT,
+            "export const used = twice(1, helper);\n"
+        ),
+        ["leak at a.ts:5", "candidate at b.ts:4"]
+    );
+}
+
+const GUARDED_TOTAL: &str = "import os\n\nif os.name == \"nt\":\n    def total(items):\n        return sum(items) * 2\nelse:\n    def total(items):\n        return sum(items) * 3\n";
+
+fn two_definitions_under_one_name() -> Vec<Value> {
+    let (_, _, lines) = shadowed(GUARDED_TOTAL);
+    lines
+}
+
+#[test]
+fn two_definitions_that_share_a_label_are_listed_once_per_side() {
+    let lines = two_definitions_under_one_name();
+    let ours = of(&lines, "shop/pricing.py::total", "head");
+    let declarations: Vec<u64> = ours
+        .iter()
+        .filter(|l| l["file"] == "shop/pricing.py")
+        .map(|l| l["line"].as_u64().expect("a line"))
+        .collect();
+    // Both branches define `total`, so the label is accounted twice.
+    assert_eq!(declarations, [4, 7], "{ours:?}");
+    let relations: Vec<&str> = ours
+        .iter()
+        .filter(|l| l["occurrences"].is_string())
+        .map(|l| l["relation"].as_str().expect("a relation"))
+        .collect();
+    let mut once = relations.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(relations.len(), once.len(), "a pair twice: {relations:?}");
+    let all: Vec<String> = lines.iter().map(ToString::to_string).collect();
+    let mut distinct = all.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(all.len(), distinct.len(), "a line written twice");
+}
+
+#[test]
+fn a_definition_that_holds_nothing_gets_no_holder_line() {
+    let lines = two_definitions_under_one_name();
+    let holders: Vec<&Value> = lines.iter().filter(|l| l.get("holder").is_some()).collect();
+    assert!(holders.is_empty(), "{holders:?}");
+}

@@ -49,7 +49,7 @@ use std::collections::HashMap;
 use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
-use super::{ERROR_RANGES_KEPT, children, lines_of, merge_ranges, read_tree, span};
+use super::{children, read_tree, span, unread_lines};
 use crate::facts::lexical::listed;
 use crate::facts::{
     BlobFacts, Def, DefKind, EntryKind, EntryPoint, Export, Extractor, Fact, Hasher, HeldAs,
@@ -85,7 +85,7 @@ impl Extractor for GoExtractor {
             Language::Go,
             text,
             budget,
-            error_lines,
+            |root| unread_lines(root, holds_specs, is_read, false),
             |root, blob| {
                 walked_by!(blob, root, Walker::new(text, budget), too_deep);
             },
@@ -106,6 +106,9 @@ fn is_read(kind: &str) -> bool {
             | "type_declaration"
             | "const_declaration"
             | "var_declaration"
+            | "import_spec"
+            | "const_spec"
+            | "var_spec"
     )
 }
 
@@ -120,37 +123,19 @@ fn exported_by(docs: &[&str], kind: DefKind, name: &str) -> Vec<Name> {
     exported.then(|| Name::new("export")).into_iter().collect()
 }
 
-/// The line ranges the parse could not read, merged. An error node among a
-/// file's declarations is read by the walk (`top_level`): the constructs it
-/// holds whole are left out, and its stray tokens, and any construct that has
-/// an error of its own, are what stays unread. An error node inside a body is
-/// unread whole.
-fn error_lines(root: Node) -> Vec<(u32, u32)> {
-    let mut ranges = Vec::new();
-    let mut stack = vec![(root, true)];
-    while let Some((node, among_declarations)) = stack.pop() {
-        let mut cursor = node.walk();
-        if node.is_error() && among_declarations {
-            if node.child_count() == 0 {
-                ranges.push(lines_of(node));
-            }
-            for child in node.children(&mut cursor) {
-                if child.is_error() {
-                    stack.push((child, true));
-                } else if child.is_missing() || !is_read(child.kind()) {
-                    ranges.push(lines_of(child));
-                } else if child.has_error() {
-                    stack.push((child, false));
-                }
-            }
-        } else if node.is_error() || node.is_missing() {
-            ranges.push(lines_of(node));
-        } else if node.has_error() {
-            let among = among_declarations && node.kind() == "source_file";
-            stack.extend(node.children(&mut cursor).map(|c| (c, among)));
-        }
-    }
-    merge_ranges(ranges, ERROR_RANGES_KEPT)
+/// Where an error's constructs are read whole: the file's top level and the spec
+/// lists of its `import`, `var` and `const` declarations, never a body.
+fn holds_specs(kind: &str, among_declarations: bool) -> bool {
+    among_declarations
+        && matches!(
+            kind,
+            "source_file"
+                | "import_declaration"
+                | "import_spec_list"
+                | "var_declaration"
+                | "var_spec_list"
+                | "const_declaration"
+        )
 }
 
 /// The file's constructs in source order, with the ones the grammar parked
@@ -167,6 +152,18 @@ fn top_level<'t>(root: Node<'t>) -> Vec<Node<'t>> {
         }
     }
     out
+}
+
+/// The specs of an `import`, `var` or `const` declaration, its list's included.
+fn specs<'t>(node: Node<'t>) -> Vec<Node<'t>> {
+    top_level(node)
+        .into_iter()
+        .flat_map(|child| match child.kind() {
+            "import_spec_list" | "var_spec_list" => top_level(child),
+            _ => vec![child],
+        })
+        .filter(|child| matches!(child.kind(), "import_spec" | "var_spec" | "const_spec"))
+        .collect()
 }
 
 /// A type a local is known by: a named type (the path as written, no `*`, no
@@ -315,18 +312,8 @@ impl<'t> Walker<'t> {
     // ---- imports
 
     fn imports(&mut self, node: Node<'t>) {
-        for child in children(node) {
-            match child.kind() {
-                "import_spec" => self.import(child),
-                "import_spec_list" => {
-                    for spec in children(child) {
-                        if spec.kind() == "import_spec" {
-                            self.import(spec);
-                        }
-                    }
-                }
-                _ => {}
-            }
+        for spec in specs(node) {
+            self.import(spec);
         }
     }
 
@@ -684,18 +671,7 @@ impl<'t> Walker<'t> {
     // ---- constants and variables
 
     fn values(&mut self, node: Node<'t>, kind: DefKind, cx: &Cx, docs: &[&'t str]) {
-        let mut specs: Vec<Node<'t>> = Vec::new();
-        for child in children(node) {
-            match child.kind() {
-                "const_spec" | "var_spec" => specs.push(child),
-                "var_spec_list" => specs.extend(
-                    children(child)
-                        .into_iter()
-                        .filter(|c| c.kind() == "var_spec"),
-                ),
-                _ => {}
-            }
-        }
+        let specs = specs(node);
         let lone = specs.len() == 1;
         for spec in specs {
             let mut cursor = spec.walk();

@@ -68,11 +68,13 @@ fn page(language: Language, dialect: Dialect, text: &[u8], budget: &RunBudget) -
             default: None,
         }));
     }
-    blob.lexical.extend(
-        read.prose
+    let lexical = |ranges: Vec<Range<usize>>, kind: Lexical| {
+        ranges
             .into_iter()
-            .map(|range| (range.start as u32..range.end as u32, Lexical::Comment)),
-    );
+            .map(move |range| (range.start as u32..range.end as u32, kind))
+    };
+    blob.lexical.extend(lexical(read.prose, Lexical::Comment));
+    blob.lexical.extend(lexical(read.quoted, Lexical::String));
     blob.in_source_order();
     blob
 }
@@ -89,6 +91,9 @@ pub(crate) struct Page {
     loads: Vec<Load>,
     /// The comments and the text nodes: words a reader reads, not code.
     prose: Vec<Range<usize>>,
+    /// The attribute values of the void elements blanked in an Astro expression:
+    /// strings, as they stand on any other element there.
+    quoted: Vec<Range<usize>>,
 }
 
 pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
@@ -98,6 +103,7 @@ pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
         .collect();
     let mut loads = Vec::new();
     let mut prose = Vec::new();
+    let mut quoted = Vec::new();
     let mut at = 0;
     if astro {
         if let Some(code) = frontmatter(text) {
@@ -110,6 +116,11 @@ pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
         if astro && text[at] == b'{' {
             if let Some(end) = expression_end(text, at) {
                 masked[at..end].copy_from_slice(&text[at..end]);
+                quoted.extend(
+                    close_void_tags(&mut masked[at..end])
+                        .into_iter()
+                        .map(|range| at + range.start..at + range.end),
+                );
                 at = end;
                 text_from = end;
                 continue;
@@ -188,7 +199,73 @@ pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
         masked,
         loads,
         prose,
+        quoted,
     }
+}
+
+/// The elements HTML closes by themselves.
+const VOID_ELEMENTS: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+    "wbr",
+];
+
+/// `<meta name="a" content={b}>` stands unclosed in an Astro expression, which
+/// TSX refuses. What its attributes evaluate stays where it stands: as the
+/// children `{b}` among markup, as the list `[b,]` where a value is wanted.
+/// The quoted values it blanks are returned.
+fn close_void_tags(code: &mut [u8]) -> Vec<Range<usize>> {
+    let mut quoted = Vec::new();
+    let mut at = 0;
+    while let Some(open) = find(code, at, b"<") {
+        at = open + 1;
+        if !VOID_ELEMENTS
+            .iter()
+            .any(|name| opens(code, open, name.as_bytes()))
+        {
+            continue;
+        }
+        let mut held: Vec<Range<usize>> = Vec::new();
+        let mut strings: Vec<Range<usize>> = Vec::new();
+        let mut end = at;
+        while end < code.len() && code[end] != b'>' {
+            end = match code[end] {
+                b'{' => {
+                    let close = expression_end(code, end).unwrap_or(code.len());
+                    held.push(end..close);
+                    close
+                }
+                quote @ (b'"' | b'\'') => {
+                    let close = find(code, end + 1, &[quote]).map_or(code.len(), |close| close + 1);
+                    strings.push(end..close);
+                    close
+                }
+                _ => end + 1,
+            };
+        }
+        if end >= code.len() || code[end - 1] == b'/' {
+            continue;
+        }
+        quoted.append(&mut strings);
+        let before = code[..open].trim_ascii_end();
+        let value = before.ends_with(b"=>")
+            || matches!(
+                before.last(),
+                Some(b'{' | b'(' | b'[' | b'?' | b':' | b'&' | b'|' | b',')
+            );
+        for i in open..=end {
+            if code[i] != b'\n' && !held.iter().any(|range| range.contains(&i)) {
+                code[i] = b' ';
+            }
+        }
+        if value {
+            (code[open], code[end]) = (b'[', b']');
+            for range in held {
+                (code[range.start], code[range.end - 1]) = (b' ', b',');
+            }
+        }
+        at = end;
+    }
+    quoted
 }
 
 /// The index past the `}` that closes the expression opened at `at`: strings,

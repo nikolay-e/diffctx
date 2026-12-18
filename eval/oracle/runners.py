@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import corpus as corpus_config
+import gitrepo
 from toolbin import tool_path
 
 CACHE = corpus_config.CACHE
@@ -247,6 +248,9 @@ SANDBOX_IMAGE = (
 # The JDK with Maven 3.9 for a Maven project, pinned by digest: maven:3.9-eclipse-temurin-21 of 2026-09-26.
 MAVEN_IMAGE = "maven@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320"  # pragma: allowlist secret
 GRADLE_OPTS = "-Dorg.gradle.daemon=false -Xmx4g"
+# The container runs as the runner's uid, which has no passwd entry and no home there: what the build writes into the
+# mounted snapshot must belong to the runner, or it cannot delete the tree afterwards.
+CONTAINER_HOME = "/var/maven"
 # scip-java's own Maven command (`--batch-mode clean verify -DskipTests`) with the plugins that only run something:
 # a pom's literal `<skipTests>${...}</skipTests>` overrides -DskipTests, so Surefire still ran the tests of older
 # snapshots (`maven.test.skip.exec` wins over it), docker-maven-plugin needs a daemon the build container lacks, and a
@@ -412,12 +416,17 @@ def _plan_jvm(ctx: Context, build_tool: str) -> Plan:
     maven.mkdir(parents=True, exist_ok=True)
     command = [
         docker, "run", "--rm", "--cpus", "4", "--memory", "8g",
+        "--user", f"{os.getuid()}:{os.getgid()}",
+        "--tmpfs", f"{CONTAINER_HOME}:mode=1777",
         "-v", f"{ctx.tree}:/work",
         "-v", f"{launcher}:/scip-java.jar:ro",
         "-v", f"{ctx.out.parent}:/out",
         "-v", f"{gradle}:/gradle-home",
-        "-v", f"{maven}:/root/.m2",
+        "-v", f"{maven}:{CONTAINER_HOME}/.m2",
         *jdk_mounts(),
+        "-e", f"HOME={CONTAINER_HOME}",
+        "-e", f"MAVEN_CONFIG={CONTAINER_HOME}/.m2",
+        "-e", f"JAVA_TOOL_OPTIONS=-Duser.home={CONTAINER_HOME}",
         "-e", "GRADLE_USER_HOME=/gradle-home",
         *(["-e", f"JAVA_HOME={runtime}"] if runtime is not None else []),
         "-e", f"GRADLE_OPTS={GRADLE_OPTS}",
@@ -432,10 +441,10 @@ def _plan_jvm(ctx: Context, build_tool: str) -> Plan:
 
 def clean_gradle_outputs(tree: Path) -> None:
     """Drop what a Gradle run left in the snapshot (`.gradle/`, each module's `build/`): the sources are what stay."""
-    shutil.rmtree(tree / ".gradle", ignore_errors=True)
+    gitrepo.remove_tree(tree / ".gradle")
     for build in tree.rglob("build"):
         if build.is_dir() and any((build.parent / name).exists() for name in ("build.gradle", "build.gradle.kts")):
-            shutil.rmtree(build, ignore_errors=True)
+            gitrepo.remove_tree(build)
 
 
 @dataclass

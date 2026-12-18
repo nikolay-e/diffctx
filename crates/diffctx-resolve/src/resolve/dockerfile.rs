@@ -83,13 +83,7 @@ impl DockerfileResolver {
         for file in &files {
             let rec = read(file);
             for def in file.defs() {
-                definitions.push(Definition {
-                    file: file.path.clone(),
-                    key: file.key(&def.local),
-                    kind: def.kind,
-                    span: def.span.clone(),
-                    name_span: def.name_span.clone(),
-                });
+                definitions.push(Definition::of(&file.path, &file.key(&def.local), def));
             }
             for fact in &file.blob.facts {
                 match fact {
@@ -98,15 +92,7 @@ impl DockerfileResolver {
                             Some("from" | "copy") => rec.stage_use(r),
                             _ => rec.variable_use(r),
                         };
-                        bindings.push(Binding {
-                            file: file.path.clone(),
-                            site: r.site.clone(),
-                            from: r.enclosing.clone(),
-                            relation: Relation::Reads,
-                            name: r.name.clone(),
-                            resolution,
-                            entry_guard: false,
-                        });
+                        bindings.push(Binding::of(&file.path, r, Relation::Reads, resolution));
                     }
                     Fact::PathMention(mention) => bindings.push(Binding {
                         file: file.path.clone(),

@@ -1,0 +1,24 @@
+name: sql_symbol_in_another_case_than_the_declaration_is_the_function_it_spells
+mode: symbol
+source: synthetic
+issue_state: closed
+tags: [sql, symbol, case-insensitive, definition-at]
+# SQL names are case-insensitive: `F_TWO` asks for the function declared as
+# `F_Two`, whose definition the facts hold as `f_two`. Two functions on adjacent
+# lines pin that the name still decides which one it is.
+repo:
+  initial_files:
+    db/a.sql: |
+      CREATE FUNCTION f_one() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+      CREATE FUNCTION F_Two() RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;
+    db/b.sql: |
+      SELECT f_one();
+    db/c.sql: |
+      SELECT f_two();
+query:
+  symbol: F_TWO
+expect:
+  exact: true
+  definitions: [db/a.sql::f_two]
+  callers: {f_two: [db/c.sql]}
+  decoys: {f_two: [db/b.sql]}

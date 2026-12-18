@@ -1,0 +1,59 @@
+name: fj384_a_workflow_permission_names_no_function
+mode: impact
+source: fj#384
+issue_state: open
+# `read`, `push` and `write` are GitHub's words there; the command of drain.yml runs the
+# function by its name and stays listed.
+tags: [config, workflow, textual]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "a"
+      version = "0.1.0"
+    src/lib.rs: |
+      pub fn read() -> u8 {
+          1
+      }
+
+      pub fn run() -> u8 {
+          read()
+      }
+    .github/workflows/lint.yml: |
+      on: push
+      permissions:
+        contents: read
+      jobs:
+        a:
+          runs-on: ubuntu-latest
+          steps:
+            - run: cargo fmt --check
+    .github/workflows/drain.yml: |
+      on:
+        push:
+      permissions:
+        contents: write
+      jobs:
+        a:
+          runs-on: ubuntu-latest
+          steps:
+            - run: read --now
+  changed_files:
+    src/lib.rs: |
+      pub fn read() -> u8 {
+          2
+      }
+
+      pub fn run() -> u8 {
+          read()
+      }
+expect:
+  changed: [src/lib.rs::read]
+  relations:
+  - {from: src/lib.rs::run, to: src/lib.rs::read, kind: calls, site: 6}
+  - {from: .github/workflows/drain.yml, to: src/lib.rs::read, kind: calls, resolution: unresolved, site: 9}
+  exact: true
+  partial:
+    src/lib.rs::read:
+      calls: unaccounted
+      reads: unaccounted

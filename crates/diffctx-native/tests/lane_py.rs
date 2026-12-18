@@ -207,7 +207,7 @@ fn a_class_field_is_defined_and_its_readers_and_writers_listed() {
     );
     let doc = symbol(tmp.path(), "Asset.valued_at");
     assert_eq!(
-        callers(&doc, "app/models.py", "valued_at"),
+        callers(&doc, "app/models.py", "Asset.valued_at"),
         set(&[
             "app/api.py::patch",
             "app/api.py::show",
@@ -215,7 +215,7 @@ fn a_class_field_is_defined_and_its_readers_and_writers_listed() {
         ]),
         "{doc}"
     );
-    let field = changed(&doc, "app/models.py", "valued_at");
+    let field = changed(&doc, "app/models.py", "Asset.valued_at");
     assert!(
         field["gaps"]
             .as_array()
@@ -420,12 +420,12 @@ fn an_attribute_a_method_sets_is_defined_and_used() {
     );
     let doc = symbol(tmp.path(), "Engine.load_timeout");
     assert_eq!(
-        callers(&doc, "app/engine.py", "load_timeout"),
+        callers(&doc, "app/engine.py", "Engine.load_timeout"),
         set(&["app/engine.py::enter", "app/store.py::start"]),
         "{doc}"
     );
     assert!(
-        changed(&doc, "app/engine.py", "load_timeout")["gaps"]
+        changed(&doc, "app/engine.py", "Engine.load_timeout")["gaps"]
             .as_array()
             .is_some_and(|gaps| gaps.contains(&serde_json::json!({
                 "kind": "unlanded", "name": "load_timeout", "uses": 1,
@@ -435,7 +435,7 @@ fn an_attribute_a_method_sets_is_defined_and_used() {
     );
     let doc = impact(tmp.path());
     assert_eq!(
-        callers(&doc, "app/engine.py", "load_timeout"),
+        callers(&doc, "app/engine.py", "Engine.load_timeout"),
         set(&["app/engine.py::enter", "app/store.py::start"]),
         "{doc}"
     );
