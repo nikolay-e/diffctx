@@ -2382,7 +2382,6 @@ tsx implements_clause
 tsx import_alias
 tsx import_attribute
 tsx index_type_query
-tsx infer_type
 tsx instantiation_expression
 tsx intersection_type
 tsx jsx_namespace_name
@@ -2434,7 +2433,6 @@ typescript implements_clause
 typescript import_alias
 typescript import_attribute
 typescript index_type_query
-typescript infer_type
 typescript instantiation_expression
 typescript intersection_type
 typescript labeled_statement

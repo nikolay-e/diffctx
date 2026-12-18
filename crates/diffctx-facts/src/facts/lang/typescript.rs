@@ -336,6 +336,17 @@ fn has_token(node: Node<'_>, token: &str) -> bool {
         .any(|child| !child.is_named() && child.kind() == token)
 }
 
+/// The name a constructor parameter promotes to a field: only a modifier does.
+fn promoted_name(parameter: Node<'_>) -> Option<Node<'_>> {
+    let promoted = has_token(parameter, "readonly")
+        || kids(parameter)
+            .iter()
+            .any(|child| child.kind() == "accessibility_modifier");
+    field(parameter, "pattern")
+        .or_else(|| field(parameter, "name"))
+        .filter(|n| promoted && n.kind() == "identifier")
+}
+
 fn named_export(site: Span, name: Name, alias: Option<Name>) -> Fact {
     Fact::Export(Export::Named {
         site,
@@ -1841,25 +1852,9 @@ impl<'t> Declarer<'t> {
             return;
         };
         for parameter in kids(parameters) {
-            if !matches!(
-                parameter.kind(),
-                "required_parameter" | "optional_parameter"
-            ) {
-                continue;
-            }
-            let promoted = has_token(parameter, "readonly")
-                || kids(parameter)
-                    .iter()
-                    .any(|child| child.kind() == "accessibility_modifier");
-            let Some(name_node) = field(parameter, "pattern")
-                .or_else(|| field(parameter, "name"))
-                .filter(|n| n.kind() == "identifier")
-            else {
+            let Some(name_node) = promoted_name(parameter) else {
                 continue;
             };
-            if !promoted {
-                continue;
-            }
             let name = text(self.src, name_node).to_string();
             let visibility = visibility_of(self.src, parameter, &name);
             self.add(Spec {
@@ -3128,11 +3123,21 @@ impl<'t> Walker<'t> {
             | "internal_module"
             | "module"
             | "enum_assignment"
-            | "type_parameter"
             | "index_signature"
-            | "mapped_type_clause"
             | "property_signature" => {
                 self.generic_except_name(node);
+            }
+            "type_parameter" | "mapped_type_clause" => {
+                if let Some(name) = field(node, "name") {
+                    self.local(name, LocalKind::Variable);
+                }
+                self.generic_except_name(node);
+            }
+            "infer_type" => {
+                if let Some(name) = first_named(node) {
+                    self.local(name, LocalKind::Variable);
+                }
+                self.generic(node);
             }
             _ => self.generic(node),
         }
@@ -4379,15 +4384,8 @@ fn class_frame(src: &str, body: Node<'_>) -> TypeFrame {
                     continue;
                 };
                 for parameter in kids(parameters) {
-                    let promoted = has_token(parameter, "readonly")
-                        || kids(parameter)
-                            .iter()
-                            .any(|c| c.kind() == "accessibility_modifier");
-                    let name = field(parameter, "pattern")
-                        .or_else(|| field(parameter, "name"))
-                        .filter(|n| promoted && n.kind() == "identifier");
                     let found = field(parameter, "type").and_then(|t| type_name(src, t));
-                    if let (Some(name), Some(found)) = (name, found) {
+                    if let (Some(name), Some(found)) = (promoted_name(parameter), found) {
                         frame.insert(format!("this.{}", text(src, name)), Some(found));
                     }
                 }

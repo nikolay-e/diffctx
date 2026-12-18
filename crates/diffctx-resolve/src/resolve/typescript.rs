@@ -163,6 +163,11 @@ fn ancestors(scope: &Scope) -> Vec<&Scope> {
     found
 }
 
+/// A local is in force in its scope and in the definitions inside it: a class's type parameters reach its members.
+fn sees(own: &Scope, at: &Scope) -> bool {
+    own == at || matches!(own, Scope::Def(_)) && scope_path(at).starts_with(&scope_path(own))
+}
+
 /// What an import binds.
 enum Spec {
     /// The module as a whole: `import * as ns`, `import x = require()`,
@@ -1424,7 +1429,7 @@ impl<'a> Engine<'a> {
             let local = file
                 .locals
                 .get(name)
-                .and_then(|list| list.iter().rposition(|l| l.scope == *level));
+                .and_then(|list| list.iter().rposition(|l| sees(&l.scope, level)));
             if let Some(at) = local {
                 return Some(Named::Local(at));
             }
@@ -3065,9 +3070,7 @@ impl<'a> Engine<'a> {
                 }
                 None => match self.global_outcome(f, &r.name) {
                     Some(found) => found,
-                    None if is_global(&r.name, &self.ix)
-                        || (want_type && looks_like_type_parameter(r.name.as_str())) =>
-                    {
+                    None if is_global(&r.name, &self.ix) => {
                         Outcome::Unresolved(UnresolvedReason::Builtin)
                     }
                     None => Outcome::Unresolved(UnresolvedReason::NoBinding),
@@ -3828,11 +3831,6 @@ fn is_asset(specifier: &str) -> bool {
     let last = specifier.rsplit('/').next().unwrap_or(specifier);
     last.rsplit_once('.')
         .is_some_and(|(stem, extension)| !stem.is_empty() && ASSETS.contains(&extension))
-}
-
-/// A type parameter is a one- or two-letter capital: `T`, `K`, `TK`.
-fn looks_like_type_parameter(name: &str) -> bool {
-    (1..=2).contains(&name.len()) && name.chars().all(|c| c.is_ascii_uppercase())
 }
 
 /// Names a host provides without an import; one only host-shaped (`MouseEvent`) yields to a module.
