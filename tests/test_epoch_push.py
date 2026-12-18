@@ -90,3 +90,54 @@ def test_an_issue_no_commit_names_stops_the_landing(tmp_path, manifest_exit):
     assert (result.returncode == 0) == (manifest_exit == 0), result.stderr
     landed = git("ls-remote", "origin", "refs/heads/main").split()[0]
     assert landed == (git("rev-parse", "HEAD") if manifest_exit == 0 else before)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+def test_the_fold_leaves_another_sessions_uncommitted_work_as_it_is(tmp_path):
+    git, work, env = _work_repo(tmp_path)
+    (work / "shared.txt").write_text("base\n")
+    git("add", "shared.txt")
+    git("commit", "-m", "fix: first")
+    (work / "shared.txt").write_text("another session's edit\n")
+    (work / "staged.txt").write_text("another session's new file\n")
+    git("add", "staged.txt")
+    hooks = work / ".git" / "hooks"
+    (hooks / "commit-msg").write_text("#!/bin/sh\necho 'shared checkout guard' >&2\nexit 1\n")
+    (hooks / "post-commit").write_text('#!/bin/sh\necho "$GIT_MUX" >"$(git rev-parse --git-dir)/post-commit-ran"\n')
+    for hook in ("commit-msg", "post-commit"):
+        (hooks / hook).chmod(0o755)
+    status = git("status", "--porcelain")
+    result = subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert (work / ".git" / "post-commit-ran").read_text() == "1\n"
+    assert git("rev-list", "--count", "origin/main..HEAD") == "1"
+    assert git("rev-parse", "HEAD") == git("rev-parse", "origin/next")
+    assert git("status", "--porcelain") == status
+    assert (work / "shared.txt").read_text() == "another session's edit\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+@pytest.mark.parametrize("brought_in", [False, True])
+def test_main_moved_underneath_is_folded_only_once_this_tree_carries_it(tmp_path, brought_in):
+    git, work, env = _work_repo(tmp_path)
+    git("commit", "--allow-empty", "-m", "fix: ours")
+    other = tmp_path / "other"
+    subprocess.check_call(["git", "clone", "-q", "-b", "main", str(tmp_path / "remote.git"), str(other)], env=env)
+    (other / "bump.txt").write_text("1\n")
+    for args in (
+        ["add", "bump.txt"],
+        ["-c", "user.name=Bot", "-c", "user.email=bot@example.com", "commit", "-qm", "chore: bump"],
+        ["push", "-q", "origin", "main"],
+    ):
+        subprocess.check_call(["git", *args], cwd=other, env=env)
+    git("fetch", "origin")
+    if brought_in:
+        git("cherry-pick", "origin/main")
+    result = subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, text=True, capture_output=True)
+    assert (result.returncode == 0) == brought_in, result.stderr
+    if brought_in:
+        assert git("rev-parse", "HEAD^") == git("rev-parse", "origin/main")
+        assert git("log", "-1", "--format=%an") == "Maintainer"
+        assert "chore: bump" not in git("log", "-1", "--format=%B")
+    else:
+        assert not git("branch", "-r", "--list", "origin/next")

@@ -2,7 +2,8 @@
 # The maintainers' work reaches `main` one epoch at a time. Between landings it is a single
 # commit on `next`, on top of `main`, so no branch piles up commits. Maintainer commits that
 # reached `main` one by one are squashed there (AGENTS.md); contributors' commits and release
-# tags are never rewritten.
+# tags are never rewritten. The fold never touches the working tree or the index: other
+# sessions' uncommitted files in the shared checkout stay as they are.
 #
 #   scripts/epoch-push.sh        fold every commit since main into the epoch commit,
 #                                push it to `next` on every remote, open the epoch PR
@@ -15,7 +16,6 @@ die() {
 }
 
 [[ "$(git symbolic-ref --short HEAD 2>/dev/null)" = next ]] || die "run it on the next branch"
-[[ -z "$(git status --porcelain --untracked-files=no)" ]] || die "commit or stash tracked changes first"
 
 src=origin
 remotes=$(git remote)
@@ -51,38 +51,46 @@ traceable() {
 }
 
 fold() {
-  # Check before rebase: a contributor's identity must survive even a refused fold.
+  # Ours are the commits above main that main does not already carry as patches: a dependency
+  # bump brought in with `git mux land main` is main's, not the epoch's.
+  local ours=(--cherry-pick --right-only --no-merges "$src/main...HEAD")
+  # A contributor's identity must survive even a refused fold.
   local me foreign
   me=$(git config user.email)
   foreign=$(
-    git log --format='%h %an <%ae>' "$src/main..HEAD" | grep -vF "<$me>" || true
-    git log --format=%B "$src/main..HEAD" | grep -i '^Co-authored-by:' || true
+    git log --format='%h %an <%ae>' "${ours[@]}" | grep -vF "<$me>" || true
+    git log --format=%B "${ours[@]}" | grep -i '^Co-authored-by:' || true
   )
   [[ -z "$foreign" ]] || die "commits by someone else sit above main — land them on main as themselves first:
 $foreign"
-  # Another session may have folded its work since our last fetch: replay only our own
-  # commits onto its epoch (the fork point follows the rewritten `next`), then onto `main`,
-  # which contributors' pull requests and dependency bumps move underneath the epoch.
-  if has_next "$src"; then git rebase --quiet --fork-point "$src/next"; fi
-  git rebase --quiet "$src/main"
-
-  local msg tree epoch
-  [[ "$(git rev-parse HEAD)" != "$(git rev-parse "$src/main")" ]] || {
+  # The epoch is this tree on top of main, so whatever main or another fold of next carries
+  # must already be in it, or the epoch would revert it.
+  local base contained msg tree epoch head
+  head=$(git rev-parse HEAD)
+  [[ "$head" != "$(git rev-parse "$src/main")" ]] || {
     echo "epoch-push: nothing above main"
     return
   }
+  tree=$(git rev-parse 'HEAD^{tree}')
+  for base in "$src/main" "$src/next"; do
+    [[ "$base" = "$src/main" ]] || has_next "$src" || continue
+    contained=$(git merge-tree --write-tree "$base" HEAD 2>/dev/null | head -1) || contained=
+    [[ "$contained" = "$tree" ]] || die "$base has changes this tree lacks: bring them in first (git fetch $src main:main, git mux land main); nothing was pushed"
+  done
   preflight
   msg=$(mktemp)
   trap 'rm -f "$msg"' RETURN
-  git log --reverse --format=%B "$src/main..HEAD" | git stripspace >"$msg"
+  git log --reverse --format=%B "${ours[@]}" | git stripspace >"$msg"
 
-  # The tree is the one every folded commit already took through pre-commit; the hooks a
-  # plain `git commit` runs afterwards still run, so the repository's own policies apply.
-  git hook run --ignore-missing commit-msg -- "$msg"
-  tree=$(git rev-parse 'HEAD^{tree}')
+  # Every folded commit already took its tree and its message through pre-commit and
+  # commit-msg (git mux commit runs them in a slot), and the epoch's subject is the first of
+  # them; post-commit, which git-mux never runs, runs here on the epoch.
   epoch=$(git commit-tree "$tree" -p "$src/main" -F "$msg")
-  git reset --quiet --soft "$epoch"
-  git hook run --ignore-missing post-commit
+  # One deliberate move of the shared branch (git-mux lets GIT_MUX through), by compare-and-swap:
+  # a commit that landed meanwhile keeps next where it is.
+  GIT_MUX=1 git update-ref -m "epoch-push: fold" refs/heads/next "$epoch" "$head" ||
+    die "a commit landed on next meanwhile; run it again"
+  GIT_MUX=1 git hook run --ignore-missing post-commit
 
   for r in $remotes; do git push --quiet --force-with-lease=refs/heads/next "$r" HEAD:refs/heads/next; done
   if [[ -n "$gh_repo" ]] && [[ -z "$(epoch_pr)" ]]; then

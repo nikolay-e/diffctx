@@ -70,8 +70,17 @@ remotes. The squash stops at the last release tag and at any commit that
 carries someone else's work, as its author or a `Co-authored-by` trailer: it
 lands on `main` as itself — never folded, amended or restamped, keeping its
 author and dates — and release tags name what the published wheels were built
-from. Dependency bumps land on `main` and the
-epoch rebases over them.
+from. Dependency bumps land on `main`; the next fold takes them in first
+(`git fetch origin main:main`, then `git mux land main`).
+
+## One checkout, no worktrees
+
+The maintainers' sessions share one checkout of `next`, enrolled in
+[git-mux](https://github.com/nikolay-e/gitmux): commit with
+`git mux commit -m MSG -- PATH...`; never a worktree, a clone or a branch of
+your own for maintainer work, so no session's work is stranded where another
+cannot see it. Another session's uncommitted file is theirs: git-mux leases it,
+and the epoch fold never touches the working tree or the index.
 
 ## The plugin directory moves only on the owner's word
 
