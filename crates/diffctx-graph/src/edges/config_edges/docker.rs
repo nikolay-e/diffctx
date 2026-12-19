@@ -4,6 +4,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use diffctx_base::languages::get_language_for_file;
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::DOCKER;
 
@@ -24,8 +25,7 @@ static COMPOSE_VOLUME_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?m)^\s+-\s*['"]?([./][^:'"\n]+):"#).unwrap());
 
 fn is_dockerfile(path: &Path) -> bool {
-    let name = base::lower_file_name(path);
-    name == "dockerfile" || name.starts_with("dockerfile.") || name.ends_with(".dockerfile")
+    get_language_for_file(&base::lower_file_name(path)) == Some("dockerfile")
 }
 
 fn is_compose_file(path: &Path) -> bool {

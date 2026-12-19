@@ -40,7 +40,7 @@ impl Arguments {
             .take_while(|c| c.is_ascii_alphanumeric() || **c == b'_' || !c.is_ascii())
             .count();
         match segment[word..].trim_ascii_start() {
-            [b'=', next, ..] if word > 0 && *next != b'=' => {
+            [b'=', next, ..] if segment[0] != b'=' && *next != b'=' => {
                 let value = segment[word..].trim_ascii_start()[1..].trim_ascii();
                 if &segment[..word] == b"default" && value == b"..." {
                     self.open = true;

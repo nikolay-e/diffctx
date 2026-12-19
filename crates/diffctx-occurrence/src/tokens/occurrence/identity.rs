@@ -10,15 +10,22 @@ use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::ops::Range;
 
 use serde_json::{Value, json};
 
-use super::scanner::{Standing, matches, standing_at};
+use super::scanner::{Standing, haystack, spellings_of, standing_at};
 use super::{AliasScope, Case, Entry, Outcome};
 use diffctx_facts::facts::{FileFacts, Language, Name};
 use diffctx_snapshot::snapshot::{Bytes, RepoPath};
 
 const ENV: &str = "DIFFCTX_DEBUG_IDENTITY";
+
+/// The text matches of `name` in `text`: what one occurrence is, before anything says where
+/// it stands.
+fn matches(text: &[u8], name: &str, language: Language, case: Case) -> Vec<Range<u32>> {
+    spellings_of(&haystack(text, case), name, language, case)
+}
 
 /// What the account's reach was cut by, for the files it did not visit.
 pub struct Bounds<'a> {

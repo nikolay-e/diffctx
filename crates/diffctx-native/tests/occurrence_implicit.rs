@@ -6,6 +6,7 @@
 //! TypeScript operator, and an `Outside` kind of Python, TypeScript and Kotlin (no
 //! such export exists there).
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use diffctx_facts::facts::lang::c::{CExtractor, CppExtractor};
@@ -20,7 +21,7 @@ use diffctx_facts::facts::lang::sql::SqlExtractor;
 use diffctx_facts::facts::lang::terraform::TerraformExtractor;
 use diffctx_facts::facts::lang::typescript::TypeScript;
 use diffctx_facts::facts::{
-    Extractor, Fact, FileFacts, Framework, LocalKind, ModulePath, Name, ProjectId,
+    Extractor, Fact, FileFacts, Framework, LocalKind, ModulePath, Name, ProjectId, Span,
 };
 use diffctx_occurrence::tokens::occurrence::{
     Implicit, Known, account_local, entered, implicit_kinds,
@@ -499,22 +500,30 @@ fn a_spelling_is_inside_a_local_body_from_its_first_byte() {
     };
     let last = source.rfind("helper").expect("the call") as u32;
     let end = source.len() as u32;
-    let hedged = |body_start: u32| {
+    let hedged = |body_start: u32, hidden: &[(Range<u32>, Span)]| {
         account_local(
             &file,
             source.as_bytes(),
             &local,
             &(body_start..end),
             &[],
-            &[],
+            hidden,
             &[],
         )
         .iter()
         .any(|sealed| !sealed.hedges().is_empty())
     };
-    assert!(hedged(last), "a spelling at the body's first byte is in it");
     assert!(
-        !hedged(last + 1),
+        hedged(last, &[]),
+        "a spelling at the body's first byte is in it"
+    );
+    assert!(
+        !hedged(last + 1, &[]),
         "a spelling before the body is another name"
+    );
+    let held = [(last..last + 6, local.site.clone())];
+    assert!(
+        !hedged(last, &held),
+        "the spelling another local holds is that local's"
     );
 }

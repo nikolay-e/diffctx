@@ -86,6 +86,7 @@ pub static EXTENSION_TO_LANGUAGE: Lazy<FxHashMap<&'static str, &'static str>> = 
         (".gql", "graphql"),
         (".proto", "protobuf"),
         (".dockerfile", "dockerfile"),
+        (".containerfile", "dockerfile"),
         (".tf", "terraform"),
         (".hcl", "hcl"),
         (".vim", "vim"),
@@ -257,7 +258,7 @@ pub fn get_language_for_file(path: &str) -> Option<&'static str> {
 
     if let Some(name) = p.file_name() {
         let name_lower = name.to_string_lossy().to_lowercase();
-        if name_lower.starts_with("dockerfile") {
+        if name_lower.starts_with("dockerfile") || name_lower.starts_with("containerfile") {
             return Some("dockerfile");
         }
     }

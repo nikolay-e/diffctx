@@ -1,10 +1,15 @@
 //! A `Dockerfile`'s `ENV PYTHONPATH`: the directories of the repository the
 //! image puts on the import path, read through the `COPY` that places them.
 
+use diffctx_base::languages::get_language_for_file;
+
 use super::{Draft, Files, Result, dir_of, join, name_of};
 
 pub(super) fn python_path(files: &Files, draft: &mut Draft) -> Result<()> {
-    let dockerfiles: Vec<&str> = files.all().filter(|p| is_dockerfile(name_of(p))).collect();
+    let dockerfiles: Vec<&str> = files
+        .all()
+        .filter(|p| get_language_for_file(name_of(p)) == Some("dockerfile"))
+        .collect();
     for path in dockerfiles {
         let Some(text) = files.read(path)? else {
             continue;
@@ -36,11 +41,6 @@ pub(super) fn python_path(files: &Files, draft: &mut Draft) -> Result<()> {
         draft.mutual(dirs);
     }
     Ok(())
-}
-
-fn is_dockerfile(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    name == "dockerfile" || name.starts_with("dockerfile.") || name.ends_with(".dockerfile")
 }
 
 /// Stages that copy the whole of one another multiply what each holds: a copy past

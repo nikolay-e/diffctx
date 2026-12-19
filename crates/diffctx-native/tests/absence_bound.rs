@@ -173,6 +173,30 @@ fn a_tier_three_orphan_claims_no_absence_however_its_search_ended() {
     }
 }
 
+/// An answer that speaks of no tier counts no caller exactly: a deleted module or an
+/// edited document no model reads has callers nobody searched for (fj#499).
+#[test]
+fn a_tier_three_only_answer_never_counts_its_callers_exactly() {
+    let deleted = repo(
+        &[
+            (
+                "lib/users.ex",
+                "defmodule Users do\n  def orphan(i), do: i + 1\nend\n",
+            ),
+            ("lib/use.exs", "x = Users.orphan(1)\n"),
+        ],
+        &[],
+    );
+    support::git(deleted.path(), &["rm", "-q", "lib/users.ex"]);
+    support::commit_all(deleted.path(), "drop the module");
+    let edited = repo(&[("NOTES.md", "# a\n")], &[("NOTES.md", "# b\n")]);
+    for tree in [deleted, edited] {
+        let doc = impact_json(tree.path());
+        assert_eq!(doc["summary"]["callers"]["n"], 0, "{doc:#}");
+        assert_eq!(doc["summary"]["callers"]["exact"], false, "{doc:#}");
+    }
+}
+
 /// The heading of definitions nothing was found to call, the scope cut by a withheld
 /// file, carries the model bound of the header: a Go zero is the model's (fj#499).
 #[test]

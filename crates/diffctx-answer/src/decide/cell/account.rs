@@ -457,9 +457,6 @@ impl Cell {
         };
         match def.kind {
             DefKind::Class => true,
-            DefKind::Field | DefKind::Variable | DefKind::Constant => {
-                !key.local.container.is_empty()
-            }
             DefKind::Function | DefKind::Method | DefKind::Constructor => RepoPath::new(&u.file)
                 .map_or(true, |file| {
                     self.declared(SideTag::Head, &file, &key)

@@ -171,7 +171,7 @@ pub(crate) enum FileClass {
 
 pub(crate) fn classify(rel: &str) -> Option<FileClass> {
     let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
-    if name == "dockerfile" || name.starts_with("dockerfile.") || name.ends_with(".dockerfile") {
+    if diffctx_base::languages::get_language_for_file(&name) == Some("dockerfile") {
         return Some(FileClass::Dockerfile);
     }
     if name.starts_with(".env") || name.ends_with(".env") {

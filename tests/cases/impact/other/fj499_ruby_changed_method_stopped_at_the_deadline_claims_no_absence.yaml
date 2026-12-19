@@ -1,0 +1,28 @@
+name: fj499_ruby_changed_method_stopped_at_the_deadline_claims_no_absence
+mode: impact
+source: fj#499
+issue_state: open
+tags:
+- tier3
+- ruby
+- deadline
+repo:
+  initial_files:
+    lib/greeter.rb: |
+      class Greeter
+        def hello(name)
+          "hi #{name}"
+        end
+      end
+  changed_files:
+    lib/greeter.rb: |
+      class Greeter
+        def hello(name)
+          "hello #{name}"
+        end
+      end
+  commit_message: Change the greeting
+query:
+  env: {DIFFCTX_TEST_DEADLINE_EXPIRED: "1"}
+expect:
+  no_negative_claims: true

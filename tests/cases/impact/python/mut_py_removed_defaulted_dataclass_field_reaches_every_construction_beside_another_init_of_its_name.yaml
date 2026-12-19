@@ -1,0 +1,44 @@
+name: mut_py_removed_defaulted_dataclass_field_reaches_every_construction_beside_another_init_of_its_name
+mode: impact
+source: synthetic
+tags: [python, dataclass, constructor, fields, name-collision]
+repo:
+  initial_files:
+    legacy/__init__.py: ""
+    legacy/item.py: |
+      class Item:
+          def __init__(self, id):
+              self.id = id
+    svc/__init__.py: ""
+    svc/by_name.py: |
+      from svc.model import Item
+
+
+      def build():
+          return Item(id=1, note="n")
+    svc/model.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class Item:
+          id: int
+          size: int = 0
+          note: str = ""
+  changed_files:
+    svc/model.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class Item:
+          id: int
+          note: str = ""
+  commit_message: Drop the size field of the Item dataclass
+# Dropping a defaulted field of a dataclass changes the constructor its keyword
+# callers see, so the construction is reached. A class of the same name in another
+# module that writes its own `__init__` does not turn that reach off: the engine
+# matches the constructor by the class name alone.
+expect:
+  relations:
+  - {from: 'svc/by_name.py::build', to: 'svc/model.py::Item', kind: instantiates, resolution: resolved}
