@@ -1,3 +1,4 @@
+use super::hand;
 use crate::{Entry, FileOutcomes, Lang, Outcome, Reason, Witness, shape, snapshot_in};
 
 fn entries_on(found: &FileOutcomes, line: u32) -> Vec<&Entry> {
@@ -269,10 +270,15 @@ fn a_closure_with_a_block_body_is_held_once_its_statement_is_over() {
 }
 
 fn java_item_beside(method: &str) -> FileOutcomes {
+    java_item_beside_where(method, true)
+}
+
+/// `bound` says whether the resolver's bindings of `Item` in `Other.java` stay.
+fn java_item_beside_where(method: &str, bound: bool) -> FileOutcomes {
     let source = format!(
         "package shop;\n\npublic class Other {{\n    void run(Item first) {{\n{method}    }}\n}}\n"
     );
-    let world = snapshot_in(
+    let mut world = snapshot_in(
         Lang::Java,
         &[
             (
@@ -282,6 +288,9 @@ fn java_item_beside(method: &str) -> FileOutcomes {
             ("src/main/java/shop/Other.java", source.as_str()),
         ],
     );
+    if !bound {
+        hand::unbind(&mut world, "src/main/java/shop/Other.java", "Item");
+    }
     world.outcomes(
         world.def("src/main/java/shop/Item.java", "Item"),
         "src/main/java/shop/Other.java",
@@ -298,6 +307,17 @@ fn a_read_of_a_local_after_its_declaration_is_a_read_of_the_local() {
         ("declaration", "local_site", None),
         "{found:#?}"
     );
+}
+
+#[test]
+fn a_read_after_the_site_of_a_local_of_its_name_declares_nothing_where_no_binding_is_stated() {
+    let found = java_item_beside_where(
+        "        Item Item = first;\n        System.out.println(Item);\n",
+        false,
+    );
+    for entry in entries_on(&found, 6) {
+        assert_ne!(entry.outcome, Outcome::Declaration, "{found:#?}");
+    }
 }
 
 #[test]

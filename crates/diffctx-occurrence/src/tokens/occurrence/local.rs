@@ -11,7 +11,6 @@ use diffctx_facts::facts::{DefKind, Fact, FileFacts, Local, Span};
 use diffctx_resolve::resolve::{Relation, USES};
 use diffctx_snapshot::snapshot::{Bytes, Loss, RepoPath, SideTag};
 
-use super::debug::quoted;
 use super::{
     Account, Accounted, Basis, Case, Entry, Outcome, Reason, Sealed, Unread, Verdict, Witness, scan,
 };
@@ -95,24 +94,11 @@ pub fn account_local(
         );
         ledger.finish(0);
     }
-    let used = entries.iter().any(|entry| {
-        !matches!(
-            entry.outcome,
-            Outcome::Declaration | Outcome::NotOurs { .. }
-        )
-    });
-    let strings = (found.mentions.iter())
-        .filter(|mention| quoted(text, &mention.bytes))
-        .count();
-    seal(
-        |relation| Account::over(relation, DefKind::Function, &entries),
-        !used,
-        strings,
-    )
+    seal(|relation| Account::over(relation, DefKind::Function, &entries))
 }
 
 /// Each relation of use sealed over the account `of` it makes.
-fn seal(of: impl Fn(Relation) -> Account, unused: bool, quoted: usize) -> [Sealed; 6] {
+fn seal(of: impl Fn(Relation) -> Account) -> [Sealed; 6] {
     let hedges = USES
         .into_iter()
         .flat_map(|relation| match of(relation).verdict() {
@@ -126,9 +112,9 @@ fn seal(of: impl Fn(Relation) -> Account, unused: bool, quoted: usize) -> [Seale
     let accounted = Accounted {
         hedges,
         definitions: 1,
-        unused,
+        unused: false,
         elsewhere: HashSet::new(),
-        quoted,
+        quoted: 0,
     };
     accounted.settle(&[], |relation, _| relation).by_relation
 }
@@ -150,7 +136,7 @@ pub fn account_module(
     if let Some(ledger) = &mut ledger {
         ledger.name(&Name::from(name), None);
     }
-    let (mut entries, mut unread, mut quoted_in_strings) = (Vec::new(), Vec::new(), 0);
+    let (mut entries, mut unread) = (Vec::new(), Vec::new());
     for (path, read) in files {
         let Some((facts, text)) = read else {
             unread.push(Unread {
@@ -201,9 +187,6 @@ pub fn account_module(
                 passed_to: None,
             });
         }
-        quoted_in_strings += (found.mentions.iter())
-            .filter(|mention| quoted(text, &mention.bytes))
-            .count();
         #[cfg(debug_assertions)]
         if let Some(ledger) = &mut ledger {
             ledger.file(
@@ -220,14 +203,10 @@ pub fn account_module(
     if let Some(ledger) = ledger {
         ledger.finish(0);
     }
-    seal(
-        |relation| {
-            let mut account = Account::new(relation);
-            account.entries.clone_from(&entries);
-            account.unread.clone_from(&unread);
-            account
-        },
-        false,
-        quoted_in_strings,
-    )
+    seal(|relation| {
+        let mut account = Account::new(relation);
+        account.entries.clone_from(&entries);
+        account.unread.clone_from(&unread);
+        account
+    })
 }

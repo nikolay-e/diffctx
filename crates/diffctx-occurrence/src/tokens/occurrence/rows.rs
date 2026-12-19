@@ -14,12 +14,6 @@ pub(super) const DECLARING_LOCALS: &[(Family, LocalKind)] = &[
     (Family::TypeScript, LocalKind::Closure),
 ];
 
-/// The keyword after which a local's site is the declaration of the name and nothing else
-/// (`let total = …;`, `let mut total`): a pattern that is more than a name (`let T { a }`)
-/// does not follow it directly.
-pub(super) const DECLARING_KEYWORDS: &[(Family, LocalKind, &str)] =
-    &[(Family::Rust, LocalKind::Variable, "let")];
-
 /// Families whose extractors state the read of a value at the member after it (`NAME.exec(x)`
 /// binds `exec`): the object is that read, not a use of its own.
 pub(super) const MEMBER_OBJECTS: &[Family] = &[Family::TypeScript];

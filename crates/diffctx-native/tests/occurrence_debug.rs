@@ -697,6 +697,50 @@ fn a_private_name_passed_as_an_argument_is_not_a_property_it_is_read_off() {
     );
 }
 
+#[test]
+fn a_private_name_read_off_an_object_by_its_own_module_may_be_read_off_any_object() {
+    let reasons = private_helper_calls(EXPORTS_BY_STATEMENT, "export const tag = other.helper;\n");
+    for kept in ["candidate at b.ts:4", "candidate at c.ts:2"] {
+        assert!(
+            reasons.iter().any(|reason| reason == kept),
+            "`other.helper;` is a property by what precedes it alone, so the module that does \
+             not import the name keeps its candidate: {reasons:?}"
+        );
+    }
+}
+
+#[test]
+fn a_public_method_stays_named_by_a_file_of_another_package_that_never_names_its_class() {
+    let other = "package other;
+
+public class Other {
+    public String viaShown(String raw) {
+        return find().shown(raw);
+    }
+}
+";
+    let repo = Repo {
+        family: Family::Java,
+        base: files(&[
+            ("shop/Labels.java", labels("raw.strip()", "raw").as_str()),
+            ("other/Other.java", other),
+        ]),
+        change: files(&[(
+            "shop/Labels.java",
+            labels("raw.strip()", "raw.trim()").as_str(),
+        )]),
+        caller: None,
+        definition: "shop/Labels.java".to_string(),
+        symbol: "shown".to_string(),
+    };
+    assert_eq!(
+        reasons_of(repo, "shop/Labels.java::Labels.shown", "calls"),
+        ["candidate at other/Other.java:5"],
+        "no class of `other` can hold a `Labels`, so the call is by its name alone; only a \
+         private member is confined to its own file"
+    );
+}
+
 const GUARDED_TOTAL: &str = "import os\n\nif os.name == \"nt\":\n    def total(items):\n        return sum(items) * 2\nelse:\n    def total(items):\n        return sum(items) * 3\n";
 
 fn two_definitions_under_one_name() -> Vec<Value> {
@@ -736,4 +780,53 @@ fn a_definition_that_holds_nothing_gets_no_holder_line() {
     let lines = two_definitions_under_one_name();
     let holders: Vec<&Value> = lines.iter().filter(|l| l.get("holder").is_some()).collect();
     assert!(holders.is_empty(), "{holders:?}");
+}
+
+fn lib_and_importer(app: &str) -> Vec<Value> {
+    let repo = Repo {
+        family: Family::Python,
+        base: files(&[("lib.py", LIB), ("app.py", app)]),
+        change: files(&[("lib.py", LIB_CHANGED)]),
+        caller: None,
+        definition: "lib.py".to_string(),
+        symbol: "f".to_string(),
+    };
+    shadow_of(repo).2
+}
+
+fn the_line_of(lines: &[Value], line: u64) -> Vec<&Value> {
+    (of(lines, "lib.py::f", "head").into_iter())
+        .filter(|l| l["file"] == "app.py" && l["line"] == line && l["relation"] == "imports")
+        .collect()
+}
+
+#[test]
+fn each_specifier_of_a_name_imported_twice_is_named_by_its_own_alias() {
+    let lines = lib_and_importer("from lib import (\n    f as k,\n    f as j,\n)\n");
+    for (line, alias) in [(2, "k"), (3, "j")] {
+        let named = the_line_of(&lines, line);
+        assert_eq!(named.len(), 1, "line {line}: {lines:?}");
+        assert_eq!(named[0]["outcome"], "alias", "line {line}");
+        assert_eq!(named[0]["basis"], "renamed_import", "line {line}");
+        let detail = named[0]["detail"].as_str().expect("detail");
+        assert!(
+            detail.contains(&format!("Name(\"{alias}\")")),
+            "line {line} is named {alias}: {detail}"
+        );
+    }
+}
+
+#[test]
+fn a_plain_import_of_a_name_renamed_in_the_next_specifier_is_no_rename() {
+    let lines = lib_and_importer("from lib import f, f as j\n");
+    let named = the_line_of(&lines, 1);
+    let aliased = (named.iter())
+        .filter(|l| l["outcome"] == "alias")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        aliased.len(),
+        1,
+        "only the specifier `as` follows: {lines:?}"
+    );
+    assert_eq!(aliased[0]["bytes"], serde_json::json!([19, 20]));
 }
