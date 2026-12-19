@@ -34,7 +34,7 @@ keywords = [
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 license-files = [ "LICENSE.md" ]
 authors = [
-  { name = "Nikolay Eremeev", email = "nikolay.eremeev@outlook.com" },
+  { name = "Nikolay Eremeev", email = "hello@nikolayeremeev.com" },
 ]
 requires-python = ">=3.11"
 classifiers = [
