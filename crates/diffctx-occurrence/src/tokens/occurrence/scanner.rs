@@ -150,26 +150,24 @@ fn spellings(text: &[u8], needle: &[u8], language: Language) -> Vec<Range<u32>> 
 }
 
 /// The text a name is looked for in: folded where the language binds regardless of case.
-fn haystack(text: &[u8], case: Case) -> Cow<'_, [u8]> {
+pub(super) fn haystack(text: &[u8], case: Case) -> Cow<'_, [u8]> {
     match case {
         Case::Sensitive => Cow::Borrowed(text),
         Case::Insensitive => Cow::Owned(text.to_ascii_lowercase()),
     }
 }
 
-fn spellings_of(haystack: &[u8], name: &str, language: Language, case: Case) -> Vec<Range<u32>> {
+pub(super) fn spellings_of(
+    haystack: &[u8],
+    name: &str,
+    language: Language,
+    case: Case,
+) -> Vec<Range<u32>> {
     let needle = match case {
         Case::Sensitive => Cow::Borrowed(name.as_bytes()),
         Case::Insensitive => Cow::Owned(name.as_bytes().to_ascii_lowercase()),
     };
     spellings(haystack, &needle, language)
-}
-
-/// The text matches of `name` in `text`: what one occurrence is, before anything
-/// says where it stands.
-#[cfg(debug_assertions)]
-pub(super) fn matches(text: &[u8], name: &str, language: Language, case: Case) -> Vec<Range<u32>> {
-    spellings_of(&haystack(text, case), name, language, case)
 }
 
 /// The 1-based line of each of `starts`, which ascend.

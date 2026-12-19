@@ -79,17 +79,7 @@ const FUNCTION_SCOPED_FAMILIES: [Language; 2] = [Language::JavaScript, Language:
 fn scope_of(file: &FileFacts, name: &Name, scope: Scope) -> AliasScope {
     let function = match &scope {
         Scope::Def(key) => file.defs().any(|def| {
-            def.local == *key
-                && matches!(
-                    def.kind,
-                    DefKind::Function
-                        | DefKind::Method
-                        | DefKind::Constructor
-                        | DefKind::Variable
-                        | DefKind::Constant
-                        | DefKind::Property
-                        | DefKind::Field
-                )
+            def.local == *key && (CALLABLES.contains(&def.kind) || VALUES.contains(&def.kind))
         }),
         Scope::Callback { .. } => true,
         Scope::Module => false,
@@ -155,6 +145,17 @@ pub(super) fn alias_use(
     }
 }
 
+/// The kinds of definition a call runs.
+const CALLABLES: [DefKind; 3] = [DefKind::Function, DefKind::Method, DefKind::Constructor];
+
+/// The kinds of definition that hold another definition: a variable, a constant, a field.
+const VALUES: [DefKind; 4] = [
+    DefKind::Variable,
+    DefKind::Constant,
+    DefKind::Property,
+    DefKind::Field,
+];
+
 /// Whether `key` is a binding that holds another definition (a variable, a constant, a field).
 /// A definition no file read says nothing, and stays one.
 fn holds_value(files: &[FileFacts], key: &DefKey) -> bool {
@@ -167,12 +168,7 @@ fn holds_value(files: &[FileFacts], key: &DefKey) -> bool {
         .flat_map(FileFacts::defs)
         .find(|def| def.local == key.local)
         .map(|def| def.kind);
-    kind.is_none_or(|kind| {
-        matches!(
-            kind,
-            DefKind::Variable | DefKind::Constant | DefKind::Property | DefKind::Field
-        )
-    })
+    kind.is_none_or(|kind| VALUES.contains(&kind))
 }
 
 /// Whether a name declared in `declared` is in force at `at`. Only a function bounds its names; a
@@ -181,13 +177,9 @@ fn in_force(file: &FileFacts, text: &[u8], name: &Name, declared: &Scope, at: &R
     let Scope::Def(key) = declared else {
         return true;
     };
-    let function = file.defs().find(|def| {
-        def.local == *key
-            && matches!(
-                def.kind,
-                DefKind::Function | DefKind::Method | DefKind::Constructor
-            )
-    });
+    let function = file
+        .defs()
+        .find(|def| def.local == *key && CALLABLES.contains(&def.kind));
     let Some(body) = function.map(|def| &def.span.bytes) else {
         return true;
     };
@@ -224,12 +216,7 @@ fn assigned_to(file: &FileFacts, text: &[u8], at: &Range<u32>) -> Option<(Name, 
     }
     file.blob.facts.iter().find_map(|fact| {
         let (name, scope, bytes, store) = match fact {
-            Fact::Definition(def)
-                if matches!(
-                    def.kind,
-                    DefKind::Variable | DefKind::Constant | DefKind::Property | DefKind::Field
-                ) =>
-            {
+            Fact::Definition(def) if VALUES.contains(&def.kind) => {
                 let scope = declared_in(file, &def.local);
                 let field = matches!(def.kind, DefKind::Property | DefKind::Field);
                 (&def.local.name, scope, &def.name_span.bytes, field)
@@ -435,11 +422,7 @@ pub fn value_use(
             && file.language() == Language::Python
             && relation != Some(Relation::TypeUses)
             && !class_inert(text, at);
-        let callable = python_class
-            || matches!(
-                kind,
-                DefKind::Function | DefKind::Method | DefKind::Constructor
-            );
+        let callable = python_class || CALLABLES.contains(&kind);
         let placed = if file.language() == Language::Python && element_of(text, at) {
             (Outcome::Leak(ValuePlace::Element), Basis::ValuePosition)
         } else {
@@ -501,10 +484,7 @@ pub fn value_use(
     }
     if use_kind == UseKind::TypeUse {
         let metadata = file.language() == Language::Python
-            && matches!(
-                kind,
-                DefKind::Function | DefKind::Method | DefKind::Constructor
-            )
+            && CALLABLES.contains(&kind)
             && annotated_metadata(text, at);
         return metadata.then_some((Outcome::Leak(ValuePlace::Element), Basis::ValuePosition));
     }

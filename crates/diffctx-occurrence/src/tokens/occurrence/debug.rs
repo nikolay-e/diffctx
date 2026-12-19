@@ -80,7 +80,6 @@ pub struct Shadow<'a> {
 struct Found {
     entries: Vec<Entry>,
     unread: HashMap<RepoPath, Loss>,
-    mentions: usize,
     quoted: usize,
     elsewhere: HashSet<(RepoPath, u32)>,
     #[cfg(debug_assertions)]
@@ -125,10 +124,10 @@ impl Shadow<'_> {
         for (definition, side, known) in definitions {
             let done = self.write(out.as_mut(), written, definition, side, known);
             all.hedges.extend(done.hedges);
-            all.definitions += done.definitions;
+            all.definitions = all.definitions.saturating_add(done.definitions);
             all.unused &= done.unused;
             all.elsewhere.extend(done.elsewhere);
-            all.quoted += done.quoted;
+            all.quoted = all.quoted.saturating_add(done.quoted);
         }
         all
     }
@@ -196,7 +195,7 @@ impl Shadow<'_> {
                 read: &|path: &RepoPath| self.ctx.head.read(path).ok().flatten(),
                 bounds,
             });
-            ledger.finish(found.entries.len() - matched);
+            ledger.finish(found.entries[matched..].len());
         }
         let admits_calls = admitted(definition.kind).contains(&Relation::Calls);
         let leaks_into = if definition.kind == DefKind::Class
@@ -358,15 +357,9 @@ impl Shadow<'_> {
             let done = outcomes(self.view, facts, &text, definition, &[name.as_str()]);
             let other_project = self.view.manifests_whole()
                 && !(self.ctx.workspace).may_reference(file.as_str(), definition.file.as_str());
-            found.mentions += done.mentions;
             found.quoted += done.quoted;
             #[cfg(debug_assertions)]
-            let (first, mentions, comments, whole) = (
-                found.entries.len(),
-                done.mentions,
-                done.comments,
-                !(done.lost && done.entries.is_empty()),
-            );
+            let (first, mentions, comments) = (found.entries.len(), done.mentions, done.comments);
             if done.lost && done.entries.is_empty() {
                 #[cfg(debug_assertions)]
                 if let Some(ledger) = &mut found.identity {
@@ -375,6 +368,7 @@ impl Shadow<'_> {
                 let loss =
                     (facts.losses().into_iter().next()).unwrap_or_else(|| self.unread(&file));
                 found.unread.entry(file).or_insert(loss);
+                continue;
             }
             let confined = (CONFINED.iter()).find(|row| {
                 scope.is_none()
@@ -465,7 +459,7 @@ impl Shadow<'_> {
                 found.entries.push(entry);
             }
             #[cfg(debug_assertions)]
-            if let Some(ledger) = found.identity.as_mut().filter(|_| whole) {
+            if let Some(ledger) = found.identity.as_mut() {
                 ledger.file(
                     name,
                     facts,

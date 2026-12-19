@@ -10,10 +10,10 @@ use std::rc::Rc;
 
 use super::implicit::C_EXPORTS;
 use super::rows::{
-    BARE_HEADS, COMMAND_ARGUMENTS, DECLARING_KEYWORDS, DECLARING_LOCALS, ENUMERATED_CANDIDATES,
-    FOREIGN_TEXT, LOCAL_CALLS, MEMBER_OBJECTS, MODULE_PATHS, NAMED_LOCALS, OFFERING_MODULES,
-    PACKAGE_HEADS, PAIRED_PROTOTYPES, PATH_SEPARATORS, SCHEMA_OBJECTS, SCOPED_LOCALS,
-    STATEMENT_NAMES, STRUCTURAL_TYPES,
+    BARE_HEADS, COMMAND_ARGUMENTS, DECLARING_LOCALS, ENUMERATED_CANDIDATES, FOREIGN_TEXT,
+    LOCAL_CALLS, MEMBER_OBJECTS, MODULE_PATHS, NAMED_LOCALS, OFFERING_MODULES, PACKAGE_HEADS,
+    PAIRED_PROTOTYPES, PATH_SEPARATORS, SCHEMA_OBJECTS, SCOPED_LOCALS, STATEMENT_NAMES,
+    STRUCTURAL_TYPES,
 };
 use super::scanner::dollar_joins;
 use super::{
@@ -575,12 +575,7 @@ impl<'a> Reading<'a> {
                         || DECLARING_LOCALS.iter().any(|(family, kind)| {
                             *kind == local.kind && family.has(file.language())
                         })
-                        || (local.kind == LocalKind::Variable && named)
-                        || DECLARING_KEYWORDS.iter().any(|(family, kind, keyword)| {
-                            *kind == local.kind
-                                && family.has(file.language())
-                                && follows_keyword(text, local.site.bytes.start, keyword)
-                        });
+                        || (local.kind == LocalKind::Variable && named);
                     if declares {
                         let site = &local.site.bytes;
                         let sigil = !dollar_joins(file.language())
@@ -914,7 +909,8 @@ impl<'a> Reading<'a> {
     }
 
     /// In an import that renames (`import f as g`): `f`, when the import is the subject's, is
-    /// named `g` from there on; `g` itself is the declaration of that name.
+    /// named `g` from there on; `g` itself is the declaration of that name. The specifier that
+    /// holds the occurrence is the one whose alias follows it before the name comes again.
     fn renamed(
         &self,
         occurrence: &Occurrence,
@@ -924,10 +920,18 @@ impl<'a> Reading<'a> {
         let at = occurrence.bytes.start;
         let import = (self.imports.iter()).find(|import| import.site.bytes.contains(&at))?;
         let named = |name: &Name| same(name.as_str(), spelled, self.case);
-        let alias = import
-            .names
+        let end = occurrence.bytes.end;
+        let after = split_words(&self.text[end as usize..import.site.bytes.end.max(end) as usize]);
+        let alias = after
             .iter()
-            .find_map(|(name, alias)| alias.as_ref().filter(|_| named(name)));
+            .find_map(|word| {
+                let spells = |name: &Name| same(name.as_str(), word, self.case);
+                (import.names.iter().filter(|(name, _)| named(name))).find_map(|(name, alias)| {
+                    (alias.as_ref().filter(|alias| spells(alias)).map(Some))
+                        .or_else(|| spells(name).then_some(None))
+                })
+            })
+            .flatten();
         let binding = wide.filter(|binding| {
             matches!(binding.relation, Relation::Imports | Relation::Reexports)
                 && binding.site.bytes == import.site.bytes
@@ -1018,10 +1022,10 @@ impl<'a> Reading<'a> {
         let (prior, after) = (&self.text[..start as usize], &self.text[end as usize..]);
         let bare = !prior.last().is_some_and(|b| b".:>".contains(b))
             && !after.trim_ascii_start().starts_with(b"(");
-        let statement = &prior[prior
-            .iter()
-            .rposition(|b| b"{};".contains(b))
-            .map_or(0, |at| at + 1)..];
+        let assigned = prior
+            .rsplit(|b| b"{};".contains(b))
+            .next()
+            .is_some_and(|s| s.contains(&b'='));
         let scope = self.scope_at(start);
         let declares = self.locals.iter().any(|local| {
             let site = &local.site.bytes;
@@ -1031,11 +1035,9 @@ impl<'a> Reading<'a> {
                     .all(|b| !b"{;".contains(b))
             };
             let at_site = if local.kind == LocalKind::Parameter {
-                site.start <= start && start < site.end && header(site.start, start)
+                site.contains(&start) && header(site.start, start)
             } else {
-                start <= site.start
-                    && !statement.contains(&b'=')
-                    && header(end.min(site.start), site.start)
+                start <= site.start && !assigned && header(end.min(site.start), site.start)
             };
             at_site
                 && same(local.name.as_str(), spelled, self.case)
@@ -1303,7 +1305,7 @@ impl<'a> Reading<'a> {
                 .map_or(0, |at| at + 1)
         };
         let mut first = line_start(start);
-        while first > 0 && self.text[..first - 1].trim_ascii_end().ends_with(b"\\") {
+        while first > 0 && self.text[..first].trim_ascii_end().ends_with(b"\\") {
             first = line_start(first - 1);
         }
         let head = self.text[first..].trim_ascii_start();
@@ -1400,17 +1402,6 @@ fn in_force(parameter: bool, between: &[u8]) -> bool {
         }
     }
     ended
-}
-
-/// Whether the word `keyword`, with an optional `mut` between, stands right before `at`.
-fn follows_keyword(text: &[u8], at: u32, keyword: &str) -> bool {
-    let (word, before) = last_word(&text[..at as usize]);
-    let (word, _) = if word == b"mut" {
-        last_word(before)
-    } else {
-        (word, before)
-    };
-    word == keyword.as_bytes()
 }
 
 /// The last word of `head` and what lies before it, trailing white space left out.

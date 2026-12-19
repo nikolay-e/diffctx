@@ -9,10 +9,9 @@
 //! not be tokenised (unreadable, past the size cap, out of time) is not "without
 //! the name": the index says it was not read, and the caller accounts for it.
 //!
-//! The unit is the blob: a blob is tokenised once however many paths hold it, and
-//! its token set is kept in the facts cache directory under its own namespace,
-//! keyed by the blob and the tokenizer's version (not the build's fingerprint: a
-//! new binary does not strand it).
+//! The unit is the blob: its token set is kept in the facts cache directory
+//! under its own namespace, keyed by the blob and the tokenizer's version (not
+//! the build's fingerprint: a new binary does not strand it).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -171,20 +170,9 @@ impl GroupTokens {
 }
 
 fn intersection(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let (mut i, mut j) = (0, 0);
-    let mut out = Vec::new();
-    while i < a.len() && j < b.len() {
-        match a[i].cmp(&b[j]) {
-            std::cmp::Ordering::Less => i += 1,
-            std::cmp::Ordering::Greater => j += 1,
-            std::cmp::Ordering::Equal => {
-                out.push(a[i]);
-                i += 1;
-                j += 1;
-            }
-        }
-    }
-    out
+    (a.iter().copied())
+        .filter(|at| b.binary_search(at).is_ok())
+        .collect()
 }
 
 struct Head {
@@ -262,17 +250,12 @@ fn build(head: &Head, group: Group) -> GroupTokens {
     );
     files.sort_by(|a, b| a.0.cmp(b.0));
     files.dedup_by(|a, b| a.0 == b.0);
-    let mut copies: HashMap<&Oid, usize> = HashMap::new();
-    for oid in files.iter().filter_map(|(_, oid, _)| *oid) {
-        *copies.entry(oid).or_default() += 1;
-    }
-    let mut shared: HashMap<&Oid, Arc<Vec<Box<str>>>> = HashMap::new();
     let mut unread: Vec<u32> = Vec::new();
     let mut postings: HashMap<Box<str>, Vec<u32>> = HashMap::new();
     for (at, (path, oid, readable)) in files.iter().enumerate() {
         let at = at as u32;
         let tokens = if *readable && !expired(&head.run) {
-            token_set(head, path, *oid, &copies, &mut shared)
+            token_set(head, path, *oid)
         } else {
             None
         };
@@ -280,7 +263,7 @@ fn build(head: &Head, group: Group) -> GroupTokens {
             unread.push(at);
             continue;
         };
-        for token in tokens.iter() {
+        for token in &tokens {
             match postings.get_mut(&**token) {
                 Some(list) => list.push(at),
                 None => {
@@ -297,38 +280,22 @@ fn build(head: &Head, group: Group) -> GroupTokens {
 }
 
 /// The token set of one file: from the store when its blob is there, else read
-/// and tokenised, and stored. A blob several paths hold is tokenised once.
-fn token_set<'a>(
-    head: &Head,
-    path: &RepoPath,
-    oid: Option<&'a Oid>,
-    copies: &HashMap<&'a Oid, usize>,
-    shared: &mut HashMap<&'a Oid, Arc<Vec<Box<str>>>>,
-) -> Option<Arc<Vec<Box<str>>>> {
-    if let Some(known) = oid.and_then(|oid| shared.get(oid)) {
-        return Some(Arc::clone(known));
-    }
+/// and tokenised, and stored.
+fn token_set(head: &Head, path: &RepoPath, oid: Option<&Oid>) -> Option<Vec<Box<str>>> {
     let stored = oid
         .zip(head.store.as_ref())
         .and_then(|(oid, store)| store.load(oid));
-    let tokens = match stored {
-        Some(tokens) => tokens,
-        None => {
-            // A NUL anywhere (UTF-16) splits every name into one-letter runs: unread, not without the name.
-            let bytes = match head.reader.read(path) {
-                Ok(Some(bytes)) if !bytes.contains(&0) => bytes,
-                Ok(_) | Err(_) => return None,
-            };
-            let tokens = identifiers(&bytes);
-            if let Some((oid, store)) = oid.zip(head.store.as_ref()) {
-                store.save(oid, &tokens);
-            }
-            tokens
-        }
+    if stored.is_some() {
+        return stored;
+    }
+    // A NUL anywhere (UTF-16) splits every name into one-letter runs: unread, not without the name.
+    let bytes = match head.reader.read(path) {
+        Ok(Some(bytes)) if !bytes.contains(&0) => bytes,
+        Ok(_) | Err(_) => return None,
     };
-    let tokens = Arc::new(tokens);
-    if let Some(oid) = oid.filter(|oid| copies.get(oid).is_some_and(|n| *n > 1)) {
-        shared.insert(oid, Arc::clone(&tokens));
+    let tokens = identifiers(&bytes);
+    if let Some((oid, store)) = oid.zip(head.store.as_ref()) {
+        store.save(oid, &tokens);
     }
     Some(tokens)
 }

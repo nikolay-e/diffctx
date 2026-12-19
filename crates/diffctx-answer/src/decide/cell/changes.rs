@@ -207,7 +207,6 @@ impl Cell {
                         kind,
                         file: file.as_str().to_string(),
                         lines,
-                        how: How::Removed,
                         stale: vec![d.key.clone()],
                         unpaired,
                         public,
@@ -313,7 +312,6 @@ impl Cell {
                                 kind,
                                 file: base_file.as_str().to_string(),
                                 lines,
-                                how: How::Removed,
                                 stale: vec![from.clone()],
                                 public,
                                 ..Changed::default()
@@ -683,7 +681,7 @@ impl Cell {
                     .facts
                     .iter()
                     .filter_map(|fact| match fact {
-                        Fact::EntryPoint(entry) if entry.framework.is_some() => Some(entry.clone()),
+                        Fact::EntryPoint(entry) => Some(entry.clone()),
                         _ => None,
                     })
                     .collect::<Vec<_>>(),

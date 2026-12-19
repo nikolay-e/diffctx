@@ -86,3 +86,32 @@ fn a_module_naming_the_subject_in_an_export_offers_it_on_without_a_binding_to_sa
     assert_eq!(named.0, "ours", "{named:?}");
     assert_eq!(other.0, "not_ours", "{other:?}");
 }
+
+#[test]
+fn a_module_declaring_the_name_it_exports_does_not_offer_the_subject_on() {
+    let world = snapshot_in(
+        Lang::TypeScript,
+        &[
+            (
+                "src/m.ts",
+                "export function thing(): number {\n  return 1;\n}\n",
+            ),
+            (
+                "src/other.ts",
+                "export function thing(): number {\n  return 2;\n}\n",
+            ),
+            (
+                "src/app.ts",
+                "import * as idx from \"./other\";\n\nexport const used = [idx];\n",
+            ),
+        ],
+    );
+    let found = world.outcomes(world.def("src/m.ts", "thing"), "src/app.ts", &["idx"]);
+    let here: Vec<_> = found
+        .entries
+        .iter()
+        .filter(|entry| entry.occurrence.line == 3)
+        .collect();
+    assert_eq!(here.len(), 1, "{found:#?}");
+    assert_eq!(shape(here[0]).0, "not_ours", "{found:#?}");
+}
