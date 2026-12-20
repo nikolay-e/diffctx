@@ -236,12 +236,7 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
     let mut unresolved: Vec<String> = doc
         .definitions
         .iter()
-        .filter(|d| {
-            d.gaps
-                .iter()
-                .any(|g| !matches!(g, Gap::Unaccounted { .. } | Gap::Stopped { .. }))
-                && !d.gaps.iter().any(|g| matches!(g, Gap::Stopped { .. }))
-        })
+        .filter(|d| !d.stopped() && (d.gaps.iter()).any(|g| !matches!(g, Gap::Unaccounted { .. })))
         .map(|d| named_or_path(&d.symbol, &d.path))
         .chain(
             doc.omitted

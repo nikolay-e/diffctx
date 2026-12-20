@@ -58,14 +58,16 @@ impl<'a> Answer<'a> {
         let doc = self.doc;
         let inv = &doc.inventory;
         if self.tally.bound.is_some() || self.tally.listed > 0 {
-            let listed = |p: &str| doc.definitions.iter().any(|d| d.path == p);
+            let listed = |p: &str| (doc.definitions.iter()).any(|d| d.path == p && !d.stopped());
             let files = (inv.changed.items.iter())
                 .chain(&inv.untracked.items)
                 .chain(&inv.deleted.items)
                 .map(String::as_str)
                 .filter(|p| unmodelled_code(p) && !listed(p))
                 .collect();
-            return (files, 0, false);
+            let none_read =
+                self.tally.bound.is_none() && doc.definitions.iter().any(Definition::stopped);
+            return (files, 0, none_read);
         }
         let unanalysed = &doc.coverage.unanalysed;
         let lists = [&inv.changed, &inv.untracked, &inv.deleted, &inv.lockfiles];
@@ -328,11 +330,15 @@ impl Tally {
             && doc.omitted.as_ref().is_none_or(|o| o.incomplete == 0)
             && untraced == 0;
         let bound = bound_of(doc);
+        let changed_files = doc.inventory.changed.total
+            + doc.inventory.deleted.total
+            + doc.inventory.lockfiles.total;
         // Whole, but over the model: a count is no more than the model found.
         let basis = match (whole, bound) {
             (false, _) => Basis::Unread,
-            (true, Some(Bound::Model)) => Basis::Bounded,
-            (true, _) => Basis::Searched,
+            (true, Some(Bound::Precise)) => Basis::Searched,
+            (true, None) if changed_files == 0 => Basis::Searched,
+            (true, _) => Basis::Bounded,
         };
         let shed_from_listed: usize = defs.iter().map(|d| d.shed.total()).sum();
         Self {
@@ -349,17 +355,11 @@ impl Tally {
                     .count()
                 + shed(|s| s.name),
             shed_textual: shed(|s| s.name),
-            undetermined: defs
-                .iter()
-                .filter(|d| d.gaps.iter().any(|g| matches!(g, v2::Gap::Stopped { .. })))
-                .count()
-                + doc.coverage.not_searched,
+            undetermined: defs.iter().filter(|d| d.stopped()).count() + doc.coverage.not_searched,
             shed_from_listed,
             shed: shed_from_listed + omitted.total(),
             listed: defs.len() + usize::from(doc.omitted.is_some()),
-            changed_files: doc.inventory.changed.total
-                + doc.inventory.deleted.total
-                + doc.inventory.lockfiles.total,
+            changed_files,
             deleted_files: doc.inventory.deleted.total,
             untracked: doc.inventory.untracked.total,
             collection_reads: doc.named.collections.total,

@@ -8665,3 +8665,268 @@ fn a_bare_file_name_is_a_path_only_where_its_directory_is_stated() {
     );
     assert_eq!(listed("by_key"), ["ops/unstated.sh"], "{doc}");
 }
+
+/// fj#523: a definition with no fragment of its own (a method of a one-line class) is judged
+/// from its cell row, and a call to itself inside its own span is no caller and no "also
+/// changed" site: the span the recursion sits in is the definition's own.
+#[test]
+fn a_recursive_call_inside_an_apart_method_is_not_also_changed() {
+    let tmp = repo(
+        &[
+            (
+                "src/main/java/com/acme/lib/W.java",
+                "package com.acme.lib;\npublic class W { public int wm(int n) { return n <= 0 ? 0 : wm(n - 1); } }\n",
+            ),
+            (
+                "src/main/java/com/acme/app/Use.java",
+                "package com.acme.app;\nimport com.acme.lib.W;\npublic class Use {\n  public int go() {\n    W w = new W();\n    return w.wm(2);\n  }\n}\n",
+            ),
+        ],
+        &[(
+            "src/main/java/com/acme/lib/W.java",
+            "package com.acme.lib;\npublic class W { public int wm(int n) { return n <= 0 ? 1 : wm(n - 1); } }\n",
+        )],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    let wm = row(&doc, "wm");
+    assert!(wm.get("also_changed").is_none(), "{doc:#}");
+    assert!(wm.get("possibly_also_changed").is_none(), "{doc:#}");
+    assert_eq!(
+        callers_of(&doc, "wm"),
+        ["src/main/java/com/acme/app/Use.java"],
+        "{doc:#}"
+    );
+}
+
+/// fj#523: a definition moved and edited into another module, whose old module is still imported
+/// by a user, is reported removed from the range it held in the base, not from the empty one.
+#[test]
+fn a_definition_moved_to_another_module_says_where_it_was() {
+    let tmp = repo(
+        &[
+            ("pkg/__init__.py", ""),
+            (
+                "pkg/d.py",
+                "def other():\n    return 1\n\n\ndef f(x):\n    return x + 1\n",
+            ),
+            (
+                "pkg/user.py",
+                "from pkg.d import f\n\n\ndef g():\n    return f(2)\n",
+            ),
+        ],
+        &[
+            ("pkg/e.py", "def f(x):\n    return x + 2\n"),
+            ("pkg/d.py", "def other():\n    return 1\n"),
+        ],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(md.contains("- pkg/d.py::f (removed; was 5-6)"), "{md}");
+}
+
+/// fj#523: the outer and the nested `handler` of one file end on the same line, so a span
+/// that merely overlaps the queried one is as near as the exact one on the product of the
+/// offsets. Each keeps its own use: the caller `go` is the outer's, the nested one's own
+/// recursion is the nested's.
+#[test]
+fn a_nested_def_of_the_same_name_does_not_take_its_enclosing_defs_callers() {
+    let tmp = repo(
+        &[
+            (
+                "n.py",
+                "def handler(x):\n    def handler(y): return y if y else handler(1)\n",
+            ),
+            (
+                "u.py",
+                "from n import handler\n\n\ndef go():\n    return handler(1)\n",
+            ),
+        ],
+        &[("README.md", "# handler\n")],
+    );
+    let out = diffctx_unclocked()
+        .current_dir(tmp.path())
+        .args(["--symbol", "handler", "-q", "-f", "json"])
+        .output()
+        .expect("run diffctx");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("symbol JSON");
+    let callers = |lines: &str| -> Vec<String> {
+        doc["definitions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|d| d["path"] == "n.py" && d["lines"] == lines)
+            .flat_map(|d| d["rows"].as_array().into_iter().flatten())
+            .map(|r| {
+                format!(
+                    "{}::{}",
+                    r["path"].as_str().unwrap(),
+                    r["symbol"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+    assert_eq!(callers("1-2"), ["u.py::go"], "{doc:#}");
+    assert_eq!(callers("2-2"), ["n.py::handler"], "{doc:#}");
+}
+
+/// fj#523: a class whose own tokens held but one of whose methods left for another module is
+/// not layout-only: the departed member has no pair on the head side, so the class keeps its
+/// row and the caller of its surviving method.
+#[test]
+fn a_class_with_a_comment_edit_and_a_method_moved_away_is_not_layout_only() {
+    let tmp = repo(
+        &[
+            (
+                "m.py",
+                "class Box:\n    # the box\n    def keep(self):\n        return 2\n\n    def gone(self):\n        return 3\n",
+            ),
+            (
+                "use.py",
+                "from m import Box\n\n\ndef use():\n    return Box().keep()\n",
+            ),
+        ],
+        &[
+            (
+                "m.py",
+                "class Box:\n    # a box\n    def keep(self):\n        return 2\n",
+            ),
+            (
+                "n.py",
+                "class Other:\n    def gone(self):\n        return 3\n",
+            ),
+        ],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        !unlisted_names(&doc, "layout_only")
+            .iter()
+            .any(|n| n.ends_with("::Box")),
+        "{doc:#}"
+    );
+    let rows = row(&doc, "Box")["rows"].to_string();
+    assert!(rows.contains("\"use\""), "{doc:#}");
+}
+
+/// fj#523: a read the head lost while a cell read the file for the changed definition's uses is a
+/// limit of the run, not only the gap of the definition that file would have answered: the run's
+/// own accounting leaves out a file the definition's gap already names, so the cell's loss is the
+/// only source of the limit.
+#[test]
+fn a_read_a_cell_lost_is_a_limit_of_the_run() {
+    let tmp = repo(
+        &[
+            ("lib.py", "def f(a):\n    return a\n"),
+            (
+                "app.py",
+                "from lib import f\n\n\ndef main():\n    return f(1)\n",
+            ),
+            (
+                "tests/test_lib.py",
+                "from lib import f\n\n\ndef test_f():\n    assert f(1) == 1\n",
+            ),
+        ],
+        &[("lib.py", "def f(a):\n    return a + 1\n")],
+    );
+    let doc = impact_env(
+        tmp.path(),
+        "HEAD~1..HEAD",
+        &[("DIFFCTX_TEST_READ_FAULT", "head:2")],
+    );
+    assert_eq!(
+        doc["coverage"]["limits"],
+        serde_json::json!(["read_failed"]),
+        "{doc:#}"
+    );
+}
+
+/// fj#523: a constructor edit reaches the class's constructions only, so a type annotation of the
+/// class is no caller of it; the class reported for the form of its default export is a change of
+/// the class itself, and that reach wins over the constructor's where the two reports meet.
+#[test]
+fn a_class_whose_default_export_changed_form_with_its_constructor_reaches_every_use() {
+    let before = "export default class {\n  constructor(a: number) {\n    this.a = a;\n  }\n  a: number;\n}\n";
+    let named = "class Foo {\n  constructor(a: number, b: number) {\n    this.a = a + b;\n  }\n  a: number;\n}\n\nexport default Foo;\n";
+    let tmp = repo(
+        &[
+            ("src/foo.ts", before),
+            (
+                "src/use.ts",
+                "import Foo from \"./foo\";\n\nexport function g(x: Foo): number {\n  return 1;\n}\n",
+            ),
+        ],
+        &[("src/foo.ts", named)],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    assert_eq!(callers_of(&doc, "Foo"), ["src/use.ts"], "{doc:#}");
+
+    let plain_before =
+        "export class Foo {\n  constructor(a: number) {\n    this.a = a;\n  }\n  a: number;\n}\n";
+    let plain_after = "export class Foo {\n  constructor(a: number, b: number) {\n    this.a = a + b;\n  }\n  a: number;\n}\n";
+    let tmp = repo(
+        &[
+            ("src/foo.ts", plain_before),
+            (
+                "src/use.ts",
+                "import { Foo } from \"./foo\";\n\nexport function g(x: Foo): number {\n  return 1;\n}\n",
+            ),
+        ],
+        &[("src/foo.ts", plain_after)],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        doc["definitions"].as_array().is_some_and(Vec::is_empty),
+        "{doc:#}"
+    );
+}
+
+/// fj#523: a TypeScript type annotation of a function is no use of its runtime value, so it folds
+/// as the declared type whatever scope holds it: a class member and a free function alike.
+#[test]
+fn a_typescript_annotation_of_an_edited_function_folds_in_a_class_member_as_in_a_function() {
+    let tmp = repo(
+        &[
+            (
+                "lib.ts",
+                "export function f(a: number): number {\n  return a;\n}\n",
+            ),
+            (
+                "use.ts",
+                "import { f } from \"./lib\";\n\nexport class C {\n  m(a: f): void {}\n  p: f;\n}\n\nexport function g(a: f): void {}\n",
+            ),
+        ],
+        &[(
+            "lib.ts",
+            "export function f(a: number): number {\n  return a + 1;\n}\n",
+        )],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    let folded = &row(&doc, "f")["folded"][0];
+    assert_eq!(folded["rule"], "declared-type", "{doc:#}");
+    assert_eq!(folded["kind"], "type_use", "{doc:#}");
+    assert_eq!(folded["count"]["n"], 3, "{doc:#}");
+    assert!(callers_of(&doc, "f").is_empty(), "{doc:#}");
+}
+
+/// fj#523: two annotations on one line are one use of the function, as two calls on one line are:
+/// the folded row counts the line, not each spelling of the name.
+#[test]
+fn two_annotations_of_an_edited_function_on_one_line_are_counted_once() {
+    let tmp = repo(
+        &[
+            ("lib.py", "def f(x: int) -> int:\n    return x\n"),
+            (
+                "use.py",
+                "from lib import f\n\ndef g(a: f, b: f):\n    return a\n\ndef h(c: f):\n    return c\n",
+            ),
+        ],
+        &[("lib.py", "def f(x: int) -> int:\n    return x + 1\n")],
+    );
+    let doc = impact(tmp.path(), "HEAD~1..HEAD");
+    let folded = &row(&doc, "f")["folded"][0];
+    assert_eq!(folded["rule"], "declared-type", "{doc:#}");
+    assert_eq!(folded["count"]["n"], 2, "{doc:#}");
+}

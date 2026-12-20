@@ -953,6 +953,10 @@ impl Definition {
         self.gaps.iter().min_by_key(|g| g.severity())
     }
 
+    pub(crate) fn stopped(&self) -> bool {
+        self.gaps.iter().any(|g| matches!(g, Gap::Stopped { .. }))
+    }
+
     /// Nothing outside the diff uses it, and its search was whole: the definitions
     /// the range's own changes use, or removed with no reference left.
     pub fn only_in_the_diff(&self) -> bool {

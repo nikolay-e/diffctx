@@ -134,3 +134,4 @@ impact/java/gh773_a_dropped_schema_element_names_the_callers_of_its_generated_ac
 impact/other/fj499_deleted_document_a_readme_names_is_not_counted_zero_callers proven only a Markdown note is deleted: Markdown is no Language, nothing to account
 impact/other/fj499_deleted_document_beside_a_withheld_file_claims_no_absence proven a Markdown note is deleted beside a withheld file: Markdown is no Language, nothing to account
 impact/other/fj499_deleted_elixir_module_still_called_is_never_empty proven Elixir (.ex) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/fj499_ruby_changed_method_stopped_at_the_deadline_claims_no_absence proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one

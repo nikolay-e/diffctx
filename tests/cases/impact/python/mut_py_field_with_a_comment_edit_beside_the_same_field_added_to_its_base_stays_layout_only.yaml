@@ -1,0 +1,35 @@
+name: mut_py_field_with_a_comment_edit_beside_the_same_field_added_to_its_base_stays_layout_only
+mode: impact
+source: synthetic
+tags: [python, inheritance, fields, layout-only]
+repo:
+  initial_files:
+    models.py: |
+      class Base:
+          pass
+
+
+      class Child(Base):
+          x: int = 1  # old
+    use.py: |
+      from models import Child
+
+
+      def read(c: Child):
+          return c.x
+  changed_files:
+    models.py: |
+      class Base:
+          x: int = 1
+
+
+      class Child(Base):
+          x: int = 1  # new
+  commit_message: Add x to Base and reword the comment on Child.x
+# Child.x only had its comment reworded: layout, not a change, and its tokens are
+# held (the field was neither added nor removed). Base gained the same field with
+# the same type and value, but that does not make Child.x a field that left its
+# class for the base: the pair is not a move, and Child.x stays layout only.
+expect:
+  changed: ['models.py::Base', 'models.py::Child.x', 'models.py::Child']
+  exact: false

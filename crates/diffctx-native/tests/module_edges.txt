@@ -168,6 +168,7 @@ interval -> types
 keytable -> canon
 keytable -> changed_lines
 keytable -> config
+keytable -> languages
 keytable -> paths
 keytable -> resource
 keytable -> types
@@ -320,6 +321,7 @@ select -> types
 select -> utility
 signatures -> config
 signatures -> types
+snapshot -> languages
 snapshot -> paths
 source -> paths
 source -> resource

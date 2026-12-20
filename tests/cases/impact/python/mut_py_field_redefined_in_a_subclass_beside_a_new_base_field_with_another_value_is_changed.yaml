@@ -1,0 +1,36 @@
+name: mut_py_field_redefined_in_a_subclass_beside_a_new_base_field_with_another_value_is_changed
+mode: impact
+source: synthetic
+tags: [python, inheritance, fields, changed]
+repo:
+  initial_files:
+    models.py: |
+      class Base:
+          pass
+
+
+      class Child(Base):
+          x: int = 1
+    use.py: |
+      from models import Child
+
+
+      def read(c: Child):
+          return c.x
+  changed_files:
+    models.py: |
+      class Base:
+          x: int = 3
+
+
+      class Child(Base):
+          x: int = 2
+  commit_message: Give Base an x and change the one Child states
+# Base gains `x: int = 3` while Child's own `x` goes from 1 to 2. The two fields
+# share a signature but not a value, so Child.x is not "lifted" to its base: it is
+# a change of Child.x, and its readers are reached.
+expect:
+  changed: ['models.py::Base', 'models.py::Child.x']
+  exact: false
+  relations:
+  - {from: 'use.py::read', to: 'models.py::Child.x', kind: reads, resolution: resolved}

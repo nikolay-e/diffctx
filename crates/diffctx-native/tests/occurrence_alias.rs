@@ -410,6 +410,29 @@ fn a_comma_inside_a_group_before_an_annotated_element_makes_no_metadata() {
 }
 
 #[test]
+fn a_group_that_opens_before_the_name_ends_the_search_for_an_annotated_whatever_closes_after() {
+    let source = "from typing import Annotated\n\ndef f():\n    pass\n\na: Annotated[int, \")\", (str, f)]\n";
+    let file = python(source);
+    assert_eq!(uses(&file, source, "f", DefKind::Function), vec![(6, None)]);
+}
+
+#[test]
+fn a_local_the_name_of_which_is_shorter_than_its_site_holds_no_alias() {
+    let held = |binding: &str| {
+        let source = format!("fn f() {{}}\nfn run() {{\n    let {binding} = f;\n}}\n");
+        let file = read(&RustExtractor, &source);
+        let found = uses(&file, &source, "f", DefKind::Function);
+        assert_eq!(found.len(), 1, "{found:?}");
+        matches!(found[0].1, Some((Outcome::Alias(_), Basis::Assignment)))
+    };
+    assert!(held("g"), "a plain local holds the function it is assigned");
+    assert!(
+        !held("r#g"),
+        "the site `r#g` is longer than the name `g`: it is not the target the gap is read from"
+    );
+}
+
+#[test]
 fn a_type_a_typedef_names_before_its_own_name_is_aliased_by_it() {
     let source = "struct Widget {\n    int n;\n};\ntypedef struct Widget Gadget;\n";
     let file = read(&CExtractor, source);

@@ -2,11 +2,14 @@
 //! can build them. Every other test of the accounting reads a real analyzer run.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use diffctx_facts::facts::Span;
+use diffctx_facts::facts::lang::typescript::TypeScript;
+use diffctx_facts::facts::{Extractor, FileFacts, ModulePath, ProjectId, Scope, Span};
 use diffctx_resolve::resolve::{CandidateReason, Relation, USES};
-use diffctx_snapshot::snapshot::{Loss, RepoPath, SideTag};
+use diffctx_snapshot::snapshot::{Loss, RepoPath, RunBudget, SideTag};
 
+use super::alias::alias_use;
 use super::{
     Account, Accounted, Alias, AliasBound, AliasScope, Basis, Class, Entry, Hedge, Implicit,
     MAX_ALIAS_HOPS, Occurrence, Outcome, Reason, Sealed, Settled, Unread, ValuePlace, Verdict,
@@ -263,6 +266,18 @@ fn a_resolved_use_settles_the_candidate_in_its_own_span_and_counts_the_one_besid
 }
 
 #[test]
+fn a_candidate_that_only_touches_the_resolved_site_is_beside_it() {
+    for bytes in [5..8, 12..15] {
+        let account = accounted(vec![(Relation::Calls, candidate_at(3, bytes, resolver()))]);
+        let settlement = account.settle(&[settled(3, Relation::Calls)], same);
+        assert_eq!(
+            settlement.hedges,
+            [(Relation::Calls, Hedge::Unlisted { occurrences: 1 })]
+        );
+    }
+}
+
+#[test]
 fn an_unexplained_name_on_a_resolved_line_is_the_use_that_settled_it() {
     for reason in [Reason::Unexplained, Reason::WideBinding] {
         let account = accounted(vec![(Relation::Calls, candidate_at(3, 40..41, reason))]);
@@ -278,4 +293,40 @@ fn an_unexplained_name_on_a_resolved_line_is_the_use_that_settled_it() {
     let account = accounted(vec![(Relation::Calls, leak.clone())]);
     let settlement = account.settle(&[settled(3, Relation::Calls)], same);
     assert_eq!(settlement.hedges, [(Relation::Calls, leak)]);
+}
+
+#[test]
+fn a_name_a_function_declares_is_in_force_inside_that_function_and_nowhere_before_it() {
+    let source = "const g = 1;\ng();\nexport function run() {\n  g = f;\n  g();\n}\n";
+    let file = FileFacts {
+        path: path("src/sample.ts"),
+        project: ProjectId::default(),
+        module: ModulePath::new("sample"),
+        blob: Arc::new(TypeScript.extract(source.as_bytes(), &RunBudget::default())),
+        outdated_grammar: false,
+    };
+    let local_of = |name: &str| {
+        let def = file.defs().find(|def| def.local.name.as_str() == name);
+        def.expect("a definition of that name").local.clone()
+    };
+    let held_by_alias = |start: usize| {
+        let at = u32::try_from(start).expect("a small offset")
+            ..u32::try_from(start + 1).expect("one byte");
+        let other = Witness::OtherDefinition(file.key(&local_of("g")));
+        let mut spelled = entry(1, None, not_ours(other));
+        spelled.occurrence.bytes = at;
+        let scope = AliasScope::Declared(Scope::Def(local_of("run")));
+        alias_use(
+            &[file.clone()],
+            &file,
+            source.as_bytes(),
+            &"g".into(),
+            &scope,
+            &spelled,
+        )
+    };
+    let before = source.find("g();").expect("the call before the function");
+    let inside = source.rfind("g();").expect("the call in the function");
+    assert!(held_by_alias(inside));
+    assert!(!held_by_alias(before));
 }

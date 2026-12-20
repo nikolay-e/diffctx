@@ -12,8 +12,8 @@ use crate::fold::{self, Basis};
 
 use diffctx_facts::facts::{
     Def, DefChange, DefKey, DefKind, Delta, EntryKind, EntryPoint, Export, Fact, Framework, HeldAs,
-    HeldString, Import, ImportKind, Language, Lexical, Origin, Scope, SemanticDef, Visibility,
-    facts_of, holds_data, members_of, semantic_changes,
+    HeldString, Import, Language, Lexical, Origin, Scope, SemanticDef, Visibility, facts_of,
+    holds_data, members_of, semantic_changes,
 };
 
 use diffctx_resolve::resolve::{Binding, Definition, Relation};
@@ -207,7 +207,6 @@ impl Cell {
                         kind,
                         file: file.as_str().to_string(),
                         lines,
-                        how: How::Removed,
                         stale: vec![d.key.clone()],
                         unpaired,
                         public,
@@ -313,7 +312,6 @@ impl Cell {
                                 kind,
                                 file: base_file.as_str().to_string(),
                                 lines,
-                                how: How::Removed,
                                 stale: vec![from.clone()],
                                 public,
                                 ..Changed::default()
@@ -556,7 +554,7 @@ impl Cell {
             .is_some_and(|def| self.head.serialized(&def.key))
     }
 
-    /// The imports `file` states at the head, without the package it declares.
+    /// The imports `file` states at the head.
     pub(crate) fn imports_at(&self, file: &str) -> Result<Vec<Import>> {
         let path = RepoPath::new(file)?;
         let Some(facts) = facts_of(&self.ctx, SideTag::Head, &self.cache, &path)? else {
@@ -567,9 +565,7 @@ impl Cell {
             .facts
             .iter()
             .filter_map(|fact| match fact {
-                Fact::Import(import) if import.kind != ImportKind::SideEffect => {
-                    Some(import.clone())
-                }
+                Fact::Import(import) => Some(import.clone()),
                 _ => None,
             })
             .collect())
@@ -683,7 +679,7 @@ impl Cell {
                     .facts
                     .iter()
                     .filter_map(|fact| match fact {
-                        Fact::EntryPoint(entry) if entry.framework.is_some() => Some(entry.clone()),
+                        Fact::EntryPoint(entry) => Some(entry.clone()),
                         _ => None,
                     })
                     .collect::<Vec<_>>(),

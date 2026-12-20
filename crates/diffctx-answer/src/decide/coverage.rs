@@ -178,8 +178,6 @@ impl Coverage {
         }
         match sealed.proof() {
             Some(_) if gaps.is_empty() => Self::Complete(Complete(())),
-            // A seal over no accounted definition names no hedge; the partial still says why.
-            _ if gaps.is_empty() => Self::partial(Gap::NotTraced),
             _ => Self::Partial(gaps),
         }
     }

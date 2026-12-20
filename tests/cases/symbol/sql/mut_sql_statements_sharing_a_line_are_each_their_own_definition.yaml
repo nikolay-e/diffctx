@@ -1,0 +1,17 @@
+name: mut_sql_statements_sharing_a_line_are_each_their_own_definition
+mode: symbol
+source: synthetic
+tags: [sql, symbol, same-line, definition-lookup]
+# Three views on one line span the same line range; each fragment finds the definition
+# of its own name, never the nearest of the line (a tie falls to the first view).
+repo:
+  initial_files:
+    a.sql: |
+      CREATE VIEW v1 AS SELECT 1; CREATE VIEW v2 AS SELECT 2; CREATE VIEW v3 AS SELECT 3;
+    b.sql: |
+      CREATE VIEW w AS SELECT * FROM v2;
+query:
+  symbol: v2
+expect:
+  exact: true
+  definitions: [a.sql::v2]

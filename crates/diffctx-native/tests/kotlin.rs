@@ -775,3 +775,35 @@ fn long_method_sub_fragment_attributes_call_and_test_to_enclosing_method() {
     );
     assert_eq!(batch["guard"]["via"], "reconcileAll", "{out:#}");
 }
+
+/// A Java test names a Java caller of a Kotlin function: the Kotlin cell reads
+/// the Java files it binds through the JVM family's paths, not as its own, so
+/// the caller's test link is the Java one and not lost to the Kotlin cell.
+#[test]
+fn a_java_caller_of_a_kotlin_function_keeps_its_java_test_link() {
+    let greeter =
+        |text: &str| format!("class Greeter {{\n    fun greet(): String = \"{text}\"\n}}\n");
+    let tmp = repo(
+        &[
+            ("src/main/kotlin/Greeter.kt", &greeter("hi")),
+            (
+                "src/main/java/Caller.java",
+                "public class Caller {\n    public String run() {\n        return new Greeter().greet();\n    }\n}\n",
+            ),
+            (
+                "src/test/java/CallerTest.java",
+                "public class CallerTest {\n    public void testRun() {\n        new Greeter();\n        new Caller().run();\n    }\n}\n",
+            ),
+        ],
+        &[("src/main/kotlin/Greeter.kt", &greeter("hello"))],
+    );
+    let doc = impact(tmp.path());
+    let row = &doc["definitions"][0]["rows"][0];
+    assert_eq!(row["path"], "src/main/java/Caller.java", "{doc:#}");
+    assert_eq!(row["guard"]["state"], "linked", "{doc:#}");
+    assert_eq!(
+        row["guard"]["test"], "src/test/java/CallerTest.java",
+        "{doc:#}"
+    );
+    assert_eq!(row["guard"]["name"], "testRun", "{doc:#}");
+}

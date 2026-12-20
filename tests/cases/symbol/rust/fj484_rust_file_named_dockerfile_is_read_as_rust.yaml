@@ -1,0 +1,35 @@
+name: fj484_rust_file_named_dockerfile_is_read_as_rust
+mode: symbol
+source: fj#484
+issue_state: open
+tags: [rust, symbol, file-name, dockerfile]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod dockerfile;
+    src/dockerfile.rs: |
+      pub fn from(text: &str) -> usize {
+          vars_in(text).len()
+      }
+
+      pub fn reads_in(text: &str) -> usize {
+          vars_in(text).len() + 1
+      }
+
+      fn vars_in(text: &str) -> Vec<String> {
+          text.split('$').map(str::to_string).collect()
+      }
+  commit_message: init
+query:
+  symbol: vars_in
+expect:
+  definitions: [src/dockerfile.rs::vars_in]
+  relations:
+  - {from: src/dockerfile.rs::from, to: src/dockerfile.rs::vars_in, kind: calls, resolution: resolved, site: 2}
+  - {from: src/dockerfile.rs::reads_in, to: src/dockerfile.rs::vars_in, kind: calls, resolution: resolved, site: 6}
+  exact: true

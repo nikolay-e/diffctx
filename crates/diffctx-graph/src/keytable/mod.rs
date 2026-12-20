@@ -30,6 +30,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use diffctx_base::canon::{KeyCache, for_each_name_key};
 use diffctx_base::changed_lines::ChangedLines;
+use diffctx_base::languages::get_language_for_file;
 use diffctx_base::paths::index_key_of;
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -98,9 +99,7 @@ fn dir_of(rel: &str) -> &str {
 /// Files whose directory is the root of a deployable or buildable unit.
 fn is_unit_marker(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
-    name == "dockerfile"
-        || name.starts_with("dockerfile.")
-        || name.ends_with(".dockerfile")
+    get_language_for_file(&name) == Some("dockerfile")
         || matches!(
             name.as_str(),
             "chart.yaml"

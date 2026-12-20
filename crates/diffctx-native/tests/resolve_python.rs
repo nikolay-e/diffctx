@@ -46,6 +46,11 @@ fn open(repo: Repo, range: RangeSpec) -> Fixture {
 /// ways by `resolve_corpus::run`).
 const RED: &[(&str, &str)] = &[
     (
+        "impact/python/mut_py_field_moved_between_files_of_one_module_with_a_new_value_is_changed",
+        "fj#533: with both pkg.py and pkg/__init__.py, the resolver binds no read to the \
+         package Python imports; decide() still names the reader",
+    ),
+    (
         "impact/python/py_removed_property_read_in_the_middle_of_an_untyped_chain_is_a_candidate",
         "the candidate is the removal side's: a read through a receiver nothing types is `UntypedRead` for the resolver, and decide() names the surviving read of a removed member's name as a possible use; no binding states it",
     ),

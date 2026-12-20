@@ -111,10 +111,15 @@ const SEEDS: &[Seed] = &[
 ];
 
 fn answer(seed: &Seed) -> (Value, String) {
+    impact(seed.name, seed.files, &[seed.changed])
+}
+
+/// The impact answer, as JSON and as text, of a commit that sets `changed` over
+/// `files`.
+fn impact(name: &str, files: &[(&str, &str)], changed: &[(&str, &str)]) -> (Value, String) {
     let tmp = TempDir::new().expect("tempdir");
     let root = tmp.path();
-    let changed = [seed.changed];
-    fill_steps(root, &[seed.files, changed.as_slice()]);
+    fill_steps(root, &[files, changed]);
     let run = |format: &str| {
         let out = diffctx()
             .current_dir(root)
@@ -124,8 +129,7 @@ fn answer(seed: &Seed) -> (Value, String) {
             .expect("run diffctx");
         assert!(
             out.status.success(),
-            "{}: {}",
-            seed.name,
+            "{name}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8(out.stdout).expect("utf8")
@@ -410,4 +414,78 @@ fn a_queried_name_defined_only_in_a_file_whose_read_failed_is_not_answered_as_ab
         text.contains("a read failed (lib.py)") && text.contains("does not mean there are none"),
         "{text}"
     );
+}
+
+#[test]
+fn a_use_inside_a_nested_helper_is_a_use_of_the_outermost_test_function() {
+    let files: &[(&str, &str)] = &[
+        ("shop/__init__.py", ""),
+        (
+            "shop/pricing.py",
+            "def total(price, qty):\n    return price * qty\n",
+        ),
+        (
+            "tests/test_sum.py",
+            "from shop.pricing import total\n\ndef test_sum():\n    a = 1\n    b = 2\n    c = 3\n\n    def helper():\n        d = 4\n        return total(2, 3)\n\n    assert helper() == 6\n    e = 5\n    f = 6\n",
+        ),
+        // The helper's span starts later and ends sooner, and its two ends still
+        // add up higher and divide to the same whole as the test's.
+        (
+            "tests/test_ratio.py",
+            "from shop.pricing import total\n\nx = 1\nz = 2\nw = 3\n\ndef test_ratio():\n    def helper():\n        y = 1\n        return total(2, 3)\n\n    assert helper() == 6\n",
+        ),
+    ];
+    let changed = [(
+        "shop/pricing.py",
+        "def total(price, qty):\n    return round(price * qty, 2)\n",
+    )];
+    let (doc, md) = impact("a use in a helper nested in a test", files, &changed);
+    let mut rows: Vec<(&str, &str, &str)> = doc["definitions"][0]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            (
+                r["path"].as_str().unwrap_or(""),
+                r["symbol"].as_str().unwrap_or(""),
+                r["guard"]["name"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    rows.sort_unstable();
+    assert_eq!(
+        rows,
+        [
+            ("tests/test_ratio.py", "test_ratio", "test_ratio"),
+            ("tests/test_sum.py", "test_sum", "test_sum"),
+        ],
+        "{md}"
+    );
+}
+
+#[test]
+fn a_caller_whose_only_edit_is_a_comment_is_still_a_row_of_the_changed_definition() {
+    let files: &[(&str, &str)] = &[
+        ("core.py", "def compute(x):\n    return x\n"),
+        (
+            "client.py",
+            "from core import compute\n\n\ndef run(x):\n    # the first draft\n    return compute(x)\n",
+        ),
+    ];
+    let changed = [
+        ("core.py", "def compute(x):\n    return x + 1\n"),
+        (
+            "client.py",
+            "from core import compute\n\n\ndef run(x):\n    # the final draft\n    return compute(x)\n",
+        ),
+    ];
+    let (doc, md) = impact("a caller with a comment edit", files, &changed);
+    let rows: Vec<&str> = doc["definitions"][0]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["symbol"].as_str())
+        .collect();
+    assert_eq!(rows, ["run"], "{md}");
+    assert!(doc.get("also_changed").is_none(), "{md}");
 }

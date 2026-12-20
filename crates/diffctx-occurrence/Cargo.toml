@@ -19,5 +19,9 @@ diffctx-snapshot.workspace = true
 memchr.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+# Its tests parse a TypeScript source; the workspace dependency turns the grammars off for a crate tested alone.
+diffctx-facts = { workspace = true, features = ["tree-sitter-typescript"] }
+
 [lints]
 workspace = true

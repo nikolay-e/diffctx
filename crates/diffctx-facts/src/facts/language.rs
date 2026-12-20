@@ -1,5 +1,6 @@
 use std::fmt;
 
+use diffctx_base::languages::get_language_for_file;
 use serde::{Deserialize, Serialize};
 
 use diffctx_snapshot::snapshot::RepoPath;
@@ -55,13 +56,7 @@ const SCRIPT_HEAD: usize = 1024;
 impl Language {
     /// By the file name's extension.
     pub fn from_path(path: &RepoPath) -> Option<Self> {
-        let name = path.file_name().to_ascii_lowercase();
-        if matches!(name.as_str(), "dockerfile" | "containerfile")
-            || name.starts_with("dockerfile.")
-            || name.starts_with("containerfile.")
-            || name.ends_with(".dockerfile")
-            || name.ends_with(".containerfile")
-        {
+        if get_language_for_file(path.file_name()) == Some("dockerfile") {
             return Some(Self::Dockerfile);
         }
         let (stem, extension) = path.file_name().rsplit_once('.')?;

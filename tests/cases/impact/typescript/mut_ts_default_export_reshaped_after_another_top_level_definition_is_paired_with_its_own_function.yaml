@@ -1,0 +1,25 @@
+name: mut_ts_default_export_reshaped_after_another_top_level_definition_is_paired_with_its_own_function
+mode: impact
+source: synthetic
+tags: [typescript, default-export, contracts]
+repo:
+  initial_files:
+    src/rate.ts: |
+      export const unit = 1;
+
+      export default (x: number, y: number): number => x * y;
+  changed_files:
+    src/rate.ts: |
+      export const unit = 1;
+
+      export default function mono(x: number, y: number): number {
+        return x * y;
+      }
+  commit_message: "rate: a named function declaration"
+# The default export keeps its parameters and return type and is a named function
+# now. It pairs with `mono`, the function the file declares by that name, not with
+# `unit`, the first top-level definition above it. `unit` is untouched, so only
+# `mono` is changed and no export is removed.
+expect:
+  removed: []
+  changed: ['src/rate.ts::mono']
