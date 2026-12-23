@@ -16,7 +16,7 @@ from truth import Snapshot
 RUNTIME_LIBRARIES = ("pydantic", "fastapi", "dataclasses", "attrs", "attr", "marshmallow", "typer", "click")
 RUNTIME_IMPORT = re.compile(rf"(?m)^\s*(?:from|import)\s+(?:{'|'.join(RUNTIME_LIBRARIES)})\b")
 IMPORT_KINDS = ("imports", "reexports")
-NEVER_FOLDED = {"added", "removed", "renamed", "moved", "visibility", "unknown", "declaration", "other"}
+NEVER_FOLDED = {"added", "removed", "renamed", "moved", "visibility", "unknown", "other"}
 
 
 def fold_rule(delta: Delta, kind: str, runtime_annotation: bool = False) -> str | None:
@@ -39,7 +39,7 @@ def fold_rule(delta: Delta, kind: str, runtime_annotation: bool = False) -> str 
             return "imports-a-body"
     if delta.change == "signature" and delta.shape == "callable" and kind in IMPORT_KINDS:
         return "imports-a-body"
-    if delta.change in ("decorators", "class_body") and kind in IMPORT_KINDS:
+    if delta.change in ("decorators", "class_body", "declaration") and kind in IMPORT_KINDS:
         return "imports-a-body"
     if delta.change == "value" and delta.shape == "variable":
         if kind in IMPORT_KINDS:

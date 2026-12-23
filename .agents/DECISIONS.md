@@ -1,5 +1,27 @@
 # Decisions
 
+## 2026-12-23 — What the opened holdout showed was the judge's
+
+**Decision.** The oracle no longer counts as the engine's miss: Python data
+the range adds, when the index shows no reader outside the range; a relation
+inside a file to a function or class the file also imports under the same name
+(it does not compile, and SCIP merges the two symbols); an import of a type
+edited in place; a field of an enum variant the answer names; a container that
+lost only members the answer names as removed.
+
+**Reason.** The opened seed-2 set was red on both safety zeros and on
+`incomplete_complete`. Each red line was read against its commit. The answer
+says nothing of a constant or field a Python range adds and alone reads by
+contract: reported one by one they were 231 rows nobody could act on (gh#647,
+gh#672, fj#129). The index found no outside reader for any of the 52 such
+names, so the rule asks the index, never the answer: one outside reader makes
+the name lost again.
+
+**Rejected.** Naming each added Python name, as TypeScript's and Java's are,
+which brings the 231 rows back; raising a zero; dropping the commits from the
+set; covering any member by its named container, which would hide a changed
+method.
+
 ## 2026-12-23 — A count-only cover is verified by the uncapped answer
 
 **Decision.** `safety.silent_loss` of 0 stands at the default budget when the

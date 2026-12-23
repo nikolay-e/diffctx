@@ -206,3 +206,21 @@ def test_the_target_of_an_assignment_is_no_use_by_the_function_assigned(tmp_path
 
     assert [(r.from_key, r.site) for r in found] == [("response.js::jsonp", 3)]
     assert snap.filters.dropped == {"fnexpr": 1}
+
+
+def test_a_name_a_file_both_imports_and_declares_is_no_relation_to_the_declaration(tmp_path: Path):
+    """qmd 58300dac73: a duplicate identifier, whose import and whose declaration SCIP gives one symbol."""
+    symbol = "scip-typescript npm m 1 src/`store.ts`/readable()."
+    used = 'import { readable } from "./layout.js";\n\nfunction readable() {}\n\nfunction clean() {\n  readable();\n}\n'
+    single = used.replace("{ readable }", "{ readable as other }")
+
+    def relations(source: str, folder: str):
+        occurrences = [
+            occurrence(at(source, 2, "readable"), symbol, ROLE_DEFINITION),
+            occurrence(at(source, 5, "readable"), symbol),
+        ]
+        snap = snapshot(tmp_path / folder, {"src/store.ts": source}, {"src/store.ts": occurrences})
+        return [r.from_key for r in relations_to(snap, target(snap, "src/store.ts::readable"))], snap.filters.dropped["merged"]
+
+    assert relations(used, "merged") == ([], 1)
+    assert relations(single, "single") == (["src/store.ts::clean"], 0)

@@ -8,7 +8,8 @@ import gitrepo
 from changed import changed_definitions
 from compare import make_resolver, missing_definition, moved_payments, parse_answer, unlisted_named
 from enclosure import uncovered
-from measure import Prepared
+from measure import Prepared, only_the_range_reads
+from model import Relation
 from scipindex import Index
 from truth import Snapshot
 
@@ -203,3 +204,47 @@ def test_a_loss_no_grain_explains_stays_silent(tmp_path: Path):
     before, after = silent_candidates(prepared, [entry("m.py", "f", "5-6")])
 
     assert sorted(after) == sorted(before) == ["m.py::A", "m.py::B", "m.py::Old"]
+
+
+def test_a_field_of_an_enum_variant_is_the_change_of_the_variant_the_answer_names(tmp_path: Path):
+    base = "enum Command {\n    Mcp {\n        port: u16,\n    },\n    Serve {\n        port: u16,\n    },\n}\n"
+    head = base.replace("port: u16,", "port: u16,\n        fonts: u8,")
+    prepared = a_range(tmp_path, {"m.rs": base}, {"m.rs": head}, "rust")
+
+    before, after = silent_candidates(prepared, [entry("m.rs", "Command.Mcp", "2-5")])
+
+    assert {"m.rs::Command.Mcp.fonts", "m.rs::Command.Serve.fonts"} <= set(before)
+    assert "m.rs::Command.Mcp.fonts" not in after
+    assert "m.rs::Command.Serve.fonts" in after  # its variant is named nowhere
+
+
+def test_a_container_that_only_lost_members_the_answer_names_as_removed_changed_nothing_itself(tmp_path: Path):
+    """qmd c85889df12: `createStore` returns an object three methods of which went; the answer names each of the three."""
+    base = (
+        "function make() {\n  return {\n    keep: () => 1,\n    find: (x) => {\n      return x;\n    },\n    limit: 5,\n  };\n}\n"
+    )
+    without_find = base.replace("    find: (x) => {\n      return x;\n    },\n", "")
+    gone = [{**entry("m.js", "find", "4-6"), "change": {"kind": "removed"}}]
+    lost = a_range(tmp_path / "member", {"m.js": base}, {"m.js": without_find}, "javascript")
+    more = a_range(tmp_path / "more", {"m.js": base}, {"m.js": without_find.replace("    limit: 5,\n", "")}, "javascript")
+
+    assert "m.js::make" in silent_candidates(lost, gone)[0]
+    assert "m.js::make" not in silent_candidates(lost, gone)[1]
+    assert "m.js::make" in silent_candidates(lost, [])[1]
+    assert "m.js::make" in silent_candidates(more, gone)[1]  # a line of its own went too
+
+
+def test_python_data_the_range_adds_is_lost_only_when_something_outside_the_range_reads_it(tmp_path: Path):
+    """strix 23f1d76d, `SECRET_FILE_MODE`: the answer says nothing of a constant a new file adds for itself (gh#647)."""
+    lib = "LIMIT = 5\n\n\ndef top():\n    return LIMIT\n"
+    prepared = a_range(tmp_path / "py", {"app.py": "import lib\n"}, {"lib.py": lib}, "python")
+    items = {item.target.key: item for item in prepared.changed}
+    constant, function = items["lib.py::LIMIT"], items["lib.py::top"]
+    inside = Relation("lib.py::top", "lib.py::LIMIT", "reads", 5, in_diff=True)
+    outside = Relation("app.py::<module>", "lib.py::LIMIT", "reads", 1)
+
+    assert only_the_range_reads(constant, [inside])
+    assert not only_the_range_reads(constant, [inside, outside])
+    assert not only_the_range_reads(function, [])
+    script = a_range(tmp_path / "ts", {"app.ts": "export {};\n"}, {"lib.ts": "export const LIMIT = 5;\n"}, "typescript")
+    assert not any(only_the_range_reads(item, []) for item in script.changed)  # the answer names it there

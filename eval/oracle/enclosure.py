@@ -5,8 +5,9 @@ answer names the change in a finer or a coarser definition than the oracle's:
 
 * a local of a function the answer names is part of that function: the product holds no definition of its own for it;
 * a container added or removed whole is named by naming it or by naming every member; the members and the shell go with it;
-* a container whose changed lines all lie in members the answer names, or whose own tokens are the same on both sides,
-  changed nothing beyond them: its members are judged one by one;
+* a field of an enum variant the answer names is part of that variant: the product holds no definition of its own for it;
+* a container whose changed lines all lie in members the answer names (a deletion: in members it names as removed), or
+  whose own tokens are the same on both sides, changed nothing beyond them: its members are judged one by one;
 * an `origin: renamed` entry accounts for one removed definition of its file, the old name going unstated: the one of its
   kind and shape, then of the nearest name, then the first by key.
 
@@ -78,6 +79,13 @@ class _Cover:
             (outer[:-1], outer[-1]) in functions and _key(target.path, outer) in self.names for outer in _ancestors(target)
         )
 
+    def field_of_a_named_variant(self, item: ChangedDefinition) -> bool:
+        target = item.target
+        return _key(target.path, target.container) in self.names and any(
+            (*d.container, d.name) == target.container and d.kind == "variant"
+            for d in self.snapshot(item).definitions(target.path)
+        )
+
     def whole_container_named(self, index: int) -> bool:
         target = self.items[index].target
         around = (self.by_name.get((target.path, ".".join(outer))) for outer in _ancestors(target))
@@ -108,7 +116,11 @@ class _Cover:
             for first, last, removed in self.answer.named_spans.get(path, ())
             if not removed and head.start <= first and last <= head.end and (first, last) != (head.start, head.end)
         ]
-        own = [r for r in _changed_ranges(self.scope.changes, path, head) if r[0] not in inert or r[1] != r[0]]
+        gone = {
+            n for first, last, removed in self.answer.named_spans.get(base.path, ()) if removed for n in range(first, last + 1)
+        }
+        gone |= self.scope.base.inert_lines(base.path)
+        own = [r for r in _changed_ranges(self.scope.changes, path, head, gone) if r[0] not in inert or r[1] != r[0]]
         if all(any(first <= lo and hi <= last for first, last in spans) for lo, hi in own):
             return True
         return _shell(self.scope.base, base) == _shell(self.scope.head, head)
@@ -117,7 +129,7 @@ class _Cover:
         lost = [i for i, (_, record) in enumerate(self.scored) if record]
         for i in lost:
             item = self.items[i]
-            if self.local_of_a_named_function(item):
+            if self.local_of_a_named_function(item) or self.field_of_a_named_variant(item):
                 self.covered.add(i)
             elif item.status == "modified" and item.head is not None and item.base is not None:
                 if self.own_changes_are_named_members(item):
@@ -152,8 +164,9 @@ class _Cover:
         self.covered.add(min(unpaid, key=rank))
 
 
-def _changed_ranges(changes: list[FileChange], path: str, head: Definition) -> list[tuple[float, float]]:
-    """The changed lines of `head` on the head side, each as (low, high); a pure deletion is the gap between two lines."""
+def _changed_ranges(changes: list[FileChange], path: str, head: Definition, gone: set[int]) -> list[tuple[float, float]]:
+    """The changed lines of `head` on the head side, each as (low, high); a pure deletion is the gap between two lines,
+    unless every line it took is in `gone`."""
     found: list[tuple[float, float]] = []
     for change in changes:
         if change.new_path != path:
@@ -161,7 +174,7 @@ def _changed_ranges(changes: list[FileChange], path: str, head: Definition) -> l
         for hunk in change.hunks:
             if hunk.new_count > 0:
                 found += [(n, n) for n in hunk.new_lines if head.start <= n <= head.end]
-            elif head.start <= hunk.new_start and hunk.new_start + 1 <= head.end:
+            elif head.start <= hunk.new_start and hunk.new_start + 1 <= head.end and not gone.issuperset(hunk.old_lines):
                 found.append((hunk.new_start, hunk.new_start + 1))
     return found
 

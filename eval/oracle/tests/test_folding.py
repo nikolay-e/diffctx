@@ -13,7 +13,7 @@ EMPTY = Snapshot(Path("."), Index(), "python")
 KINDS = ("calls", "instantiates", "passes_as_value", "reads", "writes", "overrides", "imports", "reexports", "type_use")
 
 
-@pytest.mark.parametrize("change", ["added", "removed", "renamed", "moved", "visibility", "unknown", "declaration", "other"])
+@pytest.mark.parametrize("change", ["added", "removed", "renamed", "moved", "visibility", "unknown", "other"])
 def test_nothing_is_folded_after_a_change_the_table_never_folds(change):
     for shape in ("callable", "class", "type", "variable"):
         assert all(fold_rule(Delta(change, shape, typed=True), kind) is None for kind in KINDS)
@@ -81,6 +81,11 @@ def test_changed_decorators_and_a_class_body_fold_only_imports_whatever_the_defi
     assert folded(Delta("decorators", "callable", decorated=True)) == imports
     assert folded(Delta("decorators", "class", decorated=True)) == imports
     assert folded(Delta("class_body", "class")) == imports
+
+
+def test_a_type_edited_in_place_folds_only_its_imports():
+    """qmd 5f68faa853: the members of a type changed; a file that only imports it by name cannot break."""
+    assert folded(Delta("declaration", "type")) == {"imports": "imports-a-body", "reexports": "imports-a-body"}
 
 
 def test_a_variable_value_folds_imports_and_a_declared_type_use_but_never_its_reads():

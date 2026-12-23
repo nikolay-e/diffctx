@@ -15,7 +15,10 @@ A reference is dropped, and counted by filter, when the site cannot be the relat
   statement) and the site lies outside the function that is assigned: it is the assignment target, a use by the
   module, which SCIP attributes to the function (R17; 7 of express's rows in the blind sample).
 
-Imports are never filtered, and only the two script languages are: the other indexers have no adjudicated errors.
+- merged: the file declares a function or class and imports another by the same name. It does not compile, SCIP gives
+  both one symbol, and no site of the file can be told to mean either (qmd 58300dac73, `vecTableReadable`).
+
+Imports are otherwise never filtered, and only the two script languages are: the other indexers have no adjudicated errors.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ from scipindex import ROLE_IMPORT, Document, Occurrence, parse_symbol
 from syntax import FUNCTION_VALUES, SCRIPT_GRAMMARS
 
 if TYPE_CHECKING:
+    from tree_sitter import Node
+
     from truth import Snapshot
 
 FILTERED_GRAMMARS = ("python", "typescript", "tsx", "javascript")
@@ -49,18 +54,34 @@ def _bound(name: str, grammar: str) -> list[str]:
     return [rf"\b(?:const|let|var)\s+{n}\b", rf"\bfor\s*\(\s*(?:const|let|var)\s+{n}\b"]
 
 
+def _import_bindings(node: Node) -> list[str]:
+    """The names an import statement binds in its file."""
+    if node.type == "import_specifier":
+        bound = node.child_by_field_name("alias") or node.child_by_field_name("name")
+        return [bound.text.decode("utf-8", "replace")] if bound is not None and bound.text else []
+    if node.type == "identifier":
+        return [node.text.decode("utf-8", "replace")] if node.text else []
+    return [name for child in node.named_children for name in _import_bindings(child)]
+
+
 class Filters:
     def __init__(self, snapshot: Snapshot) -> None:
         self.snapshot = snapshot
         self.dropped: Counter[str] = Counter()
         self._aliases: dict[str, set[str]] = {}
+        self._imported: dict[str, set[str]] = {}
         self._homes: dict[str, str] | None = None
         self._module_level: dict[str, set[str]] | None = None
 
     def rejects(self, doc: Document, occ: Occurrence, target: Definition, caller: Definition | None) -> str | None:
         """The name of the filter that drops this reference, or None when it stands."""
         grammar = grammar_for(doc.path)
-        if grammar not in FILTERED_GRAMMARS or occ.roles & ROLE_IMPORT:
+        if grammar not in FILTERED_GRAMMARS:
+            return None
+        if self._merged_with_an_import(doc, target, grammar):
+            self.dropped["merged"] += 1
+            return "merged"
+        if occ.roles & ROLE_IMPORT:
             return None
         if _implicit_protocol(target):
             return None  # `box()` reaches `Box.__call__`: the site names the object, not the method
@@ -92,6 +113,18 @@ class Filters:
             texts = (self.text(doc, o) for o in doc.occurrences if o.roles & ROLE_IMPORT)
             self._aliases[doc.path] = {t for t in texts if t}
         return self._aliases[doc.path]
+
+    def _merged_with_an_import(self, doc: Document, target: Definition, grammar: str) -> bool:
+        if grammar not in SCRIPT_GRAMMARS or doc.path != target.path or target.container:
+            return False
+        return target.kind in ("function", "class") and target.name in self._imported_names(doc.path)
+
+    def _imported_names(self, path: str) -> set[str]:
+        if path not in self._imported:
+            tree = self.snapshot.parsed(path)
+            statements = [n for n in tree.root_node.named_children if n.type == "import_statement"] if tree else []
+            self._imported[path] = {name for n in statements for name in _import_bindings(n)}
+        return self._imported[path]
 
     def _wrong_name(self, doc: Document, text: str, target: Definition) -> bool:
         expected = {target.name}

@@ -35,7 +35,7 @@ from compare import (
     unlisted_named,
 )
 from corpus import Corpus, Repo, load_corpus
-from delta import Delta, classify
+from delta import VARIABLE_KINDS, Delta, classify
 from enclosure import uncovered
 from folding import mark_folding
 from indexing import CACHE, index_snapshot, keep_failure_log
@@ -410,6 +410,14 @@ def _delta(prepared: Prepared, item: ChangedDefinition, counts: dict) -> Delta:
         return Delta("other", "other")
 
 
+def only_the_range_reads(item: ChangedDefinition, relations: list[Relation]) -> bool:
+    """Python data the range adds, no reader of which lies outside the range: by contract the answer says nothing of it
+    (gh#647, gh#672, fj#129), so leaving it out loses nothing. The index says who reads it, never the answer."""
+    target = item.target
+    added_data = item.status == "added" and target.kind in VARIABLE_KINDS and target.path.endswith(".py")
+    return added_data and all(r.in_diff for r in relations)
+
+
 def _score_changed(
     run: RepoRun, prepared: Prepared, item: ChangedDefinition, changed_keys, answer, filed, paid, context: dict, counts: dict
 ) -> dict | None:
@@ -437,7 +445,7 @@ def _score_changed(
     relations = mark_folding(relations, _delta(prepared, item, counts), snapshot)
     counts["scored"] += 1
     _write_scored(run.sink, {**context, "status": item.status, "snapshot": item.snapshot}, target, relations, answer, changed)
-    return missing_definition(target, answer, filed, paid)
+    return None if only_the_range_reads(item, relations) else missing_definition(target, answer, filed, paid)
 
 
 def write_silent_loss(sink: Sink, context: dict, missing: list[dict], answer) -> None:
