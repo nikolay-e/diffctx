@@ -594,9 +594,12 @@ jobs:
           for budget in default uncapped; do
             uv run --frozen python run.py merge --plan "$RUNNER_TEMP/plan.json" --out "$OUT/$budget" \
               "$ARTIFACTS"/oracle-part-"$budget"-*
+          done
+          for budget in default uncapped; do
             flags=(--run "$OUT/$budget")
             suites="$ARTIFACTS/oracle-suites"
             if [ "$budget" = default ]; then
+              flags+=(--uncapped "$OUT/uncapped")
               [ -f "$suites/harness.json" ] && flags+=(--harness "$suites/harness.json")
               shards=("$ARTIFACTS"/oracle-metamorphic-*/metamorphic.log)
               if [ -f "${shards[0]}" ]; then

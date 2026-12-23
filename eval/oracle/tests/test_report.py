@@ -636,11 +636,16 @@ def loss_row(commit: str, lost: list[str], unnamed: int = 0, **fields) -> dict:
     }  # fmt: skip
 
 
-def loss_lines(path: Path, rows: list[dict], budget: int | None = None) -> dict[str, dict]:
+def loss_lines(path: Path, rows: list[dict], budget: int | None = None, uncapped: list[dict] | None = None) -> dict[str, dict]:
     path.mkdir(exist_ok=True)
+    flags = []
+    if uncapped is not None:
+        twin = run_with(path / "twin", [cell(truth=1, tp=1)], silent=uncapped)
+        (twin / "run.json").write_text(json.dumps({"engine": "diffctx 9", "budget": report.UNCAPPED_BUDGET, "fresh": True}))
+        flags = ["--uncapped", str(twin)]
     run = run_with(path / "run", [cell(truth=1, tp=1)], silent=rows)
     (run / "run.json").write_text(json.dumps({"engine": "diffctx 9", "budget": budget, "fresh": True}))
-    assert report.main(["--run", str(run), "--out", str(path / "out")]) == 0
+    assert report.main(["--run", str(run), "--out", str(path / "out"), *flags]) == 0
     return {line["gate"]: line for line in json.loads((path / "out" / "report.json").read_text())["verdict"]}
 
 
@@ -685,14 +690,52 @@ def test_the_missing_count_is_a_line_of_its_own_only_at_the_uncapped_budget(tmp_
     assert (line["status"], line["value"]) == ("read", 1)
 
 
-def test_a_cap_hit_at_the_uncapped_budget_is_never_missing_zero(tmp_path: Path):
-    capped = loss_lines(tmp_path / "c", [loss_row("a", [], cap_hit=True)], budget=report.UNCAPPED_BUDGET)
-    whole = loss_lines(tmp_path / "w", [loss_row("a", [])], budget=report.UNCAPPED_BUDGET)
-    lost = loss_lines(tmp_path / "l", [loss_row("a", ["a.py::f"], cap_hit=True)], budget=report.UNCAPPED_BUDGET)
+def test_a_count_only_cover_is_verified_by_the_uncapped_answer_that_names_each_definition(tmp_path: Path):
+    counted = [loss_row("a", ["a.py::f", "a.py::g"], unnamed=2)]
+    twins = {
+        "named": [loss_row("a", [])],
+        "another-lost": [loss_row("a", ["a.py::other"])],
+        "lost-there-too": [loss_row("a", ["a.py::g"])],
+        "no-twin": [loss_row("b", [])],
+        "two-twins": [loss_row("a", []), loss_row("a", [])],
+        "unreadable-twin": [loss_row("a", [], unverified=["unreadable answer: x"])],
+        "twin-only-counts": [loss_row("a", ["a.py::other"], unnamed=1)],
+    }
+    status = {name: loss_lines(tmp_path / name, counted, uncapped=rows)["safety.silent_loss"] for name, rows in twins.items()}
 
-    assert (capped["safety.missing_uncapped"]["status"], capped["safety.missing_uncapped"]["value"]) == ("unverified", 0)
-    assert (whole["safety.missing_uncapped"]["status"], whole["safety.missing_uncapped"]["value"]) == ("read", 0)
-    assert lost["safety.missing_uncapped"]["status"] == "read" and lost["safety.missing_uncapped"]["value"] == 1
+    assert {name for name, line in status.items() if line["status"] == "read" and line["value"] == 0} == {"named", "another-lost"}
+    assert {line["status"] for name, line in status.items() if name not in ("named", "another-lost")} == {"unverified"}
+    assert "2 of those named by the uncapped answer" in status["named"]["detail"]
+
+
+def test_the_uncapped_answer_excuses_no_silent_loss_and_no_other_reason(tmp_path: Path):
+    lost = loss_lines(tmp_path / "l", [loss_row("a", ["a.py::f", "a.py::g"], unnamed=1)], uncapped=[loss_row("a", [])])
+    twice = [loss_row("a", ["a.py::f"], unnamed=1, unverified=["duplicate named omitted items"])]
+
+    assert (lost["safety.silent_loss"]["status"], lost["safety.silent_loss"]["value"]) == ("read", 1)
+    assert loss_lines(tmp_path / "d", twice, uncapped=[loss_row("a", [])])["safety.silent_loss"]["status"] == "unverified"
+
+
+@pytest.mark.parametrize(
+    "run", [{"engine": "diffctx 9", "budget": 2000}, {"engine": "diffctx 8", "budget": report.UNCAPPED_BUDGET}]
+)
+def test_a_run_below_the_uncapped_budget_or_of_another_engine_names_nothing(tmp_path: Path, run: dict):
+    for name, manifest in (("run", {"engine": "diffctx 9", "budget": None}), ("twin", run)):
+        directory = run_with(tmp_path / name, [cell(truth=1, tp=1)], silent=[loss_row("a", [])])
+        (directory / "run.json").write_text(json.dumps({**manifest, "fresh": True}))
+    with pytest.raises(SystemExit, match="uncapped budget"):
+        report.main(["--run", str(tmp_path / "run"), "--uncapped", str(tmp_path / "twin"), "--out", str(tmp_path / "out")])
+
+
+def test_a_cap_at_the_uncapped_budget_hides_no_missing_definition_and_an_unreadable_answer_does(tmp_path: Path):
+    def line(name: str, row: dict) -> tuple:
+        found = loss_lines(tmp_path / name, [row], budget=report.UNCAPPED_BUDGET)["safety.missing_uncapped"]
+        return found["status"], found["value"]
+
+    assert line("capped", loss_row("a", [], cap_hit=True)) == ("read", 0)
+    assert line("lost", loss_row("a", ["a.py::f"], cap_hit=True)) == ("read", 1)
+    assert line("counted", loss_row("a", ["a.py::f"], unnamed=1, cap_hit=True)) == ("read", 1)
+    assert line("unread", loss_row("a", [], unverified=["unreadable answer: x"])) == ("unverified", 0)
 
 
 def test_missing_is_summed_within_a_group_and_never_across_modes(tmp_path: Path):

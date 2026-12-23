@@ -1,5 +1,26 @@
 # Decisions
 
+## 2026-12-23 — A count-only cover is verified by the uncapped answer
+
+**Decision.** `safety.silent_loss` of 0 stands at the default budget when the
+round's uncapped answer to the same question can be read and names each
+definition the default answer only counted as shed; otherwise the row stays
+`unverified` and stops the oracle job. A cap at the uncapped budget no longer
+makes `safety.missing_uncapped` unverified: a definition a cap sheds is counted
+as missing, and callers a cap sheds belong to a definition the answer names. The
+blind round applies the same rule to its sums, and the holdout asks
+`missing_uncapped` too.
+
+**Reason.** Since the rows carry `unverified`, no run could be green: the default
+budget sheds definitions by design and says how many (fj#534). On the full corpus
+694 definitions in 49 answers were covered by a count alone; the uncapped answers
+name all 694.
+
+**Rejected.** Taking the count for proof; naming every shed definition in the
+default answer, which spends the reader's budget on a list the larger budget
+gives; judging the row by its value alone, which calls an unreadable answer a
+zero.
+
 ## 2026-12-16 — Stable needs a measured zero of silent loss
 
 **Decision.** The stable gate (`eval/oracle/release.toml`, judged by

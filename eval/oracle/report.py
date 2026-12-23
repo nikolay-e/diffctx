@@ -213,10 +213,27 @@ def _unverified_reasons(answer: dict) -> list[str]:
     return reasons
 
 
-def silent_loss_report(answers: list[dict], budget: int | None = None, cells: list[dict] = ()) -> dict | None:
+def _answer_key(answer: dict) -> tuple:
+    return tuple(answer[field] for field in ("repo", "language", "commit", "mode"))
+
+
+def _named_uncapped(answer: dict, twins: list[dict]) -> bool:
+    """The one uncapped answer to the same question can be read and names every definition this one lost."""
+    lost = {definition["target"] for definition in answer["definitions"]}
+    return (
+        len(twins) == 1
+        and not _unverified_reasons(twins[0])
+        and not lost & {definition["target"] for definition in twins[0]["definitions"]}
+    )
+
+
+def silent_loss_report(
+    answers: list[dict], budget: int | None = None, cells: list[dict] = (), uncapped: list[dict] = ()
+) -> dict | None:
     """The silent-loss rows of a run per (language, mode) and every missing definition, with the answer's `unnamed_omitted`
     beside it; None where the run kept no such rows. `budget` is the run's; the report keeps it beside `missing` so a count is
-    never read without the budget that made it. A row with an `unverified` reason or a count-only cover proves no zero.
+    never read without the budget that made it. A row with an `unverified` reason or a count-only cover proves no zero, unless
+    the round's `uncapped` answer to the same question names each definition the count covers: the budget shed them, then.
     Each group carries the `cells` the run scored in it: answers with no cell behind them measured nothing."""
     if not answers:
         return None
@@ -224,6 +241,10 @@ def silent_loss_report(answers: list[dict], budget: int | None = None, cells: li
     scored = Counter((cell["language"], cell["mode"]) for cell in cells)
     listing = []
     unverified: Counter = Counter()
+    twins: dict[tuple, list[dict]] = defaultdict(list)
+    for answer in uncapped:
+        twins[_answer_key(answer)].append(answer)
+    named = 0
     for answer in answers:
         total = groups[(answer["language"], answer["mode"])]
         total["cells"] = scored[(answer["language"], answer["mode"])]
@@ -234,7 +255,11 @@ def silent_loss_report(answers: list[dict], budget: int | None = None, cells: li
         total["cap_hit"] += bool(answer.get("cap_hit"))
         total["answers"] += 1
         total["answers_losing"] += answer["missing"] > 0
-        unverified.update(_unverified_reasons(answer))
+        reasons = _unverified_reasons(answer)
+        if COUNT_ONLY_COVER in reasons and _named_uncapped(answer, twins[_answer_key(answer)]):
+            reasons.remove(COUNT_ONLY_COVER)
+            named += covered
+        unverified.update(reasons)
         listing += [
             {
                 "language": answer["language"],
@@ -256,6 +281,7 @@ def silent_loss_report(answers: list[dict], budget: int | None = None, cells: li
         "missing": sum(total["missing"] for total in groups.values()),
         "unnamed_omitted": sum(a["unnamed_omitted"] for a in answers if a["missing"]),
         "covered_by_count": sum(total["covered_by_count"] for total in groups.values()),
+        "named_uncapped": named,
         "silent": sum(total["silent"] for total in groups.values()),
         "cap_hit": sum(total["cap_hit"] for total in groups.values()),
         "unverified": dict(sorted(unverified.items())),
@@ -416,6 +442,7 @@ def observations(report: dict, states: list[cellstate.CellState], gates: dict[st
             f"{found['missing']} definitions missing from {found['answers']} answers, "
             f"{covered} of them covered only by an answer's count of definitions it shed unnamed"
         )
+        detail += f", {found.get('named_uncapped')} of those named by the uncapped answer" * bool(found.get("named_uncapped"))
         unverified = found.get("unverified") or {}
         detail += f"; unverified: {_reasons_text(unverified)}" * bool(unverified)
         seen["safety.silent_loss"].append(("oracle answers", found["silent"], detail))
@@ -470,13 +497,13 @@ def _reasons_text(reasons: dict[str, int]) -> str:
 
 
 def unverified_gates(report: dict) -> set[str]:
-    """The loss gates whose zero would rest on missing data. A count-only cover leaves `missing` itself known; a cap hit at
-    the uncapped budget leaves it unknown."""
+    """The loss gates whose zero would rest on missing data. A count-only cover leaves `missing` itself known, and so does a
+    cap: what it sheds is counted as missing, or is callers of a definition the answer names."""
     found = report.get("silent_loss")
     if not found:
         return set()
     unverified = found.get("unverified") or {}
-    unknown = any(reason != COUNT_ONLY_COVER for reason in unverified) or bool(found.get("cap_hit"))
+    unknown = any(reason != COUNT_ONLY_COVER for reason in unverified)
     return {gate for gate, blocked in (("safety.silent_loss", bool(unverified)), ("safety.missing_uncapped", unknown)) if blocked}
 
 
@@ -825,6 +852,7 @@ def build(
     ac5_head: Path | None = None,
     ac5_base: Path | None = None,
     cell_facts: Path | None = None,
+    uncapped: LoadedRun | None = None,
 ) -> dict:
     def optional(name: str) -> list[dict]:
         path = run / name
@@ -834,11 +862,19 @@ def build(
     rule = paired.Measurability(gates["measurability.interval_width"].limit, gates["measurability.lower_bound"].limit)
     cells = optional("cells.jsonl")
     relations = optional("relations.jsonl")
+    measured = load_run(str(run))
+    if uncapped and ((uncapped.budget or 0) < UNCAPPED_BUDGET or uncapped.engine != measured.engine):
+        raise SystemExit(f"{uncapped.path} is not this engine's run at the uncapped budget: it names nothing for {run}")
     scip = scip_rows(cells)
     report = {
         "scip": scip,
         "incomplete_complete": incomplete_complete_report(scip, relations),
-        "silent_loss": silent_loss_report(read_json_lines(run / "silent_loss.jsonl"), load_run(str(run)).budget, cells),
+        "silent_loss": silent_loss_report(
+            read_json_lines(run / "silent_loss.jsonl"),
+            measured.budget,
+            cells,
+            read_json_lines(uncapped.path / "silent_loss.jsonl") if uncapped else (),
+        ),
         "index_completeness": completeness_rows(optional("indexes.jsonl"), optional("commits.jsonl")),
         "lanes": lane_rows(optional("commits.jsonl"), repo_languages()),
         "unmapped_definitions": len(optional("unmapped.jsonl")),
@@ -899,6 +935,12 @@ def main(argv: list[str] | None = None) -> int:
         help="a measure run of one engine at one budget (repeatable): adds the budget -> recall curve",
     )
     parser.add_argument(
+        "--uncapped",
+        type=load_run,
+        metavar="DIR",
+        help="the round's measure run at the uncapped budget: names the definitions --run only counts as shed",
+    )
+    parser.add_argument(
         "--against",
         action="append",
         type=load_run,
@@ -938,6 +980,7 @@ def main(argv: list[str] | None = None) -> int:
         options.ac5_head,
         options.ac5_base,
         options.cell_facts,
+        options.uncapped,
     )
     out = options.out or options.run
     out.mkdir(parents=True, exist_ok=True)

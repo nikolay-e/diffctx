@@ -4,7 +4,7 @@
 `docs/product/cli.md`: 141 for a broken pipe, 130 for an interrupt.
 
 ```scrut
-$ { bash "$TESTDIR/fixtures/wide.sh" repo 400; } >/dev/null 2>&1 || exit 80
+$ { bash "$TESTDIR/fixtures/wide.sh" repo 1000; } >/dev/null 2>&1 || exit 80
 ```
 
 ```scrut

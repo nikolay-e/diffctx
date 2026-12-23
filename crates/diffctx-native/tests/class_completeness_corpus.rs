@@ -141,6 +141,8 @@ struct Subject {
     owner: Option<String>,
     // The file that defines it, where the case says so.
     definition: Option<String>,
+    // Every file the case expects a definition of the name in.
+    declaring: Vec<String>,
     // The files that call it.
     callers: Vec<String>,
     kind: SubjectKind,
@@ -248,10 +250,22 @@ fn subject(case: &Case) -> Option<Subject> {
             Some(subject_kind(path, text, &name))
         })
         .unwrap_or(SubjectKind::Reachable);
+    let declaring = definition
+        .iter()
+        .cloned()
+        .chain(
+            expect
+                .definitions
+                .iter()
+                .flatten()
+                .map(|text| Node::parse(text).path),
+        )
+        .collect();
     Some(Subject {
         name,
         owner,
         definition,
+        declaring,
         callers,
         kind,
     })
@@ -726,6 +740,7 @@ fn proof(language: &str) {
                         stripped: &stripped,
                         name: &subject.name,
                         definition: subject.definition.as_deref(),
+                        declares: subject.declaring.contains(caller),
                         imports_removed,
                     };
                     if let Some(why) = route_gone(&held, &read) {

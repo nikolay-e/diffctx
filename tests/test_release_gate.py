@@ -666,6 +666,15 @@ def test_a_holdout_line_that_is_missing_or_undecided_is_not_measured(gate: Setup
     assert code == 1 and any(r[0] == "holdout[default]" and r[1] == name and r[5] == "NOT MEASURED" for r in rows), out
 
 
+def test_a_holdout_asks_the_uncapped_budget_for_every_definition(gate: Setup) -> None:
+    name = "safety.missing_uncapped"
+    gate.write_oracle("uncapped", holdout_lines("uncapped", missing_uncapped=1), prefix="holdout")
+    assert_red(gate.run(), "holdout[uncapped]", name)
+    gate.write_oracle("uncapped", [line for line in holdout_lines("uncapped") if line["gate"] != name], prefix="holdout")
+    code, out, rows = gate.run()
+    assert code == 1 and any(r[0] == "holdout[uncapped]" and r[1] == name and r[5] == "NOT MEASURED" for r in rows), out
+
+
 def test_a_seed_set_measured_before_is_not_a_holdout(gate: Setup) -> None:
     gate.write("holdout", {**GREEN_EVIDENCE["holdout"], "first_run": False})
     assert_red(gate.run(), "holdout", "first_run")
@@ -812,8 +821,8 @@ def test_measured_zeros_turn_only_their_own_row_green_and_the_gate_stays_red(gat
 
 def test_missing_uncapped_is_asked_of_the_uncapped_budget_alone() -> None:
     assert TABLE["scip_oracle"]["zero_uncapped"] == ["safety.missing_uncapped"]
-    assert [line for _, line, budget in ZERO_BUDGETS if line.endswith("missing_uncapped")] == ["safety.missing_uncapped"]
-    assert [budget for _, line, budget in ZERO_BUDGETS if line.endswith("missing_uncapped")] == ["uncapped"]
+    asked = [(name, budget) for name, line, budget in ZERO_BUDGETS if line == "safety.missing_uncapped"]
+    assert asked == [("scip_oracle", "uncapped"), ("holdout", "uncapped")]
 
 
 def test_a_default_budget_report_without_missing_uncapped_is_green(gate: Setup) -> None:

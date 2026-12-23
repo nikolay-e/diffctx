@@ -1,5 +1,6 @@
 import json
 import os
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -292,3 +293,31 @@ def test_a_blind_round_that_scored_nothing_of_a_language_it_was_answered_for_is_
     assert status == 1
     assert [(line["source"], line["status"]) for line in bare] == [("python impact", "not measured")]
     assert "python impact" in markdown
+
+
+def loss_counters(**fields: int) -> dict:
+    return {"groups": {("python", "impact"): Counter({"cells": 1, "answers": 2, **fields})}, "relations": {}, "repos": []}
+
+
+def loss_line(gate: str, joined: dict, uncapped: dict | None) -> tuple:
+    [line] = [v for v in blind.verdict(joined, uncapped) if v["gate"] == gate]
+    return line["status"], line["value"]
+
+
+def test_a_blind_count_only_cover_is_verified_by_an_uncapped_budget_that_misses_nothing():
+    counted, whole = loss_counters(missing=3), loss_counters()
+
+    assert loss_line("safety.silent_loss", counted, whole) == ("read", 0)
+    for other in (None, loss_counters(missing=1), loss_counters(unverified=1), loss_counters(answers=1)):
+        assert loss_line("safety.silent_loss", counted, other) == ("unverified", 0)
+    assert loss_line("safety.silent_loss", loss_counters(missing=3, silent=1), whole) == ("read", 1)
+    assert loss_line("safety.silent_loss", loss_counters(unverified=1), whole) == ("unverified", 0)
+
+
+def test_a_blind_round_states_what_the_uncapped_budget_misses():
+    whole, lost, unread = loss_counters(), loss_counters(missing=1), loss_counters(unverified=1)
+
+    assert loss_line("safety.missing_uncapped", whole, whole) == ("read", 0)
+    assert loss_line("safety.missing_uncapped", lost, lost) == ("read", 1)
+    assert loss_line("safety.missing_uncapped", unread, unread) == ("unverified", 0)
+    assert loss_line("safety.missing_uncapped", whole, None) == ("not measured", None)

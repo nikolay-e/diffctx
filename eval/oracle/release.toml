@@ -77,7 +77,8 @@ zero_uncapped = ["safety.missing_uncapped"]
 [holdout]
 stage = "blocks"
 # `gate_evidence.py holdout --run ID`: `holdout-<budget>/report.json` and `sha`, and `holdout.json` {set, first_run, scope,
-# held_out}; `held_out` is true only for a set `seeds/draw.toml` marks as a holdout; `zero` lines are read counts that must be 0.
+# held_out}; `held_out` is true only for a set `seeds/draw.toml` marks as a holdout; `zero` lines are read counts that must be 0,
+# `missing_uncapped` at the uncapped budget alone: it is also what verifies the definitions the default budget only counts.
 evidence = "holdout.json"
 first_run_is = true
 scope_is = "full"
@@ -86,6 +87,7 @@ set = "read"
 budgets = ["default", "uncapped"]
 required = ["safety.incomplete_complete", "safety.false_fold"]
 zero = ["safety.silent_loss"]
+zero_uncapped = ["safety.missing_uncapped"]
 
 [ext]
 stage = "blocks"

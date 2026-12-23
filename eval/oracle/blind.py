@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import report
-from compare import COUNTING_BASIS
+from compare import COUNT_ONLY_COVER, COUNTING_BASIS
 from gates import load_gates
 from merge import MANIFEST_KEYS, expected_repositories, read_manifest
 from tables import budget_label, table
@@ -44,6 +44,7 @@ def counters(run: Path) -> dict:
         total["answers"] += 1
         total["missing"] += answer["missing"]
         total["silent"] += answer["silent"]
+        total["unverified"] += any(reason != COUNT_ONLY_COVER for reason in answer.get("unverified") or [])
     for claim in report.read_json_lines(run / "absences.jsonl"):
         for kind in claim["absent"]:
             relations[(claim["language"], kind)]["absences"] += 1
@@ -78,7 +79,7 @@ def counters(run: Path) -> dict:
 
 
 RELATION_FIELDS = ("absences", "false_absences", "truth", "tp")
-FIELDS = ("cells", "counted", "incomplete_complete", "false_fold", "answers", "missing", "silent")
+FIELDS = ("cells", "counted", "incomplete_complete", "false_fold", "answers", "missing", "silent", "unverified")
 
 
 def join(parts: list[dict], expected: list[str]) -> dict[str, dict]:
@@ -124,14 +125,25 @@ def join(parts: list[dict], expected: list[str]) -> dict[str, dict]:
     return budgets
 
 
-def verdict(joined: dict) -> list[dict]:
-    """The full report's verdict lines over counters: safety rows by their totals, coverage floors by repository and lane."""
+def verdict(joined: dict, uncapped: dict | None = None) -> list[dict]:
+    """The full report's verdict lines over counters: safety rows by their totals, coverage floors by repository and lane.
+
+    `uncapped` is the round's other budget: definitions a count alone covers are named there when it answered as often, could
+    be read each time and misses none. Without it, or for itself, `joined` is judged as the uncapped run it is or is not."""
     totals = Counter()
     for group in joined["groups"].values():
         totals.update(group)
     lanes: dict[str, Counter] = defaultdict(Counter)
     for repo in joined["repos"]:
         lanes[repo["language"]].update({"commits_total": repo["commits"], "commits_measured": repo["measured"]})
+    whole = Counter()
+    for group in (uncapped or {}).get("groups", {}).values():
+        whole.update(group)
+    named = whole["answers"] == totals["answers"] and not whole["missing"] and not whole["unverified"]
+    unverified = {
+        "answers the oracle could not read whole": totals["unverified"],
+        COUNT_ONLY_COVER: 0 if named else totals["missing"] - totals["silent"],
+    }
     summary = {
         "scip": [{"false_fold": totals["false_fold"]}],
         "incomplete_complete": (
@@ -142,6 +154,8 @@ def verdict(joined: dict) -> list[dict]:
                 "answers": totals["answers"],
                 "missing": totals["missing"],
                 "silent": totals["silent"],
+                "unverified": {reason: count for reason, count in unverified.items() if count},
+                "budget": report.UNCAPPED_BUDGET if joined is uncapped else None,
                 "groups": [
                     {"language": k[0], "mode": k[1], "answers": g["answers"], "cells": g["cells"]}
                     for k, g in joined["groups"].items()
@@ -205,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
     files = sorted(f for path in options.counters for f in ([path] if path.is_file() else path.rglob("*.json")))
     budgets = join([json.loads(f.read_text(encoding="utf-8")) for f in files], expected_repositories(options.plan))
-    verdicts = {label: verdict(joined) for label, joined in budgets.items()}
+    verdicts = {label: verdict(joined, budgets.get("uncapped")) for label, joined in budgets.items()}
     options.out.mkdir(parents=True, exist_ok=True)
     document = {
         "schema": SCHEMA,

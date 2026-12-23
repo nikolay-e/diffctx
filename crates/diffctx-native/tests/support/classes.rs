@@ -990,6 +990,8 @@ pub(crate) struct Stripped<'a> {
     pub stripped: &'a str,
     pub name: &'a str,
     pub definition: Option<&'a str>,
+    // The caller declares a definition of the name, of this one or another.
+    pub declares: bool,
     // The transformation removed the caller's import statements.
     pub imports_removed: bool,
 }
@@ -1063,10 +1065,7 @@ pub(crate) fn route_gone(
         return Some("the name is left only in an import");
     }
     let spelled = |text: &str| word.find_iter(text).count();
-    if held.definition == Some(held.path)
-        && spelled(held.stripped) == 1
-        && spelled(held.original) > 1
-    {
+    if held.declares && spelled(held.stripped) == 1 && spelled(held.original) > 1 {
         return Some("the name is left only in its own definition");
     }
     if !held.imports_removed || held.definition == Some(held.path) {
