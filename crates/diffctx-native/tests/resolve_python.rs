@@ -253,10 +253,6 @@ const RED: &[(&str, &str)] = &[
         "which rows a field lifted into a new base moves is the pipeline's change judgement over the definitions; the resolver binds no row",
     ),
     (
-        "impact/python/py_module_renamed_with_an_edit_keeps_the_row_of_a_definition_it_did_not_touch",
-        "the row of a definition a renamed and edited module left untouched is the pipeline's change pairing; the resolver states no row",
-    ),
-    (
         "impact/python/mut_a_changed_constructor_of_a_changed_class_keeps_the_super_call_a_caller",
         "a subclass is a type use of its base, which the untyped suite does not list, and its \
          `super().__init__()` is no call the resolver binds to the class: the callers of a changed \

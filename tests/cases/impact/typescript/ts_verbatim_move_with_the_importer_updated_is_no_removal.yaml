@@ -1,0 +1,37 @@
+name: ts_verbatim_move_with_the_importer_updated_is_no_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [typescript, moved, decoy]
+repo:
+  initial_files:
+    a.ts: |
+      export function parse(s: string) {
+        let n = 0
+        for (const _ of s) n++
+        return n
+      }
+      export const A = 1
+    b.ts: |
+      export const B = 1
+    u.ts: |
+      import { parse } from './a'
+      export const run = () => parse('x')
+  changed_files:
+    a.ts: |
+      export const A = 1
+    b.ts: |
+      export const B = 1
+      export function parse(s: string) {
+        let n = 0
+        for (const _ of s) n++
+        return n
+      }
+    u.ts: |
+      import { parse } from './b'
+      export const run = () => parse('x')
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: []
+  never_empty: true

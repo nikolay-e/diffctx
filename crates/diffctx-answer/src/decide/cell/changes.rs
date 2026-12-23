@@ -55,6 +55,10 @@ fn held_strings(file: &FileFacts) -> Rc<Vec<HeldString>> {
 /// grammar or a CLI help text, a doctest, a tool description).
 const READS_DOCSTRINGS_AT_RUN_TIME: &[Language] = &[Language::Python];
 
+/// Families whose top-level names share one namespace in the program: a definition
+/// moved to another file is still found by every use.
+const PROGRAM_NAMESPACE: &[Family] = &[Family::C];
+
 /// What says which type a member is declared in.
 type Holder<'a> = (
     &'a ProjectId,
@@ -370,7 +374,8 @@ impl Cell {
                                 public,
                                 ..Changed::default()
                             };
-                            if self.stranded(&gone) {
+                            let landed = Some(&d.key).filter(|k| k.local.container.is_empty());
+                            if self.stranded(&gone, landed) {
                                 removed.push(gone);
                                 stale = Vec::new();
                             }
@@ -444,11 +449,15 @@ impl Cell {
     /// an `impl` of that type, in any module, has one of its name and kind. An
     /// inherent member is matched by an inherent one and a trait impl's by the
     /// impl of the same trait. Elsewhere only a move (`moved_to`) keeps its owner:
-    /// the container its key names, or a class the old one derives from.
+    /// the container its key names, or a class the old one derives from. A top-level
+    /// name has no owner to keep outside `PROGRAM_NAMESPACE`.
     fn moved_within_type(&self, key: &DefKey, kind: DefKind, moved_to: Option<&DefKey>) -> bool {
         let Resolver::Rust(head) = &self.head else {
             return moved_to.is_some_and(|to| {
-                to.local.container == key.local.container || self.derives_from(key, to)
+                (to.local.container == key.local.container
+                    && (!key.local.container.is_empty()
+                        || PROGRAM_NAMESPACE.contains(&self.family)))
+                    || self.derives_from(key, to)
             });
         };
         if key.local.container.is_empty() {

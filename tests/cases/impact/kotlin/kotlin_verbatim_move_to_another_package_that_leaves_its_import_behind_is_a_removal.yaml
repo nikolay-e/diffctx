@@ -1,0 +1,41 @@
+name: kotlin_verbatim_move_to_another_package_that_leaves_its_import_behind_is_a_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [kotlin, moved, removed, silent-loss]
+repo:
+  initial_files:
+    p/A.kt: |
+      package p
+      val a = 1
+      fun parse(s: String): Int {
+        var n = 0
+        for (c in s) n++
+        return n
+      }
+    q/B.kt: |
+      package q
+      val b = 1
+    u/U.kt: |
+      package u
+      import p.parse
+      fun run() = parse("x")
+  changed_files:
+    p/A.kt: |
+      package p
+      val a = 1
+    q/B.kt: |
+      package q
+      val b = 1
+      fun parse(s: String): Int {
+        var n = 0
+        for (c in s) n++
+        return n
+      }
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: [p/A.kt::parse]
+  relations:
+    - {from: u/U.kt::run, to: p/A.kt::parse, kind: calls}
+  never_empty: true

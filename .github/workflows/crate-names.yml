@@ -14,7 +14,7 @@ permissions: {}
       - 'scripts/release/crates_io.py'
       - '.github/workflows/crate-names.yml'
   schedule:
-    - cron: '17 5 * * 1'
+    - cron: '37 19 * * 1'
   workflow_dispatch:
 
 jobs:

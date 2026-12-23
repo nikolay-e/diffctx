@@ -460,9 +460,12 @@ fn a_changed_selector_names_the_config_that_reads_it() {
         let tmp = repo(&base, &[("rules/alerts.yaml", &changed)]);
         let md = impact_markdown(tmp.path());
         assert!(
-            md.contains("app/dashboard.yaml:3 names up{job=\"demo\"} (rules/alerts.yaml)"),
+            md.contains(
+                "app/dashboard.yaml:3 names [REDACTED:value of groups.rules.expr] (rules/alerts.yaml)"
+            ),
             "{after}: {md}"
         );
+        assert!(!md.contains("up{job=\"demo\"}"), "{after}: {md}");
         assert!(!md.contains("app/other.yaml"), "{after}: {md}");
         assert!(!md.contains("docs/alerts.md"), "{after}: {md}");
         assert!(!md.contains("not followed"), "{after}: {md}");
@@ -486,9 +489,12 @@ fn a_changed_selector_names_the_config_that_reads_it() {
     );
     let md = impact_markdown(tmp.path());
     assert!(
-        md.contains("app/dashboard.yaml:1 names up{job=\"demo\"} (rules/alerts.yaml)"),
+        md.contains(
+            "app/dashboard.yaml:1 names [REDACTED:value of groups.rules.expr] (rules/alerts.yaml)"
+        ),
         "{md}"
     );
+    assert!(!md.contains("up{job=\"demo\"}"), "{md}");
     assert!(!md.contains("not followed"), "{md}");
 }
 

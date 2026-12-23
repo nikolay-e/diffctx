@@ -78,7 +78,7 @@ name: oracle
         default: false
         type: boolean
   schedule:
-    - cron: '23 3 * * 1'
+    - cron: '43 21 * * 1'
 
 # A label of another workflow (`screen`) starts a run of this one whose jobs are all skipped: its group is its own,
 # so it cannot cancel a measuring run.

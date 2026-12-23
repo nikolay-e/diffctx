@@ -134,9 +134,9 @@ impl Cell {
 
     /// Whether a head line sits where the base resolved a use to what `gone`
     /// removed. Asked while the changes are read, so nothing of it is memoized or
-    /// written.
-    pub(super) fn stranded(&self, gone: &Changed) -> bool {
-        self.stranded_uses(&self.view_of(gone), gone).1
+    /// written. A use that lands on `moved_to`, where a top-level name went, is none.
+    pub(super) fn stranded(&self, gone: &Changed, moved_to: Option<&DefKey>) -> bool {
+        self.stranded_uses(&self.view_of(gone), gone, moved_to).1
     }
 
     fn ground(&self) -> &Ground {
@@ -273,7 +273,7 @@ impl Cell {
                 (self.taken(base, changed).into_iter()).map(|at| &base.definitions()[at])
             })
             .map(|definition| (definition, SideTag::Base));
-        let (callers, _) = self.stranded_uses(&view, changed);
+        let (callers, _) = self.stranded_uses(&view, changed, None);
         let mut written = self.shadow_written.borrow_mut();
         let known = |definition: &Definition| Known {
             dispatched: self.dispatched_via(definition).is_some(),
@@ -311,11 +311,24 @@ impl Cell {
     /// name that finds nothing) or another definition (a re-export, an inherited or
     /// shadowing name, a candidate, unless the range's own new lines spell the name:
     /// they moved the use themselves). An import is named only when no use is.
-    fn stranded_uses(&self, view: &View, changed: &Changed) -> (Vec<Use>, bool) {
+    fn stranded_uses(
+        &self,
+        view: &View,
+        changed: &Changed,
+        moved_to: Option<&DefKey>,
+    ) -> (Vec<Use>, bool) {
         if changed.stale.is_empty() {
             return (Vec::new(), false);
         }
         let ours: Vec<&DefKey> = changed.subjects.iter().map(|s| &s.key).collect();
+        // The base remembers a use by file, owner and name, not by offset (`Place` in
+        // `View`), and `due = rem.due()` puts two uses at one: a followed use clears both,
+        // and so would clear a broken one written beside it.
+        let followed: FxHashSet<(&RepoPath, &Scope, &Name)> = view
+            .stranded()
+            .filter(|(b, _)| moved_to.is_some_and(|to| b.targets().contains(&to)))
+            .map(|(b, _)| (&b.file, &b.from, &b.name))
+            .collect();
         let mut found: Vec<(&Binding, Standing)> = view
             .stranded()
             .filter(|(b, _)| {
@@ -323,6 +336,7 @@ impl Cell {
                     && !(b.entry_guard && b.file.as_str() == changed.file)
                     && within_scope(&self.scope, b.file.as_str())
                     && !b.targets().iter().any(|target| ours.contains(target))
+                    && !followed.contains(&(&b.file, &b.from, &b.name))
             })
             .filter_map(|(b, standing)| match b.resolution {
                 Resolution::Unresolved { .. } => Some((b, standing)),

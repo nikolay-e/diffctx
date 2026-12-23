@@ -1,5 +1,6 @@
 // A changed value reaches an impact answer as a word the repository is searched for, so a
 // credential rotated in a settings file is asked about through every door, and none prints it.
+// A config file has no printable value: only what it writes as a name comes back.
 // The MCP server replies with what `delivery` renders, which is asked here in-process.
 
 use std::io::Write as _;
@@ -11,11 +12,11 @@ use serde_json::Value;
 use tempfile::TempDir;
 
 mod support;
-use support::{commit_all, diffctx, init_repo, write};
+use support::{commit_all, diffctx, fill_steps, init_repo, write};
 
 const RANGE: &str = "HEAD~1..HEAD";
 
-/// The shapes `diffctx_base::sanitize` knows, and a value only its key says is secret.
+/// The shapes `diffctx_base::sanitize` knows, and a value of no shape under `db_password`.
 const CATEGORIES: [&str; 9] = [
     "private_key",
     "aws_access_key",
@@ -25,11 +26,13 @@ const CATEGORIES: [&str; 9] = [
     "google_api_key",
     "jwt",
     "openai_key",
-    "secret_value",
+    KEYED,
 ];
 
+const KEYED: &str = "value of db_password";
+
 /// A value with no shape under a key whose name says nothing about it.
-const UNMARKED: &str = "unmarked";
+const UNMARKED: &str = "value of upstream";
 
 /// Ways to name a secret, each over a value with no shape.
 const SECRET_KEYS: [&str; 5] = [
@@ -92,10 +95,10 @@ fn secret(category: &str, seed: u64) -> Secret {
         ]
         .join("."),
         "openai_key" => ["sk", "-proj-", &noise(seed, 40)].concat(),
-        "secret_value" | UNMARKED => noise(seed, 24),
+        KEYED | UNMARKED => noise(seed, 24),
         other => panic!("no secret of category {other}"),
     };
-    let key = if category == "secret_value" {
+    let key = if category == KEYED {
         "db_password"
     } else {
         "upstream"
@@ -299,7 +302,7 @@ fn a_rotated_secret_is_never_printed_and_the_line_that_spells_it_is_still_named(
     for category in CATEGORIES {
         let (old, new) = rotation(category);
         let mut user = format!("PIN = \"{}\"\n", new.spelled);
-        if category == "secret_value" {
+        if category == KEYED {
             user.push_str("FIELD = \"db_password\"\n");
         }
         let answers = Answers::of(
@@ -320,7 +323,7 @@ fn a_rotated_secret_is_never_printed_and_the_line_that_spells_it_is_still_named(
             "{category}: {doc}"
         );
 
-        if category == "secret_value" {
+        if category == KEYED {
             for (door, said) in answers.prose() {
                 assert!(
                     said.contains("use.py:2 names db_password (settings.yaml)"),
@@ -349,19 +352,18 @@ fn a_key_name_alone_keeps_its_value_unprinted() {
         &[("settings.yaml", &settings(&old)), ("use.py", &user)],
         &[("settings.yaml", &settings(&new))],
     );
-    answers.assert_prints_no_piece_of("secret_value", &old);
-    answers.assert_prints_no_piece_of("secret_value", &new);
-    answers.assert_says_it_withheld("secret_value");
+    answers.assert_prints_no_piece_of("secret key names", &old);
+    answers.assert_prints_no_piece_of("secret key names", &new);
+    answers.assert_says_it_withheld("secret key names");
 
     // Rows past the token cap are shed, so the counts are read, not the rows.
     let doc = answers.document();
-    let withheld = doc["named"]["key_searches"][0]["keys"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|key| **key == "[REDACTED:secret_value]")
-        .count();
-    assert_eq!(withheld, 2 * SECRET_KEYS.len(), "{doc}");
+    let searched = doc["named"]["key_searches"][0]["keys"].as_array().unwrap();
+    for key in SECRET_KEYS {
+        let placeholder = format!("[REDACTED:value of {key}]");
+        let withheld = searched.iter().filter(|word| **word == placeholder).count();
+        assert_eq!(withheld, 2, "{key}: {doc}");
+    }
     assert_eq!(doc["named"]["by_key"]["total"], SECRET_KEYS.len(), "{doc}");
 }
 
@@ -373,7 +375,7 @@ fn a_value_nothing_outside_spells_is_said_to_be_searched_and_is_not_printed() {
         ("github_token", 2),
         ("jwt", 6),
         ("private_key", 4),
-        ("secret_value", 3),
+        (KEYED, 3),
         (UNMARKED, 2),
     ] {
         let (old, new) = rotation(category);
@@ -394,7 +396,7 @@ fn a_value_nothing_outside_spells_is_said_to_be_searched_and_is_not_printed() {
                 "{category}: {door} repeats a placeholder:\n{said}"
             );
             if category == UNMARKED {
-                let counted = format!("{unspelled}{searched} searched)");
+                let counted = format!("{unspelled}[REDACTED:{category}]; {searched} searched)");
                 assert!(said.contains(&counted), "{door}:\n{said}");
             }
         }
@@ -411,7 +413,7 @@ fn a_value_nothing_outside_spells_is_said_to_be_searched_and_is_not_printed() {
 }
 
 #[test]
-fn a_value_that_is_no_secret_is_printed_as_before() {
+fn a_value_under_a_harmless_key_is_hidden_and_the_line_that_spells_it_is_still_named() {
     let answers = Answers::of(
         &[
             (
@@ -428,24 +430,269 @@ fn a_value_that_is_no_secret_is_printed_as_before() {
             "timeout_name: fast_lane\ntokenizer: wide_vocabulary\npwd_policy: strict_rules\n",
         )],
     );
-    for (door, said) in answers.prose() {
-        for line in [
-            "use.py:1 names fast_lane (settings.yaml)",
-            "use.py:2 names wide_vocabulary (settings.yaml)",
-            "use.py:3 names strict_rules (settings.yaml)",
-        ] {
-            assert!(said.contains(line), "{door}:\n{said}");
+    for (door, said) in answers.everything() {
+        for value in ["fast_lane", "wide_vocabulary", "strict_rules"] {
+            assert!(!said.contains(value), "{door} prints {value}:\n{said}");
         }
     }
     let doc = answers.document();
-    assert_eq!(keys_named_at(&doc, "use.py", 1), ["fast_lane"], "{doc}");
-    assert_eq!(
-        keys_named_at(&doc, "use.py", 2),
-        ["wide_vocabulary"],
-        "{doc}"
+    for (line, key) in [(1, "timeout_name"), (2, "tokenizer"), (3, "pwd_policy")] {
+        let placeholder = format!("[REDACTED:value of {key}]");
+        let row = format!("use.py:{line} names {placeholder} (settings.yaml)");
+        for (door, said) in answers.prose() {
+            assert!(said.contains(&row), "{door}:\n{said}");
+        }
+        assert_eq!(keys_named_at(&doc, "use.py", line), [placeholder], "{doc}");
+    }
+    answers.assert_says_it_withheld("harmless keys");
+}
+
+/// How `use.py` spells a value when it spells it bare.
+const BARE: &str = "K = \"VAL\"\n";
+
+/// Ways a config file writes a value that no list of secret-looking names or lines catches
+/// whole: a label, the file, its text around `VAL`, and what `use.py` spells of it.
+const SHAPES: [(&str, &str, &str, &str); 31] = [
+    ("password", "c.yaml", "password: VAL\n", BARE),
+    ("db_pass", "c.yaml", "DB_PASS: VAL\n", BARE),
+    ("plural_block", "c.yaml", "passwords:\n  admin: VAL\n", BARE),
+    ("tokens_list", "c.yaml", "tokens:\n  - VAL\n", BARE),
+    ("secret_key_base", "c.yaml", "SECRET_KEY_BASE: VAL\n", BARE),
+    (
+        "k8s_name_first",
+        "c.yaml",
+        "env:\n  - name: DB_PASSWORD\n    value: VAL\n",
+        BARE,
+    ),
+    (
+        "k8s_value_first",
+        "c.yaml",
+        "env:\n  - value: VAL\n    name: DB_PASSWORD\n",
+        BARE,
+    ),
+    (
+        "toml_section",
+        "c.toml",
+        "[credentials]\nadmin = \"VAL\"\n",
+        BARE,
+    ),
+    (
+        "json_value_below",
+        "c.json",
+        "{\"password\":\n  \"VAL\"}\n",
+        BARE,
+    ),
+    ("list_at_key_indent", "c.yaml", "password:\n- VAL\n", BARE),
+    (
+        "comment_at_key_indent",
+        "c.yaml",
+        "db:\n  password:\n  # rotated\n    VAL\n",
+        BARE,
+    ),
+    (
+        "json_unspelled",
+        "c.yaml",
+        "host: alphahost01\nmotdepasse: VAL\n",
+        "H = \"alphahost01\"\nH2 = \"betahost02\"\n",
+    ),
+    (
+        "yaml_dq_multiline",
+        "c.yaml",
+        "password: \"abc\n  VAL\"\n",
+        BARE,
+    ),
+    (
+        "yaml_plain_multiline",
+        "c.yaml",
+        "password: abc\n  VAL\n",
+        BARE,
+    ),
+    (
+        "yaml_alias",
+        "c.yaml",
+        "x-common: &pw VAL\ndb:\n  password: *pw\n",
+        BARE,
+    ),
+    (
+        "cfn_name_value",
+        "c.yaml",
+        "Environment:\n  - Name: DB_PASSWORD\n    Value: VAL\n",
+        BARE,
+    ),
+    (
+        "cfn_parameter_key",
+        "c.json",
+        "[{\n\"ParameterKey\": \"DbPassword\",\n\"ParameterValue\": \"VAL\"\n}]\n",
+        BARE,
+    ),
+    (
+        "xml_multiline",
+        "c.xml",
+        "<c>\n  <password>\n    VAL\n  </password>\n</c>\n",
+        BARE,
+    ),
+    (
+        "xml_cdata",
+        "c.xml",
+        "<c>\n  <password><![CDATA[VAL]]></password>\n</c>\n",
+        BARE,
+    ),
+    (
+        "xml_property",
+        "c.xml",
+        "<c>\n  <property name=\"password\">VAL</property>\n</c>\n",
+        BARE,
+    ),
+    (
+        "xml_name_value",
+        "c.xml",
+        "<c>\n  <name>db.password</name>\n  <value>VAL</value>\n</c>\n",
+        BARE,
+    ),
+    (
+        "xml_value_first",
+        "c.xml",
+        "<c>\n  <add value=\"VAL\" key=\"password\"/>\n</c>\n",
+        BARE,
+    ),
+    (
+        "properties_space",
+        "c.properties",
+        "db.password VAL\n",
+        BARE,
+    ),
+    (
+        "properties_continued",
+        "c.properties",
+        "db.password=abc\\\n  VAL\n",
+        BARE,
+    ),
+    ("conf_directive", "c.conf", "requirepass VAL\n", BARE),
+    (
+        "compose_command",
+        "c.yaml",
+        "services:\n  r:\n    command: [\"redis-server\", \"--requirepass\", \"VAL\"]\n",
+        BARE,
+    ),
+    (
+        "helm_default",
+        "c.yaml",
+        "password: {{ .Values.pw | default \"VAL\" }}\n",
+        BARE,
+    ),
+    (
+        "gha_fallback",
+        ".github/workflows/c.yml",
+        "jobs:\n  a:\n    env:\n      DB_PASSWORD: ${{ secrets.X || 'VAL' }}\n",
+        BARE,
+    ),
+    ("secret_map_key", "c.yaml", "tokens:\n  VAL: admin\n", BARE),
+    (
+        "url_slash",
+        "c.yaml",
+        "db: postgres://app:ab/VAL@db:5432/x\n",
+        "K = \"postgres://app:ab/VAL@db:5432/x\"\n",
+    ),
+    (
+        "url_token_user",
+        "c.yaml",
+        "repo: https://VAL@github.example/x/y.git\n",
+        "K = \"https://VAL@github.example/x/y.git\"\n",
+    ),
+];
+
+#[test]
+fn no_shape_of_a_config_line_prints_its_value() {
+    let (old, new) = (noise(2000, 16), noise(2001, 16));
+    for (shape, file, setting, spelled) in SHAPES {
+        let user = [spelled.replace("VAL", &old), spelled.replace("VAL", &new)].concat();
+        let before = setting.replace("VAL", &old);
+        // Only `json_unspelled` has a host to move beside the value.
+        let after = setting
+            .replace("alphahost01", "betahost02")
+            .replace("VAL", &new);
+        let tmp = TempDir::new().unwrap();
+        let cache = TempDir::new().unwrap();
+        fill_steps(
+            tmp.path(),
+            &[&[(file, &before), ("use.py", &user)], &[(file, &after)]],
+        );
+
+        let markdown = cli(tmp.path(), cache.path(), "md");
+        let json = cli(tmp.path(), cache.path(), "json");
+        for (format, out) in [("md", &markdown), ("json", &json)] {
+            let said = stdout(out) + &stderr(out);
+            for value in [&old, &new] {
+                for piece in value.as_bytes().windows(PIECE) {
+                    let piece = std::str::from_utf8(piece).unwrap();
+                    assert!(
+                        !said.contains(piece),
+                        "{shape}: {format} prints {piece}:\n{said}"
+                    );
+                }
+            }
+        }
+
+        let md = stdout(&markdown);
+        assert!(
+            md.contains("diffctx impact for") && md.contains("use.py:1 names [REDACTED:"),
+            "{shape}:\n{md}"
+        );
+        let doc: Value = serde_json::from_str(&stdout(&json)).unwrap();
+        assert!(
+            keys_named_at(&doc, "use.py", 1)
+                .iter()
+                .any(|key| key.starts_with("[REDACTED:")),
+            "{shape}: {doc}"
+        );
+    }
+}
+
+#[test]
+fn a_name_a_config_writes_is_printed_where_another_file_spells_it() {
+    let settings = |first: &str, seat: &str, words: &str| {
+        format!("{first}: north_lane\npassenger: {seat}\ntokenizer: {words}\n")
+    };
+    let database = |host: &str| format!("db:\n  host: {host}\n");
+    let rules = |expr: &str| {
+        format!(
+            "groups:\n  - name: demo\n    rules:\n      - alert: DemoDown\n        expr: {expr}\n"
+        )
+    };
+    let answers = Answers::of(
+        &[
+            (
+                "settings.yaml",
+                &settings("compass", "rear_seat_row", "narrow_vocabulary"),
+            ),
+            ("database.yaml", &database("alphahost01")),
+            ("rules/alerts.yaml", &rules("up == 0")),
+            (
+                "use.py",
+                "A = \"compass\"\nB = \"passenger\"\nC = \"tokenizer\"\nD = \"DemoDown\"\nE = \"alphahost01\"\n",
+            ),
+        ],
+        &[
+            (
+                "settings.yaml",
+                &settings("heading", "front_seat_row", "wide_vocabulary"),
+            ),
+            ("database.yaml", &database("betahost02")),
+            ("rules/alerts.yaml", &rules("up == 1")),
+        ],
     );
-    assert_eq!(keys_named_at(&doc, "use.py", 3), ["strict_rules"], "{doc}");
-    for (door, count) in answers.withheld_counts() {
-        assert_eq!(count, None, "{door} withheld a harmless value");
+    let doc = answers.document();
+    for (line, key, target) in [
+        (1, "compass", "settings.yaml"),
+        (2, "passenger", "settings.yaml"),
+        (3, "tokenizer", "settings.yaml"),
+        (4, "DemoDown", "rules/alerts.yaml"),
+        (5, "[REDACTED:value of db.host]", "database.yaml"),
+    ] {
+        let row = format!("use.py:{line} names {key} ({target})");
+        for (door, said) in answers.prose() {
+            assert!(said.contains(&row), "{door}:\n{said}");
+        }
+        assert_eq!(keys_named_at(&doc, "use.py", line), [key], "{doc}");
     }
 }

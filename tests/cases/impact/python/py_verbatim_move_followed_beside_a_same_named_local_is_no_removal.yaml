@@ -1,0 +1,50 @@
+name: py_verbatim_move_followed_beside_a_same_named_local_is_no_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [python, moved, decoy]
+# The local `parse` and the call share the place the base remembers the use by.
+repo:
+  initial_files:
+    a.py: |
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+
+
+      A = 1
+    b.py: |
+      B = 1
+    u.py: |
+      import a
+
+
+      def run():
+          parse = {r for r in a.parse("x")}
+          return parse
+  changed_files:
+    a.py: |
+      A = 1
+    b.py: |
+      B = 1
+
+
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+    u.py: |
+      import b
+
+
+      def run():
+          parse = {r for r in b.parse("x")}
+          return parse
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: []
+  never_empty: true

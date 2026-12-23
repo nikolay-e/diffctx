@@ -12,7 +12,7 @@ name: diffctx CI
   # The full macOS set: a schedule runs only the default branch's file, so main
   # has the cron; a dispatch with full: true runs it on any other branch.
   schedule:
-    - cron: '23 2 * * *'
+    - cron: '23 20 * * *'
   workflow_dispatch:
     inputs:
       full:

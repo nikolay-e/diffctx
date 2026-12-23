@@ -13,11 +13,8 @@ use crate::decide::{self};
 
 use super::MentionClass;
 
-/// How a searched word that may not be printed starts; its category follows.
+/// How a searched word that may not be printed starts; its category or its key path follows.
 pub(crate) const REDACTED: &str = "[REDACTED:";
-
-/// A searched word left out of the answer: a value nothing outside the diff spells.
-pub(crate) const WITHHELD: &str = "[WITHHELD]";
 
 /// What a change reaches that its own diff does not show (#310): the
 /// callers outside the diff of each changed symbol, whether a test guards

@@ -1,0 +1,44 @@
+name: py_verbatim_move_that_leaves_an_importer_behind_is_a_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [python, moved, removed, silent-loss]
+# u.py still imports the name from the module that no longer has it.
+repo:
+  initial_files:
+    a.py: |
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+
+
+      A = 1
+    b.py: |
+      B = 1
+    u.py: |
+      from a import parse
+
+
+      def run():
+          return parse("x")
+  changed_files:
+    a.py: |
+      A = 1
+    b.py: |
+      B = 1
+
+
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: [a.py::parse]
+  relations:
+    - {from: u.py::run, to: a.py::parse, kind: calls}
+  never_empty: true

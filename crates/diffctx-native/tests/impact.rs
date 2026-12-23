@@ -5728,9 +5728,7 @@ fn a_key_search_over_many_changed_configs_is_capped_and_counts_the_rest() {
 
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
     assert!(
-        md.contains(
-            "app/dashboard.yaml:1 names http://svc-00.example.org:8080/v1/items/0 (cfg/svc_00.yaml)"
-        ),
+        md.contains("app/dashboard.yaml:1 names [REDACTED:value of url_0] (cfg/svc_00.yaml)"),
         "{md}"
     );
     assert!(

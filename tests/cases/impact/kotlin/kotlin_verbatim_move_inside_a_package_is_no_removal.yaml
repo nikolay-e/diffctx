@@ -1,0 +1,38 @@
+name: kotlin_verbatim_move_inside_a_package_is_no_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [kotlin, moved, decoy]
+repo:
+  initial_files:
+    a/A.kt: |
+      package p
+      fun parse(s: String): Int {
+        var n = 0
+        for (c in s) n++
+        return n
+      }
+      val a = 1
+    a/B.kt: |
+      package p
+      val b = 1
+    a/U.kt: |
+      package p
+      fun run() = parse("x")
+  changed_files:
+    a/A.kt: |
+      package p
+      val a = 1
+    a/B.kt: |
+      package p
+      val b = 1
+      fun parse(s: String): Int {
+        var n = 0
+        for (c in s) n++
+        return n
+      }
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: []
+  never_empty: true

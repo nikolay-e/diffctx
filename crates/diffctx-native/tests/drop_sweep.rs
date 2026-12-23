@@ -38,7 +38,6 @@
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use walkdir::WalkDir;
@@ -272,15 +271,11 @@ fn report(found: &BTreeMap<String, String>) {
     let Some(path) = knob("DIFFCTX_DROP_REPORT") else {
         return;
     };
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .unwrap_or_else(|e| panic!("open {path}: {e}"));
-    for (name, finding) in found {
+    let rows = found.iter().map(|(name, finding)| {
         let first = finding.lines().next().unwrap_or("");
-        writeln!(file, "{name} | {first}").expect("write the report");
-    }
+        format!("{name} | {first}")
+    });
+    support::append_lines(path, rows);
 }
 
 // The known-red rows and their reasons.

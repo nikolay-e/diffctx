@@ -12,7 +12,7 @@ use super::v2::{Basis, Bound, DefRef, Gap, GuardState, How, ImpactV2, Listing, R
 use super::{Answer, Page};
 use crate::decide::gap::{Site, Via, first_of};
 use crate::impact::dispatch::base_symbol;
-use crate::impact::output::{REDACTED, WITHHELD, reason_names, stops_of};
+use crate::impact::output::{REDACTED, reason_names, stops_of};
 use crate::impact::symbol::{MAX_TEXTUAL_SHOWN, MAX_UNTESTED_NAMED, TEXTUAL_MATCH};
 use crate::impact::unanalysed::OUTSIDE_DEFINITIONS;
 use crate::impact::{MAX_REMOVED_NAME_HITS, MAX_TEST_HOPS, UNANALYSED_EXAMPLES};
@@ -700,20 +700,18 @@ fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
     (rows, unread)
 }
 
-/// The words of a search as its line names them: a placeholder once, a word left
-/// out not at all, and then how many were searched.
+/// The words of a search as its line names them: a placeholder once, and after a
+/// repeated one how many were searched.
 fn searched_words(keys: &[String]) -> String {
     let mut shown: Vec<&str> = Vec::new();
     for key in keys.iter().map(String::as_str) {
-        if key != WITHHELD && !(key.starts_with(REDACTED) && shown.contains(&key)) {
+        if !(key.starts_with(REDACTED) && shown.contains(&key)) {
             shown.push(key);
         }
     }
     let words = shown.join(", ");
     if shown.len() == keys.len() {
         words
-    } else if shown.is_empty() {
-        format!("{} searched", keys.len())
     } else {
         format!("{words}; {} searched", keys.len())
     }

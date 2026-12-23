@@ -45,7 +45,6 @@
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -554,14 +553,7 @@ fn append_account(lines: &[String]) {
     let Some(path) = knob("DIFFCTX_CLASS_ACCOUNT") else {
         return;
     };
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .unwrap_or_else(|e| panic!("open {path:?}: {e}"));
-    for line in lines {
-        writeln!(file, "{line}").expect("write the account");
-    }
+    support::append_lines(path, lines);
 }
 
 fn account(test: &str, tallies: &BTreeMap<(&'static str, &'static str), Tally>) {

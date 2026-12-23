@@ -1,208 +1,229 @@
-//! A changed secret value is searched as text and never printed.
+//! A changed config is searched for what it says and prints only what it writes
+//! as the name of something: every other term is a value, and a leak costs more
+//! than a placeholder.
+
+use std::cell::LazyCell;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use diffctx_base::sanitize::{Redactions, sanitize};
+use diffctx_facts::facts::config::{Dialect, Node, Options, Value, read};
+use diffctx_graph::keytable::defined_names;
+use diffctx_snapshot::snapshot::RunBudget;
 
 use crate::run_provenance::state::ScoredState;
 
+use super::super::super::callers::extension;
+use super::super::super::keys::{changed::generated_names, read_budget, schema_keys};
 use super::super::super::mentions::is_config_file;
-use super::super::super::output::{KeySearch, PathReference, REDACTED, StaleReference, WITHHELD};
-use super::super::super::removed::noted_or_default;
+use super::super::super::output::{KeySearch, PathReference, REDACTED, StaleReference};
+use super::super::super::removed::{noted_or_default, read_or_note};
 
-/// How a name of a secret ends, lowercased and without `_`, `-` and `.`.
-const SECRET_NAMES: &[&str] = &[
-    "password",
-    "passwd",
-    "passphrase",
-    // Takes a working directory (`PWD`) with it: a leak costs more than a withheld path.
-    "pwd",
-    "secret",
-    "token",
-    "credential",
-    "credentials",
-    "apikey",
-    "privatekey",
-    "secretkey",
-    "accesskey",
+/// The keys whose scalar declares a name a reader spells back (`- alert: DemoDown`).
+const DECLARING: &[&str] = &["name", "id", "alert", "record", "job_name", "operationId"];
+
+/// A collection whose keys may be the secrets themselves.
+static KEYED_BY_SECRETS: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)(token|password|secret|credential|(api|private|access|secret)[_.-]?key)s?$")
+        .expect("a constant pattern is valid")
+});
+
+/// The kinds of a typed reader's term, `route /v1/orders/{}`.
+const TYPED: &[&str] = &[
+    "env", "image", "route", "table", "column", "proto", "metric",
 ];
 
-static ASSIGNMENT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"["']?([\w.$-]+)["']?[ \t]*(?::=|=>|[:=])"#).expect("a constant pattern is valid")
+static BRACED: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"\{[^{}/]*\}").expect("a constant pattern is valid"));
+
+/// CDATA, a closing tag, an opening tag with its attributes and `/`, or text.
+static XML: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(concat!(
+        r"<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[?!][^>]*>|</([\w.:-]+)\s*>|",
+        r#"<([\w.:-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(/?)>|([^<]+)"#,
+    ))
+    .expect("a constant pattern is valid")
 });
 
-static ELEMENT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"<([\w.:-]+)(?:\s[^<>]*)?>([^<]*)").expect("a constant pattern is valid")
+static ATTRIBUTE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).expect("a constant pattern is valid")
 });
 
-static URL_PASSWORD: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"://[^\s/:@"']*:([^\s/"']+)@"#).expect("a constant pattern is valid")
-});
-
-/// A secret value this long is not to be printed inside a longer term either.
-const PIECE: usize = 8;
-
-fn plain(name: &str) -> String {
-    name.chars()
-        .filter(|c| !matches!(c, '_' | '-' | '.'))
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
+/// The name an INI-like line writes. A line with no delimiter is a directive and
+/// its value (`requirepass VAL`), and base64 padding ends a line in `=` too.
+fn ini_name<'t>(key: &'t str, value: &Node) -> Option<&'t str> {
+    let mut words = key
+        .strip_prefix("export ")
+        .unwrap_or(key)
+        .split_whitespace();
+    let head = words.next()?;
+    let proved = match &value.value {
+        Value::Map(_) => return Some(key),
+        Value::Scalar(scalar) => !scalar.text.is_empty() && !scalar.text.starts_with('='),
+        _ => words.next().is_some(),
+    };
+    proved.then_some(head)
 }
 
-fn names_a_secret(name: &str) -> bool {
-    let name = plain(name);
-    SECRET_NAMES.iter().any(|end| name.ends_with(end))
+/// What one config file writes, at the base and the head together.
+#[derive(Default)]
+struct Written {
+    names: FxHashSet<String>,
+    /// Each value with the key path it sits under.
+    values: Vec<(String, String)>,
 }
 
-fn quoted(rest: &str) -> Option<&str> {
-    let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-    let inner = &rest[1..];
-    let mut escaped = false;
-    let end = inner.find(|c| {
-        let closes = c == quote && !escaped;
-        escaped = c == '\\' && !escaped;
-        closes
-    });
-    Some(&inner[..end.unwrap_or(inner.len())])
-}
-
-fn scalar(rest: &str) -> &str {
-    quoted(rest).unwrap_or_else(|| rest.split([',', ' ', '}']).next().unwrap_or(rest))
-}
-
-fn is_reference(value: &str) -> bool {
-    (value.starts_with("${") || value.starts_with("{{")) && !value.contains(":-")
-}
-
-/// What a key at `column` holds: the rest of its line, and the deeper lines
-/// below when the line only opens a block.
-fn value_of<'t>(rest: &'t str, column: usize, below: &[&'t str]) -> Vec<&'t str> {
-    let value = quoted(rest).unwrap_or(rest);
-    if is_reference(value) {
-        return Vec::new();
+impl Written {
+    fn read(&mut self, path: &str, text: &str, budget: &RunBudget) {
+        let dialect = match extension(path).as_str() {
+            "xml" | "xsd" | "wsdl" => {
+                self.xml(text);
+                let generated = text.lines().flat_map(|line| generated_names(path, line));
+                self.names.extend(generated);
+                return;
+            }
+            "yaml" | "yml" => Dialect::Yaml,
+            "json" => Dialect::Json,
+            "toml" => Dialect::Toml,
+            _ => Dialect::Ini,
+        };
+        let ini = dialect == Dialect::Ini;
+        // A backslash joins the next line to the value, which the reader does not know.
+        let joined = if ini {
+            text.replace("\\\r\n", "").replace("\\\n", "")
+        } else {
+            text.to_string()
+        };
+        let reading = read(dialect, joined.as_bytes(), Options::default(), budget);
+        if reading.is_whole() {
+            for document in &reading.documents {
+                self.walk(document, "", "", ini);
+            }
+            self.names.extend(defined_names(path, text));
+        }
     }
-    let mut held = vec![value];
-    if rest.is_empty() || rest.starts_with(['|', '>', '&', '!', '{', '[', '#']) {
-        let block = below
+
+    fn walk(&mut self, node: &Node, path: &str, collection: &str, ini: bool) {
+        match &node.value {
+            Value::Map(entries) => {
+                for entry in entries {
+                    let key = entry.key.text.as_str();
+                    let name = if ini {
+                        ini_name(key, &entry.value)
+                    } else {
+                        // A map written as a key (`{{ .Values.x }}`) names nothing.
+                        Some(key).filter(|key| !key.starts_with(['{', '[']))
+                    };
+                    let held = (!ini || KEYED_BY_SECRETS.is_match(collection)).then_some(key);
+                    let (inside, name) = self.enter(path, collection, name, held);
+                    match &entry.value.value {
+                        Value::Scalar(scalar) => self.scalar(&scalar.text, &inside, name),
+                        _ => self.walk(&entry.value, &inside, name, ini),
+                    }
+                }
+            }
+            Value::Seq(items) => {
+                for item in items {
+                    self.walk(item, path, "", ini);
+                }
+            }
+            Value::Scalar(scalar) => self.scalar(&scalar.text, path, ""),
+            Value::Null => {}
+        }
+    }
+
+    fn xml(&mut self, text: &str) {
+        let mut open: Vec<(String, &str)> = Vec::new();
+        for token in XML.captures_iter(text) {
+            let (path, element) = open
+                .last()
+                .map_or(("", ""), |(path, element)| (path.as_str(), *element));
+            if let Some(tag) = token.get(3).map(|tag| tag.as_str()) {
+                let (inside, _) = self.enter(path, element, Some(tag), Some(tag));
+                for attribute in ATTRIBUTE.captures_iter(&token[4]) {
+                    let key = attribute.get(1).map_or("", |key| key.as_str());
+                    let (at, name) = self.enter(&inside, tag, Some(key), Some(key));
+                    let value = attribute.get(2).or_else(|| attribute.get(3));
+                    self.scalar(value.map_or("", |value| value.as_str()), &at, name);
+                }
+                if token[5].is_empty() {
+                    open.push((inside, tag));
+                }
+            } else if token.get(2).is_some() {
+                open.pop();
+            } else if let Some(body) = token.get(1).or_else(|| token.get(6)) {
+                self.scalar(body.as_str().trim(), path, element);
+            }
+        }
+    }
+
+    /// The path of what a key holds, and the name it holds it by. A key not
+    /// proved a name, or one its collection may be keyed by as a secret, is
+    /// `*` in the path and `held` as a value.
+    fn enter<'k>(
+        &mut self,
+        path: &str,
+        collection: &str,
+        name: Option<&'k str>,
+        held: Option<&str>,
+    ) -> (String, &'k str) {
+        let below = |segment: &str| {
+            format!("{path}.{segment}")
+                .trim_start_matches('.')
+                .to_string()
+        };
+        if let Some(name) = name.filter(|_| !KEYED_BY_SECRETS.is_match(collection)) {
+            self.names.insert(name.to_string());
+            self.names
+                .extend(name.split(['.', ':']).map(str::to_string));
+            self.names
+                .insert(BRACED.replace_all(name, "{}").into_owned());
+            return (below(name), name);
+        }
+        self.values
+            .extend(held.map(|key| (key.to_string(), path.to_string())));
+        (below("*"), "")
+    }
+
+    /// The whole scalar under a declaring key is a name, any other a value.
+    fn scalar(&mut self, text: &str, path: &str, key: &str) {
+        let key = key.rsplit(':').next().unwrap_or(key);
+        if DECLARING.iter().any(|d| d.eq_ignore_ascii_case(key)) {
+            self.names.insert(text.to_string());
+        } else if !text.is_empty() {
+            self.values.push((text.to_string(), path.to_string()));
+        }
+    }
+
+    /// The key path `term` sits under as a value, or inside one.
+    fn place(&self, term: &str) -> Option<&str> {
+        self.values
             .iter()
-            .filter(|line| !line.trim().is_empty())
-            .take_while(|line| line.len() - line.trim_start().len() > column);
-        for line in block {
-            let value = match line.trim().split_once(": ") {
-                Some((key, _)) if plain(key).ends_with("secretname") => continue,
-                Some((_, value)) => value,
-                None => line.trim(),
-            };
-            if !is_reference(value.trim_start_matches(['"', '\''])) {
-                held.push(value);
-            }
-        }
+            .find(|(value, _)| value == term)
+            .or_else(|| self.values.iter().find(|(value, _)| value.contains(term)))
+            .map(|(_, path)| path.as_str())
+            .filter(|path| !path.is_empty())
     }
-    held
-}
-
-/// The slices of a config text that sit under a secret-named key (a Kubernetes
-/// `name:` and `value:` pair included) or a `Secret`'s data, or are the
-/// password of a URL.
-fn secret_values(text: &str) -> Vec<&str> {
-    // A manifest may hold several documents, and `data:` may precede `kind:`.
-    text.split("\n---").flat_map(document_secrets).collect()
-}
-
-fn document_secrets(document: &str) -> Vec<&str> {
-    let lines: Vec<&str> = document.lines().collect();
-    let secret = lines.iter().any(|line| {
-        ASSIGNMENT.captures(line).is_some_and(|found| {
-            found.get(0).is_some_and(|whole| {
-                &found[1] == "kind" && scalar(line[whole.end()..].trim()) == "Secret"
-            })
-        })
-    });
-    let mut held = Vec::new();
-    let mut entry: Option<(usize, usize)> = None;
-    for (row, &line) in lines.iter().enumerate() {
-        for found in ASSIGNMENT.captures_iter(line) {
-            let (Some(whole), Some(name)) = (found.get(0), found.get(1)) else {
-                continue;
-            };
-            let rest = line[whole.end()..].trim();
-            let column = name.start();
-            let of_entry = name.as_str() == "value"
-                && entry.is_some_and(|(at, under)| at == row || under == column);
-            if matches!(name.as_str(), "name" | "key") {
-                entry = names_a_secret(scalar(rest)).then_some((row, column));
-            }
-            let of_secret = secret && matches!(name.as_str(), "data" | "stringData");
-            if of_entry || of_secret || names_a_secret(name.as_str()) {
-                held.extend(value_of(rest, column, &lines[row + 1..]));
-            }
-        }
-        held.extend(
-            ELEMENT
-                .captures_iter(line)
-                .filter(|element| names_a_secret(&element[1]))
-                .filter_map(|element| element.get(2))
-                .map(|body| body.as_str()),
-        );
-        held.extend(
-            URL_PASSWORD
-                .captures_iter(line)
-                .filter_map(|url| url.get(1))
-                .map(|password| password.as_str())
-                .filter(|password| !is_reference(password)),
-        );
-    }
-    held
-}
-
-/// What a config text writes as the name of something, never as its value.
-fn key_names(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().flat_map(|line| {
-        let assigned = ASSIGNMENT.captures_iter(line).filter_map(move |found| {
-            let (whole, name) = (found.get(0)?, found.get(1)?);
-            let before = line[..whole.start()].trim_end();
-            let rest = &line[whole.end()..];
-            let separates = if whole.as_str().ends_with(':') {
-                line[name.end()..].starts_with(['"', '\''])
-                    || rest.is_empty()
-                    || rest.starts_with(char::is_whitespace)
-            } else {
-                // Base64 padding ends in `=` too.
-                !rest.is_empty() && !rest.starts_with('=')
-            };
-            (separates && !before.ends_with([':', '='])).then_some(name)
-        });
-        assigned
-            .chain(ELEMENT.captures_iter(line).filter_map(|e| e.get(1)))
-            .map(|name| name.as_str())
-            .flat_map(|name| std::iter::once(name).chain(name.split('.')))
-    })
 }
 
 fn shape_of(text: &str) -> Option<&'static str> {
     sanitize(text).1.categories.first().copied()
 }
 
-/// Why `term` may not be printed. `sides` pairs each searched file's text with
-/// its sanitized form: a term gone from the second is a piece of a secret.
-fn category(term: &str, sides: &[(String, String)], values: &[&str]) -> Option<&'static str> {
-    shape_of(term)
-        .or_else(|| {
-            let (text, _) = sides
-                .iter()
-                .find(|(text, clean)| text.contains(term) && !clean.contains(term))?;
-            let chunk = text.split_whitespace().find(|chunk| chunk.contains(term));
-            // Only a key block spans chunks that match no shape on their own.
-            Some(chunk.and_then(shape_of).unwrap_or("private_key"))
-        })
-        .or_else(|| {
-            let held = values
-                .iter()
-                .any(|v| v.contains(term) || (v.len() >= PIECE && term.contains(v)));
-            (held || !secret_values(term).is_empty()).then_some("secret_value")
-        })
+/// The shape of a known secret `term` has or is a piece of. `sides` pairs each
+/// searched file's text with its sanitized form: a term gone from the second is
+/// a piece of a secret.
+fn shaped(term: &str, sides: &[(String, String)]) -> Option<&'static str> {
+    shape_of(term).or_else(|| {
+        let (text, _) = sides
+            .iter()
+            .find(|(text, clean)| text.contains(term) && !clean.contains(term))?;
+        let chunk = text.split_whitespace().find(|chunk| chunk.contains(term));
+        // Only a key block spans chunks that match no shape on their own.
+        Some(chunk.and_then(shape_of).unwrap_or("private_key"))
+    })
 }
 
 pub(super) fn withhold(
@@ -211,36 +232,37 @@ pub(super) fn withhold(
     searches: &mut [KeySearch],
     stale: &mut Vec<StaleReference>,
 ) -> Option<Redactions> {
-    let kept_apart = searches.iter().flat_map(|s| &s.kept_apart);
-    let terms: FxHashSet<&str> = searches
+    // Each term with the changed file it was read from.
+    let terms: Vec<(&str, &str)> = searches
         .iter()
-        .flat_map(|s| s.keys.iter().map(String::as_str))
+        .flat_map(|s| {
+            let path = s.path.as_str();
+            let keys = s.keys.iter().map(move |k| (path, k.as_str()));
+            let apart = s.kept_apart.iter();
+            keys.chain(apart.filter_map(|r| Some((r.target.as_str(), r.key.as_deref()?))))
+        })
         .chain(
             named_by
                 .iter()
-                .chain(kept_apart)
-                .filter_map(|r| r.key.as_deref()),
+                .filter_map(|r| Some((r.target.as_str(), r.key.as_deref()?))),
         )
-        .chain(stale.iter().filter_map(|r| r.kind.strip_prefix("removed ")))
+        .chain(
+            stale
+                .iter()
+                .filter_map(|r| Some((r.target.as_str(), r.kind.strip_prefix("removed ")?))),
+        )
         .collect();
     if terms.is_empty() {
         return None;
     }
-    let paths: FxHashSet<&str> = searches
-        .iter()
-        .map(|s| s.path.as_str())
-        .chain(
-            named_by
-                .iter()
-                .filter(|r| r.key.is_some())
-                .map(|r| r.target.as_str()),
-        )
-        .collect();
+    let paths: FxHashSet<&str> = terms.iter().map(|&(path, _)| path).collect();
 
+    let source = state.run.source();
+    let budget = read_budget(state);
+    let tree = LazyCell::new(|| read_or_note(state, source.list_paths(&state.root_dir)));
     let mut sides: Vec<(String, String)> = Vec::new();
-    let mut configs: Vec<usize> = Vec::new();
+    let mut configs: FxHashMap<String, Written> = FxHashMap::default();
     for path in paths {
-        let source = state.run.source();
         let file = state.root_dir.join(path);
         let was = state
             .renamed_files
@@ -249,40 +271,61 @@ pub(super) fn withhold(
             .map_or_else(|| file.clone(), |(old, _)| state.root_dir.join(old));
         let head = source.read_to_string(&file);
         let base = noted_or_default(state, source.base().read_lossy(&was).map_err(Into::into));
+        if is_config_file(path) {
+            let written = configs.entry(path.to_string()).or_default();
+            for text in [&head, &base].into_iter().flatten() {
+                written.read(path, text, &budget);
+            }
+            // A record the change adds is searched by its siblings' keys too.
+            if base.is_none() {
+                written.names.extend(schema_keys(state, path, &tree));
+            }
+        }
         for text in [head, base].into_iter().flatten() {
             let clean = sanitize(&text).0;
-            if is_config_file(path) {
-                configs.push(sides.len());
-            }
             sides.push((text, clean));
         }
     }
-    let values: Vec<&str> = configs
-        .iter()
-        .flat_map(|&at| secret_values(&sides[at].0))
-        .collect();
     let mut redactions = Redactions::default();
-    let withheld: FxHashMap<String, String> = terms
-        .into_iter()
-        .filter_map(|term| {
-            let why = category(term, &sides, &values)?;
-            redactions.merge(Redactions {
-                count: 1,
-                categories: vec![why],
-            });
-            Some((term.to_string(), format!("{REDACTED}{why}]")))
-        })
-        .collect();
+    let mut withheld: FxHashMap<String, String> = FxHashMap::default();
+    for (path, term) in terms {
+        if withheld.contains_key(term) {
+            continue;
+        }
+        let key = term
+            .split_once(' ')
+            .filter(|(kind, _)| TYPED.contains(kind))
+            .map_or(term, |(_, key)| key);
+        let written = configs.get(path);
+        // A name in one place that is a value in another is hidden.
+        let is_value = written.is_some_and(|w| {
+            !w.names.contains(key)
+                || configs
+                    .values()
+                    .any(|other| other.values.iter().any(|(value, _)| value == key))
+        });
+        let Some(why) = shaped(term, &sides).or_else(|| is_value.then_some("config_value")) else {
+            continue;
+        };
+        let at = written
+            .filter(|_| why == "config_value")
+            .and_then(|w| w.place(key));
+        let placeholder = at.map_or_else(
+            || format!("{REDACTED}{why}]"),
+            |at| format!("{REDACTED}value of {at}]"),
+        );
+        redactions.merge(Redactions {
+            count: 1,
+            categories: vec![why],
+        });
+        withheld.insert(term.to_string(), placeholder);
+    }
 
     let replace = |key: &mut String| {
         if let Some(placeholder) = withheld.get(key.as_str()) {
             key.clone_from(placeholder);
         }
     };
-    let names: FxHashSet<&str> = configs
-        .iter()
-        .flat_map(|&at| key_names(&sides[at].0))
-        .collect();
     for search in searches {
         search.keys.iter_mut().for_each(replace);
         for row in &mut search.kept_apart {
@@ -292,14 +335,6 @@ pub(super) fn withhold(
         search
             .kept_apart
             .retain(|r| seen.insert((r.path.clone(), r.line, r.key.clone())));
-        // A value no line outside the diff spells tells the reader nothing but itself.
-        if search.named == 0 && search.kept_apart.is_empty() && is_config_file(&search.path) {
-            for key in &mut search.keys {
-                if !key.starts_with(REDACTED) && !names.contains(key.as_str()) {
-                    *key = WITHHELD.to_string();
-                }
-            }
-        }
     }
     for row in named_by {
         row.key.iter_mut().for_each(replace);

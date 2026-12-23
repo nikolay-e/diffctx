@@ -21,7 +21,6 @@
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -113,16 +112,31 @@ fn report(case: &str, lines: &[Value]) {
     let Some(path) = knob("DIFFCTX_IDENTITY_REPORT") else {
         return;
     };
-    let mut out = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .expect("the report file");
-    for line in lines {
+    let tagged = lines.iter().map(|line| {
         let mut tagged = line.clone();
         tagged["case"] = Value::from(case);
-        writeln!(out, "{tagged}").expect("the report is written");
-    }
+        tagged
+    });
+    support::append_lines(path, tagged);
+}
+
+#[test]
+fn a_report_appended_by_parallel_tests_keeps_every_line_whole() {
+    let dir = TempDir::new().expect("a directory");
+    let path = dir.path().join("report.jsonl");
+    std::thread::scope(|scope| {
+        for writer in 0..8 {
+            let path = &path;
+            scope.spawn(move || {
+                for line in 0..200 {
+                    let row =
+                        serde_json::json!({"writer": writer, "line": line, "names": ["a", "b"]});
+                    support::append_lines(path, [row]);
+                }
+            });
+        }
+    });
+    assert_eq!(lines_of(&path).len(), 8 * 200);
 }
 
 fn is(line: &Value, kind: &str) -> bool {

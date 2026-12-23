@@ -13,7 +13,7 @@ mod support;
 use support::{commit_all, diffctx_unclocked, init_repo, scrubbed_sh, write};
 
 const GIT_WITHOUT_PCRE: &str = r#"#!/bin/sh
-echo "$*" >> "$FAKE_GIT_CALLS"
+echo "$*" >> "$FAKE_GIT_CALLS/$$"
 for a in "$@"; do
   if [ "$a" = "-P" ]; then
     echo 'fatal: cannot use Perl-compatible regexes when not compiled with USE_LIBPCRE' >&2
@@ -75,7 +75,9 @@ fn a_git_without_pcre_gives_the_answer_the_pcre_search_gives() {
         dir.path().display(),
         std::env::var("PATH").unwrap_or_default()
     );
+    // One file a call: searches run at once, and lines written to one file splice.
     let log = dir.path().join("calls");
+    std::fs::create_dir(&log).expect("the calls directory");
     let posix = impact(
         repo,
         &[
@@ -85,7 +87,10 @@ fn a_git_without_pcre_gives_the_answer_the_pcre_search_gives() {
         ],
     );
 
-    let calls = std::fs::read_to_string(&log).expect("the shim's calls");
+    let calls: String = std::fs::read_dir(&log)
+        .expect("the shim's calls")
+        .map(|call| std::fs::read_to_string(call.expect("a call").path()).expect("its arguments"))
+        .collect();
     let refused = calls
         .lines()
         .filter(|l| l.contains("-n -z -I -P -e"))

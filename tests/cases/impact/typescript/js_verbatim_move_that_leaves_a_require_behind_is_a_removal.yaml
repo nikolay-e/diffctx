@@ -1,0 +1,42 @@
+name: js_verbatim_move_that_leaves_a_require_behind_is_a_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [javascript, moved, removed, silent-loss]
+# u.js binds its own `parse` by destructuring, so the call is only possibly the removed one's.
+repo:
+  initial_files:
+    a.js: |
+      function parse(s) {
+        let n = 0
+        n++
+        return n
+      }
+      const A = 1
+      module.exports = { parse, A }
+    b.js: |
+      const B = 1
+      module.exports = { B }
+    u.js: |
+      const { parse } = require("./a.js")
+      function run() { return parse(1) }
+      module.exports = { run }
+  changed_files:
+    a.js: |
+      const A = 1
+      module.exports = { A }
+    b.js: |
+      const B = 1
+      function parse(s) {
+        let n = 0
+        n++
+        return n
+      }
+      module.exports = { B, parse }
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: [a.js::parse]
+  relations:
+    - {from: u.js::run, to: a.js::parse, kind: calls, resolution: candidate}
+  never_empty: true

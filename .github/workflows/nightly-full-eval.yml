@@ -9,7 +9,7 @@ name: Nightly full eval
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 21 * * *"
   workflow_dispatch: {}
 
 permissions:

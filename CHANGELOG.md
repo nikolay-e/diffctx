@@ -40,12 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Impact mode and the commit hook printed the old and new values of a changed
-  settings file, access keys included. A value shaped like a credential, or
-  under a key named like a secret, is now a placeholder, and a value no line
-  outside the diff spells is left out. A password under a harmless key name can
-  still pass:
+  config file, passwords and access keys included. Of the words they search for,
+  only what the file writes as a name (a key, a section, a declared `name` or
+  `id`) is printed now; every other term is `[REDACTED:value of <key path>]` or
+  `[REDACTED:config_value]`, counted as a redaction. A secret written as a name
+  can still pass:
   [SECURITY.md](https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md#credential-shaped-strings-in-emitted-text)
-  says what is caught.
+  says what else can.
 
 ### Added
 
@@ -154,6 +155,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A removed Dockerfile `ENV` or `ARG` could crash impact mode, or be reported as
   used nowhere while another image still read it.
+- A definition moved unchanged to another file is reported as removed from the
+  old path when an importer or caller still reaches for it there (Python,
+  TypeScript, JavaScript, Go, PHP, Kotlin).
 - Python: a module variable rebound under `global`, or assigned again at module
   level, kept its first value, so a call to the new target was missed in an
   answer that called itself complete.

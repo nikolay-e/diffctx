@@ -1,0 +1,44 @@
+name: py_verbatim_move_imported_back_by_the_old_module_is_no_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [python, moved, decoy]
+# u.py is untouched: the old module offers the name it imports.
+repo:
+  initial_files:
+    a.py: |
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+
+
+      A = 1
+    b.py: |
+      B = 1
+    u.py: |
+      from a import parse
+
+
+      def run():
+          return parse("x")
+  changed_files:
+    a.py: |
+      from b import parse
+
+      A = 1
+    b.py: |
+      B = 1
+
+
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: []
+  never_empty: true

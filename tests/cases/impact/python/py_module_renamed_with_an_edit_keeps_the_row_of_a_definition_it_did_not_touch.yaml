@@ -43,10 +43,11 @@ repo:
   commit_message: "shop: rename pricing to rates and add tax"
 # Only a file git renames byte for byte took its definitions along. This one
 # gained `tax` (similarity below 100): `total` is untouched but its module
-# moved, and the importer that still says `shop.pricing` calls it by a path
-# that is gone, so its row is listed with that caller.
+# moved, so its row is listed. The importer that still says `shop.pricing` calls
+# it by a path that is gone: that caller belongs to the old path, as a removal.
 expect:
   exact: false
   changed: [shop/rates.py::total]
+  removed: [shop/pricing.py::total]
   callers:
-    "shop/rates.py::total": [service.py]
+    "shop/pricing.py::total": [service.py]

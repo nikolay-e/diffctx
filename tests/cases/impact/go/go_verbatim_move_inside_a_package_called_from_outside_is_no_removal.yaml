@@ -1,0 +1,55 @@
+name: go_verbatim_move_inside_a_package_called_from_outside_is_no_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [go, moved, decoy]
+repo:
+  initial_files:
+    go.mod: |
+      module m
+
+      go 1.21
+    a/a.go: |
+      package a
+
+      func Parse(s string) int {
+      	n := 0
+      	for range s {
+      		n++
+      	}
+      	return n
+      }
+
+      const A = 1
+    a/b.go: |
+      package a
+
+      const B = 1
+    c/c.go: |
+      package c
+
+      import "m/a"
+
+      func Run() int { return a.Parse("x") }
+  changed_files:
+    a/a.go: |
+      package a
+
+      const A = 1
+    a/b.go: |
+      package a
+
+      const B = 1
+
+      func Parse(s string) int {
+      	n := 0
+      	for range s {
+      		n++
+      	}
+      	return n
+      }
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: []
+  never_empty: true

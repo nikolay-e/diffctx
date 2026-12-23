@@ -88,30 +88,27 @@ block with the count and the categories, and `sanitization_redaction` among
 the coverage limit reasons, so a consumer can tell a clean input from a
 scrubbed one.
 
-Impact mode and the commit hook print paths, symbol names, line numbers and,
-for a changed settings file, words of the change itself: they search the rest
-of the repository for its old and new keys and values and name the lines that
-spell them. Before such a word is printed:
+Impact mode and the commit hook also search the repository for the old and new
+keys and values of a changed config file (YAML, JSON, TOML, XML, INI, `.env`,
+`.properties` and the like). Of these words only what the file writes as a name
+is printed: a key, a section or element name, a route path, or the value of
+`name`, `id`, `alert`, `record`, `job_name` or `operationId`. Every other term
+is `[REDACTED:value of <key path>]`, or `[REDACTED:config_value]` where no key
+can be told; a known shape, or a piece of one, keeps `[REDACTED:<category>]`.
+A key directly under `tokens`, `secrets` or the like counts as a value. The
+command line says on stderr how many strings it withheld; the MCP reply and the
+hook show only the placeholders.
 
-- a value of one of those shapes, or a piece of one (a part of a JWT, a line of
-  a PEM key), becomes `[REDACTED:<category>]`;
-- a value under a key whose name ends like a secret's (password, secret, token,
-  credential, API key, private key) becomes `[REDACTED:secret_value]`; the name
-  of the key stays;
-- a value that no line outside the diff spells is left out, and only the number
-  of words searched is kept.
+These still pass:
 
-The command line says on stderr how many strings it withheld; the MCP reply and
-the hook show only the placeholders. When a line outside the diff spells them,
-these still pass: a password under a harmless key name, a token of a home-grown
-format, and a connection URL's password in a file that is not a settings file.
-Paths and symbol names are not values: a credential spelled as one can pass.
+- the code and config text `--mode pack` prints, unless it has a known shape;
+- a secret written as a name: a key, a declared `name` or `id`, a key of a map
+  inside a list (even under `tokens`), a path, a symbol name;
+- a secret without a known shape in a file that is not a config.
 
 This is defence in depth, not a guarantee. The shape pass matches only what
-cannot plausibly be anything else; a password in a config literal, a home-grown
-token format, or a secret split across lines passes through it. Impact mode and
-the hook also hide a value that a settings file holds under a secret-named key,
-as listed above. A clean pass proves nothing about the repository. The withhold
+cannot plausibly be anything else, and a secret split across lines passes
+through it. A clean pass proves nothing about the repository. The withhold
 policy (secret-by-name files, `.gitignore`, `.diffctx/ignore`) remains the
 mechanism to rely on, and a repository that holds committed secrets should treat
 every diffctx output as it treats the repository itself.

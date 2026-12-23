@@ -32,7 +32,6 @@
 // file, the answer owns up to a parse loss and the property holds.
 
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::path::Path;
 
 use regex::Regex;
@@ -360,14 +359,7 @@ const NOT_MODELLED: [(&str, &str); 8] = [
 // holds the entries of the cases it ran, and a corpus part may hold none.
 pub(crate) fn conclude(test: &str, checked: usize, findings: &[Finding]) {
     if let Some(path) = std::env::var_os("DIFFCTX_CLASS_REPORT") {
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .unwrap_or_else(|e| panic!("open {path:?}: {e}"));
-        for finding in findings {
-            writeln!(file, "{}", finding.row(test)).expect("write the report");
-        }
+        super::append_lines(path, findings.iter().map(|finding| finding.row(test)));
     }
     let sampled = [
         "DIFFCTX_CLASS_FILTER",

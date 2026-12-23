@@ -13,10 +13,26 @@ pub(crate) mod memory;
 pub(crate) mod seeds;
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 
 use tempfile::TempDir;
+
+/// Appends every line in one write: tests append to one report in parallel, and a line
+/// written in pieces is cut by another test's.
+pub(crate) fn append_lines<L: std::fmt::Display>(
+    path: impl AsRef<Path>,
+    lines: impl IntoIterator<Item = L>,
+) {
+    let text: String = lines.into_iter().map(|line| format!("{line}\n")).collect();
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .unwrap_or_else(|e| panic!("append to {}: {e}", path.as_ref().display()));
+}
 
 pub(crate) fn diffctx() -> Command {
     let mut cmd = Command::new(

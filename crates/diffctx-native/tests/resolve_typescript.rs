@@ -127,6 +127,12 @@ const RED: &[(&str, &str)] = &[
          answer, which the case is judged by in yaml_cases, lists only the module's",
     ),
     (
+        "impact/typescript/js_verbatim_move_that_leaves_a_require_behind_is_a_removal",
+        "the resolver holds the binding `const { parse } = require(...)` as the requiring file's \
+         own definition and, the module exporting `parse` no longer, binds the call there; decide() \
+         names that call as the removal side's candidate",
+    ),
+    (
         "symbol/typescript/js_super_call_in_a_subclass_constructor_is_a_caller_of_the_base_constructor",
         "the resolver binds no `super(...)` call in a subclass constructor to the base class",
     ),
