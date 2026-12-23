@@ -51,6 +51,20 @@ pub(super) struct Impact<'a> {
     pub(super) composed: OnceCell<bool>,
 }
 
+/// The list a definition no caller outside the diff was found for is named in.
+pub(super) enum List {
+    NoCaller,
+    CalledInDiff,
+    EnteredBy,
+}
+
+/// Named there only if no read is lost by the answer; otherwise its row is kept, and says so.
+pub(super) struct Listing {
+    pub(super) list: List,
+    pub(super) line: String,
+    pub(super) row: ChangedSymbol,
+}
+
 /// What the phases have found of the range, in the order they report it.
 #[derive(Default)]
 pub(super) struct Findings {
@@ -60,9 +74,7 @@ pub(super) struct Findings {
     pub(super) contracts: Vec<Contract>,
     pub(super) public_api: Vec<(bool, Contract)>,
     pub(super) untested_definitions: usize,
-    pub(super) untested_unlisted: Vec<String>,
-    pub(super) untested_called_in_diff: Vec<String>,
-    pub(super) entry_unlisted: Vec<String>,
+    pub(super) listings: Vec<Listing>,
     pub(super) layout_only: Vec<String>,
     pub(super) traced_definitions: usize,
     pub(super) traced_names: Vec<String>,

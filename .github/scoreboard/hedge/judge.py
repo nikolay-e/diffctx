@@ -333,6 +333,11 @@ class Verdicts:
                     return False
         return True
 
+    def expects_complete(self, d):
+        """The case states coverage for the definition, and every group it states is complete."""
+        states = {state for key in self._cov_keys(d) for state in self.coverage[key].values()}
+        return states == {"complete"}
+
     def expects_unknown(self, d):
         return bool(self._unk_keys(d))
 

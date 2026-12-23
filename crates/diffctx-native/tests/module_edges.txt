@@ -32,6 +32,7 @@ change_class -> types
 changed_lines -> types
 config -> types
 container -> types
+core -> container
 core -> types
 decide -> facts
 decide -> fold
@@ -156,6 +157,7 @@ impact -> profile
 impact -> resolve
 impact -> resource
 impact -> run_provenance
+impact -> sanitize
 impact -> snapshot
 impact -> source
 impact -> stopwords

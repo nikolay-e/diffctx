@@ -1,8 +1,9 @@
 """Judge the release gates of one commit against `eval/oracle/release.toml` and write `EVIDENCE_<sha>.md`.
 
 Every gate reads evidence that records the full sha it was measured on and is refused when that is not `--sha`; a gate
-with no evidence, a missing field or an unreadable verdict is "not measured", and only a measured value inside its
-threshold is green. The exit status is 0 only when every row is green.
+whose evidence is missing, is another commit's or is empty is red when it blocks and "not measured" when it does not; a
+missing field is "not measured", and only a measured value inside its threshold is green. The exit status is 0 only when every gate of the stage `blocks` is green; the gates of the other
+stages are read and printed and fail nothing.
 
 Run it through `scripts/release-gate.sh`.
 """
@@ -28,11 +29,13 @@ ROOT = Path(__file__).resolve().parent.parent
 RELEASE_TABLE = ROOT / "eval" / "oracle" / "release.toml"
 sys.path.insert(0, str(ROOT / "eval" / "oracle"))
 from gates import COMPARE, SUFFIX_OPERATORS, Threshold, holds, limit_text, load_gates  # noqa: E402
+from report import NOT_DECIDED, UNVERIFIED  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts" / "release"))
 from tree_version import cargo_spelling  # noqa: E402
 
 GREEN, RED, UNMEASURED = "GREEN", "RED", "NOT MEASURED"
+MISSING, FOREIGN, EMPTY = "missing", "another commit", "empty"
 RESERVED = {
     "evidence",
     "rows_of",
@@ -42,12 +45,20 @@ RESERVED = {
     "zero_uncapped",
     "names_all",
     "data_among",
+    "suites",
+    "soft_hedges",
+    "reviewed",
     "upper_bound_numerator",
     "tree_version_file",
+    "uncounted_days",
+    "look_at_deadline_stops",
     "manifest",
     "repo",
     "branch",
+    "stage",
 }
+BLOCKS = "blocks"
+STAGES = (BLOCKS, "after_publication", "reported", "2.0.1")
 BOUND_TOLERANCE = 1e-9
 VOCABULARY = "crates/diffctx-resolve/src/vocabulary.rs"
 REPORT_DIRECTORIES = {"scip_oracle": "oracle", "holdout": "holdout"}
@@ -69,6 +80,7 @@ class Row:
     limit: str
     verdict: str
     source: str = ""
+    lacks: str = ""
 
 
 class ConfigError(Exception):
@@ -113,6 +125,8 @@ def judge_field(gate: str, key: str, limit: object, data: dict, gates: dict) -> 
     shown = "read" if not suffix else f"{OPERATOR_TEXT[suffix]} {limit}"
     if value is None or (suffix and not comparable(value, limit)):
         return Row(gate, field, "n/a" if value is None else value, shown, UNMEASURED)
+    if suffix == "_min" and value == 0 and isinstance(limit, int) and limit > 0:
+        return Row(gate, field, value, shown, RED, lacks=EMPTY)
     ok = not suffix or OPERATORS[suffix](value, limit)
     if suffix in CEILINGS and number(value) and value < 0:
         return Row(gate, field, value, f"{shown}, never negative", RED)
@@ -157,6 +171,9 @@ def each_rows(gate: str, table: dict, data: dict, gates: dict) -> list[Row]:
         if not isinstance(items, list):
             rows.append(Row(gate, field, "n/a", "a list of objects", UNMEASURED))
             continue
+        if not items and "names_all" in sub:
+            rows.append(Row(gate, field, "n/a", "a list of objects", RED, lacks=EMPTY))
+            continue
         named = {item.get("name") for item in items if isinstance(item, dict)}
         rows += [
             Row(gate, name, "absent", f"a `{field}` element named {name}", UNMEASURED)
@@ -181,11 +198,16 @@ def read_evidence(gate: str, table: dict, evidence: Path, sha: str) -> tuple[dic
     """The gate's evidence, or the one row that refuses it: missing, unreadable, unstamped or from another commit."""
     path = evidence / table["evidence"]
     if not path.is_file():
-        return None, Row(gate, "evidence", "n/a", f"{path.name} recorded on {sha[:12]}", UNMEASURED)
+        return None, Row(gate, "evidence", "n/a", f"{path.name} recorded on {sha[:12]}", RED, lacks=MISSING)
+    nothing = Row(gate, "evidence", "n/a", f"{path.name} with a reading of {sha[:12]}", RED, lacks=EMPTY)
+    if not path.read_bytes().strip():
+        return None, nothing
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as error:
         return None, Row(gate, "evidence", f"{path.name} unreadable: {error}", "valid JSON", RED)
+    if not data or (isinstance(data, dict) and data.get("sha") == sha and not data.keys() - {"sha", "reads"}):
+        return None, nothing
     return stamped(gate, path.name, data, data.get("sha") if isinstance(data, dict) else None, sha)
 
 
@@ -193,7 +215,7 @@ def stamped(gate: str, name: str, data: dict | None, recorded: object, sha: str)
     if recorded is None:
         return None, Row(gate, "sha", "n/a", f"{name} records {sha[:12]}", UNMEASURED)
     if recorded != sha:
-        return None, Row(gate, "sha", str(recorded)[:12], f"== {sha[:12]} ({name} is another commit's)", RED)
+        return None, Row(gate, "sha", str(recorded)[:12], f"== {sha[:12]} in {name}", RED, lacks=FOREIGN)
     return data, None
 
 
@@ -264,7 +286,8 @@ def precise_rows(table: dict, repo: Path, evidence: Path, sha: str, gates: dict)
     if recorded is None:
         tier = Row(gate, "tier_table_sha", "n/a", f"== {sha[:12]}", UNMEASURED)
     else:
-        tier = Row(gate, "tier_table_sha", str(recorded)[:12], f"== {sha[:12]}", GREEN if recorded == sha else RED)
+        verdict, lacks = (GREEN, "") if recorded == sha else (RED, FOREIGN)
+        tier = Row(gate, "tier_table_sha", str(recorded)[:12], f"== {sha[:12]}", verdict, lacks=lacks)
     return judged_rows(gate, table, data, gates, lambda _, rows: [*rows, *extra, tier])
 
 
@@ -316,7 +339,7 @@ def d5_rows(table: dict, repo: Path, sha: str, gates: dict) -> list[Row]:
     for name, path in table["rows_of"].items():
         shown = git(repo, "show", f"{sha}:{path}")
         if shown.returncode:
-            unread.append(Row("d5_lists", name, "n/a", f"{path} at {sha[:12]}", UNMEASURED))
+            unread.append(Row("d5_lists", name, "n/a", f"{path} at {sha[:12]}", RED, lacks=MISSING))
         else:
             counts[name] = sum(1 for line in shown.stdout.splitlines() if line.strip() and line[0] != "#")
     return unread + judge_table("d5_lists", table, counts, gates)
@@ -344,7 +367,7 @@ def oracle_budget_rows(
     directory = f"{REPORT_DIRECTORIES[gate]}-{budget}"
     stamp, report = evidence / directory / "sha", evidence / directory / "report.json"
     if not stamp.is_file() or not report.is_file():
-        return [Row(name, "evidence", "n/a", f"{directory}/sha and report.json at {sha[:12]}", UNMEASURED)]
+        return [Row(name, "evidence", "n/a", f"{directory}/sha and report.json at {sha[:12]}", RED, lacks=MISSING)]
     _, refused = stamped(name, directory, None, stamp.read_text("utf-8").strip(), sha)
     if refused:
         return [refused]
@@ -352,6 +375,8 @@ def oracle_budget_rows(
         lines = [line for line in json.loads(report.read_text("utf-8"))["verdict"] if isinstance(line, dict)]
     except (ValueError, KeyError, TypeError) as error:
         return [Row(name, "report.json", f"unreadable: {error!r}", "a verdict list", RED)]
+    if not lines:
+        return [Row(name, "report.json", "n/a", "a verdict list with a line", RED, lacks=EMPTY)]
     zero = [*table.get("zero", []), *table.get(f"zero_{budget}", [])]
     rows = [
         oracle_row(
@@ -373,10 +398,15 @@ def oracle_budget_rows(
 
 
 def counted(line: dict) -> dict:
-    """Where the table says `zero`, the line's value alone decides: a real number, 0 passes, any other fails, none is unmeasured."""
+    """Where the table says `zero`, the line's value alone decides: a real number, 0 passes, any other fails, none is unmeasured.
+
+    A 0 the report itself does not stand behind (missing data, no fresh mark) is no pass.
+    """
     value = line.get("value")
     if not number(value) or math.isnan(value):
         return {**line, "status": "not measured", "limit": "== 0"}
+    if value == 0 and line.get("status") in (NOT_DECIDED, UNVERIFIED):
+        return {**line, "limit": "== 0"}
     return {**line, "status": ORACLE_PASS if value == 0 else "fail", "limit": "== 0"}
 
 
@@ -410,7 +440,7 @@ def oracle_row(gate: str, name: str, lines: list[dict]) -> Row:
 def binary_rows(binary: Path | None, sha: str) -> list[Row]:
     gate, limit = "binary", f"== {sha[:12]}"
     if binary is None:
-        return [Row(gate, "provenance.engine.build", "n/a", limit, UNMEASURED)]
+        return [Row(gate, "provenance.engine.build", "n/a", limit, RED, lacks=MISSING)]
     with tempfile.TemporaryDirectory() as scratch:
         repo = Path(scratch)
         for step in (("init", "-q", "-b", "main"), ("config", "user.name", "gate"), ("config", "user.email", "gate@localhost")):
@@ -436,7 +466,8 @@ def binary_rows(binary: Path | None, sha: str) -> list[Row]:
         return [Row(gate, "provenance.engine.build", "no provenance in the answer", limit, RED)]
     if built is None:
         return [Row(gate, "provenance.engine.build", "unstamped (a +source build names no commit)", limit, RED)]
-    return [Row(gate, "provenance.engine.build", str(built)[:12], limit, GREEN if built == sha else RED)]
+    verdict, lacks = (GREEN, "") if built == sha else (RED, FOREIGN)
+    return [Row(gate, "provenance.engine.build", str(built)[:12], limit, verdict, lacks=lacks)]
 
 
 def protection_text(table: dict) -> tuple[str | None, str]:
@@ -459,9 +490,11 @@ def protection_rows(table: dict, gates: dict) -> tuple[list[Row], list[str]]:
     gate = "branch_protection"
     text, source = protection_text(table)
     if text is None:
-        return [Row(gate, "protection", source, "readable with gh", UNMEASURED)], []
+        return [Row(gate, "protection", source, "readable with gh", RED, lacks=MISSING)], []
     try:
         data = json.loads(text)
+        if not data:
+            return [Row(gate, "protection", "n/a", "readable with gh", RED, lacks=EMPTY)], []
         enforced = data["enforce_admins"]["enabled"]
     except (ValueError, KeyError, TypeError):
         return [Row(gate, "enforce_admins", "no enforce_admins.enabled in the answer", "readable", UNMEASURED)], []
@@ -474,12 +507,23 @@ def labelled(rows: list[Row], source: str) -> list[Row]:
     return [dataclasses.replace(row, source=row.source or source) for row in rows]
 
 
+def staged(row: Row, table: dict) -> Row:
+    """A blocking gate with nothing to judge is red, any other is not measured; either way the row says what it lacks."""
+    if not row.lacks:
+        return row
+    verdict = RED if table[row.gate.split("[")[0]]["stage"] == BLOCKS else UNMEASURED
+    value = row.lacks if row.value == "n/a" else f"{row.value} ({row.lacks})"
+    return dataclasses.replace(row, value=value, verdict=verdict)
+
+
 def collect(
     table: dict, repo: Path, evidence: Path, sha: str, binary: Path | None, evidence_repo: Path
 ) -> tuple[list[Row], list[str]]:
     gates = load_gates()
     rows: list[Row] = []
     for gate, spec in table.items():
+        if spec.get("stage") not in STAGES:
+            raise ConfigError(f"[{gate}] stage is not one of {', '.join(STAGES)}")
         if gate == "d5_lists":
             rows += labelled(d5_rows(spec, repo, sha, gates), "files at the sha")
         elif gate in REPORT_DIRECTORIES:
@@ -492,26 +536,40 @@ def collect(
             rows += labelled(gate_rows(gate, spec, evidence, sha, gates, finish), spec["evidence"])
         elif gate == "p95":
             rows += labelled(gate_rows(gate, spec, evidence, sha, gates, p95_finish(spec, evidence_repo)), spec["evidence"])
-        elif gate == "branch_protection":
+        elif gate in ("binary", "branch_protection"):
             continue
         else:
             rows += labelled(gate_rows(gate, spec, evidence, sha, gates), spec["evidence"])
     rows += labelled(binary_rows(binary, sha), "--binary")
     protection, required = protection_rows(table["branch_protection"], gates)
-    return rows + labelled(protection, "gh api branch protection"), required
+    rows += labelled(protection, "gh api branch protection")
+    return [staged(row, table) for row in rows], required
 
 
 def cell(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def gate_verdicts(rows: list[Row]) -> dict[str, bool]:
-    """Each gate (the table name, without a `[budget]`) green only when every one of its rows is."""
-    verdicts: dict[str, bool] = {}
-    for row in rows:
-        name = row.gate.split("[")[0]
-        verdicts[name] = verdicts.get(name, True) and row.verdict == GREEN
-    return verdicts
+@dataclass(frozen=True)
+class Verdict:
+    blocking: int
+    failed: list[str]
+
+    @property
+    def green(self) -> bool:
+        return self.blocking > 0 and not self.failed
+
+    @property
+    def count(self) -> str:
+        return f"{self.blocking - len(self.failed)}/{self.blocking} blocking gates green"
+
+
+def release_verdict(table: dict, rows: list[Row]) -> Verdict:
+    """Only a blocking gate fails a release: a row of it (a `[budget]` one too) not green, or no row at all."""
+    judged = [(row.gate.split("[")[0], row.verdict) for row in rows]
+    blocking = [name for name, spec in table.items() if spec["stage"] == BLOCKS]
+    failed = [name for name in blocking if {verdict for gate, verdict in judged if gate == name} != {GREEN}]
+    return Verdict(len(blocking), failed)
 
 
 def sha256_of(path: Path) -> str:
@@ -560,25 +618,27 @@ def input_lines(table: dict, evidence: Path) -> list[str]:
     return lines
 
 
-def render(sha: str, rows: list[Row], required: list[str], judges: list[str], inputs: list[str]) -> str:
+def render(sha: str, table: dict, rows: list[Row], required: list[str], judges: list[str], inputs: list[str]) -> str:
+    verdict = release_verdict(table, rows)
     verdicts = [row.verdict for row in rows]
-    gates = gate_verdicts(rows)
-    count = f"{sum(gates.values())}/{len(gates)} gates green."
+    counts = f"In all stages: {verdicts.count(RED)} red rows, {verdicts.count(UNMEASURED)} not measured."
     summary = (
-        f"GREEN: {count} Every gate measured on this commit and inside its threshold."
-        if verdicts and set(verdicts) == {GREEN}
-        else f"NOT GREEN: {count} {verdicts.count(RED)} red rows, {verdicts.count(UNMEASURED)} not measured. A gate not measured is not a pass."
+        f"GREEN: {verdict.count}. {counts}"
+        if verdict.green
+        else f"NOT GREEN: {verdict.count}; failing: {', '.join(verdict.failed)}. {counts} A gate not measured is not a pass."
     )
     lines = [
         f"# Release gates for {sha}",
         "",
         summary,
         "",
-        "| Gate | Check | Source | Value | Limit | Verdict |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Gate | Check | Source | Value | Limit | Verdict | Stage |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     lines += [
-        f"| {cell(r.gate)} | {cell(r.check)} | {cell(r.source)} | {cell(r.value)} | {cell(r.limit)} | {r.verdict} |" for r in rows
+        f"| {cell(r.gate)} | {cell(r.check)} | {cell(r.source)} | {cell(r.value)} | {cell(r.limit)} | {r.verdict} "
+        f"| {table[r.gate.split('[')[0]]['stage']} |"
+        for r in rows
     ]
     lines += ["", f"Required checks on the protected branch: {', '.join(required) if required else 'none listed'}.", ""]
     sections = [("Judged by", judges), ("Inputs", inputs)]
@@ -587,24 +647,23 @@ def render(sha: str, rows: list[Row], required: list[str], judges: list[str], in
     return "\n".join(lines)
 
 
-def status_description(rows: list[Row], evidence_file: Path) -> str:
+def status_description(verdict: Verdict, evidence_file: Path) -> str:
     """What the commit status says: how many gates are green and the evidence file's digest; no value, name or path."""
-    gates = gate_verdicts(rows)
     digest = hashlib.sha256(evidence_file.read_bytes()).hexdigest()
-    return f"{sum(gates.values())}/{len(gates)} gates green; evidence sha256 {digest}"
+    return f"{verdict.count}; evidence sha256 {digest}"
 
 
 def publish_status(table: dict, sha: str, rows: list[Row], evidence_file: Path) -> bool:
-    """Set `release-gate` on the commit: success when every row is green, failure otherwise (a stale success is replaced)."""
-    green = bool(rows) and all(row.verdict == GREEN for row in rows)
+    """Set `release-gate` on the commit to this run's verdict (a stale success is replaced)."""
+    verdict = release_verdict(table, rows)
     done = gh_api(
         f"repos/{table['branch_protection']['repo']}/statuses/{sha}",
         "-f",
-        f"state={'success' if green else 'failure'}",
+        f"state={'success' if verdict.green else 'failure'}",
         "-f",
         f"context={STATUS_CONTEXT}",
         "-f",
-        f"description={status_description(rows, evidence_file)}",
+        f"description={status_description(verdict, evidence_file)}",
     )
     if done.returncode:
         print(f"release-gate: the status was not set: {done.stderr.strip()}", file=sys.stderr)
@@ -664,16 +723,15 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as error:
         print(f"release-gate: {RELEASE_TABLE}: {error}", file=sys.stderr)
         return 2
-    report = render(sha, rows, required, judged_by(RELEASE_TABLE, GATES_TABLE), input_lines(table, evidence))
+    report = render(sha, table, rows, required, judged_by(RELEASE_TABLE, GATES_TABLE), input_lines(table, evidence))
     out = options.out or evidence
     out.mkdir(parents=True, exist_ok=True)
     evidence_file = out / f"EVIDENCE_{sha}.md"
     evidence_file.write_text(report, encoding="utf-8")
     print(report)
-    green = bool(rows) and all(row.verdict == GREEN for row in rows)
     if options.publish_status and not publish_status(table, sha, rows, evidence_file):
         return 2
-    return 0 if green else 1
+    return 0 if release_verdict(table, rows).green else 1
 
 
 if __name__ == "__main__":

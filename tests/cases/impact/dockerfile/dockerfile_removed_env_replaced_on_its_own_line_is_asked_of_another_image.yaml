@@ -1,0 +1,27 @@
+name: dockerfile_removed_env_replaced_on_its_own_line_is_asked_of_another_image
+mode: impact
+source: fj#542
+tags: [dockerfile, scope, removal, control]
+repo:
+  initial_files:
+    a/Dockerfile: |
+      FROM alpine:3
+      ENV TOOL_VERSION=1
+      RUN echo one two three four five six seven
+    b/Dockerfile: |
+      FROM alpine:3
+      RUN echo $TOOL_VERSION
+  changed_files:
+    a/Dockerfile: |
+      FROM alpine:3
+      ENV OTHER_HOME=/srv
+      RUN echo one two three four five six seven
+  commit_message: Replace the tool version with a home
+expect:
+  changed: ['a/Dockerfile::0.TOOL_VERSION', 'a/Dockerfile::0.OTHER_HOME']
+  removed: ['a/Dockerfile::0.TOOL_VERSION']
+  discloses: true
+  exact: false
+  partial:
+    a/Dockerfile::0.TOOL_VERSION:
+      reads: unlanded

@@ -874,38 +874,52 @@ pub struct Counterpart {
 /// The strong links of the table that count for the change and end in a file
 /// outside it: the impact view's answer to "who reads this key", from the
 /// same join the graph and discovery use. Without the change's lines nothing
-/// is the change's.
+/// is the change's. The files that run an image named after one of
+/// `dockerfiles` follow, from the same table: it is costly to build.
 pub fn counterparts_of_change(
     fragments: &[Fragment],
     repo_root: Option<&Path>,
     lines: Option<std::sync::Arc<ChangedLines>>,
+    dockerfiles: &[String],
 ) -> Vec<Counterpart> {
-    if lines.is_none() {
+    let contexts = build_contexts(dockerfiles);
+    let linked = lines.is_some();
+    if !linked && contexts.is_empty() {
         return Vec::new();
     }
     diffctx_snapshot::resource::with_changed_lines(lines, || {
         let table = Table::from_fragments(fragments, repo_root);
-        let mut out = Vec::new();
-        for pair in table.live_links() {
-            let (a, b) = (&table.recs[pair.a], &table.recs[pair.b]);
-            if a.strength != Strength::Strong {
-                continue;
-            }
-            for (changed, other) in [(a, b), (b, a)] {
-                if changed.file_changed && changed.on_change && !other.file_changed {
-                    out.push(Counterpart {
-                        kind: changed.kind.as_str(),
-                        key: changed.key.clone(),
-                        changed_path: table.paths[changed.file].to_string(),
-                        changed_line: changed.line,
-                        path: table.paths[other.file].to_string(),
-                        line: other.line,
-                    });
-                }
-            }
-        }
+        let mut out = if linked {
+            strong_links(&table)
+        } else {
+            Vec::new()
+        };
+        out.extend(runs_named_after(&table, fragments, repo_root, &contexts));
         out
     })
+}
+
+fn strong_links(table: &Table<'_>) -> Vec<Counterpart> {
+    let mut out = Vec::new();
+    for pair in table.live_links() {
+        let (a, b) = (&table.recs[pair.a], &table.recs[pair.b]);
+        if a.strength != Strength::Strong {
+            continue;
+        }
+        for (changed, other) in [(a, b), (b, a)] {
+            if changed.file_changed && changed.on_change && !other.file_changed {
+                out.push(Counterpart {
+                    kind: changed.kind.as_str(),
+                    key: changed.key.clone(),
+                    changed_path: table.paths[changed.file].to_string(),
+                    changed_line: changed.line,
+                    path: table.paths[other.file].to_string(),
+                    line: other.line,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// The readers of the metrics the change registered, renamed or dropped: the
@@ -915,9 +929,18 @@ pub fn metric_readers(
     repo_root: Option<&Path>,
     lines: Option<std::sync::Arc<ChangedLines>>,
 ) -> Vec<Counterpart> {
-    let mut found = counterparts_of_change(fragments, repo_root, lines);
+    let mut found = counterparts_of_change(fragments, repo_root, lines, &[]);
     found.retain(|c| c.kind == Kind::Metric.as_str());
     found
+}
+
+/// Each Dockerfile below the root, with the directories that name its image.
+fn build_contexts(dockerfiles: &[String]) -> Vec<(&str, Vec<&str>)> {
+    dockerfiles
+        .iter()
+        .filter(|d| matches!(classify(d), Some(FileClass::Dockerfile)) && !dir_of(d).is_empty())
+        .map(|d| (d.as_str(), dir_of(d).split('/').collect()))
+        .collect()
 }
 
 /// The files that run an image no build in the tree declares, under a name
@@ -927,20 +950,12 @@ pub fn metric_readers(
 /// context is all that ties the two, so a row is a candidate, not a link
 /// (fj#128). A one-component name is an upstream image (`nginx`), and an image
 /// the Dockerfile builds from is its base, not its output.
-pub fn runs_named_after(
+fn runs_named_after(
+    table: &Table<'_>,
     fragments: &[Fragment],
     repo_root: Option<&Path>,
-    dockerfiles: &[String],
+    contexts: &[(&str, Vec<&str>)],
 ) -> Vec<Counterpart> {
-    let contexts: Vec<(&str, Vec<&str>)> = dockerfiles
-        .iter()
-        .filter(|d| matches!(classify(d), Some(FileClass::Dockerfile)) && !dir_of(d).is_empty())
-        .map(|d| (d.as_str(), dir_of(d).split('/').collect()))
-        .collect();
-    if contexts.is_empty() {
-        return Vec::new();
-    }
-    let table = Table::from_fragments(fragments, repo_root);
     let rel = |file: usize| index_key_of(table.paths[file], repo_root);
     let images: Vec<&Rec> = table
         .recs
@@ -959,7 +974,7 @@ pub fn runs_named_after(
     {
         let name: Vec<&str> = rec.key.split('/').collect();
         let file = rel(rec.file);
-        for (dockerfile, context) in &contexts {
+        for (dockerfile, context) in contexts {
             let shared = name
                 .iter()
                 .rev()

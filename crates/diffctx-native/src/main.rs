@@ -3,7 +3,7 @@ use mimalloc::MiMalloc;
 static GLOBAL: MiMalloc = MiMalloc;
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -296,7 +296,25 @@ fn finish(cli: &Cli, delivery: Delivery) -> Result<()> {
     Ok(())
 }
 
+/// The wheel's door refuses these before the engine runs, with these codes.
+/// The index alone has an answer before the first commit.
+fn require_history(path: &Path, diff_ref: Option<&str>) {
+    if let Err(e) = std::fs::metadata(path) {
+        eprintln!("diffctx: cannot read '{}': {e}", path.display());
+        exit(1);
+    }
+    if !diff_ref.is_some_and(diffctx_snapshot::snapshot::is_staged_keyword)
+        && matches!(diffctx_snapshot::snapshot::rev_oid(path, "HEAD"), Ok(None))
+    {
+        eprintln!(
+            "diffctx: requires at least one commit (no HEAD in this repository yet); commit first"
+        );
+        exit(3);
+    }
+}
+
 fn deliver(cli: &Cli, request: Request) -> Result<()> {
+    require_history(&cli.path, cli.diff_ref.as_deref());
     let timeout = request.timeout;
     let delivery = run_with_deadline(timeout, move || _diffctx::delivery::deliver(&request))?;
     finish(cli, delivery)

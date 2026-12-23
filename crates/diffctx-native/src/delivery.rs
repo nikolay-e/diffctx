@@ -216,6 +216,11 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
     if !text.ends_with('\n') {
         text.push('\n');
     }
+    let mut redacted = output.redactions.as_ref().map_or(0, |r| r.count);
+    // A shape the search's own withholding missed still leaves no text a person reads.
+    if request.profile == Profile::Hook || request.format == Format::Md {
+        redacted += diffctx_base::sanitize::sanitize_in_place(&mut text).count;
+    }
     if request.profile == Profile::Cli {
         text.insert_str(0, &request.envelope);
     }
@@ -231,6 +236,7 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
         &mut notes,
     );
     notes.push(Note::Figure(token_summary(&text)));
+    notes.extend(redactions_note(Some(redacted)));
     Ok(Delivery {
         notes,
         text,

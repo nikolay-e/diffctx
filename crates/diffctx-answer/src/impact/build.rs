@@ -11,10 +11,10 @@ use diffctx_base::types::Fragment;
 
 use super::tests_reach::TestsReach;
 
-use super::MAX_BLAMED_SYMBOLS;
 use super::changes::commits_touching;
 use super::output::ImpactOutput;
 use super::unanalysed::later_needles;
+use super::{MAX_BLAMED_SYMBOLS, MAX_DEFINITIONS_SEARCHED};
 
 mod apart;
 mod claim;
@@ -54,7 +54,7 @@ pub fn build_impact(
     };
     let by_id = context::fragments_by_id(state);
     let named = targets::named_cores(state, &by_id, query.is_some());
-    let later = later_needles(state, &named);
+    let later = later_needles(state, &named[..named.len().min(MAX_DEFINITIONS_SEARCHED)]);
     let tests = {
         let _t = diffctx_base::profile::detail("impact.setup.tests", "");
         TestsReach::build(state, &cells, analysed, &later)
@@ -128,5 +128,8 @@ pub fn build_impact(
         &mut found,
     );
     removals::read(&cx, &t, &mut found);
-    range::findings(&cx, &t, found)
+    let mut output = range::findings(&cx, &t, found);
+    // Past the ones listed by name: the cap on the text would shed a row for each, one at a time.
+    output.unfinished_omitted += t.not_searched;
+    output
 }

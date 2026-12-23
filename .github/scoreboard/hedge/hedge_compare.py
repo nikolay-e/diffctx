@@ -84,7 +84,7 @@ def model_hedged(n, key):
     return key in n["no_caller"] if d is None else not d["rows"]
 
 
-def def_state(n, key):
+def def_state(n, key, searched=False):
     d = n["defs"].get(key)
     if d is None:
         if key in n["unlisted"]:
@@ -93,7 +93,7 @@ def def_state(n, key):
         if any(c[0] == path and c[1] == (symbol or None) and c[2] == "removed_api" for c in n["contracts"]):
             return "contract"  # a removal the answer states as a contract, not as a definition
         return "absent"
-    return "partial" if (d["gaps"] or d["missed_in"] or model_hedged(n, key)) else "complete"
+    return "partial" if (d["gaps"] or d["missed_in"] or (model_hedged(n, key) and not searched)) else "complete"
 
 
 def label(base_ok, head_ok, hedged=False):
@@ -205,19 +205,31 @@ def direction(a, b):
     return "other"
 
 
+def _names_in(n):
+    return {k for k in (*n["defs"], *n["unlisted"]) if not k.endswith("::")}
+
+
 def align_defs(a, b):
-    """Re-key the definitions of `b` that name one `a` holds under another key: the corpus gate pairs
+    """Re-key what `b` names under another spelling than `a`, listed or unlisted: the corpus gate pairs
     definitions by `Node.covers`, so `Item.text` is `text` and the key is no identity of its own, even
-    when `b` also holds a definition under that bare key."""
-    only_a = [k for k in a["defs"] if a["defs"][k]["symbol"]]
-    for key in [k for k in b["defs"] if k not in a["defs"] and b["defs"][k]["symbol"]]:
-        node = node_of(b["defs"][key])
-        for other in only_a:
-            twin = node_of(a["defs"][other])
-            if twin.covers(node) or node.covers(twin):
-                moved = b["defs"].pop(key)
-                b["defs"][other] = norm.merge_def(b["defs"][other], moved) if other in b["defs"] else moved
-                break
+    when `b` also holds a definition under that bare key. A name that fits more than one of `a` stays
+    as it is, and is returned with its candidates."""
+    theirs = _names_in(a)
+    nodes = {k: judge.Node.parse(k) for k in theirs | _names_in(b)}
+    ambiguous = {}
+    for key in sorted(_names_in(b) - theirs):
+        fits = sorted(k for k in theirs if nodes[k].covers(nodes[key]) or nodes[key].covers(nodes[k]))
+        if len(fits) > 1:
+            ambiguous[key] = fits
+        if len(fits) != 1:
+            continue
+        other = fits[0]
+        if key in b["defs"]:
+            moved = b["defs"].pop(key)
+            b["defs"][other] = norm.merge_def(b["defs"][other], moved) if other in b["defs"] else moved
+        for part in ("unlisted", "no_caller"):
+            b[part] = sorted({other if k == key else k for k in b[part]})
+    return ambiguous
 
 
 def compare_case(case, lang, mode, stem, norms, src, dst, via, notes):  # noqa: C901
@@ -226,7 +238,7 @@ def compare_case(case, lang, mode, stem, norms, src, dst, via, notes):  # noqa: 
     if a is None or b is None:
         return rows_out
     m = norms.get(via) if via else None
-    align_defs(a, b)
+    ambiguous = align_defs(a, b)
     va, vb = judge.Verdicts(case, a), judge.Verdicts(case, b)
     ident = f"{mode}/{lang}/{stem}"
 
@@ -249,12 +261,16 @@ def compare_case(case, lang, mode, stem, norms, src, dst, via, notes):  # noqa: 
             }
         )
 
+    for key, fits in ambiguous.items():
+        emit("def:ambiguous", "other", key, None, None, None, None, None, f"fits {fits}")
+
     keys = sorted(set(a["defs"]) | set(b["defs"]) | set(a["unlisted"]) | set(b["unlisted"]))
     for key in keys:
         da = a["defs"].get(key) or _stub(key)
         db = b["defs"].get(key) or _stub(key)
-        sa, sb = def_state(a, key), def_state(b, key)
-        sm = def_state(m, key) if m else None
+        searched = va.expects_complete(da)
+        sa, sb = def_state(a, key, searched), def_state(b, key, searched)
+        sm = def_state(m, key, searched) if m else None
         part_a, part_b = sa == "partial", sb == "partial"
         if sa != sb and "absent" not in (sa, sb):
             norm_a = "partial" if sa == "partial" else "complete"

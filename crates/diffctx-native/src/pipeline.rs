@@ -1241,10 +1241,10 @@ fn resolve_symbol_change_set(
             .is_some_and(|stem| stem.to_string_lossy() == owner)
             || owner_of(def).and_then(|c| c.symbol_name.as_deref()) == Some(owner)
     };
-    // What diff mode names as a changed definition: a module-level `const`
-    // or `let` is one, though its kind is a variable's (#420).
+    // As in diff mode, a module-level `const` or `let` is a definition, though a variable by kind.
+    let by_path = diffctx_base::container::by_path(&fragments);
     let is_definition = |f: &&Fragment| {
-        diffctx_base::container::named_container_of(f, &fragments).is_some_and(|c| c.id == f.id)
+        diffctx_base::container::named_container_of(f, &by_path).is_some_and(|c| c.id == f.id)
     };
     // SQL names its routines without regard to case: `Net_Total` and `NET_TOTAL`
     // are one function.

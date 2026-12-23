@@ -1,16 +1,36 @@
+use rustc_hash::FxHashMap;
+
 use crate::types::{Fragment, FragmentId, FragmentKind};
 
+/// The fragments of each file, in their order.
+pub fn by_path<'a>(
+    all: impl IntoIterator<Item = &'a Fragment>,
+) -> FxHashMap<&'a str, Vec<&'a Fragment>> {
+    let mut files: FxHashMap<&str, Vec<&Fragment>> = FxHashMap::default();
+    for fragment in all {
+        files.entry(fragment.path()).or_default().push(fragment);
+    }
+    files
+}
+
 /// The fragment itself when it is a named container, else the smallest
-/// named container in the same file that encloses it.
-pub fn named_container_of<'a>(core: &'a Fragment, all: &'a [Fragment]) -> Option<&'a Fragment> {
+/// named container in the same file that encloses it. `files` is [`by_path`],
+/// built once: a search of every fragment per core outlasts a wide change.
+pub fn named_container_of<'a>(
+    core: &'a Fragment,
+    files: &FxHashMap<&str, Vec<&'a Fragment>>,
+) -> Option<&'a Fragment> {
     let is_named = |f: &Fragment| f.kind.is_definition_kind() && f.symbol_name.is_some();
     if is_named(core) {
         return Some(core);
     }
-    all.iter()
+    files
+        .get(core.path())
+        .into_iter()
+        .flatten()
+        .copied()
         .filter(|f| {
-            f.path() == core.path()
-                && is_named(f)
+            is_named(f)
                 && f.id.start_line <= core.id.start_line
                 && f.id.end_line >= core.id.end_line
                 && f.id != core.id

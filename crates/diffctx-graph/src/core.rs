@@ -1,5 +1,6 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use diffctx_base::container::by_path;
 use diffctx_base::types::{DiffHunk, Fragment, FragmentId, FragmentKind};
 
 fn kind_priority(kind: FragmentKind) -> u8 {
@@ -108,11 +109,7 @@ pub fn identify_core_fragments(
     hunks: &[DiffHunk],
     all_fragments: &[Fragment],
 ) -> FxHashSet<FragmentId> {
-    let mut frags_by_path: FxHashMap<&str, Vec<&Fragment>> = FxHashMap::default();
-    for frag in all_fragments {
-        frags_by_path.entry(frag.path()).or_default().push(frag);
-    }
-
+    let frags_by_path = by_path(all_fragments);
     let mut core_ids = FxHashSet::default();
     for h in hunks {
         if let Some(frags) = frags_by_path.get(h.path.as_ref()) {
@@ -127,17 +124,13 @@ pub fn identify_core_fragments(
 
 fn map_hunks_to_fragments(
     hunks: &[DiffHunk],
-    core_ids: &FxHashSet<FragmentId>,
-    all_fragments: &[Fragment],
+    cores_by_path: &FxHashMap<&str, Vec<&Fragment>>,
     clip_to_fragment: bool,
 ) -> FxHashMap<FragmentId, f64> {
     let mut result: FxHashMap<FragmentId, f64> = FxHashMap::default();
     for h in hunks {
         let (h_start, h_end) = h.core_selection_range();
-        for frag in all_fragments {
-            if !core_ids.contains(&frag.id) || frag.path() != h.path.as_ref() {
-                continue;
-            }
+        for frag in cores_by_path.get(h.path.as_ref()).into_iter().flatten() {
             if frag.start_line() <= h_end && frag.end_line() >= h_start {
                 let (start, end) = if clip_to_fragment {
                     (h_start.max(frag.start_line()), h_end.min(frag.end_line()))
@@ -151,25 +144,26 @@ fn map_hunks_to_fragments(
     result
 }
 
-fn add_container_weights(
-    frag_hunk_lines: &mut FxHashMap<FragmentId, f64>,
-    core_ids: &FxHashSet<FragmentId>,
-    all_fragments: &[Fragment],
-) {
+fn add_container_weights(frag_hunk_lines: &mut FxHashMap<FragmentId, f64>, cores: &[&Fragment]) {
+    let mut weighed: FxHashMap<&str, Vec<(&FragmentId, f64)>> = FxHashMap::default();
+    for (id, &weight) in frag_hunk_lines.iter() {
+        let in_file = weighed.entry(id.path.as_ref()).or_default();
+        in_file.push((id, weight));
+    }
     let mut to_add = Vec::new();
-    for frag in all_fragments {
-        if !core_ids.contains(&frag.id) || frag_hunk_lines.contains_key(&frag.id) {
+    for frag in cores {
+        if frag_hunk_lines.contains_key(&frag.id) {
             continue;
         }
         if !frag.kind.is_container() {
             continue;
         }
-        let contained_weight: f64 = frag_hunk_lines
-            .iter()
+        let contained_weight: f64 = weighed
+            .get(frag.path())
+            .into_iter()
+            .flatten()
             .filter(|(fid, _)| {
-                fid.path.as_ref() == frag.path()
-                    && frag.start_line() <= fid.start_line
-                    && fid.end_line <= frag.end_line()
+                frag.start_line() <= fid.start_line && fid.end_line <= frag.end_line()
             })
             .map(|(_, w)| *w)
             .sum();
@@ -182,32 +176,25 @@ fn add_container_weights(
     }
 }
 
-fn best_hunk_size_for_path(hunks: &[DiffHunk], path: &str) -> u32 {
-    let mut best = 0u32;
-    for h in hunks {
-        if h.path.as_ref() == path {
-            let (h_start, h_end) = h.core_selection_range();
-            let size = h_end.saturating_sub(h_start) + 1;
-            best = best.max(size);
-        }
-    }
-    best
-}
-
 fn fill_missing_core_weights(
     frag_hunk_lines: &mut FxHashMap<FragmentId, f64>,
     core_ids: &FxHashSet<FragmentId>,
     hunks: &[DiffHunk],
 ) {
+    let mut best_by_path: FxHashMap<&str, u32> = FxHashMap::default();
+    for h in hunks {
+        let (h_start, h_end) = h.core_selection_range();
+        let best = best_by_path.entry(h.path.as_ref()).or_default();
+        *best = (*best).max(h_end.saturating_sub(h_start) + 1);
+    }
     let missing: Vec<FragmentId> = core_ids
         .iter()
         .filter(|fid| !frag_hunk_lines.contains_key(*fid))
         .cloned()
         .collect();
     for fid in missing {
-        let best = best_hunk_size_for_path(hunks, fid.path.as_ref());
-        if best > 0 {
-            frag_hunk_lines.insert(fid, best as f64);
+        if let Some(&best) = best_by_path.get(fid.path.as_ref()) {
+            frag_hunk_lines.insert(fid, f64::from(best));
         }
     }
 }
@@ -240,13 +227,17 @@ fn hunk_lines_per_core(
     all_fragments: &[Fragment],
     clip_to_fragment: bool,
 ) -> FxHashMap<FragmentId, f64> {
+    let cores: Vec<&Fragment> = all_fragments
+        .iter()
+        .filter(|f| core_ids.contains(&f.id))
+        .collect();
     let mut frag_hunk_lines =
-        map_hunks_to_fragments(hunks, core_ids, all_fragments, clip_to_fragment);
+        map_hunks_to_fragments(hunks, &by_path(cores.iter().copied()), clip_to_fragment);
     if frag_hunk_lines.is_empty() {
         return FxHashMap::default();
     }
 
-    add_container_weights(&mut frag_hunk_lines, core_ids, all_fragments);
+    add_container_weights(&mut frag_hunk_lines, &cores);
     fill_missing_core_weights(&mut frag_hunk_lines, core_ids, hunks);
 
     frag_hunk_lines

@@ -87,6 +87,60 @@ struct Up<'a> {
     tests: Vec<(String, Option<String>)>,
 }
 
+fn in_run(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii()
+}
+
+/// The identifier runs of the test fragments' text, each distinct one once, so
+/// a name is looked up in one short buffer instead of in every test. It says
+/// where the name can be, never less: the caller confirms it in the text.
+#[derive(Default)]
+struct Spellings {
+    runs: String,
+    /// Where each run begins in `runs`, and the fragments that hold it.
+    held: Vec<(usize, Vec<u32>)>,
+}
+
+impl Spellings {
+    fn of<'f>(fragments: impl Iterator<Item = &'f Fragment>) -> Self {
+        let mut known: FxHashMap<&str, usize> = FxHashMap::default();
+        let mut index = Self::default();
+        for (at, fragment) in (0u32..).zip(fragments) {
+            let runs = fragment.content.split(|c| !in_run(c));
+            for run in runs.filter(|run| !run.is_empty()) {
+                let id = *known.entry(run).or_insert_with(|| {
+                    index.held.push((index.runs.len(), Vec::new()));
+                    index.runs.push_str(run);
+                    index.runs.push('\n');
+                    index.held.len() - 1
+                });
+                let holders = &mut index.held[id].1;
+                if holders.last() != Some(&at) {
+                    holders.push(at);
+                }
+            }
+        }
+        index
+    }
+
+    /// Which of the `among` fragments may spell `name`: those holding its longest
+    /// run. A name without one may be anywhere.
+    fn may_spell(&self, name: &str, among: usize) -> Vec<bool> {
+        let longest = name.split(|c| !in_run(c)).max_by_key(|run| run.len());
+        let run = longest.unwrap_or("");
+        let mut may = vec![run.is_empty(); among];
+        if !run.is_empty() {
+            for found in memchr::memmem::find_iter(self.runs.as_bytes(), run) {
+                let id = self.held.partition_point(|&(start, _)| start <= found) - 1;
+                for &at in &self.held[id].1 {
+                    may[at as usize] = true;
+                }
+            }
+        }
+        may
+    }
+}
+
 pub(super) struct TestsReach<'a> {
     state: &'a ScoredState,
     cells: &'a Cells,
@@ -99,6 +153,7 @@ pub(super) struct TestsReach<'a> {
     /// The source files no cell reads whose name a test file's asks for.
     named: FxHashSet<String>,
     test_fragments: Vec<&'a Fragment>,
+    spellings: OnceCell<Spellings>,
     test_fragment_files: FxHashSet<&'a str>,
     is_test_by_path: FxHashMap<&'a str, bool>,
     runtime_by_path: FxHashMap<&'a str, String>,
@@ -324,6 +379,7 @@ impl<'a> TestsReach<'a> {
             repo_paths,
             named,
             test_fragments,
+            spellings: OnceCell::new(),
             test_fragment_files,
             is_test_by_path,
             runtime_by_path,
@@ -451,10 +507,15 @@ impl<'a> TestsReach<'a> {
         if let Some(name) = name.filter(|s| s.len() >= 3) {
             let caller_rt = self.runtime_of(caller.path());
             let spelled = memchr::memmem::Finder::new(name);
+            let tests = self.test_fragments.iter().copied();
+            let spellings = self
+                .spellings
+                .get_or_init(|| Spellings::of(self.state.run.scan(tests.clone())));
             found.extend(
-                self.test_fragments
-                    .iter()
-                    .copied()
+                tests
+                    .clone()
+                    .zip(spellings.may_spell(name, self.test_fragments.len()))
+                    .filter_map(|(t, may)| may.then_some(t))
                     .filter(|t| {
                         let rt = self.runtime_of(t.path());
                         (caller_rt.is_empty() || rt.is_empty() || rt == caller_rt)

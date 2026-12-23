@@ -50,7 +50,11 @@ impl Fixture {
 
 /// The cases the resolver cannot answer yet, each with the reason (held both ways by
 /// `resolve_corpus::run`).
-const RED: &[(&str, &str)] = &[];
+const RED: &[(&str, &str)] = &[(
+    "impact/dockerfile/dockerfile_removed_arg_past_the_end_of_the_new_file_is_read_by_its_own_file_only",
+    "the argument is gone from the new file, so the read that is left binds to nothing there; \
+     the answer reads it against the base",
+)];
 
 #[test]
 fn the_dockerfile_corpus_is_answered_as_the_list_says() {

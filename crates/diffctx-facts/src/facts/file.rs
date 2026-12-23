@@ -2,6 +2,10 @@
 //! extracted, bound to the path, project and module the workspace gives it.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::LazyLock;
+
+use rayon::prelude::*;
+use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use crate::facts::blob::blob_oid;
 use crate::facts::cache::{CacheKey, FactsCache, SCHEMA};
@@ -10,11 +14,20 @@ use crate::facts::language::Language;
 use crate::facts::model::{BlobFacts, FileFacts};
 use crate::facts::module;
 use diffctx_snapshot::snapshot::{
-    AnalysisContext, Bytes, Decision, NotAnalysedReason, RepoPath, Result, SideTag, SnapshotReader,
+    AnalysisContext, Bytes, Decision, NotAnalysedReason, RepoPath, Result, RunBudget, SideTag,
+    SnapshotReader,
 };
 
 /// An extensionless file is read for a shebang only up to this size.
 const SHEBANG_FILE_BYTES: u64 = 1 << 20;
+
+/// An extractor recurses along the syntax, so a worker gets the main thread's stack.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a process that cannot start a pool reads on its own thread"
+)]
+static WORKERS: LazyLock<Option<ThreadPool>> =
+    LazyLock::new(|| ThreadPoolBuilder::new().stack_size(8 << 20).build().ok());
 
 /// A tool's bundle, told by content: a hashed or unmarked name is one too.
 pub(crate) fn is_minified(path: &str, content: &[u8]) -> bool {
@@ -137,6 +150,31 @@ pub fn facts_of(
         blob: facts,
         outdated_grammar,
     }))
+}
+
+/// `one` of each item, on every core, in the order of the items.
+pub fn on_workers<T: Sync, R: Send>(
+    run: &RunBudget,
+    items: &[T],
+    one: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    match WORKERS.as_ref() {
+        // A test strikes the n-th read, which only one thread can count.
+        Some(workers) if run.read_fault.is_none() => {
+            workers.install(|| items.par_iter().map(&one).collect())
+        }
+        _ => items.iter().map(one).collect(),
+    }
+}
+
+/// [`facts_of`] of each of `paths`, on every core, in their order.
+pub fn facts_of_each(
+    ctx: &AnalysisContext,
+    side: SideTag,
+    cache: &FactsCache,
+    paths: &[&RepoPath],
+) -> Vec<Result<Option<FileFacts>>> {
+    on_workers(&ctx.run, paths, |path| facts_of(ctx, side, cache, path))
 }
 
 fn load(

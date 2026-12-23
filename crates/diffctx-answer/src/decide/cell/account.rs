@@ -219,15 +219,19 @@ impl Cell {
             .iter()
             .flat_map(|file| RepoPath::new(file))
             .collect();
-        // A holder's line says whether it is whole: its own rows are and what it
-        // holds is too, and unused. Only the line needs it; the answer asks a
-        // holder's held definitions itself.
-        let held: Vec<&Changed> = self.changed.iter().filter(|h| changed.holds(h)).collect();
-        let nested = out.is_none()
-            || held.iter().all(|inner| {
-                let verdict = self.verdict(inner);
-                verdict.complete() && verdict.unused()
-            });
+        // A holder's line says whether it is whole: its own rows are, and what it
+        // holds is too and unused. Only the line needs it. `changed` is sorted by
+        // file, and only a definition of the same file is held.
+        let beside = self.changed.partition_point(|h| h.file < changed.file);
+        let held: Vec<&Changed> = self.changed[beside..]
+            .iter()
+            .take_while(|h| out.is_some() && h.file == changed.file)
+            .filter(|h| changed.holds(h))
+            .collect();
+        let nested = held.iter().all(|inner| {
+            let verdict = self.verdict(inner);
+            verdict.complete() && verdict.unused()
+        });
         let (fixed, moving) = (self.fixed_losses(), self.moving_losses());
         let lost = lost_in(fixed, &moving);
         #[cfg(debug_assertions)]

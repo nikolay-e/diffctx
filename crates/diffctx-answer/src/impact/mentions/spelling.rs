@@ -12,6 +12,7 @@
 //! all of them read.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use once_cell::sync::Lazy;
@@ -78,6 +79,33 @@ static ROLE_LINE: Lazy<Regex> = Lazy::new(|| {
 pub(super) enum Reader {
     Stale,
     Content,
+}
+
+/// The files by what a token that names one ends in. A content reader's
+/// [`Spellings::naming`] answers only where the token's last segment ends in
+/// one of these, so no other file needs asking.
+#[derive(Default)]
+pub(super) struct Endings {
+    files: FxHashMap<String, Vec<usize>>,
+    lengths: BTreeSet<usize>,
+}
+
+impl Endings {
+    /// The positions of the files `token` may name, in their order. A suffix
+    /// counts wherever it starts: `.a.probes` reaches `probes`.
+    pub(super) fn of(&self, token: &str) -> Vec<usize> {
+        let last = token.rsplit('/').next().unwrap_or(token);
+        let mut found: Vec<usize> = self
+            .lengths
+            .range(..=last.len())
+            .filter_map(|n| self.files.get(last.get(last.len() - n..)?))
+            .flatten()
+            .copied()
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
 }
 
 /// The spellings a run's tree allows: its symlinks, and the directories its
@@ -147,6 +175,23 @@ impl Spellings {
             }
         }
         needles
+    }
+
+    /// Each of `targets` under every ending a content reader may name it by.
+    pub(super) fn endings(&self, targets: &[String]) -> Endings {
+        let mut endings = Endings::default();
+        for (at, target) in targets.iter().enumerate() {
+            let names = std::iter::once(target.clone())
+                .chain(self.through_links(target))
+                .chain(index_of(target).map(|(dir, _)| dir.to_string()))
+                .map(|path| super::basename_of(&path))
+                .chain(is_runnable(target).then(|| stem(target).to_string()));
+            for name in names {
+                endings.lengths.insert(name.len());
+                endings.files.entry(name).or_default().push(at);
+            }
+        }
+        endings
     }
 
     /// `text`, a line of `referrer`, with the directories its variables hold

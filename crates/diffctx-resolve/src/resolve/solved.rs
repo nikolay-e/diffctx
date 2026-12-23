@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use diffctx_facts::facts::{
     DefKey, Fact, FactsCache, FileFacts, Language, ModulePath, Name, Namespace, ProjectId, expired,
-    facts_of,
+    facts_of_each,
 };
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Entry, Listing, Loss, RepoPath, Result, SideTag, SnapshotReader, Stage,
@@ -238,27 +238,30 @@ pub(super) fn gather(
 ) -> Result<Gathered> {
     let listing = cache.listing(reader_of(ctx, side))?;
     let (mut files, mut losses, mut read) = (Vec::new(), Vec::new(), Vec::new());
-    for entry in &listing.entries {
-        if !wants(entry, &mut losses) {
-            continue;
+    let wanted: Vec<&RepoPath> = (listing.entries.iter())
+        .filter(|entry| wants(entry, &mut losses))
+        .map(|entry| &entry.path)
+        .collect();
+    let found = facts_of_each(ctx, side, cache, &wanted);
+    let mut stopped = false;
+    for (path, file) in wanted.into_iter().zip(found) {
+        match file {
+            Ok(file) => {
+                if let Some(file) = file.filter(&keeps) {
+                    losses.extend(file.losses());
+                    read.push(path.clone());
+                    files.push(file);
+                }
+            }
+            // A file that cannot be read is the snapshot's recorded loss, left to the
+            // searches whose candidates include it; it does not lose the family.
+            Err(e) => stopped |= e.is_interruption(),
         }
-        if expired(&ctx.run) {
-            losses.push(Loss::Deadline {
-                stage: Stage::Search,
-            });
-            break;
-        }
-        // A file that cannot be read is the snapshot's recorded loss, left to the
-        // searches whose candidates include it; it does not lose the family.
-        let file = match facts_of(ctx, side, cache, &entry.path) {
-            Err(e) if !e.is_interruption() => continue,
-            file => file?,
-        };
-        if let Some(file) = file.filter(&keeps) {
-            losses.extend(file.losses());
-            read.push(entry.path.clone());
-            files.push(file);
-        }
+    }
+    if stopped || expired(&ctx.run) {
+        losses.push(Loss::Deadline {
+            stage: Stage::Search,
+        });
     }
     Ok(Gathered {
         listing,

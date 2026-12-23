@@ -377,6 +377,7 @@ dependencies = [
  "diffctx-config",
  "diffctx-snapshot",
  "once_cell",
+ "rayon",
  "regex",
  "rustc-hash",
  "schemars",

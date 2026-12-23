@@ -19,7 +19,7 @@ use super::mentions::{class_of, has_data_extension};
 
 use super::callers::{extension, is_code_file, is_document};
 use super::changes::{
-    changed_rels, is_schema_file, layout_files, rel, same_runtime, spelled_lines,
+    changed_rels, is_schema_file, layout_files, own_spans, rel, same_runtime, spelled_lines,
 };
 use super::dispatch::base_symbol;
 use super::output::{ChangedSymbol, PathReference, UnanalysedFile, Unknown};
@@ -533,6 +533,9 @@ fn unaccounted_reader(path: &str, own: Option<diffctx_resolve::vocabulary::famil
 /// `Engine::open` is written `open`, a Helm define `app.labels` whole.
 pub(super) fn literal_base<'a>(path: &str, symbol: &'a str) -> &'a str {
     let name = base_symbol(symbol);
+    if !name.contains(['.', ':']) {
+        return name;
+    }
     let posix = diffctx_base::paths::to_posix_display(path.into());
     let chart = diffctx_facts::facts::Language::from_path(&RepoPath::unchecked(posix))
         == Some(diffctx_facts::facts::Language::HelmTemplate);
@@ -683,8 +686,9 @@ impl UntracedNamers {
             .chain(removed.iter().copied())
             .chain(left.iter().copied())
             .collect();
+        let spans = own_spans(own);
         let literal =
-            super::keys::LiteralNames::build(state, cells, diff_range, &literal_names, own);
+            super::keys::LiteralNames::build(state, cells, diff_range, &literal_names, &spans);
         let unread = UnreadFiles::of(state);
         let needles = untraced_needles(cores, removed, left, own);
         if needles.is_empty() {
@@ -696,12 +700,9 @@ impl UntracedNamers {
         }
         let wanted: FxHashSet<&str> = needles.iter().map(String::as_str).collect();
         // The names only shell scripts define: `obj.slugify(x)` runs none of them.
-        let commands: FxHashSet<&str> = (own.iter())
-            .filter(|(_, name, _)| {
-                (own.iter().filter(|(_, other, _)| other == name))
-                    .all(|(file, ..)| super::keys::runs_as_shell(state, file))
-            })
-            .map(|(_, name, _)| name.as_str())
+        let commands: FxHashSet<&str> = (spans.iter())
+            .filter(|(_, files)| (files.keys()).all(|file| super::keys::runs_as_shell(state, file)))
+            .map(|(&name, _)| name)
             .collect();
         let changed: FxHashSet<String> = changed_rels(state).collect();
         let grepped = spelled_lines(state, diff_range, &with_loaders(needles.clone()));

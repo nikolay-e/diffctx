@@ -9,22 +9,23 @@ use std::fmt::Write as _;
 
 use crate::answer::envelope::DisplayPath;
 use diffctx_resolve::vocabulary::Absence;
+use diffctx_snapshot::resource::LimitReason;
 use rustc_hash::FxHashMap;
 
-use super::MAX_CALLERS_SHOWN_PER_FILE;
 use super::deliver::v2_of;
 use super::dispatch::base_symbol;
 use super::output::{ImpactOutput, TestLink, reason_names, stops_of};
 use super::symbol::{
     MAX_ALSO_CHANGED_SHOWN, MAX_CANDIDATES_SHOWN, TEXTUAL_MATCH, TOO_COMMON_NAMED,
 };
+use super::{MAX_CALLERS_SHOWN_PER_FILE, MAX_DEFINITIONS_SEARCHED, MAX_REMOVED_HITS_PER_FILE};
 use crate::answer::render::{self as rendered, gap_sentence, label, named, place};
 use crate::answer::v2::{
     Bound, Class, DefRef, Definition, Fold, Gap, GuardState, LocalOf, RangeKind, Row, Spelled,
     Standing,
 };
 use crate::answer::{Answer, Page, RenderCtx, absence_of};
-use crate::decide::gap::first_of;
+use crate::decide::gap::{Reason, first_of};
 
 const NOT_ESTABLISHED: &str = "tests not established";
 
@@ -47,7 +48,7 @@ pub(super) fn render(output: &ImpactOutput, compact: bool) -> String {
     if let Some(needed) = doc.fit.least {
         let _ = writeln!(
             out,
-            "(budget too small: the least this answer can say takes {needed} tokens, over the {} asked; a budget of {needed} or more (--budget, budget_tokens) delivers it without this note)",
+            "(budget too small: the least this answer can say takes {needed} tokens, over the {} asked; a budget of {needed} or more delivers it without this note)",
             doc.fit.cap
         );
     }
@@ -311,19 +312,60 @@ fn write_deleted_modules(out: &mut String, a: &Answer) {
 }
 
 fn write_unfinished(out: &mut String, a: &Answer, stalled: &[&Definition]) {
+    let (cut, unsearched): (Vec<&Definition>, Vec<&Definition>) =
+        stalled.iter().copied().partition(|d| lines_cut(d));
     let unnamed = a.doc.coverage.not_searched;
-    let total = stalled.len() + unnamed;
-    if total == 0 {
-        return;
+    if !unsearched.is_empty() || unnamed > 0 {
+        let limits = &a.doc.coverage.limits;
+        let stops = stops_of(limits);
+        let why = if !stops.is_empty() || !limits.contains(&LimitReason::CandidateLimit) {
+            format!(
+                "the run stopped ({}) before they were searched",
+                reason_names(&stops)
+            )
+        } else if unsearched.is_empty() && a.doc.summary.traced < MAX_DEFINITIONS_SEARCHED {
+            // The answer cap folds rows of every bound into the count.
+            "a search limit of this run cut them".to_string()
+        } else {
+            format!(
+                "one run searches at most {MAX_DEFINITIONS_SEARCHED} definitions, and these are past that bound"
+            )
+        };
+        write_not_determined(out, &unsearched, unnamed, &why);
     }
+    if !cut.is_empty() {
+        let why = format!(
+            "one run reads at most {MAX_REMOVED_HITS_PER_FILE} lines per file for removed names, and lines naming these were cut"
+        );
+        write_not_determined(out, &cut, 0, &why);
+    }
+}
+
+/// A removed name spelled on lines past the per-file bound: the one stall that also
+/// counts files left unread.
+fn lines_cut(d: &Definition) -> bool {
+    let bounded = |g: &Gap| matches!(g, Gap::Stopped { reasons } if reasons == &[LimitReason::CandidateLimit]);
+    let unread = |g: &Gap| {
+        matches!(
+            g,
+            Gap::Unaccounted {
+                reason: Reason::NotRead,
+                ..
+            }
+        )
+    };
+    d.gaps.iter().any(bounded) && d.gaps.iter().any(unread)
+}
+
+fn write_not_determined(out: &mut String, stalled: &[&Definition], unnamed: usize, why: &str) {
     let names = match stalled {
         [] => String::new(),
         _ => format!(": {}", named_list(stalled, unnamed)),
     };
     let _ = writeln!(
         out,
-        "- callers not determined for {total} changed definition(s): the run stopped ({}) before they were searched{names}",
-        reason_names(&stops_of(&a.doc.coverage.limits)),
+        "- callers not determined for {} changed definition(s): {why}{names}",
+        stalled.len() + unnamed
     );
 }
 
@@ -352,7 +394,7 @@ fn write_omitted(out: &mut String, a: &Answer) {
     // trimmed list ends in how many it left out.
     let _ = writeln!(
         out,
-        "- {count} changed definition(s) omitted: the answer cap; a budget of {} (--budget, budget_tokens) shows them{}. Finding no callers here does not mean there are none.{}",
+        "- {count} changed definition(s) omitted: the answer cap; a budget of {} shows them{}. Finding no callers here does not mean there are none.{}",
         omitted.needs,
         if callers_omitted > 0 {
             format!(" (their {callers_omitted} caller(s) are not listed)")

@@ -16,9 +16,13 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
+use diffctx_snapshot::snapshot::RunBudget;
 use diffctx_snapshot::source::Source;
 
-use crate::facts::{DefKind, Fact, Language, local_facts};
+use crate::facts::{DefKind, Fact, Language, local_facts, on_workers};
+
+/// How many files' texts are held at once while their declarations are read.
+const SLICE: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reader {
@@ -139,45 +143,55 @@ pub fn overlay_definitions(fragments: &mut Vec<Fragment>, source: &Source) {
         .enumerate()
         .map(|(i, f)| (f.id.clone(), i))
         .collect();
-    for path in paths {
-        let (Some(read), Some(text)) = (
-            declarations_of(&path),
-            source.read_to_string(Path::new(path.as_ref())),
-        ) else {
-            continue;
-        };
-        let lines: Vec<&str> = text.split('\n').collect();
-        for (name, (start, end), kind) in read(&path, &text) {
-            let id = FragmentId::new(Arc::clone(&path), start, end);
-            if let Some(&i) = at.get(&id) {
-                let same = &mut fragments[i];
-                if same.symbol_name.is_none() && name.is_some() {
-                    if !same.kind.is_definition_kind() {
-                        same.kind = kind;
+    for slice in paths.chunks(SLICE) {
+        // Read in path order, as a test that strikes the n-th read counts them.
+        let read: Vec<_> = slice
+            .iter()
+            .filter_map(|path| {
+                let declarations = declarations_of(path)?;
+                let text = source.read_to_string(Path::new(path.as_ref()))?;
+                Some((path, declarations, text))
+            })
+            .collect();
+        let parsed = on_workers(
+            &RunBudget::default(),
+            &read,
+            |(path, declarations, text)| declarations(path, text),
+        );
+        for ((path, _, text), declared) in read.iter().zip(parsed) {
+            let lines: Vec<&str> = text.split('\n').collect();
+            for (name, (start, end), kind) in declared {
+                let id = FragmentId::new(Arc::clone(path), start, end);
+                if let Some(&i) = at.get(&id) {
+                    let same = &mut fragments[i];
+                    if same.symbol_name.is_none() && name.is_some() {
+                        if !same.kind.is_definition_kind() {
+                            same.kind = kind;
+                        }
+                        same.symbol_name = name;
                     }
-                    same.symbol_name = name;
+                    continue;
                 }
-                continue;
+                let Some(content) = lines
+                    .get(start as usize - 1..end as usize)
+                    .map(|l| l.join("\n"))
+                else {
+                    continue;
+                };
+                at.insert(id.clone(), fragments.len());
+                fragments.push(Fragment {
+                    id,
+                    kind,
+                    identifiers: diffctx_base::types::extract_identifiers(
+                        &content,
+                        diffctx_config::config::tokenization::TOKENIZATION
+                            .fragment_min_identifier_length,
+                    ),
+                    content: Arc::from(content),
+                    token_count: 0,
+                    symbol_name: name,
+                });
             }
-            let Some(content) = lines
-                .get(start as usize - 1..end as usize)
-                .map(|l| l.join("\n"))
-            else {
-                continue;
-            };
-            at.insert(id.clone(), fragments.len());
-            fragments.push(Fragment {
-                id,
-                kind,
-                identifiers: diffctx_base::types::extract_identifiers(
-                    &content,
-                    diffctx_config::config::tokenization::TOKENIZATION
-                        .fragment_min_identifier_length,
-                ),
-                content: Arc::from(content),
-                token_count: 0,
-                symbol_name: name,
-            });
         }
     }
 }

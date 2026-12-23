@@ -34,7 +34,7 @@ pub const SCHEMA: u32 = 2;
 /// of the lock file it was built with (`build.rs`): what an extractor emits is a function of them, so an
 /// entry written by another build is a miss and nobody has to remember to say so.
 pub const FINGERPRINT: u64 = include!(concat!(env!("OUT_DIR"), "/facts_fingerprint.in"));
-pub const DEFAULT_CAP_BYTES: u64 = 256 * 1024 * 1024;
+pub const DEFAULT_CAP_BYTES: u64 = 1024 * 1024 * 1024;
 const ENTRY_SUFFIX: &str = ".json";
 const TEMP_PREFIX: &str = ".tmp-";
 const LISTINGS_KEPT: usize = 4;

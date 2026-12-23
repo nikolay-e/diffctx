@@ -186,8 +186,9 @@ pub(crate) fn reject_option_like(rev: &str) -> Result<()> {
     Ok(())
 }
 
-/// The commit `rev` names, else the tree. `Err` when it names neither: an
-/// unknown revision is a usage error, not an absent answer.
+/// The commit `rev` names, else the tree. `Err` when it names neither, never an
+/// absent answer: the caller's mistake, except in a shallow clone, where the
+/// revision may exist and only be missing here.
 pub(crate) fn resolve_object(exec: &Exec, work: &Path, rev: &str) -> Result<Oid> {
     reject_option_like(rev)?;
     for suffix in ["^{commit}", "^{tree}"] {
@@ -195,14 +196,13 @@ pub(crate) fn resolve_object(exec: &Exec, work: &Path, rev: &str) -> Result<Oid>
             return Ok(oid);
         }
     }
-    let hint = if exec.is_shallow(work) {
-        " (this is a shallow clone, so the revision may simply be missing: run \
+    let unknown = SnapshotError::InvalidRange(format!("unknown revision '{rev}'"));
+    if !exec.is_shallow(work) {
+        return Err(unknown);
+    }
+    Err(SnapshotError::Git(format!(
+        "{unknown} (this is a shallow clone, so the revision may simply be missing: run \
          'git fetch --deepen=1' or check out with fetch-depth: 0)"
-    } else {
-        ""
-    };
-    Err(SnapshotError::InvalidRange(format!(
-        "unknown revision '{rev}'{hint}"
     )))
 }
 

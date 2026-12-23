@@ -1,0 +1,59 @@
+name: ruby_removed_method_whose_only_call_was_past_the_line_cap_is_still_named
+mode: impact
+source: synthetic
+tags: [ruby, removal, candidate-limit]
+repo:
+  initial_files:
+    lib.rb: |
+      def alpha_gone
+        1
+      end
+
+      def beta_gone
+        2
+      end
+
+      def kept
+        3
+      end
+    app.rb: |
+      require_relative 'lib'
+
+      def use_alpha
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+        alpha_gone()
+      end
+
+      def use_beta
+        beta_gone()
+      end
+  changed_files:
+    lib.rb: |
+      def kept
+        3
+      end
+  commit_message: "lib: drop two methods, past the per-file line cap"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  changed: [lib.rb::alpha_gone, lib.rb::beta_gone]

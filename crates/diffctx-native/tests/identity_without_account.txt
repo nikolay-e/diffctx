@@ -135,3 +135,6 @@ impact/other/fj499_deleted_document_a_readme_names_is_not_counted_zero_callers p
 impact/other/fj499_deleted_document_beside_a_withheld_file_claims_no_absence proven a Markdown note is deleted beside a withheld file: Markdown is no Language, nothing to account
 impact/other/fj499_deleted_elixir_module_still_called_is_never_empty proven Elixir (.ex) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/fj499_ruby_changed_method_stopped_at_the_deadline_claims_no_absence proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/ruby_removed_method_whose_only_call_was_past_the_line_cap_is_still_named proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/java/java_comment_inside_a_class_stays_layout_only proven only a comment changes: no definition does, so no account can hold one
+impact/python/py_comment_only_edit_does_not_claim_no_callers proven only a comment changes: no definition does, so no account can hold one

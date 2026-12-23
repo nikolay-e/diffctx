@@ -11,9 +11,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::fold::{self, Basis};
 
 use diffctx_facts::facts::{
-    Def, DefChange, DefKey, DefKind, Delta, EntryKind, EntryPoint, Export, Fact, Framework, HeldAs,
-    HeldString, Import, Language, Lexical, Origin, Scope, SemanticDef, Visibility, facts_of,
-    holds_data, members_of, semantic_changes,
+    Def, DefChange, DefKey, DefKind, Delta, EntryKind, EntryPoint, Export, Fact, FileFacts,
+    Framework, HeldAs, HeldString, Import, Language, Lexical, ModulePath, Name, Origin, ProjectId,
+    Scope, SemanticDef, Visibility, facts_of, facts_of_each, holds_data, members_of,
+    semantic_changes,
 };
 
 use diffctx_resolve::resolve::{Binding, Definition, Relation};
@@ -42,20 +43,47 @@ fn subject(def: &diffctx_resolve::resolve::Definition, reach: Reach) -> Subject 
     }
 }
 
+fn held_strings(file: &FileFacts) -> Rc<Vec<HeldString>> {
+    let held = file.blob.facts.iter().filter_map(|fact| match fact {
+        Fact::HeldString(held) => Some(held.clone()),
+        _ => None,
+    });
+    Rc::new(held.collect())
+}
+
 /// The languages whose docstring a program may read as a value (`__doc__`, a
 /// grammar or a CLI help text, a doctest, a tool description).
 const READS_DOCSTRINGS_AT_RUN_TIME: &[Language] = &[Language::Python];
 
+/// What says which type a member is declared in.
+type Holder<'a> = (
+    &'a ProjectId,
+    &'a ModulePath,
+    Language,
+    &'a [Name],
+    &'a Name,
+);
+
+fn as_holder(key: &DefKey) -> Holder<'_> {
+    let local = &key.local;
+    let (container, name) = (local.container.as_slice(), &local.name);
+    (&key.project, &key.module, key.language, container, name)
+}
+
+fn holder_of(member: &DefKey) -> Option<Holder<'_>> {
+    let (name, outer) = member.local.container.split_last()?;
+    Some((
+        &member.project,
+        &member.module,
+        member.language,
+        outer,
+        name,
+    ))
+}
+
 /// Whether `holder` names the type that `member` is declared in.
 fn holds(holder: &DefKey, member: &DefKey) -> bool {
-    let Some((name, outer)) = member.local.container.split_last() else {
-        return false;
-    };
-    holder.project == member.project
-        && holder.module == member.module
-        && holder.language == member.language
-        && holder.local.name == *name
-        && holder.local.container.as_slice() == outer
+    holder_of(member) == Some(as_holder(holder))
 }
 
 const DATA_MEMBERS: [DefKind; 3] = [DefKind::Field, DefKind::Variable, DefKind::Constant];
@@ -134,8 +162,11 @@ impl Cell {
         // edit lists its rows; a comment-only one is traced and its rows fold as
         // no code change (`basis_of`).
         let mut decorated: FxHashSet<DefKey> = FxHashSet::default();
+        let mut doctested = FxHashMap::default();
         for d in &python {
-            if own_tokens_held(d) && (self.decorated_at_head(d) || self.docstring_is_read(d)) {
+            if own_tokens_held(d)
+                && (self.decorated_at_head(d) || self.docstring_is_read(d, &mut doctested))
+            {
                 decorated.insert(d.key.clone());
             }
         }
@@ -158,24 +189,37 @@ impl Cell {
                 self.changed_keys.insert(d.key.clone());
             }
         }
-        let class_removed = |key: &DefKey| {
-            python.iter().any(|c| {
-                c.head.is_none() && matches!(c.change, DefChange::Removed) && holds(&c.key, key)
-            })
-        };
+        let gone_holders: FxHashSet<Holder<'_>> = (python.iter())
+            .filter(|c| c.head.is_none() && matches!(c.change, DefChange::Removed))
+            .map(|c| as_holder(&c.key))
+            .collect();
         // The members of a Rust type that moved (an enum's variants, a struct's
         // fields) went with it: they are no removals of their own.
-        let family = self.family;
-        let holder_moved = |key: &DefKey| {
-            family == Family::Rust
-                && python.iter().any(|c| {
-                    matches!(&c.change, DefChange::Changed { origin: Origin::Moved { from }, .. }
-                        if holds(from, key))
-                })
-        };
+        let moved_holders: FxHashSet<Holder<'_>> = (python.iter())
+            .filter(|_| self.family == Family::Rust)
+            .filter_map(|c| match &c.change {
+                DefChange::Changed {
+                    origin: Origin::Moved { from },
+                    ..
+                } => Some(as_holder(from)),
+                _ => None,
+            })
+            .collect();
         let added: FxHashSet<&DefKey> = (python.iter())
             .filter(|d| matches!(d.change, DefChange::Added))
             .map(|d| &d.key)
+            .collect();
+        // The names each file imports from a definition the range adds: such a
+        // top-level Python name moved, and its old module still offers it.
+        let bindings = self.head.bindings();
+        let reexported: FxHashSet<(&str, &str)> = (self.bindings_by_file.iter())
+            .filter(|_| self.family == Family::Python && !added.is_empty())
+            .flat_map(|(file, at)| at.iter().map(move |at| (file.as_str(), &bindings[*at])))
+            .filter(|(_, b)| {
+                matches!(b.relation, Relation::Imports | Relation::Reexports)
+                    && b.targets().into_iter().any(|target| added.contains(target))
+            })
+            .map(|(file, b)| (file, b.name.as_str()))
             .collect();
         let mut by_key: BTreeMap<(DefKey, String), Changed> = BTreeMap::new();
         let mut removed: Vec<Changed> = Vec::new();
@@ -189,17 +233,24 @@ impl Cell {
                     let Some(file) = d.base.as_ref() else {
                         continue;
                     };
-                    if self.imported_from_added(file, &d.key, &added) {
+                    if d.key.local.container.is_empty()
+                        && reexported.contains(&(file.as_str(), d.key.local.name.as_str()))
+                    {
                         continue;
                     }
                     let Some((kind, lines, public)) = self.base_definition(file, &d.key)? else {
                         continue;
                     };
                     // The members of a class that left go with its line.
-                    if DATA_MEMBERS.contains(&kind) && class_removed(&d.key) {
+                    let holder = holder_of(&d.key);
+                    if DATA_MEMBERS.contains(&kind)
+                        && holder.is_some_and(|h| gone_holders.contains(&h))
+                    {
                         continue;
                     }
-                    if holder_moved(&d.key) || self.moved_within_type(&d.key, kind, None) {
+                    if holder.is_some_and(|h| moved_holders.contains(&h))
+                        || self.moved_within_type(&d.key, kind, None)
+                    {
                         continue;
                     }
                     let gone = Changed {
@@ -254,13 +305,16 @@ impl Cell {
                 _ if folded(d)
                     || (lifted.contains_key(&d.key) && !matches!(d.change, DefChange::Added)) => {}
                 change => {
-                    let in_file =
-                        |file: &RepoPath| self.defs_in(file.as_str()).find(|def| def.key == d.key);
-                    let Some(def) = d
-                        .head
-                        .as_ref()
-                        .and_then(in_file)
-                        .or_else(|| self.definition(&d.key))
+                    // The file is walked only where another one holds the key first.
+                    let in_head = |first: &'_ Definition| match &d.head {
+                        Some(file) if first.file != *file => {
+                            self.defs_in(file.as_str()).find(|def| def.key == d.key)
+                        }
+                        _ => None,
+                    };
+                    let Some(def) = self
+                        .definition(&d.key)
+                        .map(|first| in_head(first).unwrap_or(first))
                     else {
                         continue;
                     };
@@ -342,13 +396,25 @@ impl Cell {
                         || matches!(change, DefChange::Changed { origin: Origin::Moved { from }, .. }
                             if from.local.container != d.key.local.container);
                     let overload = self.overload(SideTag::Head, &def.file, &d.key)?;
+                    let was_public = match (change, &d.base) {
+                        (DefChange::Changed { origin, delta }, Some(file)) if delta.visibility => {
+                            let old = match origin {
+                                Origin::Same => &d.key,
+                                Origin::Moved { from } | Origin::Renamed { from } => from,
+                            };
+                            self.base_definition(file, old)?
+                                .is_some_and(|(.., public)| public)
+                        }
+                        _ => false,
+                    };
                     for mut changed in self.report_as(def, how, stale, unpaired, true) {
                         changed.overload.clone_from(&overload);
                         changed.basis.clone_from(&basis);
                         changed.not_layout = decorated.contains(&d.key) || unaccounted || rehomed;
-                        changed.api =
-                            api && changed.subjects.first().is_some_and(|s| s.key == d.key);
-                        if changed.subjects.first().is_some_and(|s| s.key == d.key) {
+                        let own = changed.subjects.first().is_some_and(|s| s.key == d.key);
+                        changed.api = api && own;
+                        changed.public = was_public && own;
+                        if own {
                             if let DefChange::Changed { origin, delta } = change {
                                 changed.delta = Some(*delta);
                                 changed.origin = match origin {
@@ -394,12 +460,22 @@ impl Cell {
         let Some(owner) = base.owner_of(key) else {
             return false;
         };
-        head.definitions().iter().any(|d| {
-            d.kind == kind
-                && d.key.local.name == key.local.name
-                && d.key.local.disambig == key.local.disambig
-                && head.owner_of(&d.key) == Some(owner)
-        })
+        let owned = self.owned.get_or_init(|| {
+            (head.definitions().iter())
+                .filter_map(|d| {
+                    let local = &d.key.local;
+                    let owner = head.owner_of(&d.key)?.clone();
+                    Some((owner, local.name.clone(), local.disambig.clone(), d.kind))
+                })
+                .collect()
+        });
+        let local = &key.local;
+        owned.contains(&(
+            owner.clone(),
+            local.name.clone(),
+            local.disambig.clone(),
+            kind,
+        ))
     }
 
     /// Whether the class holding `old` extends, through the head's bindings, the
@@ -595,24 +671,35 @@ impl Cell {
         Ok(held)
     }
 
+    /// Parses `files` together for [`Self::held_strings_at`]. A file that cannot
+    /// be read is left out: the line that asks for it reads it again and notes it.
+    pub(crate) fn prefetch_held_strings(&self, files: &[&str]) {
+        if self.ctx.run.read_fault.is_some() {
+            return;
+        }
+        let paths: Vec<RepoPath> = {
+            let known = self.held_strings.borrow();
+            (files.iter().flat_map(|file| RepoPath::new(file)))
+                .filter(|path| !known.contains_key(path))
+                .collect()
+        };
+        let asked: Vec<&RepoPath> = paths.iter().collect();
+        let read = facts_of_each(&self.ctx, SideTag::Head, &self.cache, &asked);
+        let mut known = self.held_strings.borrow_mut();
+        for (path, facts) in paths.into_iter().zip(read) {
+            if let Ok(facts) = facts {
+                known.insert(path, facts.as_ref().map(held_strings));
+            }
+        }
+    }
+
     fn held_strings_in(&self, path: &RepoPath) -> Result<Option<Rc<Vec<HeldString>>>> {
         let known = self.held_strings.borrow().get(path).cloned();
         if let Some(known) = known {
             return Ok(known);
         }
         let facts = facts_of(&self.ctx, SideTag::Head, &self.cache, path)?;
-        let strings = facts.map(|f| {
-            Rc::new(
-                f.blob
-                    .facts
-                    .iter()
-                    .filter_map(|fact| match fact {
-                        Fact::HeldString(held) => Some(held.clone()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        });
+        let strings = facts.as_ref().map(held_strings);
         self.held_strings
             .borrow_mut()
             .insert(path.clone(), strings.clone());
@@ -789,7 +876,11 @@ impl Cell {
     /// Whether the edit of a definition's docstring is an edit of the program:
     /// something at the head reads docstrings at run time, or the file's strings
     /// hold a doctest. What cannot be told is read (`true`): it stays listed.
-    fn docstring_is_read(&self, d: &SemanticDef) -> bool {
+    fn docstring_is_read<'a>(
+        &self,
+        d: &'a SemanticDef,
+        doctested: &mut FxHashMap<&'a RepoPath, bool>,
+    ) -> bool {
         let DefChange::Changed { delta, .. } = &d.change else {
             return false;
         };
@@ -807,13 +898,15 @@ impl Cell {
         let Some(file) = d.head.as_ref() else {
             return true;
         };
-        match self.string_pieces(file.as_str()) {
-            Ok(Some((text, pieces))) => pieces.iter().any(|piece| {
-                text.get(piece.start as usize..piece.end as usize)
-                    .map_or(true, |string| string.contains(DOCTEST_PROMPT))
-            }),
-            _ => true,
-        }
+        *doctested
+            .entry(file)
+            .or_insert_with(|| match self.string_pieces(file.as_str()) {
+                Ok(Some((text, pieces))) => pieces.iter().any(|piece| {
+                    text.get(piece.start as usize..piece.end as usize)
+                        .map_or(true, |string| string.contains(DOCTEST_PROMPT))
+                }),
+                _ => true,
+            })
     }
 
     /// What an edit in place did to a definition, as the folding table reads it.
@@ -952,10 +1045,14 @@ impl Cell {
                 into.push(Field { entry, declaration });
             }
         }
+        added.sort_by(|a, b| a.entry.key.local.name.cmp(&b.entry.key.local.name));
         let pairs = gone.iter().filter_map(|from| {
-            let mut receivers = added.iter().filter(|to| {
-                to.entry.key.local.name == from.entry.key.local.name
-                    && to.declaration.visibility == from.declaration.visibility
+            let name = &from.entry.key.local.name;
+            let first = added.partition_point(|to| to.entry.key.local.name < *name);
+            let namesakes =
+                (added[first..].iter()).take_while(|to| to.entry.key.local.name == *name);
+            let mut receivers = namesakes.filter(|to| {
+                to.declaration.visibility == from.declaration.visibility
                     && to.declaration.decorators == from.declaration.decorators
                     && (from.entry.head.is_none()
                         || (to.declaration.signature == from.declaration.signature
@@ -979,53 +1076,28 @@ impl Cell {
         Ok((dropped, lifted))
     }
 
-    /// A top-level Python name the old module still offers: it imports the name from a
-    /// definition the range adds. The definition moved and the module re-exports it, so
-    /// nothing is removed and what imported it from here still lands.
-    fn imported_from_added(
-        &self,
-        file: &RepoPath,
-        key: &DefKey,
-        added: &FxHashSet<&DefKey>,
-    ) -> bool {
-        self.family == Family::Python
-            && key.local.container.is_empty()
-            && (self
-                .bindings_by_file
-                .get(file.as_str())
-                .into_iter()
-                .flatten())
-            .map(|at| &self.head.bindings()[*at])
-            .any(|b| {
-                matches!(b.relation, Relation::Imports | Relation::Reexports)
-                    && b.name.as_str() == key.local.name.as_str()
-                    && b.targets().into_iter().any(|target| added.contains(target))
-            })
-    }
-
     pub(super) fn declared(
         &self,
         side: SideTag,
         file: &RepoPath,
         key: &DefKey,
     ) -> Result<Option<Def>> {
-        Ok(facts_of(&self.ctx, side, &self.cache, file)?
-            .and_then(|facts| facts.defs().find(|d| d.local == key.local).cloned()))
+        Ok(self
+            .declarations(side, file)?
+            .and_then(|declared| declared.of(&key.local).first().cloned()))
     }
 
     /// The parameters of a definition whose name others of its holder share.
     fn overload(&self, side: SideTag, file: &RepoPath, key: &DefKey) -> Result<Option<String>> {
-        let Some(facts) = facts_of(&self.ctx, side, &self.cache, file)? else {
+        let Some(declared) = self.declarations(side, file)? else {
             return Ok(None);
         };
-        let (name, holder) = (&key.local.name, &key.local.container);
-        let twins: Vec<&Def> = (facts.defs())
-            .filter(|d| d.local.name == *name && d.local.container == *holder)
-            .collect();
-        let own = (twins.iter()).find(|d| twins.len() > 1 && d.local == key.local);
-        Ok(own
+        let local = &key.local;
+        let shared = declared.named(&local.container, &local.name).len() > 1;
+        Ok((declared.of(local).first())
+            .filter(|_| shared)
             .and_then(|d| d.signature.as_deref())
-            .and_then(|s| fold::written_parameters(s, name.as_str())))
+            .and_then(|s| fold::written_parameters(s, local.name.as_str())))
     }
 
     /// The module's default export when it changed its form and nothing else: `export
@@ -1112,9 +1184,16 @@ impl Cell {
 
     /// Whether a function is what holds the definition.
     fn inside_function(&self, def: &diffctx_resolve::resolve::Definition) -> bool {
-        self.defs_in(def.file.as_str())
-            .filter(|d| matches!(d.kind, DefKind::Function | DefKind::Method))
-            .any(|d| holds(&d.key, &def.key))
+        def.key
+            .local
+            .container
+            .split_last()
+            .is_some_and(|(name, outer)| {
+                (self.held_as(def.file.as_str(), outer, name).iter())
+                    .map(|&at| &self.head.definitions()[at])
+                    .filter(|d| matches!(d.kind, DefKind::Function | DefKind::Method))
+                    .any(|d| holds(&d.key, &def.key))
+            })
     }
 
     /// The class at the head that holds a member, or held one the range removed:
@@ -1126,11 +1205,10 @@ impl Cell {
         holder: DefKind,
     ) -> Option<&diffctx_resolve::resolve::Definition> {
         let (name, outer) = key.local.container.split_last()?;
-        self.defs_in(file).find(|d| {
-            d.kind == holder
-                && d.key.local.container.as_slice() == outer
-                && &d.key.local.name == name
-        })
+        (self.held_as(file, outer, name).iter())
+            .filter(|&&at| self.head.definitions()[at].kind == holder)
+            .min()
+            .map(|&at| &self.head.definitions()[at])
     }
 
     pub(super) fn report_as(
@@ -1210,14 +1288,17 @@ impl Cell {
             self.members(SideTag::Head, head, &d.key)?,
         ) {
             (Some(before), Some(after)) => {
-                let once = |members: &[(DefKey, bool)], key: &DefKey| {
-                    members.iter().filter(|(k, _)| k == key).count() == 1
-                };
+                let mut copies: FxHashMap<&DefKey, [usize; 2]> = FxHashMap::default();
+                for (side, members) in [&before, &after].into_iter().enumerate() {
+                    for (key, _) in members {
+                        copies.entry(key).or_default()[side] += 1;
+                    }
+                }
                 let mut kept: FxHashSet<&DefKey> = FxHashSet::default();
                 let mut accounted = true;
                 let mut changed = false;
                 for (key, _) in before.iter().chain(&after) {
-                    let paired = once(&before, key) && once(&after, key);
+                    let paired = copies.get(key) == Some(&[1, 1]);
                     let same = match by_key.get(key) {
                         None => paired,
                         Some(m) if paired && own_tokens_held(m) && !decorated.contains(key) => {
@@ -1262,17 +1343,28 @@ impl Cell {
         file: &RepoPath,
         key: &DefKey,
     ) -> Result<Option<Vec<(DefKey, bool)>>> {
-        let Some(facts) = facts_of(&self.ctx, side, &self.cache, file)? else {
+        let Some(declared) = self.declarations(side, file)? else {
             return Ok(None);
         };
-        let mut named = facts.defs().filter(|d| d.local == key.local);
-        let (Some(outer), None) = (named.next(), named.next()) else {
+        let [outer] = declared.of(&key.local) else {
             return Ok(None);
         };
+        // The facts are in source order: what a definition holds starts within it.
+        let facts = &declared.facts.blob.facts;
+        let from = facts.partition_point(|f| f.site().bytes.start < outer.span.bytes.start);
+        let inside = (facts[from..].iter())
+            .take_while(|f| f.site().bytes.start <= outer.span.bytes.end)
+            .filter_map(|fact| match fact {
+                Fact::Definition(def) => Some(def),
+                _ => None,
+            });
         Ok(Some(
-            members_of(facts.defs(), outer)
+            members_of(inside, outer)
                 .into_iter()
-                .map(|member| (facts.key(&member.local), holds_data(member.kind)))
+                .map(|member| {
+                    let key = declared.facts.key(&member.local);
+                    (key, holds_data(member.kind))
+                })
                 .collect(),
         ))
     }
@@ -1282,10 +1374,10 @@ impl Cell {
         file: &RepoPath,
         key: &DefKey,
     ) -> Result<Option<(DefKind, (u32, u32), bool)>> {
-        let Some(facts) = facts_of(&self.ctx, SideTag::Base, &self.cache, file)? else {
+        let Some(declared) = self.declarations(SideTag::Base, file)? else {
             return Ok(None);
         };
-        let Some(def) = facts.defs().find(|d| d.local == key.local) else {
+        let Some(def) = declared.of(&key.local).first() else {
             return Ok(None);
         };
         // A member is public when the definition holding it is too.
@@ -1294,11 +1386,7 @@ impl Cell {
             .container
             .split_last()
             .is_none_or(|(name, outer)| {
-                facts.defs().any(|c| {
-                    c.local.name == *name
-                        && c.local.container.as_slice() == outer
-                        && c.visibility == Visibility::Public
-                })
+                (declared.named(outer, name).iter()).any(|c| c.visibility == Visibility::Public)
             });
         Ok(Some((
             def.kind,

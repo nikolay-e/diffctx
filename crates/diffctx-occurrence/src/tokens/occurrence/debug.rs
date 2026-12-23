@@ -517,9 +517,8 @@ impl Shadow<'_> {
             .filter_map(|file| {
                 let text = self.ctx.head.read(file).ok().flatten()?;
                 let text = String::from_utf8_lossy(&text);
-                let (line, bytes) = (self.names.iter()).find_map(|name| {
-                    diffctx_facts::parsers::embedded::embedded_naming(&text, &runtime, name)
-                })?;
+                let (line, bytes) =
+                    (self.tokens).embedded_naming(file, &text, &runtime, self.names)?;
                 Some(Entry {
                     occurrence: Occurrence {
                         file: file.clone(),
@@ -592,7 +591,15 @@ impl Shadow<'_> {
         };
         let local = &definition.key.local;
         let hidden = |facts: &FileFacts| {
-            (facts.defs()).all(|def| def.local != *local || def.visibility == Visibility::Private)
+            (facts.defs()).all(|def| {
+                def.local != *local
+                    || match what {
+                        Confined::AllBut(kept) => {
+                            !(def.signature.as_deref()).is_some_and(|line| line.starts_with(kept))
+                        }
+                        _ => def.visibility == Visibility::Private,
+                    }
+            })
         };
         let name = local.name.as_str();
         let word =
@@ -601,20 +608,18 @@ impl Shadow<'_> {
             let (before, after) = (&text[..at], &text[at + name.len()..]);
             let (open, close) = (before.trim_ascii_end(), after.trim_ascii_start());
             let is = |byte: Option<&u8>, of: &[u8]| byte.is_some_and(|b| of.contains(b));
-            at != definition.name_span.bytes.start as usize
+            !(home.defs())
+                .any(|def| def.local == *local && def.name_span.bytes.start as usize == at)
                 && ![before.last(), after.first()].into_iter().any(word)
                 && (is(open.last(), b".\"'`")
                     || is(close.first(), b":")
                     || is(open.last(), b"{,") && is(close.first(), b",}"))
         };
-        if let Confined::AllBut(kept) = what {
-            return !text[definition.span.bytes.start as usize..].starts_with(kept.as_bytes());
-        }
         let base = facts_of(self.ctx, SideTag::Base, self.cache, &definition.file);
         let module = |fact| matches!(fact, &Fact::Import(_) | &Fact::Export(_));
         let private = hidden(home) && base.is_ok_and(|base| base.is_none_or(|base| hidden(&base)));
-        if what == Confined::Member {
-            return private && !local.container.is_empty();
+        if what != Confined::TopLevel {
+            return private && (what != Confined::Member || !local.container.is_empty());
         }
         private
             && local.container.is_empty()

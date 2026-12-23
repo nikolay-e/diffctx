@@ -606,6 +606,7 @@ impact::output::ImpactOutput.needs field u32
 impact::output::ImpactOutput.outside_scope_files field usize
 impact::output::ImpactOutput.range field Option<String>
 impact::output::ImpactOutput.range_name field Option<String>
+impact::output::ImpactOutput.redactions field Option<diffctx_base::sanitize::Redactions>
 impact::output::ImpactOutput.run field Option<diffctx_snapshot::resource::RunContext>
 impact::output::ImpactOutput.stale_references field Vec<StaleReference>
 impact::output::ImpactOutput.stale_references_omitted field usize
@@ -682,7 +683,6 @@ impact::output::Unknown::Unfinished variant Unfinished { stops: Vec<diffctx_snap
 impact::output::Unknown::Unpaired variant Unpaired { name: String }
 impact::output::Unknown::Untracked variant Untracked { name: String }
 impact::output::is_unfinished fn (s: &ChangedSymbol) -> bool
-impact::output::named_tests fn (tests: &[TestLink]) -> Vec<&TestLink>
 impact::output::reason_names fn (reasons: &[diffctx_snapshot::resource::LimitReason]) -> String
 impact::symbol mod
 impact::symbol::LocalOf struct derive(Debug)

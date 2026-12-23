@@ -25,7 +25,7 @@ from pathlib import Path
 import adjudication
 import cellstate
 import paired
-from compare import COUNTING_BASIS
+from compare import COUNT_ONLY_COVER, COUNTING_BASIS
 from corpus import ROOT
 from gates import Threshold, holds, limit_text, load_gates
 from model import UNCAPPED_BUDGET
@@ -200,11 +200,6 @@ def incomplete_complete_report(scip: list[dict], relations: list[dict]) -> dict 
         if pair.get("incomplete_complete")
     ]
     return {"count": sum(counted), "basis": COUNTING_BASIS, "listing": listing}
-
-
-COUNT_ONLY_COVER = (
-    "count_only_cover"  # a missing definition an omission count covers without naming it: nothing says whom it covers
-)
 
 
 def _covered_by_count(answer: dict) -> int:

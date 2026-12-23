@@ -15,6 +15,7 @@ use crate::answer::render::raw_place;
 use super::super::callers::is_code_file;
 use super::super::cells::{KEY_MATCH, cell_caller, cell_symbol, lifted_caller};
 use super::super::changes::{changed_rels, head_of, lines_of, rel};
+use super::super::coverage::unfinished_symbol;
 use super::super::dispatch::{base_symbol, merge_by_symbol};
 use super::super::output::{Caller, ChangedSymbol, Contract, Unknown};
 use super::super::removed::{noted_or_default, removed_definitions};
@@ -37,7 +38,7 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
     let link = |user: &Fragment, used: &Fragment| cx.link(user, used);
     let reaches_file = |test: &Fragment, caller: &Fragment| cx.reaches_file(test, caller);
     let _removed = diffctx_base::profile::phase("impact.removed");
-    if query.is_none() && state.run.check() {
+    if query.is_none() {
         let mut defined: FxHashMap<&str, FxHashSet<String>> = FxHashMap::default();
         for (n, p) in defined_in {
             defined.entry(n.as_str()).or_default().insert(rel(state, p));
@@ -48,27 +49,41 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
         let read_off_facts = |path: &str| cells.of(path).is_some();
         let mut listed_alone: FxHashSet<(String, String)> = FxHashSet::default();
         let mut from_facts: Vec<(ChangedSymbol, Option<Contract>)> = Vec::new();
+        let mut stops = None;
         // A removed name is listed with its readers, or with what could not be
-        // told, or alone (#699). A removed public definition is a contract that
-        // moved, listed or not.
+        // told, or alone (#699), or as never searched once the run has stopped. A
+        // removed public definition is a contract that moved, listed or not.
         from_facts.extend(cell_removed.iter().filter_map(|entry| {
-            let verdict = cells.of(&entry.file)?.verdict(entry);
-            let mut sym = cell_symbol(entry, &verdict, "removed".to_string());
-            untraced.name_removed(&mut sym, entry, &verdict);
-            // A removed override was reached through the member it overrode: the
-            // answer names that route, whatever else it could not tell.
-            if let Some(via) = verdict.overridden_via() {
-                if matches!(sym.unresolved, None | Some(Unknown::Uncovered)) {
-                    sym.unresolved = Some(Unknown::Overridable {
-                        via: via.to_string(),
-                    });
+            let cell = cells.of(&entry.file)?;
+            let sym = if state.run.check() {
+                let verdict = cell.verdict(entry);
+                let mut sym = cell_symbol(entry, &verdict, "removed".to_string());
+                untraced.name_removed(&mut sym, entry, &verdict);
+                // A removed override was reached through the member it overrode: the
+                // answer names that route, whatever else it could not tell.
+                if let Some(via) = verdict.overridden_via() {
+                    if matches!(sym.unresolved, None | Some(Unknown::Uncovered)) {
+                        sym.unresolved = Some(Unknown::Overridable {
+                            via: via.to_string(),
+                        });
+                    }
                 }
-            }
-            request_rows(cx, entry, &mut sym);
-            // Every removed definition of a cell language is reported, private ones
-            // too: with the readers the head still has, or as one nothing references.
-            listed_alone.insert((sym.path.clone(), entry.display_name()));
-            found.traced_names.push(entry.name.clone());
+                request_rows(cx, entry, &mut sym);
+                // Every removed definition of a cell language is reported, private
+                // ones too: with the readers the head still has, or as one nothing
+                // references.
+                listed_alone.insert((sym.path.clone(), entry.display_name()));
+                found.traced_names.push(entry.name.clone());
+                sym
+            } else {
+                unfinished_symbol(
+                    entry.file.clone(),
+                    entry.symbol(),
+                    format!("{}-{}", entry.lines.0, entry.lines.1),
+                    "removed".to_string(),
+                    stops.get_or_insert_with(|| state.run.stops(|_| false)),
+                )
+            };
             let contract = entry.public.then(|| Contract {
                 path: sym.path.clone(),
                 symbol: entry.symbol(),
@@ -77,16 +92,14 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
             });
             Some((sym, contract))
         }));
-        for (sym, contract) in removed_definitions(
+        let by_rule = removed_definitions(
             state,
             &defined,
             head_rev.as_deref(),
             &in_a_hunk,
             &read_off_facts,
-        )
-        .into_iter()
-        .chain(from_facts)
-        {
+        );
+        for (sym, contract) in by_rule.into_iter().chain(from_facts) {
             let mut sym = sym;
             // A caller of a removed definition is tested the way any caller
             // is: a test that reaches it, or the test file it sits in (#413).
@@ -94,14 +107,14 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
                 let Some(site) = c.sites.first().copied() else {
                     continue;
                 };
-                let Some(frag) = state
-                    .all_fragments
-                    .iter()
+                let native = diffctx_base::paths::join_native(&state.root_dir, &c.path);
+                let held = cx.files.fragments.get(native.as_str());
+                let Some(frag) = held
+                    .into_iter()
+                    .flatten()
+                    .copied()
                     .filter(|f| {
-                        f.symbol_name == c.symbol
-                            && f.start_line() <= site
-                            && f.end_line() >= site
-                            && rel(state, f.path()) == c.path
+                        f.symbol_name == c.symbol && f.start_line() <= site && f.end_line() >= site
                     })
                     .min_by_key(|f| f.line_count())
                 else {

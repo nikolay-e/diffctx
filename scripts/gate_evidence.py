@@ -5,6 +5,8 @@
     gate_evidence.py precise [--run ID ...] [--sha SHA] [--binary PATH] [--git-dir DIR] [--out DIR]
     (precise: --run ID is repeatable, one per blind set of the same commit; without one, --sha names the judged commit)
     gate_evidence.py soak --log PATH [--log PATH] --version V [--mcp-logs DIR ...] [--sha SHA] [--out DIR]
+    gate_evidence.py ext --dir DIR [--sha SHA] [--out DIR]
+    (ext: DIR holds the external-corpus harness output; the sha is the build its answers name)
     (oracle, holdout and precise take --sha and --ref: the run must have been made on that commit and branch)
 
 Every file carries `"sha"`, the run's `headSha`, and a field the run does not show is left out: the gate judging it
@@ -825,22 +827,24 @@ def parse_hook_log(paths: list[Path], version: str) -> list[dict[str, Any]]:
     """The hook's own log, one line per fire: `ts session event verb range outcome <ms>ms repo call= roots= review= stop= version`.
 
     The hook decides `review` and `stop` where it decides the outcome; a line without them (a launcher's own error
-    line, an older build) is no review.
+    line, an older build) is no review. Copies of the log overlap (`.log.1`, daily copies), so a line is read once.
     """
-    fires = []
+    fires, seen = [], set()
     for path in paths:
         for line in path.read_text("utf-8", errors="replace").splitlines():
             fields = line.split()
             if len(fields) < HOOK_LINE_MIN_FIELDS or not fields[0].isdigit() or not fields[6].endswith("ms"):
                 continue
-            if fields[-1] != version:
+            if fields[-1] != version or line in seen:
                 continue
+            seen.add(line)
             flags = dict(f.split("=", 1) for f in fields[8:-1] if "=" in f)
             fires.append(
                 {
                     "ts": int(fields[0]),
                     "outcome": fields[5],
                     "repo": fields[7],
+                    "call": flags.get("call", "-"),
                     "review": flags.get("review") == "1",
                     "deadline": flags.get("stop") == "deadline",
                     "limit": flags.get("stop") == "limit",
@@ -849,27 +853,56 @@ def parse_hook_log(paths: list[Path], version: str) -> list[dict[str, Any]]:
     return fires
 
 
+def once_per_call(fires: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Two registrations of the hook log one call twice: it is one review, stopped if either line says so."""
+    calls: dict[str | int, dict[str, Any]] = {}
+    for index, fire in enumerate(fires):
+        first = calls.setdefault(fire["call"] if fire["call"] != "-" else index, dict(fire))
+        for stop in ("deadline", "limit"):
+            first[stop] |= fire[stop]
+    return list(calls.values())
+
+
+def looks(reviews: list[dict[str, Any]], marks: list[list[int]]) -> list[str]:
+    ordered = sorted(reviews, key=lambda f: f["ts"])
+    reached = []
+    for at, mark in marks:
+        stops = sum(f["deadline"] for f in ordered[:at])
+        if stops >= mark:
+            reached.append(f"{stops} deadline stops in the first {min(at, len(ordered))} reviews (mark: {mark} at {at})")
+    return reached
+
+
 def soak(fires: list[dict[str, Any]], home: Path) -> dict[str, Any]:
     """Reviews are the fires that analysed a change (or tried to): the denominator the owner asked for.
 
     The hook flags each review and the reason it stopped early; a review that stopped at `deadline` counts as partial at
     the deadline, one that stopped at `limit` as partial at the limit. `window` runs from the first to the last fire of the
-    version, which is what the MCP client's logs are read over. A working day is a Monday to Friday date with a review; an `error:*` outcome of any fire is a delivery
-    break.
+    version, which is what the MCP client's logs are read over. A working day is a Monday to Friday date with a review
+    that `[soak] uncounted_days` does not name; an `error:*` outcome of any fire is a delivery break. The stops by group
+    and `looks` are for a reader, no gate judges them.
     """
-    reviews = [f for f in fires if f["review"]]
+    policy = release_policy()["soak"]
+    reviews = once_per_call([f for f in fires if f["review"]])
     partial = [f for f in reviews if f["deadline"]]
     limited = [f for f in reviews if f["limit"]]
     apps, worktrees = f"{home}/apps", f"{home}/.worktrees/apps"
     days = {datetime.fromtimestamp(f["ts"]).date() for f in reviews}
-    per_repo: dict[str, Counter] = {}
-    for f in reviews:
-        if f["repo"] != "-":
-            per_repo.setdefault(f["repo"], Counter())["reviews"] += 1
-            per_repo[f["repo"]]["partial_deadline"] += f["deadline"]
 
     def under(repo: str, root: str) -> bool:
         return repo == root or repo.startswith(root + "/")
+
+    per_repo: dict[str, Counter] = {}
+    per_checkout: dict[str, Counter[str]] = {}
+    for f in reviews:
+        if f["repo"] == "-":
+            continue
+        linked = under(f["repo"], f"{home}/.worktrees") or "/.claude/worktrees/" in f["repo"]
+        checkout = per_checkout.setdefault("worktree" if linked else "main", Counter())
+        for group in (checkout, per_repo.setdefault(f["repo"], Counter())):
+            group["reviews"] += 1
+            group["partial_deadline"] += f["deadline"]
+            group["partial_limit"] += f["limit"]
 
     return {
         "fires": len(fires),
@@ -877,16 +910,18 @@ def soak(fires: list[dict[str, Any]], home: Path) -> dict[str, Any]:
         "reviews": len(reviews),
         "apps_reviews": sum(under(f["repo"], apps) for f in reviews),
         "apps_worktree_reviews": sum(under(f["repo"], worktrees) for f in reviews),
-        "working_days": sum(day.weekday() < 5 for day in days),
+        "working_days": sum(day.weekday() < 5 and day.strftime("%m-%d") not in policy["uncounted_days"] for day in days),
         "days_with_reviews": len(days),
         "partial_deadline": len(partial),
         "partial_limit": len(limited),
-        **({"partial_deadline_share": round(len(partial) / len(reviews), 4)} if reviews else {}),
+        **({"partial_deadline_share": len(partial) / len(reviews)} if reviews else {}),
         "delivery_breaks": sum(f["outcome"].startswith(ERROR_PREFIX) for f in fires),
         "outcomes": dict(Counter(f["outcome"] for f in fires).most_common()),
         "per_repo": [
             {"repo": repo, **dict(count)} for repo, count in sorted(per_repo.items(), key=lambda kv: (-kv[1]["reviews"], kv[0]))
         ],
+        "per_checkout": {checkout: dict(count) for checkout, count in sorted(per_checkout.items())},
+        "looks": looks(reviews, policy["look_at_deadline_stops"]),
     }
 
 
@@ -1017,6 +1052,59 @@ def git_sha(ref: str, repo: Path) -> str | None:
     return done.stdout.strip() or None
 
 
+def jsonl(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line.strip()]
+
+
+def is_strict(row: dict[str, Any], soft: set[str]) -> bool:
+    """An expected caller the answer neither lists nor qualifies by anything beyond the `soft` hedges."""
+    if row.get("prohibited"):
+        return False
+    return row["verdict"] == "FALSE-ABSENCE" or (row["verdict"] == "gap" and set(row["hedges"]) <= soft)
+
+
+def ext_files(directory: Path, asked: str | None) -> tuple[str, dict[str, Any]]:
+    """The judged commit and `ext.json`, counted in distinct (suite, case, raw) edges from the harness's
+    `<suite>.jsonl` (answers) and `<suite>.judged.jsonl` (one row per expected edge and mode)."""
+    policy = release_policy()["ext"]
+    soft = set(policy["soft_hedges"])
+    judged, strict, unanswered, builds, missing, read = 0, set(), set(), set(), [], []
+    for suite in policy["suites"]:
+        answers, verdicts = directory / f"{suite}.jsonl", directory / f"{suite}.judged.jsonl"
+        rows = jsonl(verdicts) if answers.is_file() and verdicts.is_file() else []
+        if not rows:
+            missing.append(suite)
+            continue
+        read += [answers, verdicts]
+        builds |= {
+            str(line["answer"].get("provenance", {}).get("engine", {}).get("build"))
+            for line in jsonl(answers)
+            if line.get("answer")
+        }
+        judged += len(rows)
+        strict |= {(suite, row["case"], row["raw"]) for row in rows if is_strict(row, soft)}
+        unanswered |= {(suite, row["case"], row["raw"]) for row in rows if row["verdict"] == "no-answer"}
+    sha = next(iter(builds), "")
+    if len(builds) != 1 or not FULL_SHA.fullmatch(sha):
+        raise SystemExit(f"ext: the answers must name one commit's build, they name: {', '.join(sorted(builds)) or 'none'}")
+    if asked and asked != sha:
+        raise SystemExit(f"ext: the answers were built from {sha}, not from {asked}")
+    reviewed = {(row["suite"], row["case"], row["raw"]) for row in policy["reviewed"]}
+    gone = [edge for edge in sorted(reviewed - strict) if edge[0] not in missing]
+    for suite, case, raw in gone:
+        print(f"ext: reviewed row no longer appears: {suite} {case}: {raw}", file=sys.stderr)
+    body = {
+        "judged": judged,
+        "strict": len(strict),
+        "unresolved_false_absences": [f"{suite} {case}: {raw}" for suite, case, raw in sorted(strict - reviewed)],
+        "unanswered": [f"{suite} {case}: {raw}" for suite, case, raw in sorted(unanswered)],
+        "missing_suites": missing,
+        "gone": [f"{suite} {case}: {raw}" for suite, case, raw in gone],
+    }
+    reads = {"policy": policy_reads(), "suite_files": [{"name": path.name, "sha256": sha256_of(path)} for path in read]}
+    return sha, {"ext.json": {**body, "reads": reads}}
+
+
 RUN_WRITERS = {
     "ci": ci,
     "identity-b": identity_b,
@@ -1094,6 +1182,8 @@ def produce(
 def soak_files(options: argparse.Namespace, sha: str) -> dict[str, Any]:
     fires = parse_hook_log(options.log, options.version)
     body = soak(fires, Path.home()) | {"version": options.version}
+    for reached in body["looks"]:
+        print(f"soak: look, this is no verdict: {reached}", file=sys.stderr)
     reads: dict[str, Any] = {"policy": policy_reads(), "hook_logs": [{"sha256": sha256_of(path)} for path in options.log]}
     if options.mcp_logs and fires:
         tally = mcp_measure(mcp_files(options.mcp_logs), options.version, body["window"])
@@ -1114,7 +1204,7 @@ def soak_files(options: argparse.Namespace, sha: str) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("gate", type=lambda name: name.replace("_", "-"), choices=[*RUN_WRITERS, *ROUND_WRITERS, "soak"])
+    parser.add_argument("gate", type=lambda name: name.replace("_", "-"), choices=[*RUN_WRITERS, *ROUND_WRITERS, "soak", "ext"])
     parser.add_argument("--run", type=int, action="append", help="the Actions run id (precise: one per blind set, same commit)")
     parser.add_argument("--out", type=Path, help="default: ~/diffctx-evidence/evidence/<sha>/")
     parser.add_argument("--repo", default=DEFAULT_REPO)
@@ -1126,10 +1216,12 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="soak: a directory or file of the MCP client's logs (repeatable)",
     )
+    parser.add_argument("--dir", type=Path, help="ext: the directory holding the harness output")
     parser.add_argument("--version", help="soak: the installed version the log lines carry, e.g. 2.0.0-rc.2")
     parser.add_argument(
         "--sha",
-        help="soak: the commit that version was built from (default: the tag v<version>); oracle, holdout, precise: the commit judged",
+        help="soak: the commit that version was built from (default: the tag v<version>); "
+        "oracle, holdout, precise, ext: the commit judged",
     )
     parser.add_argument("--ref", help="oracle, holdout, precise: the branch the run must have been made on")
     parser.add_argument(
@@ -1148,10 +1240,17 @@ def main(argv: list[str] | None = None) -> int:
     if gate == "soak":
         if not (options.log and options.version):
             parser.error("soak needs --log and --version")
-        sha = options.sha or git_sha(f"v{options.version}", options.git_dir)
+        tagged = git_sha(f"v{options.version}", options.git_dir)
+        sha = options.sha or tagged
         if not sha:
             parser.error(f"no tag v{options.version} here: pass --sha")
+        if tagged and sha != tagged:
+            parser.error(f"the tag v{options.version} is {tagged}, not --sha {sha}")
         files = soak_files(options, sha)
+    elif gate == "ext":
+        if not options.dir:
+            parser.error("ext needs --dir")
+        sha, files = ext_files(options.dir, options.sha)
     else:
         runs = options.run or []
         if not runs and not (gate == "precise" and options.sha):

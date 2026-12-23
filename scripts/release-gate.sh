@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Judge every release gate on one commit and write EVIDENCE_<sha>.md; exit 0 only when all are green.
+# Judge every release gate on one commit and write EVIDENCE_<sha>.md; exit 0 only when every blocking gate is green.
 #
 #   scripts/release-gate.sh --sha <commit> [--evidence DIR] [--binary PATH] [--out DIR]
 #

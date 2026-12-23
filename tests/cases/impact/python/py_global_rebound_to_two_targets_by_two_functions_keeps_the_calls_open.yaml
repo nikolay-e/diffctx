@@ -1,0 +1,72 @@
+name: py_global_rebound_to_two_targets_by_two_functions_keeps_the_calls_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, global, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      def fast():
+          return 2
+
+
+      def faster():
+          return 4
+
+
+      handler = slow
+
+
+      def use_fast():
+          global handler
+          handler = fast
+
+
+      def use_faster():
+          global handler
+          handler = faster
+
+
+      def serve():
+          return handler()
+  changed_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      def fast():
+          return 2
+
+
+      def faster():
+          return 5
+
+
+      handler = slow
+
+
+      def use_fast():
+          global handler
+          handler = fast
+
+
+      def use_faster():
+          global handler
+          handler = faster
+
+
+      def serve():
+          return handler()
+  commit_message: "app: faster answers five"
+expect:
+  changed: [app.py::faster]
+  relations:
+    - {from: "app.py::use_faster", to: "app.py::faster", kind: reads, resolution: resolved}
+  partial:
+    app.py::faster:
+      calls: unlanded

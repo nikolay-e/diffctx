@@ -1,0 +1,54 @@
+name: py_global_rebound_by_a_function_nobody_calls_keeps_the_calls_of_the_new_target_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, global, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      def fast():
+          return 2
+
+
+      handler = slow
+
+
+      def switch():
+          global handler
+          handler = fast
+
+
+      def serve():
+          return handler()
+  changed_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      def fast():
+          return 3
+
+
+      handler = slow
+
+
+      def switch():
+          global handler
+          handler = fast
+
+
+      def serve():
+          return handler()
+  commit_message: "app: fast answers three"
+expect:
+  changed: [app.py::fast]
+  relations:
+    - {from: "app.py::switch", to: "app.py::fast", kind: reads, resolution: resolved}
+  partial:
+    app.py::fast:
+      calls: unlanded

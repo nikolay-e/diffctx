@@ -1,20 +1,32 @@
 //! Which definitions the range changed, and which of them the answer traces: the fragments the hunks
 //! seed, the entries of the facts layer anchored on them, and the namers of what they spell.
 
+use std::path::Path;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::decide::{self};
 use crate::run_provenance::state::ScoredState;
 
-use diffctx_base::container::{innermost, named_container_of, within};
+use diffctx_base::container::{by_path, innermost, named_container_of, within};
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 
+use super::super::MAX_DEFINITIONS_SEARCHED;
 use super::super::cells::{cell_anchor, is_module_block_binding};
-use super::super::changes::{moved_verbatim, rel, without_decorators};
+use super::super::changes::{
+    lines_of, moved_verbatim, rel, set_aside_by_hunks, without_decorators,
+};
+use super::super::coverage::unfinished_symbol;
 use super::super::dispatch::{base_symbol, enclosing_class, indent_of, is_constructor};
+use super::super::output::ChangedSymbol;
 use super::super::symbol::parse_symbol_query;
 use super::super::unanalysed::{UntracedNamers, left_words, spelled_name, spelled_word};
-use super::context::{Findings, Impact};
+use super::context::{Findings, Impact, held_name};
+use super::{apart, definition};
+
+/// How many of the definitions past the search bound are listed by name; the rest are counted.
+/// The delivery fit sheds listed rows one at a time, so thousands of them would outlast the run.
+const MAX_UNSEARCHED_LISTED: usize = 40;
 
 /// The definitions to trace, and what the facts layer says of the ones with no fragment of their own.
 pub(super) struct Targets<'a> {
@@ -26,6 +38,7 @@ pub(super) struct Targets<'a> {
     pub(super) cell_unread: Vec<(&'a Fragment, decide::gap::Reason)>,
     pub(super) cell_unmodelled: Vec<&'a Fragment>,
     pub(super) cell_lost: Vec<&'a Fragment>,
+    pub(super) not_searched: usize,
     pub(super) bordering: FxHashSet<&'a FragmentId>,
     pub(super) held: FxHashMap<String, Vec<(u32, u32)>>,
     pub(super) untraced: UntracedNamers,
@@ -41,7 +54,8 @@ pub(super) fn named_cores<'a>(
     by_id: &FxHashMap<&FragmentId, &'a Fragment>,
     symbol_mode: bool,
 ) -> Vec<&'a Fragment> {
-    // One search of every fragment per core: past the deadline a core stands as seeded.
+    // One search of its file per core: past the deadline a core stands as seeded.
+    let files = by_path(&state.all_fragments);
     let mut searched = 0u64;
     let mut cores: Vec<&Fragment> = state
         .core_ids
@@ -52,7 +66,7 @@ pub(super) fn named_cores<'a>(
                 return Some(f);
             }
             searched += 1;
-            named_container_of(f, &state.all_fragments).or_else(|| symbol_mode.then_some(f))
+            named_container_of(f, &files).or_else(|| symbol_mode.then_some(f))
         })
         .collect();
     diffctx_base::profile::count("impact.cores_searched", searched);
@@ -284,11 +298,7 @@ pub(super) fn read<'a>(
                 if carried(core, &hunks) {
                     continue;
                 }
-                if !hunks.is_empty()
-                    && hunks
-                        .iter()
-                        .all(|h| h.layout || moved_verbatim(h, &state.hunk_texts))
-                {
+                if set_aside_by_hunks(&hunks, &state.hunk_texts, None) {
                     let named = cx.told_apart(core, None);
                     if !layout_only.contains(&named) {
                         layout_only.push(named);
@@ -303,13 +313,9 @@ pub(super) fn read<'a>(
         .into_iter()
         .partition(|c| cells.lost(&rel(state, c.path())));
     cores = kept;
-    let untraced = {
+    let (untraced, not_searched) = {
         let _t = diffctx_base::profile::detail("impact.setup.untraced", "");
-        let removed: Vec<&str> = cell_removed
-            .iter()
-            .chain(&cell_apart)
-            .filter_map(spelled_word)
-            .collect();
+        // `own` is taken before the cap: a definition that is not searched still spells its name.
         let own: Vec<super::super::keys::OwnSpan> = cell_defs
             .values()
             .chain(&cell_apart)
@@ -328,12 +334,28 @@ pub(super) fn read<'a>(
                     }),
             )
             .collect();
+        let (aside, aside_apart, not_searched) = cap(
+            cx,
+            &bordering,
+            &mut cores,
+            &mut cell_defs,
+            &mut cell_apart,
+            &mut found.changed,
+        );
+        let removed: Vec<&str> = cell_removed
+            .iter()
+            .chain(&cell_apart)
+            .filter_map(spelled_word)
+            .collect();
         let left: Vec<&str> = cell_defs
             .values()
             .chain(&cell_apart)
             .flat_map(left_words)
             .collect();
-        UntracedNamers::build(state, cells, &cores, &removed, &left, &own, analysed)
+        let untraced = UntracedNamers::build(state, cells, &cores, &removed, &left, &own, analysed);
+        cores.extend(aside);
+        cell_apart.extend(aside_apart);
+        (untraced, not_searched)
     };
     Targets {
         cores,
@@ -344,8 +366,69 @@ pub(super) fn read<'a>(
         cell_unread,
         cell_unmodelled,
         cell_lost,
+        not_searched,
         bordering,
         held,
         untraced,
     }
+}
+
+/// Keeps `MAX_DEFINITIONS_SEARCHED` of the edited and added definitions that will be searched, those
+/// of test files given up first. The first of those left out are listed as never searched, and how
+/// many more there are is returned. What is set aside takes none of the bound: it comes back apart,
+/// to be listed once the names to search are read. Removed names are searched together, under their
+/// own bound.
+fn cap<'a>(
+    cx: &Impact<'a>,
+    bordering: &FxHashSet<&'a FragmentId>,
+    cores: &mut Vec<&'a Fragment>,
+    defs: &mut FxHashMap<&'a FragmentId, decide::changed::Changed>,
+    apart: &mut Vec<decide::changed::Changed>,
+    listed: &mut Vec<ChangedSymbol>,
+) -> (Vec<&'a Fragment>, Vec<decide::changed::Changed>, usize) {
+    if cores.len() + apart.len() <= MAX_DEFINITIONS_SEARCHED {
+        return (Vec::new(), Vec::new(), 0);
+    }
+    let state = cx.state;
+    let in_test = |path: &str| diffctx_base::testfiles::is_test_path(Path::new(path));
+    cores.sort_by_cached_key(|c| in_test(&rel(state, c.path())));
+    apart.sort_by_cached_key(|e| in_test(&e.file));
+    let (aside, mut searched): (Vec<&Fragment>, Vec<&Fragment>) =
+        std::mem::take(cores).into_iter().partition(|core| {
+            let def = defs.get(&core.id);
+            definition::only_borders(cx, bordering, core, def)
+                || definition::layout_only(cx, &cx.hunks_in(core), def)
+        });
+    let (aside_apart, mut searched_apart): (Vec<_>, Vec<_>) = std::mem::take(apart)
+        .into_iter()
+        .partition(|entry| apart::layout_only(cx, entry));
+    let dropped = searched.split_off(MAX_DEFINITIONS_SEARCHED.min(searched.len()));
+    let room = MAX_DEFINITIONS_SEARCHED - searched.len();
+    let dropped_apart = searched_apart.split_off(room.min(searched_apart.len()));
+    (*cores, *apart) = (searched, searched_apart);
+    let beyond = dropped.len() + dropped_apart.len();
+    if beyond == 0 {
+        return (aside, aside_apart, 0);
+    }
+    let stops = [diffctx_snapshot::resource::LimitReason::CandidateLimit];
+    state.run.note(stops[0]);
+    let unsearched = |file: String, name: Option<String>, lines: String, kind: String| {
+        unfinished_symbol(file, name, lines, kind.to_lowercase(), &stops)
+    };
+    let rows = dropped.iter().map(|core| {
+        let name = held_name(core, defs.get(&core.id));
+        let kind = format!("{:?}", core.kind);
+        unsearched(rel(state, core.path()), name, lines_of(&core.id), kind)
+    });
+    let rows_apart = dropped_apart.iter().map(|entry| {
+        let lines = format!("{}-{}", entry.lines.0, entry.lines.1);
+        let kind = format!("{:?}", entry.kind);
+        unsearched(entry.file.clone(), entry.symbol(), lines, kind)
+    });
+    let before = listed.len();
+    listed.extend(rows.chain(rows_apart).take(MAX_UNSEARCHED_LISTED));
+    for core in dropped {
+        defs.remove(&core.id);
+    }
+    (aside, aside_apart, beyond - (listed.len() - before))
 }

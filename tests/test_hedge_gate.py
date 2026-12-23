@@ -1,6 +1,6 @@
 """The scoreboard's hedge gate reads what a case declares, and still flags a real hedge lost.
 
-The real `compare.py`/`judge.py`/`norm.py` over real corpus cases, with the answers of the two binaries written by
+The real `hedge_compare.py`/`judge.py`/`norm.py` over real corpus cases, with the answers of the two binaries written by
 hand in their own schemas (BASE speaks `diffctx.impact.v1`, HEAD `v2`). Each fixture below is a false REGRESSION the
 rc.2 run reported (T-31) and is red on the judge before the fix; the last block pins what must stay flagged.
 """
@@ -13,7 +13,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / ".github" / "scoreboard" / "hedge"))
-import compare  # noqa: E402
+import hedge_compare  # noqa: E402
 import judge  # noqa: E402
 import norm  # noqa: E402
 
@@ -74,7 +74,7 @@ def regressions(rel, base, head, spec=None):
     """The transitions the gate labels REGRESSION for one case (or the given spec), as (kind, direction, target)."""
     mode, lang, stem = rel.split("/")
     norms = {"BASE": norm.normalize(base), "HEAD": norm.normalize(head)}
-    rows = compare.compare_case(spec or case(rel), lang, mode, stem, norms, "BASE", "HEAD", None, {})
+    rows = hedge_compare.compare_case(spec or case(rel), lang, mode, stem, norms, "BASE", "HEAD", None, {})
     return sorted((r["kind"], r["direction"], r["target"]) for r in rows if r["label"] == "REGRESSION")
 
 
@@ -460,3 +460,42 @@ def test_a_qualified_definition_joins_the_bare_one_base_names_even_when_head_nam
     assert regressions(MOVED, base, head) == []
     lost = v2(v2_def("params.py", "Argument.help", kind="removed"), gained)
     assert regressions(MOVED, base, lost) == [("row", "lost", "params.py::help <- page.py::argument")]
+
+
+HELD = "impact/python/py_class_attribute_holding_a_changed_class_is_a_caller"
+SHOP = "shop/highlight.py"
+
+
+def unlisted_head(*symbols):
+    nobody = listing(*({"path": SHOP, "symbol": s} for s in symbols))
+    return {**v2(), "unlisted": {"no_caller": nobody}, "summary": {"bound": "model"}}
+
+
+def test_a_qualified_unlisted_name_is_the_definition_base_names_bare():
+    base = v1(v1_def(SHOP, "highlights"))
+    assert regressions(HELD, base, unlisted_head("ReprHighlighter.highlights")) == []
+    assert regressions(HELD, base, unlisted_head("ReprHighlighter.other")) == [("def:presence", "lost", f"{SHOP}::highlights")]
+
+
+def test_a_name_that_fits_two_of_base_stays_unmatched_and_is_counted():
+    base = v1(v1_def(SHOP, "A.highlights"), v1_def(SHOP, "B.highlights"))
+    norms = {"BASE": norm.normalize(base), "HEAD": norm.normalize(v2(v2_def(SHOP, "highlights")))}
+    rows = hedge_compare.compare_case(case(HELD), "python", "impact", "held", norms, "BASE", "HEAD", None, {})
+    assert [r["target"] for r in rows if r["kind"] == "def:ambiguous"] == [f"{SHOP}::highlights"]
+    assert sorted(r["target"] for r in rows if r["direction"] == "lost") == [f"{SHOP}::A.highlights", f"{SHOP}::B.highlights"]
+
+
+SEARCHED = "symbol/typescript/ts_type_parameters_named_like_an_exported_type_are_not_reads_of_it"
+
+
+def test_the_model_bound_is_no_hedge_where_the_case_expects_the_complete_search_the_answer_states():
+    base = v1(v1_def("a/types.ts", "T"))
+    head = {**v2(v2_def("a/types.ts", "T")), "summary": {"bound": "model"}}
+    assert regressions(SEARCHED, base, head) == []
+    gapped = {**v2(v2_def("a/types.ts", "T", gaps=[gap("not_traced")])), "summary": {"bound": "model"}}
+    assert regressions(SEARCHED, base, gapped) == [("def:coverage", "hedge", "a/types.ts::T")]
+    silent = case(SEARCHED)
+    silent["expect"].pop("coverage")
+    norms = {"BASE": norm.normalize(base), "HEAD": norm.normalize(head)}
+    rows = hedge_compare.compare_case(silent, "typescript", "symbol", "silent", norms, "BASE", "HEAD", None, {})
+    assert [(r["kind"], r["direction"]) for r in rows] == [("def:coverage", "hedge")], "a case that states no search keeps it"

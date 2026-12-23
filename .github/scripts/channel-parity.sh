@@ -23,6 +23,16 @@ check() {
   return 0
 }
 
+# A listing that failed is not an empty one.
+listed() {
+  local names
+  if names=$(bash "$1"); then
+    printf '%s\n' "$names" | paste -sd' ' -
+  else
+    echo "check failed"
+  fi
+}
+
 {
   echo "| Channel | Serves | Verdict |"
   echo "|---|---|---|"
@@ -32,13 +42,8 @@ check() {
 # the public download URL 404s — the failure that broke `npm install` twice.
 draft=$(gh release view "v${VERSION}" --repo "$REPO" --json isDraft --jq '.isDraft' 2>/dev/null || echo "missing")
 check "GitHub Release v${VERSION} isDraft" "false" "$draft"
-check "release tags off main" "" "$(bash .github/scripts/release-tags.sh | paste -sd' ' -)"
-if unpublished=$(bash .github/scripts/unpublished-release-tags.sh); then
-  unpublished=$(printf '%s\n' "$unpublished" | paste -sd' ' -)
-else
-  unpublished="check failed"
-fi
-check "release tags without a published release" "" "$unpublished"
+check "release tags off main" "" "$(listed .github/scripts/release-tags.sh)"
+check "release tags without a published release" "" "$(listed .github/scripts/unpublished-release-tags.sh)"
 
 assets=$(sed -nE "s/.*target: '([^']+)', archive: '([^']+)'.*/diffctx-${VERSION}-\1.\2/p" packaging/npm/install.js | sort)
 for asset in $assets; do

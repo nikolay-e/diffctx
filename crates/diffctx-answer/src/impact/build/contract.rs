@@ -48,6 +48,8 @@ pub(super) fn note_public_api(
     let kind = match py
         .filter(|c| diffctx_base::languages::get_language_for_file(&c.file) == Some("kotlin"))
     {
+        // What left the public surface is judged by the side that had it.
+        _ if py.is_some_and(|def| def.public) => Some("public_api"),
         Some(changed) => changed.api.then_some("public_api"),
         // A tool states no visibility: it is published to every agent that
         // lists it, whatever the language spells.

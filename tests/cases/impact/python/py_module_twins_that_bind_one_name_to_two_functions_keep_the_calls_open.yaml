@@ -1,0 +1,56 @@
+name: py_module_twins_that_bind_one_name_to_two_functions_keep_the_calls_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      def fast():
+          return 2
+
+
+      FAST = True
+
+
+      if FAST:
+          handler = slow
+      else:
+          handler = fast
+
+
+      def serve():
+          return handler()
+  changed_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      def fast():
+          return 3
+
+
+      FAST = True
+
+
+      if FAST:
+          handler = slow
+      else:
+          handler = fast
+
+
+      def serve():
+          return handler()
+  commit_message: "app: fast answers three"
+expect:
+  changed: [app.py::fast]
+  relations:
+    - {from: "app.py::handler", to: "app.py::fast", kind: reads, resolution: resolved}
+  partial:
+    app.py::fast:
+      calls: unlanded

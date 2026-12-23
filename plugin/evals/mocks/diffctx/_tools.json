@@ -27,9 +27,16 @@
             "type": "string"
           },
           "budget_tokens": {
-            "default": 8000,
-            "title": "Budget Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Budget Tokens"
           },
           "fragment_ids": {
             "anyOf": [
@@ -87,13 +94,24 @@
             ],
             "default": null,
             "title": "Paths"
+          },
+          "unfold": {
+            "default": false,
+            "title": "Unfold",
+            "type": "boolean"
+          },
+          "include_overflow": {
+            "default": false,
+            "title": "Include Overflow",
+            "type": "boolean"
           }
         },
         "required": [
           "repo_path"
         ],
         "title": "diffctx_contextArguments",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       }
     }
   ]

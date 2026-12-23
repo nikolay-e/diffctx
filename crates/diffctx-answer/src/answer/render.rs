@@ -12,7 +12,7 @@ use super::v2::{Basis, Bound, DefRef, Gap, GuardState, How, ImpactV2, Listing, R
 use super::{Answer, Page};
 use crate::decide::gap::{Site, Via, first_of};
 use crate::impact::dispatch::base_symbol;
-use crate::impact::output::{reason_names, stops_of};
+use crate::impact::output::{REDACTED, WITHHELD, reason_names, stops_of};
 use crate::impact::symbol::{MAX_TEXTUAL_SHOWN, MAX_UNTESTED_NAMED, TEXTUAL_MATCH};
 use crate::impact::unanalysed::OUTSIDE_DEFINITIONS;
 use crate::impact::{MAX_REMOVED_NAME_HITS, MAX_TEST_HOPS, UNANALYSED_EXAMPLES};
@@ -236,7 +236,13 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
     let mut unresolved: Vec<String> = doc
         .definitions
         .iter()
-        .filter(|d| !d.stopped() && (d.gaps.iter()).any(|g| !matches!(g, Gap::Unaccounted { .. })))
+        .filter(|d| {
+            !d.stopped()
+                && d.gaps.iter().any(|g| match g {
+                    Gap::Unaccounted { reason, .. } => callers == 0 && reason.lists_the_file(),
+                    _ => true,
+                })
+        })
         .map(|d| named_or_path(&d.symbol, &d.path))
         .chain(
             doc.omitted
@@ -263,7 +269,10 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
             names => first_of(names, 3, unnamed_open),
         }
     };
-    let only_open = stops.is_empty() && callers == 0 && open > 0 && open == tally.listed;
+    let only_open = stops.is_empty()
+        && callers == 0
+        && open > 0
+        && (tally.possible > 0 || open + tally.undetermined >= tally.definitions);
     // No zero is said of a file no tier reads (fj#499).
     let (unmodelled, beside) = {
         let (files, left_out, alone) = a.unmodelled();
@@ -277,7 +286,7 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         // A run that stopped has counted what it reached, not what there is: the
         // count is a lower bound and the definitions it never finished are named as
         // such, never counted as callers-free.
-        let mut p = match (callers, &unmodelled) {
+        match (callers, &unmodelled) {
             (0, Some(files)) => format!(
                 "callers unresolved for {files} before the run stopped ({})",
                 reason_names(&stops)
@@ -291,15 +300,7 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
                 "{n} caller(s){scope}{folded_note} found before the run stopped ({})",
                 reason_names(&stops)
             ),
-        };
-        if tally.undetermined > 0 {
-            let _ = write!(
-                p,
-                ", callers not determined for {} changed definition(s)",
-                tally.undetermined
-            );
         }
-        p
     } else if only_open {
         format!("callers unresolved for {unresolved_names}")
     } else if let (0, Some(files)) = (callers, &unmodelled) {
@@ -308,6 +309,9 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         // A count of nothing is an absence: said as one only with the scope whole.
         let model = tally.model_note();
         match (tally.callers.basis, callers) {
+            (Basis::Unread, 0) if !doc.coverage.limits.is_empty() => {
+                format!("no caller found{scope} in a partial run{model}")
+            }
             (Basis::Unread, 0) if scope.ends_with("analysed files") => {
                 format!("no caller found{scope}{model}")
             }
@@ -319,6 +323,13 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
             }
         }
     };
+    if tally.undetermined > 0 && (only_open || !stops.is_empty()) {
+        let _ = write!(
+            phrase,
+            ", callers not determined for {} changed definition(s)",
+            tally.undetermined
+        );
+    }
     if open > 0 && !only_open {
         let _ = write!(phrase, ", callers unresolved for {unresolved_names}");
     }
@@ -641,7 +652,7 @@ pub fn untested_unlisted(out: &mut String, a: &Answer) {
     untested(out, a);
     listed(
         out,
-        "Changed, entered by a runner or the framework, not by a caller:",
+        "Changed, no traced caller: entered by a runner or the framework, or in a test file:",
         &a.doc.unlisted.entered_by,
         MAX_UNTESTED_NAMED,
         |e| format!("{} \u{2014} {}", label(&e.def), e.role),
@@ -687,6 +698,25 @@ fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
     unread.sort_unstable();
     unread.dedup();
     (rows, unread)
+}
+
+/// The words of a search as its line names them: a placeholder once, a word left
+/// out not at all, and then how many were searched.
+fn searched_words(keys: &[String]) -> String {
+    let mut shown: Vec<&str> = Vec::new();
+    for key in keys.iter().map(String::as_str) {
+        if key != WITHHELD && !(key.starts_with(REDACTED) && shown.contains(&key)) {
+            shown.push(key);
+        }
+    }
+    let words = shown.join(", ");
+    if shown.len() == keys.len() {
+        words
+    } else if shown.is_empty() {
+        format!("{} searched", keys.len())
+    } else {
+        format!("{words}; {} searched", keys.len())
+    }
 }
 
 /// What is left to say after the entries: the files, the lists and the notes.
@@ -781,7 +811,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         .key_searches
         .iter()
         .filter(|k| k.named == 0 && k.kept_apart.is_empty())
-        .map(|k| format!("{} ({})", DisplayPath(&k.path), k.keys.join(", ")))
+        .map(|k| format!("{} ({})", DisplayPath(&k.path), searched_words(&k.keys)))
         .collect();
     if !unnamed.is_empty() {
         let _ = writeln!(
@@ -876,7 +906,7 @@ pub fn tail(out: &mut String, a: &Answer) {
         let omitted = omitted.join(", ");
         let _ = writeln!(
             out,
-            "({omitted} to stay under {} tokens; a larger budget (--budget, budget_tokens) lists them)",
+            "({omitted} to stay under {} tokens; a larger budget lists them)",
             doc.fit.cap
         );
     }

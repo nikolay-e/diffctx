@@ -2336,7 +2336,8 @@ fn a_bare_name_shared_by_nested_files_names_neither() {
 /// R3: a fragment whose role is an entry point has an implicit caller. It is
 /// never a test gap and never hedged for callers; where a static link exists
 /// it is shown, otherwise the role is named.
-const ENTRY_LIST: &str = "Changed, entered by a runner or the framework, not by a caller:";
+const ENTRY_LIST: &str =
+    "Changed, no traced caller: entered by a runner or the framework, or in a test file:";
 
 fn assert_no_negative_claim(md: &str) {
     for claim in [
@@ -2350,13 +2351,56 @@ fn assert_no_negative_claim(md: &str) {
     }
 }
 
-/// The changed test is named as entered by its runner: the absence of every hedge
-/// is then a finding about that test, not about an answer that listed nothing.
-fn assert_run_by_runner(md: &str, test: &str) {
+const TEST_FILE_ROLE: &str = "in a test file (a test or a helper)";
+
+/// The definition is named with the role of its file: the absence of every hedge
+/// is then a finding about it, not about an answer that listed nothing.
+fn assert_in_a_test_file(md: &str, definition: &str) {
     assert!(
         md.lines()
-            .any(|l| l.contains(test) && l.ends_with("test (run by the test runner)")),
-        "{test}: {md}"
+            .any(|l| l.contains(definition) && l.ends_with(TEST_FILE_ROLE)),
+        "{definition}: {md}"
+    );
+}
+
+/// A helper is no test, whether a test calls it or nothing does: the label of
+/// its file says only what holds for both. Outside a test path there is none.
+#[test]
+fn a_helper_in_a_test_file_is_not_called_a_test() {
+    let tmp = repo(
+        &[
+            ("shop.py", "def total(x):\n    return x + 1\n"),
+            (
+                "tests/helpers.py",
+                "from shop import total\n\n\ndef unused_helper():\n    return total(1)\n\n\ndef used_helper():\n    return total(2)\n",
+            ),
+            (
+                "tests/test_shop.py",
+                "from tests.helpers import used_helper\n\n\ndef test_total():\n    assert used_helper() == 3\n",
+            ),
+            (
+                "tools.py",
+                "from shop import total\n\n\ndef unused_tool():\n    return total(1)\n",
+            ),
+        ],
+        &[
+            (
+                "tests/helpers.py",
+                "from shop import total\n\n\ndef unused_helper():\n    return total(7)\n\n\ndef used_helper():\n    return total(8)\n",
+            ),
+            (
+                "tools.py",
+                "from shop import total\n\n\ndef unused_tool():\n    return total(7)\n",
+            ),
+        ],
+    );
+    let md = impact_markdown(tmp.path());
+    assert_in_a_test_file(&md, "tests/helpers.py::unused_helper");
+    assert_in_a_test_file(&md, "tests/helpers.py::used_helper");
+    assert!(
+        md.lines()
+            .any(|l| l.ends_with("tools.py::unused_tool (4-5)")),
+        "{md}"
     );
 }
 
@@ -2381,12 +2425,9 @@ fn a_test_is_run_by_its_runner() {
     );
     let md = impact_markdown(unittest.path());
     assert_no_negative_claim(&md);
-    assert_run_by_runner(&md, "test_tool.py::test_one");
+    assert_in_a_test_file(&md, "test_tool.py::test_one");
     let queried = symbol_markdown(unittest.path(), "run_tool");
-    assert!(
-        queried.contains("test (run by the test runner)"),
-        "{queried}"
-    );
+    assert!(queried.contains(TEST_FILE_ROLE), "{queried}");
     assert!(!queried.contains("callers not resolved"), "{queried}");
 
     let pytest = repo(
@@ -2404,7 +2445,7 @@ fn a_test_is_run_by_its_runner() {
     );
     let md = impact_markdown(pytest.path());
     assert_no_negative_claim(&md);
-    assert_run_by_runner(&md, "tests/test_app.py::test_f");
+    assert_in_a_test_file(&md, "tests/test_app.py::test_f");
 
     let go = repo(
         &[
@@ -2425,7 +2466,7 @@ fn a_test_is_run_by_its_runner() {
     );
     let md = impact_markdown(go.path());
     assert_no_negative_claim(&md);
-    assert_run_by_runner(&md, "greet_test.go::TestGreet");
+    assert_in_a_test_file(&md, "greet_test.go::TestGreet");
 
     // #664: a JUnit `@Test` whose body calls an inherited helper (the
     // released wheel read it as "callers not resolved: calls through
@@ -2456,7 +2497,7 @@ fn a_test_is_run_by_its_runner() {
     );
     let md = impact_markdown(kotlin.path());
     assert_no_negative_claim(&md);
-    assert_run_by_runner(&md, "CartTest.kt::the cart page answers");
+    assert_in_a_test_file(&md, "CartTest.kt::the cart page answers");
 }
 
 /// Python has no block scope: a name bound in the main guard is a module-level

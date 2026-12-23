@@ -1,0 +1,52 @@
+name: config_a_typed_reader_and_a_run_of_a_built_image_are_named_together
+mode: impact
+source: synthetic
+tags:
+- config
+- docker
+- env
+- key-search
+repo:
+  initial_files:
+    images/foo/Dockerfile: |
+      FROM alpine:3.20
+      RUN echo hi
+    compose.yaml: |
+      services:
+        worker:
+          image: alpine:3.20
+          environment:
+            PAYMENT_TIMEOUT_MS: "3000"
+    deploy.yaml: |
+      image:
+        repository: registry.example.com/images/foo
+    app.py: |
+      import os
+
+
+      def timeout_ms():
+          return int(os.environ["PAYMENT_TIMEOUT_MS"])
+  changed_files:
+    images/foo/Dockerfile: |
+      FROM alpine:3.21
+      RUN echo hi
+    compose.yaml: |
+      services:
+        worker:
+          image: alpine:3.20
+          environment:
+            PAYMENT_TIMEOUT_MS: "9000"
+  commit_message: Change the worker timeout and the base image
+expect:
+  relations:
+  - from: app.py
+    to: compose.yaml
+    kind: references_path
+    resolution: candidate
+    site: 5
+  - from: deploy.yaml
+    to: images/foo/Dockerfile
+    kind: references_path
+    resolution: candidate
+    site: 2
+  exact: true

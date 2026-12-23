@@ -1894,6 +1894,7 @@ fn canonical(path: &Path) -> PathBuf {
 
 mod transcript;
 mod unanswered;
+mod without_engine;
 use transcript::session_writes;
 
 /// One line pointing at a review already shown: what it asked to check still
@@ -1942,9 +1943,8 @@ fn run_impact(
     .map_err(|e| failure_reason(&e))
 }
 
-/// The engine's own failure, named by what kind it was: the hook says which
-/// instead of "failed". The command line ends the same failures with exit
-/// code 3 (git), 2 (a range that cannot be resolved) or 1.
+/// A failure named by its kind, so the hook says which instead of "failed";
+/// the command line exits 3 (git), 2 (a range it cannot resolve) or 1 on them.
 fn failure_reason(error: &anyhow::Error) -> Silence {
     unanswered::keep(error);
     match error.downcast_ref::<snap::SnapshotError>() {
@@ -2238,25 +2238,6 @@ fn stopped_note(
     format!(
         "diffctx stopped at the hook's budget before it finished {range}.{which} `diffctx <repo> --diff {range} --mode impact` runs the review to the end.\n"
     )
-}
-
-/// What the engine says of a range with no code in it, said without running
-/// it: nothing reached, or the files it was not allowed to read (as
-/// `impact::deliver::unread_line` words them).
-fn no_code_reply(range: &str, withheld: usize) -> Result<Reply, Silence> {
-    if withheld == 0 {
-        return Err("empty");
-    }
-    let line = format!(
-        "diffctx: {range} reaches nothing outside the diff in the files it read; not analysed: {} (what they name is unknown).",
-        diffctx_answer::answer::v2::Gap::Withheld { files: withheld }
-    );
-    Ok(Reply {
-        context: line.clone(),
-        headline: line,
-        check: None,
-        stop: None,
-    })
 }
 
 fn impact_context(
@@ -2661,7 +2642,7 @@ fn search_answer(
     let mut answers = Vec::new();
     if unread {
         answers.push(
-            "diffctx could not read the pending change (git refused a read): which of the searched names it edits is unknown, and the answers here are of HEAD as committed."
+            "diffctx could not read the pending change (git refused a read or did not answer in time): which of the searched names it edits is unknown, and the answers here are of HEAD as committed."
                 .to_string(),
         );
     }
@@ -3208,7 +3189,7 @@ fn review(
                 Some(search) => return answer_search(search, trace),
                 None => prepare(event, &payload, trace).map(|p| vec![p]),
             },
-            Err(why @ "error:git") => return Ok(not_analysed(event, why, trace)),
+            Err(w @ ("error:git" | "error:deadline")) => return Ok(not_analysed(event, w, trace)),
             // What landed changes no file (an empty commit): said, so that
             // silence does not read as a clean review.
             Err("clean") => return Ok(nothing_changed(event, trace)),
@@ -3222,8 +3203,8 @@ fn review(
         // The inspected files may be the edits of a Bash call the hook could
         // not bracket: said, never guessed from a file's time.
         Err("unbracketed") => return Ok(not_attributed(event, trace)),
-        // A read git refused is no clean change: said, with what is known.
-        Err(why @ "error:git") => {
+        // A read git refused or did not finish is no clean change: said, with what is known.
+        Err(why @ ("error:git" | "error:deadline")) => {
             let range = trace
                 .range
                 .clone()
@@ -3365,14 +3346,16 @@ fn answer(
     let paths = files.map(|f| f.named);
     let named = paths.clone();
     let recorded = !matches!(trigger, Trigger::Inspect { .. });
-    let answer = if no_code {
-        no_code_reply(&range, paths.as_ref().map_or(0, |p| p.withheld))
-    } else {
+    let answer = without_engine::reply(&range, no_code, paths.as_ref()).unwrap_or_else(|| {
         within_budget(started, move |secs| {
             impact_context(event, &trigger, &root, &range, spec, secs, named.as_ref())
         })
-    };
+    });
     let answer = with_unread(answer, &unread);
+    // The width never changes, so it spends no attempt: the same words each time.
+    if matches!(answer, Err("too-wide")) {
+        unmark(&tries_key);
+    }
     match &answer {
         // Nothing to say is a complete answer, delivered as silence.
         Err("empty") => {
@@ -3511,6 +3494,7 @@ fn not_reviewed(
     let how = match why {
         "timeout" => "the review ran past the hook's deadline",
         "retry-exhausted" => "earlier attempts at this change stopped at a limit",
+        "too-wide" => "it changes more files than a hook reviews in its time",
         "error:deadline" => "the engine's deadline passed before it had an answer to give",
         "error:git" => "git refused a read the review needs (exit 3 on the command line)",
         "error:range" => "the range could not be resolved (exit 2 on the command line)",
@@ -3552,6 +3536,7 @@ fn not_analysed(event: Event, why: Silence, trace: &mut Trace) -> String {
     trace.review = true;
     let because = match why {
         "error:git" => "git refused a read of the repository (its refs, reflogs or changed files)",
+        "error:deadline" => "git did not answer in time (its refs, reflogs or changed files)",
         "error:record" => "what it was about to do could not be recorded for the review after it",
         _ => "git's record of it could not be read",
     };
@@ -3599,7 +3584,7 @@ fn log_outcome(event: Event, trace: &Trace, outcome: &str, elapsed: Duration) {
     sweep_seen_daily(&dir.join("seen"));
     let stop = trace.stop.or(match outcome {
         "timeout" | "error:deadline" => Some("deadline"),
-        "retry-exhausted" => Some("limit"),
+        "retry-exhausted" | "too-wide" => Some("limit"),
         _ => None,
     });
     let session = file_safe(trace.session.as_deref());

@@ -1,0 +1,34 @@
+name: rust_removed_module_still_used_through_a_use_names_its_user
+mode: impact
+source: synthetic
+tags: [rust, module, use-path, removed]
+# The `mod` is gone while another file still goes through it by `use`.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod support;
+      mod user;
+    src/support/mod.rs: |
+      pub mod classes;
+    src/support/classes.rs: |
+      pub struct Row {
+          pub id: u32,
+      }
+    src/user.rs: |
+      use crate::support::classes::Row;
+
+      pub fn old() -> u32 {
+          Row { id: 1 }.id
+      }
+  changed_files:
+    src/lib.rs: |
+      mod user;
+  commit_message: drop the module declaration
+expect:
+  relations:
+    - {from: src/user.rs::old, to: src/lib.rs::support, kind: reads, site: 4}

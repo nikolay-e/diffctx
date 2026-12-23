@@ -65,6 +65,22 @@ pub fn grep_lines_matching(
         .map(|rows| admitted_rows(source, rows))
 }
 
+/// [`grep_lines_matching`] of each `(pattern, pathspec)`, in order, several git
+/// children at a time. `more` is asked on the calling thread before each wave of
+/// them; the result is shorter than `searches` when it said no.
+pub fn grep_lines_matching_each(
+    repo_root: &Path,
+    source: &Source,
+    searches: &[(String, Vec<&str>)],
+    rev: Option<&str>,
+    more: &dyn Fn() -> bool,
+) -> Vec<Result<Grepped<Row>>> {
+    snapshot::lines_matching_each(repo_root, searches, rev, more)
+        .into_iter()
+        .map(|found| found.map(|rows| admitted_rows(source, rows)))
+        .collect()
+}
+
 /// Tracked and unignored untracked files holding `word` as a whole word.
 pub fn grep_files_with_word(
     repo_root: &Path,

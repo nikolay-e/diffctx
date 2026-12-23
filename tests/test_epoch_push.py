@@ -55,6 +55,19 @@ def test_epoch_preserves_commit_evidence_and_contributors(tmp_path, contribution
 
 
 @pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+def test_last_folds_every_commit_under_the_last_message(tmp_path):
+    git, work, env = _work_repo(tmp_path)
+    for name in ("first", "second"):
+        (work / f"{name}.txt").write_text("1\n")
+        git("add", f"{name}.txt")
+        git("commit", "-m", f"fix: {name}")
+    result = subprocess.run(["bash", str(SCRIPT), "last"], cwd=work, env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert git("log", "--format=%s", "origin/main..origin/next") == "fix: second"
+    assert git("diff", "--name-only", "origin/main", "origin/next").split() == ["first.txt", "second.txt"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
 @pytest.mark.parametrize("preflight_exit", [0, 1])
 def test_a_failing_pins_preflight_stops_the_push(tmp_path, preflight_exit):
     git, work, env = _work_repo(tmp_path)

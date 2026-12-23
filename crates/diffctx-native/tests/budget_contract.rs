@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use _diffctx::delivery::{Mode, Request, deliver};
 use regex::Regex;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -363,8 +364,8 @@ fn check_markdown(shape: &Shape, whole: &Whole, text: &str, at: &str) {
         .unwrap_or_else(|| panic!("{at}: the first omitted name stays\n{text}"));
     let items: Vec<&str> = names.split(", ").collect();
     assert!(
-        entry.contains("(--budget, budget_tokens)") && !names.contains(" (0)"),
-        "{at}: the budget is named for both callers, and a number says what it counts\n{text}"
+        first_number(r"a budget of (\d+) shows them", entry).is_some() && !names.contains(" (0)"),
+        "{at}: the budget that shows them is named, and a number says what it counts\n{text}"
     );
     let more = items
         .last()
@@ -422,6 +423,10 @@ fn check(shape: &Shape) {
             let text = run(repo, shape, format, budget);
             let cap = budget.unwrap_or(2_000);
             let tokens = diffctx_base::tokenizer::count_tokens(&text);
+            assert!(
+                !text.contains("--budget"),
+                "{at}: the reader of an MCP reply has no command line\n{text}"
+            );
             match declared_need(&text, format) {
                 Some(needed) => {
                     assert!(
@@ -924,6 +929,23 @@ fn the_pack_budget_holds_with_many_fragments() {
 fn the_pack_budget_holds_when_one_fragment_is_shortened() {
     artifact_check("one big rewrite", "", "json", one_big_rewrite);
     artifact_check("one big rewrite", "", "yaml", one_big_rewrite);
+}
+
+// The pack reply in Markdown is what the MCP tool sends; the CLI cannot ask for it.
+#[test]
+fn a_pack_reply_over_its_budget_names_no_flag() {
+    let tmp = TempDir::new().expect("tempdir");
+    init_repo(tmp.path());
+    many_fragments(tmp.path());
+    let mut ask = Request::new(tmp.path().to_path_buf(), Mode::Pack);
+    ask.range = Some("HEAD~1..HEAD".to_string());
+    ask.budget = Some(10);
+    let text = deliver(&ask).expect("delivery").text;
+    assert!(
+        first_number(r"a budget of (\d+) or more delivers it", &text).is_some(),
+        "{text}"
+    );
+    assert!(!text.contains("--budget"), "{text}");
 }
 
 #[test]

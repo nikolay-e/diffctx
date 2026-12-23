@@ -14,44 +14,35 @@ use super::super::callers::is_code_file;
 use super::super::changes::{changed_rels, is_schema_file, layout_files, rel, unread_namers};
 use super::super::deliver::proves_empty;
 use super::super::key_search::{key_references, read_by_collection};
-use super::super::output::{Contract, ImpactOutput, UnanalysedFile, Unknown, is_unfinished};
+use super::super::output::{
+    ChangedSymbol, Contract, ImpactOutput, UnanalysedFile, Unknown, is_unfinished,
+};
 use super::super::removed::{MAX_STALE_REFERENCES, dead_modules};
 use super::super::symbol::directory_name;
 use super::super::unanalysed::{
     MAX_OUTSIDE_RUNS, OUTSIDE_DEFINITIONS, nameless_changes, outside_definitions, unanalysed_files,
 };
 
-use super::context::{Findings, Impact};
+use super::context::{Findings, Impact, List, Listing};
 use super::contract::generated_sources;
 use super::targets::Targets;
+
+mod withheld;
 
 pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> ImpactOutput {
     let (state, query, cells, tests, analysed) =
         (cx.state, cx.query, cx.cells, &cx.tests, cx.analysed);
     let (cores, held, untraced, diff_range) = (&t.cores, &t.held, &t.untraced, cx.diff_range);
     let Findings {
-        mut changed,
+        changed,
         mut contracts,
         mut public_api,
         untested_definitions,
-        untested_unlisted,
-        untested_called_in_diff,
-        entry_unlisted,
+        listings,
         layout_only,
         traced_definitions,
         traced_names,
     } = found;
-    // What the cap costs the reader: callers outside the diff, fewer changed users, commit overlap.
-    changed.sort_by(|a, b| {
-        b.callers
-            .len()
-            .cmp(&a.callers.len())
-            .then_with(|| a.also_changed.len().cmp(&b.also_changed.len()))
-            .then_with(|| b.commits.cmp(&a.commits))
-            .then_with(|| a.path.cmp(&b.path))
-            .then_with(|| a.lines.cmp(&b.lines))
-    });
-
     let changed_files: Vec<String> = changed_rels(state).collect();
     let layout_files = layout_files(state);
     // A queried symbol changes nothing: the file holding its definition is
@@ -84,10 +75,10 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     } else {
         (Vec::new(), 0)
     };
-    let (deleted_modules, mut changed) = if query.is_none() {
+    let (mut deleted_modules, mut changed, folded) = if query.is_none() {
         dead_modules(state, cells, changed, &stale, &contracts)
     } else {
-        (Vec::new(), changed)
+        (Vec::new(), changed, Vec::new())
     };
     if query.is_none() {
         contracts.extend(generated_sources(cx, &changed_files, cores));
@@ -213,7 +204,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     } else {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
-    let (key_searches, key_files_unsearched, named_by_key_omitted) = {
+    let (key_searches, key_files_unsearched, named_by_key_omitted, redactions) = {
         let untraced: Vec<String> = unanalysed
             .iter()
             .filter(|f| f.reason == "content_untraced")
@@ -223,7 +214,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
             .chain(nameless.iter().map(|n| n.path.clone()))
             .chain(changed_files.iter().filter(|p| is_schema_file(p)).cloned())
             .collect();
-        let (refs, omitted, searches, unsearched, unread, removed) =
+        let (refs, omitted, mut searches, unsearched, unread, removed) =
             key_references(state, cells, &untraced, &nameless);
         unanalysed.extend(unread);
         if query.is_none() {
@@ -238,7 +229,8 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
                 || !searches.iter().any(|k| k.path == f.path)
         });
         named_by.extend(refs);
-        (searches, unsearched, omitted)
+        let redactions = withheld::withhold(state, &mut named_by, &mut searches, &mut stale);
+        (searches, unsearched, omitted, redactions)
     };
     // A config or a Dockerfile nothing names stays a gap: its builds are not
     // traced, and a clean zero would claim they are.
@@ -271,18 +263,76 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
     } else {
         0
     };
-    // A read lost after a search, of a file its verdict does not name, leaves callers open.
+    // A read lost after the cells opened, of a file a verdict does not name, leaves callers open.
+    let late = cells.lost_since_open();
+    let hedge = |s: &mut ChangedSymbol| {
+        let Some(unread) = &s.unread else {
+            return false;
+        };
+        let names = |lost: &str| unread.iter().any(|file| file == lost);
+        let mut stops = (state.run).stops(names);
+        if late.iter().any(|lost| !lost.as_deref().is_some_and(names)) {
+            stops.push(diffctx_snapshot::resource::LimitReason::ReadFailed);
+            stops.sort();
+            stops.dedup();
+        }
+        if !stops.contains(&diffctx_snapshot::resource::LimitReason::ReadFailed) {
+            return false;
+        }
+        let gap = decide::gap::Gap::Stopped {
+            reasons: stops.clone(),
+        };
+        s.coverage = s.coverage.clone().with(Some(gap));
+        s.unresolved = Some(Unknown::Unfinished { stops });
+        true
+    };
     for s in changed.iter_mut().filter(|s| !is_unfinished(s)) {
-        let Some(unread) = &s.unread else { continue };
-        let stops = (state.run).stops(|lost| unread.iter().any(|file| file == lost));
-        if stops.contains(&diffctx_snapshot::resource::LimitReason::ReadFailed) {
-            let gap = decide::gap::Gap::Stopped {
-                reasons: stops.clone(),
-            };
-            s.coverage = s.coverage.clone().with(Some(gap));
-            s.unresolved = Some(Unknown::Unfinished { stops });
+        hedge(s);
+    }
+    // A module's line has no room for a gap: what a lost read leaves open keeps its row.
+    for mut row in folded {
+        if hedge(&mut row) {
+            if let Some(module) = deleted_modules.iter_mut().find(|m| m.path == row.path) {
+                *module.listed.get_or_insert(0) += 1;
+            }
+            changed.push(row);
         }
     }
+    let mut untested_unlisted = Vec::new();
+    let mut untested_called_in_diff = Vec::new();
+    let mut entry_unlisted = Vec::new();
+    for Listing {
+        list,
+        line,
+        mut row,
+    } in listings
+    {
+        if hedge(&mut row) {
+            changed.push(row);
+            continue;
+        }
+        match list {
+            List::NoCaller => &mut untested_unlisted,
+            List::CalledInDiff => &mut untested_called_in_diff,
+            List::EnteredBy => &mut entry_unlisted,
+        }
+        .push(line);
+        // Listed for the callers changed with it: its row stays, the missing test said by the list.
+        if !(row.also_changed.is_empty() && row.possibly_also_changed.is_empty()) {
+            row.untested = None;
+            changed.push(row);
+        }
+    }
+    // What the cap costs the reader: callers outside the diff, fewer changed users, commit overlap.
+    changed.sort_by(|a, b| {
+        b.callers
+            .len()
+            .cmp(&a.callers.len())
+            .then_with(|| a.also_changed.len().cmp(&b.also_changed.len()))
+            .then_with(|| b.commits.cmp(&a.commits))
+            .then_with(|| a.path.cmp(&b.path))
+            .then_with(|| a.lines.cmp(&b.lines))
+    });
     // A tracked change the ignore rules withhold is counted once, whether or not
     // a read of the run met it too.
     state.run.note_withheld(state.ignored_changes.clone());
@@ -308,6 +358,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         named_by_path_omitted,
         named_by_key_omitted,
         key_searches,
+        redactions,
         key_files_unsearched: key_files_unsearched.into_iter().collect(),
         collection_reads,
         collection_reads_omitted,

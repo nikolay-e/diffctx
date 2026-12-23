@@ -1,0 +1,36 @@
+name: rust_symbol_module_at_the_head_of_a_longer_path_is_used
+mode: symbol
+source: synthetic
+tags: [rust, module, qualified-path, coverage]
+# Every module a path goes through is used, not only the one before the name. The `support`
+# that src/other.rs declares is another module: no path here goes through it.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod other;
+      mod support;
+
+      pub fn old() -> bool {
+          support::classes::in_shard(1)
+      }
+    src/other.rs: |
+      mod support {}
+    src/support/mod.rs: |
+      pub mod classes;
+    src/support/classes.rs: |
+      pub fn in_shard(x: i32) -> bool {
+          x > 0
+      }
+  commit_message: init
+query:
+  symbol: support
+expect:
+  exact: true
+  definitions: [src/lib.rs::support, src/other.rs::support]
+  relations:
+    - {from: src/lib.rs::old, to: src/lib.rs::support, kind: reads, resolution: resolved, site: 5}

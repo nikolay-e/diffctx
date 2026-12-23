@@ -1,0 +1,34 @@
+name: ts_a_dropped_export_is_a_contract
+mode: impact
+source: gh#913
+issue_state: open
+tags: [typescript, contract, public-surface]
+repo:
+  initial_files:
+    cart.ts: |
+      export function total() {
+        return 1;
+      }
+    report.ts: |
+      import { total } from './cart';
+
+      export function summary() {
+        return total() + 1;
+      }
+  changed_files:
+    cart.ts: |
+      function total() {
+        return 1;
+      }
+  commit_message: "cart: keep the total to itself"
+# Only the word `export` goes. The new side states no visibility, so the side
+# that had it says the module's surface moved. The importer's call now lands on
+# nothing, and the answer has to say so rather than report no caller.
+expect:
+  exact: false
+  changed: [cart.ts::total]
+  contracts: [cart.ts]
+  unknowns:
+    total: unresolved_reads
+  partial:
+    cart.ts::total: {calls: unlanded}

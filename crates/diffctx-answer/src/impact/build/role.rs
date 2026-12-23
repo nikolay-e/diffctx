@@ -16,6 +16,8 @@ use super::super::output::{Caller, Unknown};
 use super::context::Impact;
 use super::definition::Core;
 
+pub(super) const TEST_FILE_ROLE: &str = "in a test file (a test or a helper)";
+
 pub(super) struct Role {
     pub(super) route: Option<String>,
     pub(super) entry: Option<String>,
@@ -74,10 +76,9 @@ pub(super) fn of(
         (!found.is_empty()).then(|| super::super::text::reachable_from_tests(&found))
     };
     let mut linkless_role = false;
-    // A test helper the range's own tests call is traced like any definition:
-    // the runner enters only what no one calls.
+    // A test helper the range's own tests call is traced like any definition.
     let entry: Option<String> = if tests.is_test(core) && also_changed.is_empty() {
-        Some("test (run by the test runner)".to_string())
+        Some(TEST_FILE_ROLE.to_string())
     } else if matches!(entered, Some(Entered::Script)) {
         let by = "run as a script (if __name__ == \"__main__\")";
         Some(match test_link(core) {

@@ -2,6 +2,9 @@
 //! off the bash grammar: nothing else reads that code, so a name in it is only
 //! found here.
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use super::code_text;
 
 /// Whether `text` holds `name` as a whole word; `$` is a word character,
@@ -17,14 +20,13 @@ fn children_of<'t>(node: tree_sitter::Node<'t>, kind: &str) -> Vec<tree_sitter::
         .collect()
 }
 
-/// The line of the first command in `script` that runs `runtime`'s
-/// interpreter on code naming `name`: a heredoc fed to it, or its `-c`/`-e`
-/// argument. The line, and the bytes of the command.
-pub fn embedded_naming(
+/// The commands of a script that run `runtime`'s interpreter on code, a heredoc fed to it or its
+/// `-c`/`-e` argument: the line and bytes of each, and that code without what only mentions a
+/// name. `None` for a runtime no script hands code to, and for a script that did not parse.
+pub fn embedded_commands(
     script: &str,
     runtime: &str,
-    name: &str,
-) -> Option<(u32, std::ops::Range<u32>)> {
+) -> Option<Vec<(u32, Range<u32>, Vec<Arc<str>>)>> {
     let (interpreters, as_file): (&[&str], &str) = match runtime {
         "python" => (&["python", "pypy"], "embedded.py"),
         "js" => (&["node", "deno", "bun"], "embedded.js"),
@@ -32,9 +34,7 @@ pub fn embedded_naming(
     };
     let tree = crate::parsers::parse_tree("bash", script)?;
     let text = |n: tree_sitter::Node| n.utf8_text(script.as_bytes()).unwrap_or("");
-    // Only code names it: a comment or a string in the embedded program
-    // does not (`# column-aligned`).
-    let names = |embedded: &str| names_word(&code_text(as_file, embedded), name);
+    let mut commands = Vec::new();
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         let mut cursor = node.walk();
@@ -52,22 +52,24 @@ pub fn embedded_naming(
         }
         // Any `-c`/`-e`: a container runner's own `-e K=V` comes before the
         // interpreter's `-c`.
-        let inline = words
-            .windows(2)
-            .any(|pair| matches!(pair[0], "-c" | "-e") && names(pair[1].trim_matches(['\'', '"'])));
-        let fed = node.parent().is_some_and(|p| {
-            p.kind() == "redirected_statement"
-                && children_of(p, "heredoc_redirect")
-                    .iter()
-                    .any(|r| (children_of(*r, "heredoc_body").iter()).any(|b| names(text(*b))))
-        });
-        if inline || fed {
+        let inline = (words.windows(2))
+            .filter(|pair| matches!(pair[0], "-c" | "-e"))
+            .map(|pair| pair[1].trim_matches(['\'', '"']));
+        let fed = (node.parent().into_iter())
+            .filter(|p| p.kind() == "redirected_statement")
+            .flat_map(|p| children_of(p, "heredoc_redirect"))
+            .flat_map(|r| children_of(r, "heredoc_body"))
+            .map(text);
+        // Only code names it: a comment or a string in the embedded program
+        // does not (`# column-aligned`).
+        let code: Vec<Arc<str>> = (inline.chain(fed))
+            .map(|embedded| code_text(as_file, embedded))
+            .collect();
+        if !code.is_empty() {
             let at = |offset: usize| u32::try_from(offset).unwrap_or(u32::MAX);
-            return Some((
-                at(node.start_position().row + 1),
-                at(node.start_byte())..at(node.end_byte()),
-            ));
+            let bytes = at(node.start_byte())..at(node.end_byte());
+            commands.push((at(node.start_position().row + 1), bytes, code));
         }
     }
-    None
+    Some(commands)
 }

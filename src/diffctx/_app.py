@@ -41,7 +41,7 @@ def _configure_windows_utf8() -> None:
         pass
 
 
-def _ensure_git_repo(root_dir: Path, prog: str, flag: str) -> None:
+def _ensure_git_repo(root_dir: Path, prog: str, flag: str, *, needs_commit: bool) -> None:
     def refuse(why: str) -> NoReturn:
         print(f"{prog}: {flag} {why}", file=sys.stderr)
         sys.exit(_EXIT_ENVIRONMENT)
@@ -67,6 +67,8 @@ def _ensure_git_repo(root_dir: Path, prog: str, flag: str) -> None:
     if result.stdout.strip() == "true":
         refuse(f"requires a working tree (bare repository: {root_dir}); clone it with a working tree or run without {flag}.")
 
+    if not needs_commit:
+        return
     head_result = subprocess.run(
         ["git", "rev-parse", "--verify", "-q", "HEAD"],
         stdin=subprocess.DEVNULL,
@@ -423,7 +425,8 @@ def _deliver_diff_mode(args: ParsedArgs, prog: str) -> Delivery:
     in `diffctx::delivery`."""
     from ._native import deliver
 
-    _ensure_git_repo(args.root_dir, prog, "--symbol" if args.symbol else "--diff")
+    index_alone = args.diff_range in ("staged", "--cached")
+    _ensure_git_repo(args.root_dir, prog, "--symbol" if args.symbol else "--diff", needs_commit=not index_alone)
     try:
         return _call_with_wall_clock_deadline(
             lambda: deliver(
@@ -492,10 +495,6 @@ def _format_git_error(exc: BaseException) -> str:
     return f"git error: {msg}" if not msg.startswith("git ") else msg
 
 
-def _is_usage_git_error(exc: BaseException) -> bool:
-    return _format_runtime_error(exc).startswith(("invalid duration", "invalid path"))
-
-
 def _handle_unexpected_exception(exc: BaseException, prog: str = "diffctx") -> int:
     logger.debug("internal error", exc_info=exc)
     print(
@@ -537,8 +536,10 @@ def run(argv: list[str] | None = None, *, prog: str | None = None, version: str 
     except BrokenPipeError:
         sys.exit(_EXIT_BROKEN_PIPE)
     except _git_error_type() as exc:
+        from ._native import GitUsageError
+
         print(f"{prog}: {_format_git_error(exc)}", file=sys.stderr)
-        sys.exit(_EXIT_USAGE if _is_usage_git_error(exc) else _EXIT_ENVIRONMENT)
+        sys.exit(_EXIT_USAGE if isinstance(exc, GitUsageError) else _EXIT_ENVIRONMENT)
     except argparse.ArgumentError as exc:
         print(f"{prog}: usage error: {_format_runtime_error(exc)}", file=sys.stderr)
         sys.exit(_EXIT_USAGE)

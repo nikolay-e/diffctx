@@ -13,8 +13,24 @@ use super::super::deliver::relation_rank;
 use super::super::dispatch::merge_by_symbol;
 use super::super::output::Caller;
 
-use super::context::{Findings, Impact};
+use super::context::{Findings, Impact, List, Listing};
+use super::role::TEST_FILE_ROLE;
 use super::targets::Targets;
+
+/// Layout only by the facts' own account: listed as such, and nothing is searched for it.
+pub(super) fn layout_only(cx: &Impact<'_>, entry: &decide::changed::Changed) -> bool {
+    // The facts' hash can miss what the syntax changed (the default of a promoted
+    // constructor property): the claim stands unless a hunk of its lines is not layout.
+    cx.query.is_none()
+        && matches!(
+            entry.how,
+            decide::changed::How::Edited { layout_only: true }
+        )
+        && !cx.state.hunk_texts.iter().any(|h| {
+            let (a, b) = h.new_range();
+            h.path == entry.file && !h.layout && entry.lines.0 <= b && entry.lines.1 >= a
+        })
+}
 
 /// Traces every entry the facts layer reports that no fragment anchors; returns the ones the deadline
 /// kept it from reaching.
@@ -63,19 +79,7 @@ pub(super) fn trace<'t>(
         let Some(cell) = cells.of(&entry.file) else {
             continue;
         };
-        // The facts' hash can miss what the syntax changed (the default of a promoted
-        // constructor property): the claim stands unless a hunk of its lines is not layout.
-        let contradicted = state.hunk_texts.iter().any(|h| {
-            let (a, b) = h.new_range();
-            h.path == entry.file && !h.layout && entry.lines.0 <= b && entry.lines.1 >= a
-        });
-        if query.is_none()
-            && !contradicted
-            && matches!(
-                entry.how,
-                decide::changed::How::Edited { layout_only: true }
-            )
-        {
+        if layout_only(cx, entry) {
             found.layout_only.push(raw_place(
                 &entry.file,
                 entry.symbol().as_deref(),
@@ -112,16 +116,21 @@ pub(super) fn trace<'t>(
         let named = raw_place(&sym.path, sym.symbol.as_deref(), &sym.lines);
         let in_a_test_file = tests.is_test_file(&sym.path);
         let all = sym.coverage.all();
-        match all.witness().filter(|_| callerless && verdict.complete()) {
-            Some(_) if in_a_test_file => {
-                found
-                    .entry_unlisted
-                    .push(format!("{named} \u{2014} test (run by the test runner)"));
-            }
-            Some(complete) if !tests.any() => {
-                found.untested_unlisted.push(absence(named, complete))
-            }
-            _ => found.changed.push(sym),
+        let listing = match all.witness().filter(|_| callerless && verdict.complete()) {
+            Some(_) if in_a_test_file => Some((
+                List::EnteredBy,
+                format!("{named} \u{2014} {TEST_FILE_ROLE}"),
+            )),
+            Some(complete) if !tests.any() => Some((List::NoCaller, absence(named, complete))),
+            _ => None,
+        };
+        match listing {
+            Some((list, line)) => found.listings.push(Listing {
+                list,
+                line,
+                row: sym,
+            }),
+            None => found.changed.push(sym),
         }
     }
     diffctx_base::profile::count("impact.traced_apart", traced_apart);

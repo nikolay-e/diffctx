@@ -17,12 +17,15 @@ use diffctx_base::paths::contains_lexically;
 pub type Row = (String, u32, String);
 
 /// Needles sent to one `git grep` by [`needle_lines`] and [`word_lines`], and
-/// the bytes of them: an argument past `ARG_MAX` fails the search (#440). Every call
-/// reads the whole tree again: a thousand needles take 2.1 s by 50 and 0.4 s by 500.
-const NEEDLES_PER_CALL: usize = 500;
+/// the bytes of them: git refuses a `-P` pattern of about 31 KB, and an argument
+/// past `ARG_MAX` fails the search (#440). Every call reads the whole tree again:
+/// a thousand needles take 2.1 s by 50 and 0.4 s by 500.
+const NEEDLES_PER_CALL: usize = 1000;
 /// `-F`'s matcher spends 22, 57 and 242 ms a pattern at 50, 200 and 1000 a call.
 const FIXED_NEEDLES_PER_CALL: usize = 50;
-const NEEDLE_BYTES_PER_CALL: usize = 32 * 1024;
+const NEEDLE_BYTES_PER_CALL: usize = 16 * 1024;
+/// `git grep` is threaded, yet one call keeps only about five cores busy.
+const SEARCHES_AT_ONCE: usize = 4;
 
 /// The regex that matches any of `words` as written, what they begin with alike
 /// spelled once: `re(ad|sult)`. PCRE tries a flat list word by word at every place
@@ -71,10 +74,9 @@ fn unreadable_file(line: &str) -> Option<&str> {
 /// `git grep`'s stdout; exit 1 means "no match", which is an answer here, not
 /// a failure. A file git could not read leaves the rest of the search whole:
 /// it is a lost read of the run, named, and no failure of the search.
-fn run_grep(root: &Path, args: &[&str]) -> Result<String> {
+fn run_grep(exec: &Exec, root: &Path, args: &[&str]) -> Result<String> {
     let mut cmd = git_command(root);
     cmd.args(args);
-    let exec = Exec::current();
     let output = exec.output(cmd)?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let lines = || stderr.lines().filter(|line| !line.trim().is_empty());
@@ -94,7 +96,7 @@ fn run_grep(root: &Path, args: &[&str]) -> Result<String> {
 /// unignored untracked files: without `--untracked` a new file's own callers
 /// and tests were nowhere, and its definitions read as called by nothing
 /// (#625).
-fn rows(root: &Path, args: &[&str], rev: Option<&str>) -> Result<Vec<Row>> {
+fn rows(exec: &Exec, root: &Path, args: &[&str], rev: Option<&str>) -> Result<Vec<Row>> {
     let prefix = match rev {
         Some(r) => format!("{r}:"),
         None => String::new(),
@@ -103,7 +105,7 @@ fn rows(root: &Path, args: &[&str], rev: Option<&str>) -> Result<Vec<Row>> {
     if rev.is_none() {
         args.insert(1, "--untracked");
     }
-    Ok(run_grep(root, &args)?
+    Ok(run_grep(exec, root, &args)?
         .lines()
         .filter_map(|line| {
             let mut parts = line.splitn(3, '\0');
@@ -128,6 +130,32 @@ pub fn lines_matching(
     rev: Option<&str>,
     pathspec: &[&str],
 ) -> Result<Vec<Row>> {
+    matching(&Exec::current(), root, pattern, rev, pathspec)
+}
+
+/// [`lines_matching`] of each `(pattern, pathspec)`, in order, several git
+/// children at a time; shorter than `searches` once `more` says no.
+pub(crate) fn lines_matching_each(
+    root: &Path,
+    searches: &[(String, Vec<&str>)],
+    rev: Option<&str>,
+    more: &dyn Fn() -> bool,
+) -> Vec<Result<Vec<Row>>> {
+    let exec = Exec::current();
+    in_waves(&exec, searches, more, |(pattern, pathspec)| {
+        matching(&exec, root, pattern, rev, pathspec)
+    })
+    .map(|(_, rows)| rows)
+    .collect()
+}
+
+fn matching(
+    exec: &Exec,
+    root: &Path,
+    pattern: &str,
+    rev: Option<&str>,
+    pathspec: &[&str],
+) -> Result<Vec<Row>> {
     let search = |dialect: &str| {
         let mut args: Vec<&str> = vec!["grep", "-n", "-z", "-I", dialect, "-e", pattern];
         args.extend(rev);
@@ -135,9 +163,55 @@ pub fn lines_matching(
             args.push("--");
             args.extend_from_slice(pathspec);
         }
-        rows(root, &args, rev)
+        rows(exec, root, &args, rev)
     };
     search("-P").or_else(|_| search("-E"))
+}
+
+/// `search` of each item beside it, [`SEARCHES_AT_ONCE`] on threads of their own,
+/// wave by wave in the order of the items. `more` is asked on the calling thread,
+/// once an item, before its wave starts; the wave it cuts short is the last.
+/// The run's limits are thread-local: `search` takes them from the caller's
+/// [`Exec`].
+fn in_waves<'a, T: Sync, R: Send>(
+    exec: &Exec,
+    items: &'a [T],
+    more: &'a dyn Fn() -> bool,
+    search: impl Fn(&T) -> R + Sync + 'a,
+) -> impl Iterator<Item = (&'a T, R)> + 'a {
+    let at_once = if exec.counts_reads() {
+        1
+    } else {
+        SEARCHES_AT_ONCE
+    };
+    let mut waves = items.chunks(at_once);
+    let mut cut = false;
+    std::iter::from_fn(move || {
+        if cut {
+            return None;
+        }
+        let wave = waves.next()?;
+        let asked = &wave[..wave.iter().take_while(|_| more()).count()];
+        cut = asked.len() < wave.len();
+        if let [one] = asked {
+            return Some(vec![(one, search(one))]);
+        }
+        Some(std::thread::scope(|scope| {
+            let search = &search;
+            let running: Vec<_> = asked
+                .iter()
+                .map(|item| (item, scope.spawn(move || search(item))))
+                .collect();
+            running
+                .into_iter()
+                .map(|(item, thread)| {
+                    let found = thread.join();
+                    (item, found.unwrap_or_else(|p| std::panic::resume_unwind(p)))
+                })
+                .collect()
+        }))
+    })
+    .flatten()
 }
 
 /// The files (repo-relative, inside the repository) tracked or untracked and
@@ -150,7 +224,7 @@ fn files(root: &Path, pattern: &[&str], pathspec: &[String]) -> Result<Vec<Strin
         args.push("--");
         args.extend(pathspec.iter().map(String::as_str));
     }
-    Ok(run_grep(root, &args)?
+    Ok(run_grep(&Exec::current(), root, &args)?
         .split('\0')
         .filter(|p| !p.is_empty() && contains_lexically(Path::new(p)))
         .map(str::to_string)
@@ -231,7 +305,7 @@ pub fn word_first_lines(root: &Path, word: &str, pathspec: &[String]) -> Result<
         args.push("--");
         args.extend(pathspec.iter().map(String::as_str));
     }
-    rows(root, &args, None)
+    rows(&Exec::current(), root, &args, None)
 }
 
 /// One run's fixed-string searches of one revision (or the working tree) as a
@@ -305,34 +379,35 @@ fn chunked(
 ) -> Result<Vec<Row>> {
     let mut needles: Vec<&str> = needles.iter().map(String::as_str).collect();
     needles.retain(|n| !n.is_empty());
-    let mut found = Vec::new();
-    for words in chunks(&needles) {
-        if !more() {
-            break;
+    let batches: Vec<&[&str]> = chunks(&needles).collect();
+    let exec = Exec::current();
+    let search = |dialect: &str, patterns: &[&str]| {
+        let mut args = vec!["grep", "-n", "-z", "-I", dialect];
+        args.extend(flags.iter().filter(|f| dialect != "-P" || **f != "-w"));
+        args.extend(patterns.iter().flat_map(|p| ["-e", *p]));
+        args.extend(rev);
+        if !pathspec.is_empty() {
+            args.push("--");
+            args.extend(pathspec);
         }
+        rows(&exec, root, &args, rev)
+    };
+    let as_one = |words: &&[&str]| {
         // 50 needles as one `-P` alternation take 0.13 s on a monorepo, 102 s as `-F -e`.
         // `-w` tries only the first alternative matching at a place: boundaries go in the pattern.
         let mut pattern = alternation(words.iter().copied());
         if flags.contains(&"-w") {
             pattern = format!(r"(?<!\w)(?:{pattern})(?!\w)");
         }
-        let search = |pcre: bool, words: &[&str]| {
-            let mut args = vec!["grep", "-n", "-z", "-I", if pcre { "-P" } else { "-F" }];
-            args.extend(flags.iter().filter(|f| !pcre || **f != "-w"));
-            let patterns: &[&str] = if pcre { &[pattern.as_str()] } else { words };
-            args.extend(patterns.iter().flat_map(|p| ["-e", *p]));
-            args.extend(rev);
-            if !pathspec.is_empty() {
-                args.push("--");
-                args.extend(pathspec);
-            }
-            rows(root, &args, rev)
-        };
-        match search(true, words) {
+        search("-P", &[pattern.as_str()])
+    };
+    let mut found = Vec::new();
+    for (words, answered) in in_waves(&exec, &batches, more, as_one) {
+        match answered {
             Ok(rows) => found.extend(rows),
             Err(_) => {
                 for few in words.chunks(FIXED_NEEDLES_PER_CALL).take_while(|_| more()) {
-                    found.extend(search(false, few)?);
+                    found.extend(search("-F", few)?);
                 }
             }
         }

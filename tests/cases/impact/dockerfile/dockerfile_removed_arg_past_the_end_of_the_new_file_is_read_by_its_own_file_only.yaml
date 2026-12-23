@@ -1,0 +1,29 @@
+name: dockerfile_removed_arg_past_the_end_of_the_new_file_is_read_by_its_own_file_only
+mode: impact
+source: fj#542
+tags: [dockerfile, scope, removal]
+repo:
+  initial_files:
+    a/Dockerfile: |
+      FROM alpine:3
+      RUN echo one two three four five six seven
+      RUN echo one two three four five six seven
+      RUN echo one two three four five six seven
+      RUN echo one two three four five six seven
+      ARG TOOL_VERSION=1
+      RUN echo $TOOL_VERSION
+    b/Dockerfile: |
+      FROM alpine:3
+      RUN echo $TOOL_VERSION
+  changed_files:
+    a/Dockerfile: |
+      FROM alpine:3
+      RUN echo $TOOL_VERSION
+  commit_message: Drop the build argument and most of the steps
+expect:
+  changed: ['a/Dockerfile::0.TOOL_VERSION']
+  removed: ['a/Dockerfile::0.TOOL_VERSION']
+  relations:
+    - {from: a/Dockerfile, to: 'a/Dockerfile::0.TOOL_VERSION', kind: reads, resolution: resolved, site: 2}
+  decoys:
+    a/Dockerfile::0.TOOL_VERSION: [b/Dockerfile]

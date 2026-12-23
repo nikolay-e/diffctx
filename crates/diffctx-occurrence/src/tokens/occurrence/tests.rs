@@ -20,9 +20,9 @@ fn path(name: &str) -> RepoPath {
     RepoPath::new(name).expect("a repository path")
 }
 
-fn account(relation: Relation, entries: Vec<Entry>) -> Account {
+fn account(relation: Relation, entries: Vec<Entry>) -> Account<'static> {
     Account {
-        entries,
+        entries: entries.leak(),
         ..Account::new(relation)
     }
 }

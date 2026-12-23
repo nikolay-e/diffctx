@@ -1039,7 +1039,9 @@ def hook_line(ts: int, outcome: str, repo: str, version: str = "2.0.0-rc.2", ver
     """One log line as the hook writes it: the review flag and the stop reason are decided with the outcome."""
     review = "0" if outcome in NOT_REVIEWS else "1"
     stop = "deadline" if outcome in {"partial", "timeout"} else "-"
-    return f"{ts} sess-1 PostToolUse {verb} - {outcome} 120ms {repo} call=toolu_x roots=- review={review} stop={stop} {version}"
+    return (
+        f"{ts} sess-1 PostToolUse {verb} - {outcome} 120ms {repo} call=toolu_{ts} roots=- review={review} stop={stop} {version}"
+    )
 
 
 class TestSoak:
@@ -1060,7 +1062,7 @@ class TestSoak:
         assert (soak["partial_deadline"], soak["partial_deadline_share"]) == (2, 0.2)
         assert soak["delivery_breaks"] == 0 and soak["working_days"] >= 1
         assert soak["window"] == {"from": monday, "to": monday + 11}
-        assert soak["per_repo"][0] == {"repo": f"{HOME}/apps/web", "reviews": 9, "partial_deadline": 1}
+        assert soak["per_repo"][0] == {"repo": f"{HOME}/apps/web", "reviews": 9, "partial_deadline": 1, "partial_limit": 0}
 
     def test_only_the_exact_version_is_read_and_a_source_build_of_it_is_another_artifact(self, tmp_path):
         lines = [hook_line(1796112000, "shown", "/r"), hook_line(1796112001, "shown", "/r", "2.0.0-rc.1+source")]
@@ -1091,9 +1093,9 @@ class TestSoak:
 
     def test_a_review_that_stopped_at_the_limit_is_partial_at_the_limit_and_not_at_the_deadline(self, tmp_path):
         base = 1796112000
-        limited = f"{base} s PostToolUse commit - shown 5ms /r call=c roots=- review=1 stop=limit 2.0.0-rc.2"
+        limited = [f"{base} s PostToolUse commit - shown 5ms /r call={c} roots=- review=1 stop=limit 2.0.0-rc.2" for c in "ab"]
         shown = f"{base + 1} s PostToolUse commit - shown 5ms /r call=c roots=- review=1 stop=- 2.0.0-rc.2"
-        soak = gate.soak(self.fires([limited, limited, shown], tmp_path), HOME)
+        soak = gate.soak(self.fires([*limited, shown], tmp_path), HOME)
         assert (soak["reviews"], soak["partial_limit"], soak["partial_deadline"]) == (3, 2, 0)
 
     def test_a_log_with_no_review_has_no_share(self, tmp_path):
@@ -1102,8 +1104,8 @@ class TestSoak:
 
     def test_the_flags_decide_not_the_outcome_name(self, tmp_path):
         base = 1796112000
-        flagged = f"{base} s PostToolUse commit - empty 5ms /r call=c roots=- review=1 stop=limit 2.0.0-rc.2"
-        withheld = f"{base} s PostToolUse commit - shown 5ms /r call=c roots=- review=1 stop=withheld 2.0.0-rc.2"
+        flagged = f"{base} s PostToolUse commit - empty 5ms /r call=a roots=- review=1 stop=limit 2.0.0-rc.2"
+        withheld = f"{base} s PostToolUse commit - shown 5ms /r call=b roots=- review=1 stop=withheld 2.0.0-rc.2"
         deadline = f"{base} s PostToolUse commit - a-new-outcome 5ms /r call=c roots=- review=1 stop=deadline 2.0.0-rc.2"
         unflagged = f"{base} s PostToolUse commit - shown 5ms /r call=c roots=- 2.0.0-rc.2"
         soak = gate.soak(self.fires([flagged, withheld, deadline, unflagged], tmp_path), HOME)
@@ -1122,7 +1124,22 @@ class TestCommandLine:
     def test_soak_writes_into_the_evidence_folder_of_its_sha(self, tmp_path, monkeypatch, capsys):
         log = tmp_path / "hook-runs.log"
         log.write_text(hook_line(1796112000, "shown", "/r") + "\n", encoding="utf-8")
-        assert main_with(monkeypatch, tmp_path, "soak", "--log", str(log), "--version", "2.0.0-rc.2", "--sha", SHA)() == 0
+        assert (
+            main_with(
+                monkeypatch,
+                tmp_path,
+                "soak",
+                "--log",
+                str(log),
+                "--version",
+                "2.0.0-rc.2",
+                "--sha",
+                SHA,
+                "--git-dir",
+                str(tmp_path),
+            )()
+            == 0
+        )
         written_path = tmp_path / "evidence" / SHA / "soak.json"
         assert capsys.readouterr().out.strip() == str(written_path)
         data = json.loads(written_path.read_text("utf-8"))
@@ -1254,7 +1271,7 @@ class TestSoakFiles:
         logs = tmp_path / "mcp"
         for name, rows in mcp_rows.items():
             mcp_log(logs, name, *rows)
-        args = ["soak", "--log", str(hooks), "--version", V, "--sha", SHA, "--mcp-logs", str(logs)]
+        args = ["soak", "--log", str(hooks), "--version", V, "--sha", SHA, "--git-dir", str(tmp_path), "--mcp-logs", str(logs)]
         assert main_with(monkeypatch, tmp_path, *args)() == 0
         capsys.readouterr()
         return json.loads((tmp_path / "evidence" / SHA / "soak.json").read_text("utf-8")) | {"hooks": hooks, "logs": logs}
@@ -1277,7 +1294,8 @@ class TestSoakFiles:
         hooks = tmp_path / "hook-runs.log"
         hooks.write_text(hook_line(T0, "shown", "/r") + "\n", encoding="utf-8")
         mcp_log(tmp_path / "mcp", "idle", mcp_row(T0 + 1, connected()))
-        args = ["soak", "--log", str(hooks), "--version", V, "--sha", SHA, "--mcp-logs", str(tmp_path / "mcp")]
+        args = ["soak", "--log", str(hooks), "--version", V, "--sha", SHA, "--git-dir", str(tmp_path)]
+        args += ["--mcp-logs", str(tmp_path / "mcp")]
         assert main_with(monkeypatch, tmp_path, *args)() == 0
         data = json.loads((tmp_path / "evidence" / SHA / "soak.json").read_text("utf-8"))
         assert not {"mcp_calls", "mcp_failures", "mcp_sessions"} & set(data)
@@ -1286,7 +1304,8 @@ class TestSoakFiles:
     def test_without_mcp_logs_there_are_no_mcp_fields_and_no_mcp_reads(self, tmp_path, monkeypatch):
         hooks = tmp_path / "hook-runs.log"
         hooks.write_text(hook_line(T0, "shown", "/r") + "\n", encoding="utf-8")
-        assert main_with(monkeypatch, tmp_path, "soak", "--log", str(hooks), "--version", V, "--sha", SHA)() == 0
+        args = ["soak", "--log", str(hooks), "--version", V, "--sha", SHA, "--git-dir", str(tmp_path)]
+        assert main_with(monkeypatch, tmp_path, *args)() == 0
         data = json.loads((tmp_path / "evidence" / SHA / "soak.json").read_text("utf-8"))
         assert "mcp_calls" not in data and "mcp_logs" not in data["reads"]
 

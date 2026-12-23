@@ -22,6 +22,7 @@ use super::MAX_REMOVED_NAME_HITS;
 use super::MAX_REMOVED_NAMES_TRACED;
 use super::callers::is_code_file;
 use super::changes::{is_public, lines_of, rel};
+use super::coverage::unfinished_symbol;
 use super::dispatch::merge_by_symbol;
 use super::output::{Caller, ChangedSymbol, Contract, DeletedModule, StaleReference, Unknown};
 
@@ -89,6 +90,12 @@ fn definition_holders(state: &ScoredState) -> FxHashMap<String, Vec<&Fragment>> 
     holders
 }
 
+fn words_of<'a>(text: &str, wanted: &FxHashSet<&'a str>) -> FxHashSet<&'a str> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+        .filter_map(|w| wanted.get(w).copied())
+        .collect()
+}
+
 pub(super) fn removed_definitions(
     state: &ScoredState,
     defined: &FxHashMap<&str, FxHashSet<String>>,
@@ -110,6 +117,7 @@ pub(super) fn removed_definitions(
     // (name, path, its path and lines at the base, exported, its class or
     // interface)
     let mut removed: Vec<(String, String, (String, String), bool, Option<String>)> = Vec::new();
+    let mut named: FxHashSet<String> = FxHashSet::default();
     for h in &state.hunk_texts {
         // The facts answer for the files of the cells' languages.
         if h.removed.is_empty()
@@ -130,13 +138,14 @@ pub(super) fn removed_definitions(
                 // A file with no text at the base is new there.
                 .map(|text| text.into_iter().collect::<String>()),
         );
-        // A read that failed is noted on the run by the source itself.
-        let after = state
-            .run
-            .source()
-            .read_to_string(&state.root_dir.join(&h.path))
-            .into_iter()
-            .collect::<String>();
+        // A head that could not be read is not an emptied file: every definition
+        // of the base would look removed.
+        let after = state.run.source().read_lossy(&state.root_dir.join(&h.path));
+        let Some(after) = noted(state, after.map_err(anyhow::Error::from)) else {
+            continue;
+        };
+        // A file with no text at the head declares nothing there.
+        let after: String = after.into_iter().collect();
         let (Some(at_base), Some(at_head)) = (
             diffctx_facts::parsers::declarations(old_path, &before),
             diffctx_facts::parsers::declarations(&h.path, &after),
@@ -168,9 +177,7 @@ pub(super) fn removed_definitions(
                 })
         };
         for d in &at_base {
-            if d.name.len() < 3
-                || still.contains(d.name.as_str())
-                || removed.iter().any(|(n, _, _, _, _)| *n == d.name)
+            if d.name.len() < 3 || still.contains(d.name.as_str()) || !named.insert(d.name.clone())
             {
                 continue;
             }
@@ -206,7 +213,8 @@ pub(super) fn removed_definitions(
         diffctx_snapshot::grep::grep_code_words(
             &state.root_dir,
             &state.run.source(),
-            &names,
+            // Past the deadline no name is searched for: each is listed as such.
+            if state.run.check() { &names } else { &[] },
             head,
             MAX_REMOVED_HITS_PER_FILE + 1,
         ),
@@ -214,45 +222,78 @@ pub(super) fn removed_definitions(
     state.run.note_withheld(grepped.withheld);
     // The line past the cap says a file held more than it kept, whichever names
     // they spell.
-    let mut in_file: (&str, usize) = ("", 0);
-    let mut cut = false;
+    let mut in_file: (&str, usize, u32) = ("", 0, 0);
+    // Such files, each with the last line it kept.
+    let mut full: Vec<(&str, u32)> = Vec::new();
     let rows: Vec<_> = grepped
         .rows
         .iter()
-        .filter(|(path, _, _)| {
-            in_file = if in_file.0 == path.as_str() {
-                (in_file.0, in_file.1 + 1)
-            } else {
-                (path.as_str(), 1)
-            };
-            cut |= in_file.1 > MAX_REMOVED_HITS_PER_FILE;
+        .filter(|(path, line, _)| {
+            if in_file.0 != path.as_str() {
+                in_file = (path.as_str(), 0, 0);
+            }
+            in_file.1 += 1;
+            if in_file.1 == MAX_REMOVED_HITS_PER_FILE + 1 {
+                full.push((in_file.0, in_file.2));
+            }
+            in_file.2 = *line;
             in_file.1 <= MAX_REMOVED_HITS_PER_FILE
         })
         .collect();
-    if cut {
+    if !full.is_empty() {
         state
             .run
             .note(diffctx_snapshot::resource::LimitReason::CandidateLimit);
     }
     for (path, line, text) in rows {
-        let spelled: FxHashSet<&str> = text
-            .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-            .filter_map(|w| wanted.get(w).copied())
-            .collect();
-        for name in spelled {
+        for name in words_of(text, &wanted) {
             hits_of
                 .entry(name)
                 .or_default()
                 .push((path.clone(), *line, text.clone()));
         }
     }
+    // The names each full file spells past its last kept line.
+    let mut cut_in: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
+    for &(path, kept_to) in &full {
+        if !state.run.check() {
+            break;
+        }
+        let read = state.run.source().read_lossy(&state.root_dir.join(path));
+        let lost = match noted(state, read.map_err(anyhow::Error::from)) {
+            Some(text) => text
+                .iter()
+                .flat_map(|text| text.lines().skip(kept_to as usize))
+                .flat_map(|line| words_of(line, &wanted))
+                .collect(),
+            None => wanted.clone(),
+        };
+        for name in lost {
+            cut_in.entry(name).or_default().push(path);
+        }
+    }
     let holders = definition_holders(state);
     let mut out = Vec::new();
+    let mut stops = None;
     for (at, (name, path_removed, (path_at_base, lines), exported, _)) in
         removed.into_iter().enumerate()
     {
+        let contract = exported.then(|| Contract {
+            path: path_at_base.clone(),
+            symbol: Some(name.clone()),
+            kind: "removed_api",
+            overload: None,
+        });
         if !state.run.check() {
-            break;
+            let sym = unfinished_symbol(
+                path_at_base,
+                Some(name),
+                lines,
+                "removed".to_string(),
+                stops.get_or_insert_with(|| state.run.stops(|_| false)),
+            );
+            out.push((sym, contract));
+            continue;
         }
         let hits: Vec<_> = hits_of
             .remove(name.as_str())
@@ -290,29 +331,29 @@ pub(super) fn removed_definitions(
                 .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
             text.contains(&format!("{stem}::{name}")) || text.contains(&format!("{stem}.{name}"))
         };
-        for (path, line, text) in hits {
-            if !is_code_file(&path) {
-                continue;
+        // A caller is code that can still reach the removed definition:
+        // through an import the binding model resolves to the file it
+        // left, else at least from the same runtime. By name alone,
+        // `subprocess.run`, another file's own `run`, a shell `die` and a
+        // TypeScript `test.describe` were callers (#470, #471, #458).
+        let reaches = |path: &str| {
+            if !is_code_file(path) {
+                return false;
             }
-            // A caller is code that can still reach the removed definition:
-            // through an import the binding model resolves to the file it
-            // left, else at least from the same runtime. By name alone,
-            // `subprocess.run`, another file's own `run`, a shell `die` and a
-            // TypeScript `test.describe` were callers (#470, #471, #458).
-            let modelled = reads_imports(&path) && reads_imports(&path_removed);
             // No model binds a name across files: of the files a removed
             // definition's language reads, only its own lines are known readers,
             // and a row no model checked is a word match.
-            if modelled {
-                if path != path_removed {
-                    continue;
-                }
-            } else if runtime_of(&path) != runtime_of(&path_removed)
+            if reads_imports(path) && reads_imports(&path_removed) {
+                return path == path_removed;
+            }
+            runtime_of(path) == runtime_of(&path_removed)
                 // A file that declares the name itself calls its own.
-                || holders.get(&path).is_some_and(|fs| {
+                && !holders.get(path).is_some_and(|fs| {
                     fs.iter().any(|f| f.symbol_name.as_deref() == Some(name.as_str()))
                 })
-            {
+        };
+        for (path, line, text) in hits {
+            if !reaches(&path) {
                 continue;
             }
             if let Some(at) = moved_to {
@@ -373,16 +414,36 @@ pub(super) fn removed_definitions(
             ));
         }
         let callers = merge_by_symbol(callers);
-        let contract = exported.then(|| Contract {
-            path: path_at_base.clone(),
-            symbol: Some(name.clone()),
-            kind: "removed_api",
-            overload: None,
-        });
+        let cut_files = cut_in
+            .get(name.as_str())
+            .into_iter()
+            .flatten()
+            .filter(|path| reaches(path))
+            .count();
+        // Its callers may be on the lines cut: nothing found is then no absence.
+        if callers.is_empty() && unresolved.is_none() && cut_files > 0 {
+            let mut sym = unfinished_symbol(
+                path_at_base,
+                Some(name),
+                lines,
+                "removed".to_string(),
+                &[diffctx_snapshot::resource::LimitReason::CandidateLimit],
+            );
+            sym.coverage = sym.coverage.with(Some(decide::gap::Gap::Unaccounted {
+                reason: decide::gap::Reason::NotRead,
+                files: cut_files,
+                detail: None,
+            }));
+            out.push((sym, contract));
+            continue;
+        }
+        // Searched by name, which no verdict settles: a loss of any file opens it.
+        let unread = unresolved.is_none().then(Vec::new);
         out.push((
             ChangedSymbol {
                 callers,
                 unresolved,
+                unread,
                 ..ChangedSymbol::bare(
                     path_at_base,
                     Some(name),
@@ -423,7 +484,7 @@ pub(super) const MAX_NAMED_BY: usize = 12;
 pub(super) const MAX_NAMED_BY_PER_TARGET: usize = 3;
 
 /// The modules the range deletes, each answered once instead of definition by
-/// definition, and the changed list without the definitions it folded. A module's
+/// definition, the changed list without the definitions it folded, and those. A module's
 /// importers are the head files the base bound to it (the cell's facts) and the
 /// files that still name its path. A definition keeps its row when something that
 /// can reach it uses it: a resolved caller, or a candidate in an importer. A name
@@ -440,7 +501,7 @@ pub(super) fn dead_modules(
     changed: Vec<ChangedSymbol>,
     stale: &[StaleReference],
     contracts: &[Contract],
-) -> (Vec<DeletedModule>, Vec<ChangedSymbol>) {
+) -> (Vec<DeletedModule>, Vec<ChangedSymbol>, Vec<ChangedSymbol>) {
     let renamed: FxHashMap<&str, &str> = state
         .renamed_files
         .iter()
@@ -521,17 +582,16 @@ pub(super) fn dead_modules(
         folded.extend(folding);
     }
     if dead.is_empty() {
-        return (dead, changed);
+        return (dead, changed, Vec::new());
     }
     let dynamic_import = cells.computed_imports_possible();
     for module in &mut dead {
         module.dynamic_import = dynamic_import && module.importers.is_empty();
     }
-    let changed = changed
+    let (gone, kept): (Vec<_>, Vec<_>) = changed
         .into_iter()
         .enumerate()
-        .filter(|(at, _)| !folded.contains(at))
-        .map(|(_, c)| c)
-        .collect();
-    (dead, changed)
+        .partition(|(at, _)| folded.contains(at));
+    let rows = |side: Vec<(usize, ChangedSymbol)>| side.into_iter().map(|(_, c)| c).collect();
+    (dead, rows(kept), rows(gone))
 }

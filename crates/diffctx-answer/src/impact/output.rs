@@ -13,6 +13,12 @@ use crate::decide::{self};
 
 use super::MentionClass;
 
+/// How a searched word that may not be printed starts; its category follows.
+pub(crate) const REDACTED: &str = "[REDACTED:";
+
+/// A searched word left out of the answer: a value nothing outside the diff spells.
+pub(crate) const WITHHELD: &str = "[WITHHELD]";
+
 /// What a change reaches that its own diff does not show (#310): the
 /// callers outside the diff of each changed symbol, whether a test guards
 /// each caller, which symbols more than one commit of the range touched,
@@ -59,6 +65,8 @@ pub struct ImpactOutput {
     /// The changed files outside code whose changed keys were searched as
     /// text; the lines naming them are in `named_by` with their `key`.
     pub key_searches: Vec<KeySearch>,
+    /// The searched words a placeholder stands for, a secret being behind each.
+    pub redactions: Option<diffctx_base::sanitize::Redactions>,
     /// Changed files whose keys and values the capped search left out, all or some.
     pub(crate) key_files_unsearched: Vec<String>,
     /// Lines outside the change that read a changed entry's Astro content
@@ -295,7 +303,8 @@ pub struct ChangedSymbol {
     /// The parameters a compatible signature change added: the folded calls
     /// are named by them.
     pub(crate) new_parameters: Vec<String>,
-    /// The files its search could not read and names, once settled; no other loss is its gap's.
+    /// The files its search could not read and names, once settled: a loss of one of them is
+    /// said already. `None` for a row nothing searched, which a lost read does not hedge.
     pub(crate) unread: Option<Vec<String>>,
 }
 
@@ -438,7 +447,7 @@ pub struct TestLink {
 /// change touches first, then path then name order): the first of each file, then
 /// the rest, [`crate::answer::v2::TESTS_NAMED`] at most, in that order. One file of many tests does not crowd out the
 /// others.
-pub fn named_tests(tests: &[TestLink]) -> Vec<&TestLink> {
+pub(crate) fn named_tests(tests: &[TestLink]) -> Vec<&TestLink> {
     let cap = crate::answer::v2::TESTS_NAMED;
     let mut files = FxHashSet::default();
     let mut picked: Vec<bool> = tests.iter().map(|t| files.insert(&t.path)).collect();

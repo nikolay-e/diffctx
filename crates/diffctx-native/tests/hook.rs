@@ -5484,8 +5484,8 @@ fn a_heading_whose_items_the_cap_shed_carries_its_count() {
 }
 
 /// The hook's one wall-clock ceiling is set by the test, never by the clock:
-/// past it (`0`) its git calls are refused and a review says what it could
-/// not do, in words; with a ceiling no run reaches, nothing changes.
+/// past it (`0`) its git calls run out of time and a review says what it
+/// could not do, in words; with a ceiling no run reaches, nothing changes.
 #[test]
 fn a_hook_past_its_ceiling_says_it_did_not_review() {
     let tmp = repo_with_pending_change();
@@ -5507,7 +5507,7 @@ fn a_hook_past_its_ceiling_says_it_did_not_review() {
     let past_ceiling = hook_in_env(repo, cache.path(), "posttooluse", &[], &past, &after);
     let context = context_of(&past_ceiling);
     assert!(
-        context.contains("diffctx did not analyse this command: git refused a read"),
+        context.contains("diffctx did not analyse this command: git did not answer in time"),
         "{context}"
     );
     let other = repo_with_pending_change();

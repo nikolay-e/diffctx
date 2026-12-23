@@ -12,14 +12,18 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use crate::facts::cache::FactsCache;
 use crate::facts::extractor::expired;
-use crate::facts::file::facts_of;
+use crate::facts::file::{facts_of, facts_of_each};
 use crate::facts::ids::Name;
 use crate::facts::language::Language;
-use crate::facts::model::{Def, DefKey, DefKind, LocalKey};
+use crate::facts::model::{Def, DefKey, DefKind, FileFacts, LocalKey};
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Change, ChangeKind, Decision, Loss, RepoPath, Result, SideTag, SnapshotError,
     Stage,
 };
+
+/// How many changes have their files read side by side before the walk takes
+/// them: a deadline met in between costs no more than these.
+const WAVE: usize = 64;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Origin {
@@ -101,16 +105,22 @@ struct Walk {
     /// missing there may only be one it lost.
     unsure: HashMap<RepoPath, Loss>,
     stopped: bool,
+    /// What was read ahead and not yet taken.
+    ahead: HashMap<(SideTag, RepoPath), Result<Option<FileFacts>>>,
 }
 
 pub fn semantic_changes(ctx: &AnalysisContext, cache: &FactsCache) -> Result<SemanticChangeSet> {
     let mut walk = Walk::default();
-    for change in &ctx.changes.changes {
+    let changes = &ctx.changes.changes;
+    for (at, change) in changes.iter().enumerate() {
         if !walk.stopped && expired(&ctx.run) {
             walk.stopped = true;
         }
         if walk.stopped {
             break;
+        }
+        if at % WAVE == 0 {
+            walk.read_ahead(ctx, cache, &changes[at..changes.len().min(at + WAVE)]);
         }
         match change.decision {
             Decision::Admit => walk.collect(ctx, cache, change)?,
@@ -145,20 +155,31 @@ impl Walk {
         }
     }
 
+    /// A test that strikes the n-th read needs the reads in the walk's own order.
+    fn read_ahead(&mut self, ctx: &AnalysisContext, cache: &FactsCache, wave: &[Change]) {
+        if ctx.run.read_fault.is_some() || expired(&ctx.run) {
+            return;
+        }
+        let (before, after): (Vec<_>, Vec<_>) = wave
+            .iter()
+            .filter(|change| matches!(change.decision, Decision::Admit))
+            .map(sides)
+            .unzip();
+        for (side, paths) in [(SideTag::Base, before), (SideTag::Head, after)] {
+            let paths: Vec<&RepoPath> = paths.into_iter().flatten().collect();
+            let read = facts_of_each(ctx, side, cache, &paths);
+            let keys = paths.into_iter().map(|path| (side, path.clone()));
+            self.ahead.extend(keys.zip(read));
+        }
+    }
+
     fn collect(
         &mut self,
         ctx: &AnalysisContext,
         cache: &FactsCache,
         change: &Change,
     ) -> Result<()> {
-        let (before, after) = match change.kind {
-            ChangeKind::Added | ChangeKind::Copied => (None, Some(&change.path)),
-            ChangeKind::Deleted => (Some(&change.path), None),
-            ChangeKind::Modified | ChangeKind::TypeChanged => {
-                (Some(&change.path), Some(&change.path))
-            }
-            ChangeKind::Renamed => (change.from.as_ref(), Some(&change.path)),
-        };
+        let (before, after) = sides(change);
         let old = match before {
             Some(path) => self.items(ctx, cache, SideTag::Base, path)?,
             None => Vec::new(),
@@ -187,7 +208,8 @@ impl Walk {
         side: SideTag,
         path: &RepoPath,
     ) -> Result<Vec<Item>> {
-        match facts_of(ctx, side, cache, path) {
+        let read = self.ahead.remove(&(side, path.clone()));
+        match read.unwrap_or_else(|| facts_of(ctx, side, cache, path)) {
             Ok(Some(file)) => {
                 for loss in file.losses() {
                     if matches!(
@@ -458,6 +480,16 @@ impl Walk {
             .filter(|a| !used_after.contains(a))
             .collect();
         (pairs, rest_before, rest_after)
+    }
+}
+
+/// The paths a change is read at, in the base and in the head.
+fn sides(change: &Change) -> (Option<&RepoPath>, Option<&RepoPath>) {
+    match change.kind {
+        ChangeKind::Added | ChangeKind::Copied => (None, Some(&change.path)),
+        ChangeKind::Deleted => (Some(&change.path), None),
+        ChangeKind::Modified | ChangeKind::TypeChanged => (Some(&change.path), Some(&change.path)),
+        ChangeKind::Renamed => (change.from.as_ref(), Some(&change.path)),
     }
 }
 

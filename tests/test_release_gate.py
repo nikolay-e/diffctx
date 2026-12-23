@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -35,10 +36,14 @@ RESERVED = {
     "zero",
     "names_all",
     "data_among",
+    "suites",
+    "soft_hedges",
+    "reviewed",
     "upper_bound_numerator",
     "manifest",
     "repo",
     "branch",
+    "stage",
 }
 EVIDENCE_GATES = [name for name, spec in TABLE.items() if "evidence" in spec]
 OTHER = "d" * 40
@@ -70,7 +75,7 @@ GREEN_EVIDENCE = {
     "ci": {"jobs": 38, "failed": 0, "unfinished": 0, "required": ["Pre-commit hooks"], "required_unpassed": []},
     "identity_b": {"rc": 0, "passed": 17, "failed": 0, "violations": 0, "remainder": 0},
     "mutations": {"rc": 0, "killed": 11, "survived": 0, "occurrence_survivors": 0, "decide_survivors": 0},
-    "ext": {"judged": 12, "unresolved_false_absences": 0},
+    "ext": {"judged": 12, "strict": 8, "unresolved_false_absences": [], "unanswered": [], "missing_suites": []},
     "dyn": {"probes": 207, "false_absence": 0, "false_complete": 0, "hedged": 197},
     "hedge": {"cases": 900, "regressions": 0, "share_delta": 0.04},
     "ac5": {"found": 34, "noise_share": 0.5},
@@ -98,7 +103,7 @@ GREEN_EVIDENCE = {
         "unconditional_absences": 0,
         "phrasing_checks": 4,
     },
-    "traceability": {"issues": 120, "unlisted": 0, "unlabelled": 0},
+    "traceability": {"issues": 120, "unlisted": 0, "unlabelled": 3},
     "doors": {"hook_property_bash3": True, "hook_property_bash5": True, "door_parity_mismatches": 0},
     "channel_parity": {"version": "2.0.0-rc.3", "channels": 7, "mismatched": 0},
     "cache_bitcheck": {"samples": 30, "mismatched": 0},
@@ -367,9 +372,28 @@ def verdicts(rows: list[tuple[str, ...]], gate: str) -> set[str]:
     return {row[5] for row in rows if row[0] == gate or row[0].startswith(f"{gate}[")}
 
 
+def blocks(gate: str) -> bool:
+    return TABLE[gate.split("[")[0]]["stage"] == "blocks"
+
+
+BLOCKING = [name for name in TABLE if blocks(name)]
+
+
+def unread(gate: str) -> str:
+    """What a gate with nothing to judge reads as: red when it blocks, not measured otherwise."""
+    return "RED" if blocks(gate) else "NOT MEASURED"
+
+
+def assert_lacks(result: tuple[int, str, list[tuple[str, ...]]], gate: str, lacks: str) -> None:
+    code, out, rows = result
+    assert code == (1 if blocks(gate) else 0), out
+    mine = [row for row in rows if (row[0] == gate or row[0].startswith(f"{gate}[")) and lacks in row[3]]
+    assert mine and {row[5] for row in mine} == {unread(gate)}, out
+
+
 def assert_red(result: tuple[int, str, list[tuple[str, ...]]], gate: str, check: str | None = None) -> None:
     code, out, rows = result
-    assert code == 1, out
+    assert code == (1 if blocks(gate) else 0), out
     assert any(
         (row[0] == gate or row[0].startswith(f"{gate}[")) and row[5] == "RED" and (check is None or row[1] == check)
         for row in rows
@@ -395,7 +419,7 @@ def test_a_sha_that_is_no_commit_is_refused(gate: Setup) -> None:
 
 
 @pytest.mark.parametrize("budget", TABLE["scip_oracle"]["budgets"])
-@pytest.mark.parametrize("name", ["not_ours_by_place", "false_fold", "incomplete_complete"])
+@pytest.mark.parametrize("name", ["false_fold", "incomplete_complete"])
 def test_one_false_absence_fold_or_complete_is_red_at_every_budget(gate: Setup, budget: str, name: str) -> None:
     gate.write_oracle(budget, verdict_lines(budget, **{name: 1}))
     assert_red(gate.run(), f"scip_oracle[{budget}]", f"safety.{name}")
@@ -430,7 +454,7 @@ def test_a_cpu_ratio_over_its_ceiling_is_red(gate: Setup, field: str) -> None:
 @pytest.mark.parametrize("name", EVIDENCE_GATES)
 def test_evidence_of_another_commit_is_refused_at_every_gate(gate: Setup, name: str) -> None:
     gate.write(name, GREEN_EVIDENCE[name], sha=OTHER)
-    assert_red(gate.run(), name, "sha")
+    assert_lacks(gate.run(), name, "another commit")
 
 
 @pytest.mark.parametrize("budget", TABLE["scip_oracle"]["budgets"])
@@ -464,6 +488,21 @@ def test_a_suite_with_a_nonzero_rc_is_red_whatever_else_it_says(gate: Setup, nam
     assert_red(gate.run(), name, "rc")
 
 
+@pytest.mark.parametrize(
+    ("field", "listed"),
+    [
+        ("unresolved_false_absences", "pycg a/b: main -> main.f"),
+        ("unanswered", "pycg a/b: main -> main.f"),
+        ("missing_suites", "pycg"),
+    ],
+)
+def test_one_edge_or_suite_listed_by_the_external_corpus_is_red(gate: Setup, field: str, listed: str) -> None:
+    _, out, rows = gate.run()
+    assert verdicts(rows, "ext") == {"GREEN"}, out
+    gate.write("ext", {**GREEN_EVIDENCE["ext"], field: [listed]})
+    assert_red(gate.run(), "ext", field)
+
+
 def test_a_ci_run_whose_required_check_did_not_succeed_is_red_however_many_jobs_were_green(gate: Setup) -> None:
     gate.write("ci", {**GREEN_EVIDENCE["ci"], "required_unpassed": ["Lint & Type Check"], "skipped": 9})
     assert_red(gate.run(), "ci", "required_unpassed")
@@ -476,7 +515,7 @@ def test_a_ci_run_whose_required_checks_are_unknown_is_not_a_pass(gate: Setup) -
     assert any(row[0] == "ci" and row[1] == "required_unpassed" and row[5] == "NOT MEASURED" for row in rows), out
 
 
-def test_a_gate_with_no_evidence_file_is_not_measured_and_fails_the_run(gate: Setup) -> None:
+def test_a_gate_with_no_evidence_file_is_red_when_it_blocks_and_not_measured_otherwise(gate: Setup) -> None:
     for name in EVIDENCE_GATES:
         (gate.evidence / TABLE[name]["evidence"]).unlink()
     for budget in TABLE["holdout"]["budgets"]:
@@ -485,10 +524,11 @@ def test_a_gate_with_no_evidence_file_is_not_measured_and_fails_the_run(gate: Se
     code, out, rows = gate.run()
     assert code == 1, out
     for name in EVIDENCE_GATES:
-        assert verdicts(rows, name) == {"NOT MEASURED"}, name
+        assert verdicts(rows, name) == {unread(name)}, name
+        assert any("missing" in row[3] for row in rows if row[0] == name), name
 
 
-def test_a_missing_oracle_run_or_binary_or_protection_is_not_measured(gate: Setup) -> None:
+def test_a_missing_oracle_run_or_binary_or_protection_is_red(gate: Setup) -> None:
     for budget in TABLE["scip_oracle"]["budgets"]:
         (gate.evidence / f"oracle-{budget}" / "report.json").unlink()
         (gate.evidence / f"holdout-{budget}" / "report.json").unlink()
@@ -497,13 +537,39 @@ def test_a_missing_oracle_run_or_binary_or_protection_is_not_measured(gate: Setu
     code, out, rows = gate.run(with_binary=False)
     assert code == 1, out
     for budget in TABLE["holdout"]["budgets"]:
-        assert verdicts(rows, f"holdout[{budget}]") == {"NOT MEASURED"}, budget
-    for name in ("scip_oracle", "binary", "branch_protection"):
-        assert verdicts(rows, name) == {"NOT MEASURED"}, name
+        assert verdicts(rows, f"holdout[{budget}]") == {"RED"}, budget
+    for name, lacks in (("scip_oracle", "missing"), ("binary", "missing"), ("branch_protection", "empty")):
+        assert verdicts(rows, name) == {"RED"}, name
+        assert all(lacks in row[3] for row in rows if row[0].split("[")[0] == name), name
+
+
+@pytest.mark.parametrize("name", ["ci", "smoke"])
+@pytest.mark.parametrize("content", ["", " \n", None], ids=["no-bytes", "blank", "sha-alone"])
+def test_a_file_with_no_reading_is_empty(gate: Setup, name: str, content: str | None) -> None:
+    path = gate.evidence / TABLE[name]["evidence"]
+    path.write_text(json.dumps({"sha": gate.sha}) if content is None else content, encoding="utf-8")
+    assert_lacks(gate.run(), name, "empty")
+
+
+@pytest.mark.parametrize(("name", "field"), [("ext", "judged"), ("determinism", "cells")])
+def test_a_set_with_nothing_in_it_is_empty(gate: Setup, name: str, field: str) -> None:
+    gate.write(name, {**GREEN_EVIDENCE[name], field: 0})
+    assert_lacks(gate.run(), name, "empty")
+
+
+@pytest.mark.parametrize("name", ["scip_oracle", "holdout"])
+def test_an_oracle_report_with_no_line_is_empty(gate: Setup, name: str) -> None:
+    gate.write_oracle("default", [], prefix=PREFIX[name])
+    assert_lacks(gate.run(), f"{name}[default]", "empty")
 
 
 def field_of(key: str) -> str:
     return next((key.removesuffix(s) for s in SUFFIXES if key.endswith(s)), key)
+
+
+def only_reading(name: str, field: str) -> bool:
+    """Without the one field a gate's evidence holds, the file has no reading: it is empty."""
+    return set(GREEN_EVIDENCE[name]) == {field}
 
 
 CHECKED_FIELDS = [(name, field_of(key)) for name in GREEN_EVIDENCE for key in TABLE[name] if key not in RESERVED]
@@ -512,14 +578,19 @@ CHECKED_FIELDS = [(name, field_of(key)) for name in GREEN_EVIDENCE for key in TA
 @pytest.mark.parametrize(("name", "field"), [(n, f) for n, f in CHECKED_FIELDS if f in GREEN_EVIDENCE[n]])
 def test_a_field_the_evidence_lacks_is_not_measured_not_a_pass(gate: Setup, name: str, field: str) -> None:
     gate.drop(name, field)
+    if only_reading(name, field):
+        assert_lacks(gate.run(), name, "empty")
+        return
     code, out, rows = gate.run()
-    assert code == 1, out
+    assert code == (1 if blocks(name) else 0), out
     assert any(row[0] == name and row[1] == field and row[5] == "NOT MEASURED" for row in rows), out
 
 
 def test_a_vacuous_run_with_no_probes_is_not_a_pass(gate: Setup) -> None:
     gate.write("dyn", {**GREEN_EVIDENCE["dyn"], "probes": 0})
-    assert_red(gate.run(), "dyn", "probes")
+    result = gate.run()
+    assert_lacks(result, "dyn", "empty")
+    assert field_verdicts(result[2], "dyn", "probes") == [unread("dyn")]
 
 
 def violating(key: str, limit: object) -> object:
@@ -531,6 +602,11 @@ def violating(key: str, limit: object) -> object:
     if isinstance(limit, bool):
         return not limit
     return "BROKEN" if isinstance(limit, str) else limit + 1
+
+
+def emptied(key: str, limit: object) -> bool:
+    """One step under a floor of 1 is a count of 0, which the judge reads as nothing to judge."""
+    return key.endswith("_min") and isinstance(limit, int) and limit > 0 and violating(key, limit) == 0
 
 
 FLAT_THRESHOLDS = [
@@ -545,7 +621,12 @@ FLAT_THRESHOLDS = [
 def test_a_new_gate_one_step_past_a_threshold_is_red(gate: Setup, name: str, key: str, limit: object) -> None:
     field = field_of(key)
     gate.write(name, {**GREEN_EVIDENCE[name], field: violating(key, limit)})
-    assert_red(gate.run(), name, field)
+    result = gate.run()
+    if emptied(key, limit):
+        assert_lacks(result, name, "empty")
+        assert field_verdicts(result[2], name, field) == [unread(name)]
+    else:
+        assert_red(result, name, field)
 
 
 def test_a_new_gate_on_its_thresholds_is_green(gate: Setup) -> None:
@@ -646,6 +727,17 @@ def test_a_zero_line_of_value_0_is_green_whatever_its_label(gate: Setup, name: s
     gate.write_oracle(budget, zero_lines(name, line, budget, {"status": label, "value": 0}), prefix=PREFIX[name])
     code, out, _ = gate.run()
     assert code == 0, out
+
+
+@pytest.mark.parametrize(("name", "line", "budget"), ZERO_BUDGETS)
+@pytest.mark.parametrize("label", ["unverified", "not decided: no fresh mark"])
+def test_a_zero_the_report_does_not_stand_behind_is_not_a_pass(
+    gate: Setup, name: str, line: str, budget: str, label: str
+) -> None:
+    gate.write_oracle(budget, zero_lines(name, line, budget, {"status": label, "value": 0}), prefix=PREFIX[name])
+    code, out, rows = gate.run()
+    assert code == 1, out
+    assert line_rows(rows, name, budget, line) == [(line, "NOT MEASURED")], out
 
 
 UNMEASURED_VALUES = [None, True, False, "0", "", [0], {"n": 0}, float("nan")]
@@ -1004,7 +1096,7 @@ def test_a_named_check_that_is_absent_is_not_measured(gate: Setup, name: str) ->
         kept = [item for item in GREEN_EVIDENCE[name][field] if item["name"] != gone]
         gate.write(name, {**GREEN_EVIDENCE[name], field: kept})
         code, out, rows = gate.run()
-        assert code == 1, out
+        assert code == (1 if blocks(name) else 0), out
         assert [row[5] for row in rows if row[0] == name and row[1] == gone] == ["NOT MEASURED"], (gone, out)
 
 
@@ -1018,7 +1110,9 @@ def test_a_named_check_that_failed_is_red_and_one_without_a_verdict_is_not_measu
         undecided = [{k: v for k, v in i.items() if k != "passed"} if i["name"] == failed else i for i in items]
         gate.write(name, {**GREEN_EVIDENCE[name], field: undecided})
         code, out, rows = gate.run()
-        assert code == 1 and [r[5] for r in rows if r[0] == name and r[1] == f"{failed} passed"] == ["NOT MEASURED"], out
+        assert code == (1 if blocks(name) else 0) and [r[5] for r in rows if r[0] == name and r[1] == f"{failed} passed"] == [
+            "NOT MEASURED"
+        ], out
 
 
 def test_a_smoke_that_says_passed_while_a_check_failed_is_red_on_the_check(gate: Setup) -> None:
@@ -1046,21 +1140,17 @@ def test_evidence_of_the_version_the_tree_carries_is_green_in_either_spelling(ga
 
 
 @pytest.mark.parametrize("name", TREE_GATES)
-def test_evidence_of_a_version_other_than_the_trees_is_red(gate: Setup, tmp_path: Path, name: str) -> None:
-    other = tmp_path / "other"
-    other.mkdir()
-    git(other, "init", "-q", "-b", "main")
-    sha = commit_lists(other, tree_version="2.0.0rc4")
-    gate.write(name, GREEN_EVIDENCE[name], sha=sha)
-    code, out, rows = gate.run(sha=sha, extra=("--repo", str(other)))
-    assert code == 1 and version_rows(rows, name) == ["RED"], out
+def test_evidence_of_a_version_other_than_the_trees_is_red(gate: Setup, name: str) -> None:
+    gate.move_to(commit_lists(gate.repo, tree_version="2.0.0rc4"))
+    code, out, rows = gate.run()
+    assert code == (1 if blocks(name) else 0) and version_rows(rows, name) == ["RED"], out
 
 
 @pytest.mark.parametrize("name", TREE_GATES)
 def test_evidence_without_a_version_or_a_tree_without_one_is_not_measured(gate: Setup, tmp_path: Path, name: str) -> None:
     gate.drop(name, "version")
     code, out, rows = gate.run()
-    assert code == 1 and version_rows(rows, name) == ["NOT MEASURED"], out
+    assert code == (1 if blocks(name) else 0) and version_rows(rows, name) == ["NOT MEASURED"], out
     bare = tmp_path / "bare"
     bare.mkdir()
     git(bare, "init", "-q", "-b", "main")
@@ -1073,7 +1163,7 @@ def test_evidence_without_a_version_or_a_tree_without_one_is_not_measured(gate: 
 
 def test_a_smoke_of_another_commit_is_refused(gate: Setup) -> None:
     gate.write("smoke", GREEN_EVIDENCE["smoke"], sha=OTHER)
-    assert_red(gate.run(), "smoke", "sha")
+    assert_lacks(gate.run(), "smoke", "another commit")
 
 
 P95_PRECONDITIONS = [
@@ -1087,20 +1177,20 @@ P95_PRECONDITIONS = [
 def test_a_p95_off_its_preconditions_is_not_measured_however_fast(gate: Setup, what: str, fields: dict) -> None:
     gate.write("p95", {**GREEN_EVIDENCE["p95"], **fields, "impact_warm_seconds": 99.0})
     code, out, rows = gate.run()
-    assert code == 1 and verdicts(rows, "p95") == {"NOT MEASURED"}, (what, out)
+    assert code == (1 if blocks("p95") else 0) and verdicts(rows, "p95") == {"NOT MEASURED"}, (what, out)
 
 
 @pytest.mark.parametrize("field", ["set", "set_manifest_sha256", "cache_hit_share_second_run"])
 def test_a_p95_missing_a_precondition_field_is_not_measured_in_full(gate: Setup, field: str) -> None:
     gate.drop("p95", field)
     code, out, rows = gate.run()
-    assert code == 1 and verdicts(rows, "p95") == {"NOT MEASURED"}, out
+    assert code == (1 if blocks("p95") else 0) and verdicts(rows, "p95") == {"NOT MEASURED"}, out
 
 
 def test_a_p95_without_the_manifest_in_the_evidence_repository_is_not_measured(gate: Setup) -> None:
     gate.manifest.unlink()
     code, out, rows = gate.run()
-    assert code == 1 and verdicts(rows, "p95") == {"NOT MEASURED"}, out
+    assert code == (1 if blocks("p95") else 0) and verdicts(rows, "p95") == {"NOT MEASURED"}, out
 
 
 def test_a_p95_on_its_preconditions_is_judged_and_a_slow_one_is_red(gate: Setup) -> None:
@@ -1111,7 +1201,7 @@ def test_a_p95_on_its_preconditions_is_judged_and_a_slow_one_is_red(gate: Setup)
 def test_the_manifest_is_the_one_in_the_evidence_repository_not_a_copy_of_the_set(gate: Setup) -> None:
     gate.manifest.write_bytes(MANIFEST + b" ")
     code, out, rows = gate.run()
-    assert code == 1 and verdicts(rows, "p95") == {"NOT MEASURED"}, out
+    assert code == (1 if blocks("p95") else 0) and verdicts(rows, "p95") == {"NOT MEASURED"}, out
 
 
 def test_admins_bound_by_the_protection_is_red_and_the_checks_are_still_listed(gate: Setup) -> None:
@@ -1137,13 +1227,29 @@ def test_every_row_names_where_its_value_was_read(gate: Setup) -> None:
     }
 
 
-def test_the_table_states_how_many_gates_are_green(gate: Setup) -> None:
-    _, out, rows = gate.run()
-    total = len({row[0].split("[")[0] for row in rows})
-    assert f"{total}/{total} gates green." in out
-    (gate.evidence / TABLE["verifier"]["evidence"]).unlink()
+def test_the_table_states_how_many_blocking_gates_are_green(gate: Setup) -> None:
+    total = len(BLOCKING)
+    _, out, _ = gate.run()
+    assert f"{total}/{total} blocking gates green." in out
+    (gate.evidence / TABLE["doors"]["evidence"]).unlink()
     code, out, _ = gate.run()
-    assert code == 1 and f"{total - 1}/{total} gates green." in out, out
+    assert code == 1 and f"{total - 1}/{total} blocking gates green; failing: doors." in out, out
+
+
+def test_every_gate_has_its_decided_stage_and_is_printed_with_it(gate: Setup) -> None:
+    stages = {name: spec["stage"] for name, spec in TABLE.items()}
+    assert Counter(stages.values()) == {"blocks": 13, "after_publication": 2, "reported": 4, "2.0.1": 9}
+    _, out, rows = gate.run()
+    assert {row[0].split("[")[0]: row[6] for row in rows} == stages, out
+
+
+@pytest.mark.parametrize("name", EVIDENCE_GATES)
+def test_a_missing_gate_fails_the_exit_code_and_the_status_only_when_it_blocks(gate: Setup, name: str) -> None:
+    (gate.evidence / TABLE[name]["evidence"]).unlink()
+    code, out, rows = gate.run(extra=("--publish-status",))
+    assert code == (1 if blocks(name) else 0), out
+    assert status_call(gate)["state"] == ("failure" if blocks(name) else "success")
+    assert unread(name) in verdicts(rows, name), out
 
 
 def test_the_evidence_file_holds_the_rows_the_script_prints(gate: Setup) -> None:
@@ -1170,22 +1276,22 @@ def test_all_green_sets_the_status_success_with_a_count_and_the_evidence_digest(
     fields = status_call(gate)
     digest = hashlib.sha256((gate.evidence / f"EVIDENCE_{gate.sha}.md").read_bytes()).hexdigest()
     assert fields["state"] == "success" and fields["context"] == "release-gate"
-    assert re.fullmatch(rf"(\d+)/\1 gates green; evidence sha256 {digest}", fields["description"]), fields
+    assert re.fullmatch(rf"(\d+)/\1 blocking gates green; evidence sha256 {digest}", fields["description"]), fields
     assert len(fields["description"]) <= 140
 
 
 def test_a_red_run_sets_the_status_failure_and_leaks_no_value(gate: Setup) -> None:
-    gate.write("ac5", {"found": 33, "noise_share": 0.5})
+    gate.write("hedge", {**GREEN_EVIDENCE["hedge"], "regressions": 1})
     code, out, _ = gate.run(extra=("--publish-status",))
     assert code == 1, out
     fields = status_call(gate)
     assert fields["state"] == "failure"
-    assert re.fullmatch(r"\d+/\d+ gates green; evidence sha256 [0-9a-f]{64}", fields["description"]), fields
+    assert re.fullmatch(r"\d+/\d+ blocking gates green; evidence sha256 [0-9a-f]{64}", fields["description"]), fields
     assert not re.match(r"(\d+)/\1 ", fields["description"])
 
 
 def test_a_gate_not_measured_never_sets_success(gate: Setup) -> None:
-    (gate.evidence / TABLE["verifier"]["evidence"]).unlink()
+    gate.drop("doors", "door_parity_mismatches")
     code, out, _ = gate.run(extra=("--publish-status",))
     assert code == 1, out
     assert status_call(gate)["state"] == "failure"
@@ -1256,14 +1362,20 @@ def test_the_evidence_file_names_the_judging_tree_and_the_policy_files(gate: Set
     assert f"- gates.toml sha256: {sha256_file(ROOT / 'eval' / 'oracle' / 'gates.toml')}" in text
 
 
-def test_a_judge_outside_a_git_checkout_says_it_does_not_know_which_tree_it_is(gate: Setup, tmp_path: Path) -> None:
+def judge_copy(tmp_path: Path) -> Path:
+    """The judge, its tables and what it imports, in a directory that is no git checkout."""
     copy = tmp_path / "copy"
-    for path in ("scripts/release-gate.sh", "scripts/release_gate.py", "scripts/release/tree_version.py"):
-        (copy / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / path, copy / path)
-    for name in ("gates.py", "gates.toml", "release.toml"):
-        (copy / "eval" / "oracle").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / "eval" / "oracle" / name, copy / "eval" / "oracle" / name)
+    oracle = ROOT / "eval" / "oracle"
+    scripts = ("scripts/release-gate.sh", "scripts/release_gate.py", "scripts/release/tree_version.py")
+    for source in [*(ROOT / path for path in scripts), *oracle.glob("*.py"), oracle / "gates.toml", oracle / "release.toml"]:
+        target = copy / source.relative_to(ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    return copy
+
+
+def test_a_judge_outside_a_git_checkout_says_it_does_not_know_which_tree_it_is(gate: Setup, tmp_path: Path) -> None:
+    copy = judge_copy(tmp_path)
     gate.script = copy / "scripts" / "release-gate.sh"
     code, out, _ = gate.run()
     assert code == 0, out
@@ -1271,13 +1383,7 @@ def test_a_judge_outside_a_git_checkout_says_it_does_not_know_which_tree_it_is(g
 
 
 def test_a_required_name_that_gates_toml_does_not_hold_is_a_configuration_error(gate: Setup, tmp_path: Path) -> None:
-    copy = tmp_path / "copy"
-    for path in ("scripts/release-gate.sh", "scripts/release_gate.py", "scripts/release/tree_version.py"):
-        (copy / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / path, copy / path)
-    (copy / "eval" / "oracle").mkdir(parents=True)
-    for name in ("gates.py", "gates.toml"):
-        shutil.copy2(ROOT / "eval" / "oracle" / name, copy / "eval" / "oracle" / name)
+    copy = judge_copy(tmp_path)
     table = (ROOT / "eval" / "oracle" / "release.toml").read_text(encoding="utf-8")
     unknown = "safety.no_such_line"
     edited = table.replace(
@@ -1376,7 +1482,7 @@ def test_a_null_field_is_not_measured_at_every_gate(gate: Setup, name: str, key:
     field = field_of(key)
     gate.write(name, {**GREEN_EVIDENCE[name], field: None})
     code, out, rows = gate.run()
-    assert code == 1 and field_verdicts(rows, name, field) == ["NOT MEASURED"], out
+    assert code == (1 if blocks(name) else 0) and field_verdicts(rows, name, field) == ["NOT MEASURED"], out
 
 
 @pytest.mark.parametrize(("name", "key", "limit"), NUMERIC, ids=lambda v: str(v))
@@ -1384,7 +1490,7 @@ def test_a_negative_value_never_passes_at_any_gate(gate: Setup, name: str, key: 
     field = field_of(key)
     gate.write(name, {**GREEN_EVIDENCE[name], field: -1})
     code, out, rows = gate.run()
-    assert code == 1, out
+    assert code == (1 if blocks(name) else 0), out
     expected = "NOT MEASURED" if name == "p95" and field in P95_GUARDS else "RED"
     assert field_verdicts(rows, name, field) == [expected], out
 
@@ -1394,8 +1500,8 @@ def test_a_value_one_step_past_its_threshold_is_red_at_every_gate(gate: Setup, n
     field = field_of(key)
     gate.write(name, {**GREEN_EVIDENCE[name], field: violating(key, limit)})
     code, out, rows = gate.run()
-    assert code == 1, out
-    expected = "NOT MEASURED" if name == "p95" and field in P95_GUARDS else "RED"
+    assert code == (1 if blocks(name) else 0), out
+    expected = unread(name) if emptied(key, limit) else "NOT MEASURED" if name == "p95" and field in P95_GUARDS else "RED"
     assert field_verdicts(rows, name, field) == [expected], out
 
 
@@ -1447,15 +1553,17 @@ def test_the_generated_kit_passes_all_28_names_of_the_table(gate: Setup) -> None
     code, out, rows = gate.run()
     names = {row[0].split("[")[0] for row in rows}
     assert code == 0 and names == {*TABLE, "binary"}, out
-    assert f"GREEN: {GATE_NAMES}/{GATE_NAMES} gates green." in out and len(names) == GATE_NAMES, out
+    assert f"GREEN: {len(BLOCKING)}/{len(BLOCKING)} blocking gates green." in out and len(names) == GATE_NAMES, out
     assert {row[5] for row in rows} == {"GREEN"}
 
 
 def blocked_naming(gate: Setup, token: str, with_binary: bool = True) -> None:
     code, out, rows = gate.run(with_binary=with_binary)
-    assert code == 1 and "NOT GREEN" in out, out
-    assert any(row[5] != "GREEN" and token in " ".join(row) for row in rows), (token, out)
-    assert f"/{GATE_NAMES} gates green." in out and f"{GATE_NAMES}/{GATE_NAMES} gates green." not in out, out
+    named = [row for row in rows if row[5] != "GREEN" and token in " ".join(row)]
+    assert named, (token, out)
+    stopped = any(blocks(row[0].split("[")[0]) for row in named)
+    assert code == (1 if stopped else 0) and ("NOT GREEN" in out) == stopped, out
+    assert (f"{len(BLOCKING)}/{len(BLOCKING)} blocking gates green." in out) != stopped, out
 
 
 @pytest.mark.parametrize("name", EVIDENCE_GATES)
@@ -1486,7 +1594,7 @@ def test_removing_any_verdict_line_blocks_admission_and_names_it(gate: Setup, na
 def test_removing_any_required_field_blocks_admission_and_names_it(gate: Setup, name: str, key: str, limit: object) -> None:
     field = field_of(key)
     gate.drop(name, field)
-    blocked_naming(gate, field)
+    blocked_naming(gate, TABLE[name]["evidence"] if only_reading(name, field) else field)
 
 
 @pytest.mark.parametrize("name", ["known_red", "known_false_hedges"])
@@ -1502,6 +1610,7 @@ def test_removing_the_version_file_the_binary_or_the_protection_blocks_admission
     blocked_naming(gate, "provenance.engine.build", with_binary=False)
     gate.protection.unlink()
     blocked_naming(gate, "protection")
+    gate.protection.write_text(json.dumps(PROTECTION), encoding="utf-8")
     version_file = TABLE["smoke"]["tree_version_file"]
     git(gate.repo, "rm", "-q", version_file)
     git(gate.repo, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "no version")

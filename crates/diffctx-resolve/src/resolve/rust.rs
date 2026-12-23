@@ -41,8 +41,10 @@ use diffctx_snapshot::snapshot::{
 
 mod expansion;
 mod lookup;
+mod through;
 
 use lookup::{Children, GlobWalks, Guards, ImportsIndex, Items, Locals};
+use through::{Credited, want_of};
 
 /// How far a chain of types may feed one another.
 const CONSTRUCTED: &[DefKind] = &[DefKind::Struct, DefKind::EnumMember];
@@ -769,10 +771,14 @@ impl<'a> Engine<'a> {
         self.trait_table();
         let mut bindings = Vec::new();
         for (f, file) in self.ix.files.iter().enumerate() {
+            let mut credited = Credited::default();
             for fact in before_deadline(ctx, &self.losses, &file.facts.blob.facts) {
                 match fact {
-                    Fact::Reference(r) => self.reference(f, r, &mut bindings),
-                    Fact::Import(import) => self.import(f, import, &mut bindings),
+                    Fact::Reference(r) => self.reference(f, r, &mut credited, &mut bindings),
+                    Fact::Import(import) => {
+                        self.import(f, import, &mut bindings);
+                        self.import_path(f, import, &mut credited, &mut bindings);
+                    }
                     _ => {}
                 }
             }
@@ -874,7 +880,7 @@ impl<'a> Engine<'a> {
         name: &Name,
         want: Want,
         depth: usize,
-    ) -> Option<(Ent, EvidenceKind)> {
+    ) -> Option<(Ent, EvidenceKind, Option<&ImportRec>)> {
         if depth > MAX_HOPS {
             return None;
         }
@@ -882,7 +888,7 @@ impl<'a> Engine<'a> {
         let file = site.file;
         for ids in self.ix.locals.around(file, name.as_str(), &site.scope) {
             if let Some(d) = self.pick(ids, want, file) {
-                return Some((Ent::Def(d), EvidenceKind::SameScope));
+                return Some((Ent::Def(d), EvidenceKind::SameScope, None));
             }
         }
         // A `use` of the scopes around, innermost first, then the module's.
@@ -894,11 +900,11 @@ impl<'a> Engine<'a> {
         scoped.sort_by_key(|i| std::cmp::Reverse(i.scope.len()));
         for import in scoped {
             if let Some(ent) = self.import_target(file, import, want, depth) {
-                return Some((ent, EvidenceKind::ImportedName));
+                return Some((ent, EvidenceKind::ImportedName, Some(import)));
             }
         }
         if let Some(ent) = self.item_in(site.module, name, want, file) {
-            return Some((ent, EvidenceKind::SameScope));
+            return Some((ent, EvidenceKind::SameScope, None));
         }
         // Other files of the same module: an inline module is written in one
         // file, and its imports are found there.
@@ -911,7 +917,7 @@ impl<'a> Engine<'a> {
                 .filter(|i| i.module == site.module)
             {
                 if let Some(ent) = self.import_target(*other, import, want, depth) {
-                    return Some((ent, EvidenceKind::ImportedName));
+                    return Some((ent, EvidenceKind::ImportedName, Some(import)));
                 }
             }
         }
@@ -923,20 +929,20 @@ impl<'a> Engine<'a> {
             match self.glob_target(file, import, &site.scope, depth + 1) {
                 Some(Ent::Mod(m)) => {
                     if let Some(ent) = self.exported_from(m, name, want, file, depth + 1) {
-                        return Some((ent, EvidenceKind::StarImport));
+                        return Some((ent, EvidenceKind::StarImport, Some(import)));
                     }
                 }
                 // `use Enum::*`.
                 Some(Ent::Def(d)) => {
                     if let Some(v) = self.member_named(d, name) {
-                        return Some((Ent::Def(v), EvidenceKind::StarImport));
+                        return Some((Ent::Def(v), EvidenceKind::StarImport, Some(import)));
                     }
                 }
                 _ => {}
             }
         }
         if PRELUDE.contains(&name.as_str()) {
-            return Some((Ent::Builtin, EvidenceKind::SameScope));
+            return Some((Ent::Builtin, EvidenceKind::SameScope, None));
         }
         None
     }
@@ -1015,7 +1021,7 @@ impl<'a> Engine<'a> {
             },
             name => {
                 let name = Name::new(name);
-                if let Some((ent, _)) = self.find(site, &name, want, depth) {
+                if let Some((ent, ..)) = self.find(site, &name, want, depth) {
                     return Some(ent);
                 }
                 self.crate_named(site, name.as_str())
@@ -1383,7 +1389,7 @@ impl<'a> Engine<'a> {
     ground_methods!();
     chained_engine_methods!();
 
-    fn reference(&self, f: usize, r: &Ref, out: &mut Vec<Binding>) {
+    fn reference(&self, f: usize, r: &Ref, credited: &mut Credited, out: &mut Vec<Binding>) {
         if r.receiver == Receiver::SelfType
             && matches!(&r.enclosing, Scope::Def(k) if k.ns == Namespace::Macro)
         {
@@ -1396,33 +1402,7 @@ impl<'a> Engine<'a> {
         {
             self.bind_chain(f, r, out);
         }
-        // `Type::name` and `Enum::Variant` also use the type they are written
-        // through, and `m::name` the item `mod m` (`self::`, `super::` name none).
-        if r.receiver == Receiver::None
-            && !r.qualifier.is_empty()
-            && r.use_kind != UseKind::TypeUse
-            && r.use_kind != UseKind::Override
-            && !r.name.as_str().ends_with('!')
-            && r.qualifier.as_slice() != [Name::new("Self")]
-        {
-            let site = self.site(f, scope_path(&r.enclosing));
-            let last = r.qualifier.len() - 1;
-            let through = match self.walk(&site, &r.qualifier, Want::Type, 0) {
-                Some(Ent::Def(d)) if self.ix.defs[d].def.local.ns == Namespace::Type => Some(d),
-                Some(Ent::Mod(m)) if !matches!(r.qualifier[last].as_str(), "self" | "super") => {
-                    self.ix.mod_items.get(&m).copied()
-                }
-                _ => None,
-            };
-            if let Some(d) = through {
-                let resolution = self.def_resolution(f, d, EvidenceKind::ModuleAttribute);
-                out.push(Binding {
-                    site: twins::qualifier_sites(self.text(f).as_deref(), r)[last].clone(),
-                    name: r.qualifier[last].clone(),
-                    ..Binding::of(self.path_of(f), r, Relation::Reads, resolution)
-                });
-            }
-        }
+        self.reads_through(f, r, credited, out);
     }
 
     fn bind(&self, f: usize, r: &Ref, out: &mut Vec<Binding>) {
@@ -1459,19 +1439,14 @@ impl<'a> Engine<'a> {
     }
 
     fn path_outcome(&self, site: &Site, r: &Ref) -> Outcome {
-        let want = match r.use_kind {
-            UseKind::TypeUse => Want::Type,
-            UseKind::Call | UseKind::PassAsValue => Want::Value,
-            UseKind::Instantiate => Want::Value,
-            _ => Want::Any,
-        };
+        let want = want_of(r.use_kind);
         let mut segs: Vec<Name> = r.qualifier.clone();
         segs.push(r.name.clone());
         let bare = segs.len() == 1;
         let ent = self.walk(site, &segs, want, 0);
         let kind = if bare {
             self.find(site, &r.name, want, 0)
-                .map_or(EvidenceKind::SameScope, |(_, k)| k)
+                .map_or(EvidenceKind::SameScope, |(_, k, _)| k)
         } else {
             EvidenceKind::ModuleAttribute
         };
@@ -1686,11 +1661,11 @@ impl<'a> Engine<'a> {
         };
         let owner_site = self.site(site.file, site.scope[..at].to_vec());
         match self.find(&owner_site, &site.scope[at], Want::Type, 0) {
-            Some((Ent::Def(d), _)) => match self.follow_alias(d, 0) {
+            Some((Ent::Def(d), ..)) => match self.follow_alias(d, 0) {
                 Some(t) => self.typed_def(t),
                 None => Typed::Unknown,
             },
-            Some((Ent::External | Ent::Builtin, _)) => Typed::External,
+            Some((Ent::External | Ent::Builtin, ..)) => Typed::External,
             _ => Typed::Unknown,
         }
     }

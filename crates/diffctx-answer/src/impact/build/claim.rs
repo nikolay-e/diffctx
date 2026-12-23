@@ -19,7 +19,7 @@ use super::super::unanalysed::{
     unaccounted_rows,
 };
 
-use super::context::{Findings, Impact, held_name};
+use super::context::{Findings, Impact, List, Listing, held_name};
 use super::definition::Core;
 use super::role::Role;
 use super::targets::Targets;
@@ -259,6 +259,7 @@ pub(super) fn settle(
     };
     // Nothing said of a definition needs every relation of it known; a test link
     // nobody found and nobody ruled out is not known, and the lists here claim none.
+    let mut listing = None;
     if let Some(complete) = coverage.all().witness().filter(|_| {
         callers.is_empty()
             && compatible_callers == 0
@@ -282,28 +283,25 @@ pub(super) fn settle(
         // Counted in the header, so named: a count of nothing listed
         // tells the reader neither where nor what (#398).
         let named = cx.told_apart(core, py);
-        if absent {
+        listing = Some(if absent {
             let named = match entry.as_ref().filter(|_| linkless_role) {
                 Some(role) => format!("{named} \u{2014} {role}"),
                 None => named,
             };
             if called_in_diff {
-                found.untested_called_in_diff.push(named);
+                (List::CalledInDiff, named)
             } else {
-                found.untested_unlisted.push(absence(named, complete));
+                (List::NoCaller, absence(named, complete))
             }
         } else if let Some(role) = entry.as_ref() {
-            found
-                .entry_unlisted
-                .push(format!("{named} \u{2014} {role}"));
+            (List::EnteredBy, format!("{named} \u{2014} {role}"))
         } else if called_in_diff {
-            found.untested_called_in_diff.push(named);
+            (List::CalledInDiff, named)
         } else {
             // No test is in view to claim a missing link against: the search
             // still found no caller, and the definition is named for that.
-            found.untested_unlisted.push(absence(named, complete));
-        }
-        return;
+            (List::NoCaller, absence(named, complete))
+        });
     }
     // Listed for the callers changed with it, which are the diff's own
     // lines: the definition is live, and a missing test link is said once,
@@ -314,9 +312,9 @@ pub(super) fn settle(
         && coverage.all().witness().is_some()
         && !(also_changed.is_empty() && possibly_also_changed.is_empty());
     if only_in_diff && absent {
-        found.untested_called_in_diff.push(cx.told_apart(core, py));
+        listing = Some((List::CalledInDiff, cx.told_apart(core, py)));
     }
-    found.changed.push(ChangedSymbol {
+    let row = ChangedSymbol {
         path: rel(state, core.path()),
         symbol: held_name(core, py),
         lines: lines_of(&core.id),
@@ -325,7 +323,7 @@ pub(super) fn settle(
         callers,
         entry,
         unresolved,
-        untested: untested.filter(|_| !only_in_diff),
+        untested: untested.filter(|_| !only_in_diff || absent),
         compatible_callers,
         missed_in,
         also_changed,
@@ -341,5 +339,9 @@ pub(super) fn settle(
         new_parameters: py.map_or_else(Vec::new, decide::changed::Changed::new_parameters),
         unread: Some(decide::verdict::Verdict::unread_files(verdict.as_ref())),
         coverage,
-    });
+    };
+    match listing {
+        Some((list, line)) => found.listings.push(Listing { list, line, row }),
+        None => found.changed.push(row),
+    }
 }

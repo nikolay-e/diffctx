@@ -869,6 +869,11 @@ pub(super) fn named_by_path(
         .flat_map(|h| h.added.iter().map(move |l| (h.path.as_str(), l.trim())))
         .collect();
     let source = state.run.source();
+    let endings = spellings.endings(&targets);
+    let unique: Vec<bool> = targets
+        .iter()
+        .map(|t| basenames.get(&basename_of(t)) == Some(&1))
+        .collect();
     let mut candidates: Vec<PathReference> = Vec::new();
     for (path, line, text) in state.run.bounded(&grepped.rows) {
         // A document or a patch mentions paths without consuming them. A
@@ -885,10 +890,13 @@ pub(super) fn named_by_path(
         let hit = Spellings::tokens(path, &spelled)
             .into_iter()
             .find_map(|token| {
-                targets.iter().filter(|t| *t != path).find_map(|t| {
-                    let unique = basenames.get(&basename_of(t)) == Some(&1);
-                    let named = (spellings)
-                        .naming(&token, path, t, unique, &root, &tree, Reader::Content)
+                endings.of(&token).into_iter().find_map(|at| {
+                    let t = &targets[at];
+                    if t == path {
+                        return None;
+                    }
+                    let named = spellings
+                        .naming(&token, path, t, unique[at], &root, &tree, Reader::Content)
                         .filter(|named| *named != Naming::Module)?;
                     Some((t, token.clone(), named))
                 })
@@ -934,6 +942,7 @@ pub(super) fn named_by_path(
             class,
         });
     }
+    let mut listed: FxHashSet<(String, u32, String)> = candidates.iter().map(place).collect();
     // What a family's resolver settled on the target by its path, from the
     // directory the pointer is written in, which the text search spells wrong
     // (`../scripts/run.sh`, a Kustomize `resources` entry, a Terraform `source`).
@@ -945,41 +954,40 @@ pub(super) fn named_by_path(
             });
             if path == *target
                 || written_here
-                || candidates
-                    .iter()
-                    .any(|r| r.path == path && r.line == line && r.target == *target)
+                || listed.contains(&(path.clone(), line, target.clone()))
             {
                 continue;
             }
             let class = class_of(&state.root_dir, &source, &path, "", None);
             if class.reads() {
-                candidates.push(PathReference {
+                let found = PathReference {
                     path,
                     line,
                     target: target.clone(),
                     key: None,
                     class,
-                });
+                };
+                listed.insert(place(&found));
+                candidates.push(found);
             }
         }
     }
     // A field that selects files by a pattern names none of them by path.
     for (path, line, target) in selected_by_glob(state, &targets) {
-        if candidates
-            .iter()
-            .any(|r| r.path == path && r.line == line && r.target == target)
-        {
+        if listed.contains(&(path.clone(), line, target.clone())) {
             continue;
         }
         let class = class_of(&state.root_dir, &source, &path, "", None);
         if class.reads() {
-            candidates.push(PathReference {
+            let found = PathReference {
                 path,
                 line,
                 target,
                 key: None,
                 class,
-            });
+            };
+            listed.insert(place(&found));
+            candidates.push(found);
         }
     }
     // A build names its Dockerfile by its context (`build: ./svc`,
@@ -990,21 +998,21 @@ pub(super) fn named_by_path(
         if site.path == site.dockerfile
             || !targets.contains(&site.dockerfile)
             || written.contains(&(site.path.as_str(), site.text.as_str()))
-            || candidates.iter().any(|r| {
-                r.path == site.path && r.line as usize == site.line && r.target == site.dockerfile
-            })
+            || listed.contains(&(site.path.clone(), site.line as u32, site.dockerfile.clone()))
         {
             continue;
         }
         let class = class_of(&state.root_dir, &source, &site.path, &site.text, None);
         if class.reads() {
-            candidates.push(PathReference {
+            let found = PathReference {
                 path: site.path,
                 line: site.line as u32,
                 target: site.dockerfile,
                 key: None,
                 class,
-            });
+            };
+            listed.insert(place(&found));
+            candidates.push(found);
         }
     }
     // A generated file is its source's output: when the source names the
@@ -1036,6 +1044,10 @@ pub(super) fn named_by_path(
         found.push(r);
     }
     (found, omitted)
+}
+
+fn place(r: &PathReference) -> (String, u32, String) {
+    (r.path.clone(), r.line, r.target.clone())
 }
 
 /// A bare file name in a config's value is the file beside the config (or one

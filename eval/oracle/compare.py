@@ -27,6 +27,8 @@ SEARCHED_AS = {
 # A `reexport` row is a module that re-exports the definition: resolved evidence, relation `reexports`.
 EVIDENCE_RANK = {"resolved": 2, "reexport": 2, "candidate": 1}
 SURE = {"resolved", "reexport"}
+# A missing definition an omission count covers without naming it: nothing says whom it covers.
+COUNT_ONLY_COVER = "count_only_cover"
 # `untyped-receiver` folds a candidate: weak evidence shown as a count, no claim that the change cannot reach it.
 NOT_A_CLAIM = {"untyped-receiver"}
 
@@ -301,7 +303,7 @@ def silent_loss(missing: list[dict], answer: Answer) -> dict:
     reasons = [
         *(f"unreadable answer: {why}" for why in answer.unreadable[:1]),
         *(["duplicate named omitted items"] if answer.duplicate_named else []),
-        *(["count-only cover"] if covered else []),
+        *([COUNT_ONLY_COVER] if covered else []),
     ]
     return {
         "missing": len(missing),

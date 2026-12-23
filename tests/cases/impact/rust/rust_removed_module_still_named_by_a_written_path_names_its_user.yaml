@@ -1,0 +1,32 @@
+name: rust_removed_module_still_named_by_a_written_path_names_its_user
+mode: impact
+source: synthetic
+tags: [rust, module, qualified-path, removed]
+# The `mod` is gone while another file still writes the path through it.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod support;
+      mod user;
+    src/support/mod.rs: |
+      pub mod classes;
+    src/support/classes.rs: |
+      pub struct Row {
+          pub id: u32,
+      }
+    src/user.rs: |
+      pub fn old() -> u32 {
+          crate::support::classes::Row { id: 1 }.id
+      }
+  changed_files:
+    src/lib.rs: |
+      mod user;
+  commit_message: drop the module declaration
+expect:
+  relations:
+    - {from: src/user.rs::old, to: src/lib.rs::support, kind: reads, site: 2}

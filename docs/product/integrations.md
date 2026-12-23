@@ -51,8 +51,7 @@ codex plugin marketplace add nikolay-e/diffctx
 codex plugin add diffctx@diffctx
 
 # Gemini CLI extension: the server, skills, context and hooks
-# (until 2.0.0 the extension ships only with pre-releases)
-gemini extensions install https://github.com/nikolay-e/diffctx --pre-release
+gemini extensions install https://github.com/nikolay-e/diffctx
 
 # MCP server only
 claude mcp add diffctx -- uvx --from 'diffctx[mcp]' diffctx-mcp

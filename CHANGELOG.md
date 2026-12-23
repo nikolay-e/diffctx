@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **Licence.** diffctx is now under the PolyForm Shield License 1.0.0: free to
+  use, modify and redistribute for any purpose that does not compete with it or
+  with a product its licensor provides using it.
+  [LICENSE.md](https://github.com/nikolay-e/diffctx/blob/main/LICENSE.md) holds
+  the terms. 1.20.0 and earlier stay under Apache-2.0. `uvx` takes a version
+  from its cache, so only new machines and CI move at once; `pip install -U
+  diffctx` moves at once too. Pin `diffctx==1.20.0` to stay on the old terms.
+- **JSON.** Every mode writes the v2 schema and v1 is gone, with no flag to
+  bring it back.
+  [MIGRATION.md](https://github.com/nikolay-e/diffctx/blob/main/MIGRATION.md)
+  maps it field by field.
+- **Provenance.** Locate and pack state `diffctx.provenance.v2`, which drops
+  `input.diff_range`: it repeated `range.spec`. `base` and `head` stay.
+- **Flags without a diff.** `--mode`, `--budget`, `--timeout` and the other
+  diff-mode flags are an error (exit 2) without `--diff` or `--symbol` in the
+  PyPI package's `diffctx`. It used to warn, print the tree and exit 0, so
+  `diffctx . --mode impact` showed the tree instead of the change's callers.
+- **Exit codes.** The PyPI package and the native binary now answer alike: 1 for
+  a path that does not exist, 2 for an unknown revision or a malformed range, 3
+  for a repository with no commits and for a shallow clone that lacks the
+  revision. Against 1.20.0 an unknown revision was 3 in both. The native binary
+  also answered 3 for a missing path, and, with no commits, 4 for
+  `--diff staged` or a duration and 1 for `--symbol`.
+- **zsh.** zsh files are no longer read as bash, so an answer names no callers
+  in them.
+- Python 3.10, the MCP tools `get_tree_map` and `get_file_context`, and the
+  flags `--diff-ref` and `--budget-tokens` are dropped; the entries are below.
+
+### Security
+
+- Impact mode and the commit hook printed the old and new values of a changed
+  settings file, access keys included. A value shaped like a credential, or
+  under a key named like a secret, is now a placeholder, and a value no line
+  outside the diff spells is left out. A password under a harmless key name can
+  still pass:
+  [SECURITY.md](https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md#credential-shaped-strings-in-emitted-text)
+  says what is caught.
+
 ### Added
 
 - Official plugins for Antigravity, Codex and Gemini CLI in `plugins/diffctx`:
@@ -51,6 +91,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   those children of a monorepo instead of the whole range. A call that passes
   its deadline names the scoped CLI form (`diffctx <child1> <child2> --diff
   <range> --mode impact`) instead of leaving the tool as the only way out.
+- Parsed files are cached between runs, up to 1 GiB, in
+  `~/.cache/diffctx/facts` (`%LOCALAPPDATA%` on Windows, `$XDG_CACHE_HOME` when
+  set). It is safe to delete, and `DIFFCTX_CACHE_DIR` moves it.
 - `diffctx.impact.v2` gives a changed definition and a contract an
   `overload` (its parameters) when other definitions of its holder share the
   name, and `coverage.keys_unsearched_in` names the files the capped key
@@ -58,17 +101,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A diff-mode flag without `--diff` or `--symbol` (`--mode`, `--budget`,
-  `--timeout`, `--with-raw-diff`, …) is a usage error naming the fix. It was
-  a warning, after which the run mapped the whole repository, so
-  `diffctx . --mode impact` printed the tree instead of the change's callers.
-
+- The MCP tool refuses an argument it does not declare and names the nearest
+  one. It used to drop it, so a misspelt argument answered another question.
+- Answers say "a larger budget" and no longer name command-line flags, which an
+  MCP caller cannot pass.
 - Python 3.11 or newer is required; 3.10 is past end of life (see
   MIGRATION.md).
-- Provenance is `diffctx.provenance.v2`: it drops `input.diff_range`, which
-  repeated `range.spec` (two more commit ids in every artifact); `base` and
-  `head` stay.
-
 - Untyped name matches (the config-to-code scan and the shared-identifier
   fallback) are one category, `key_match`, which replaces `config_generic`
   (still accepted wherever a category is typed). A name match between two
@@ -111,14 +149,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CLI flags `--diff-ref` and `--budget-tokens` (MCP argument spellings of
   `--diff` and `--budget`) exit 2 and name the flag to use. The MCP tool's
   `diff_ref` and `budget_tokens` arguments are unchanged.
-- The `diffctx.impact.v2` unaccounted-file reason `no_group`: a definition
-  in no group is said in the hedge's plain sentence instead.
 
 ### Fixed
 
+- A removed Dockerfile `ENV` or `ARG` could crash impact mode, or be reported as
+  used nowhere while another image still read it.
+- Python: a module variable rebound under `global`, or assigned again at module
+  level, kept its first value, so a call to the new target was missed in an
+  answer that called itself complete.
+- TypeScript: dropping `export` from a definition is named as a change of the
+  public API.
+- The headline no longer says "no caller found" when the callers were cut by the
+  budget, or when a file that may use the definition was not read.
+- A file read that failed late in the run no longer leaves "nothing calls it"
+  stated without a hedge.
+- A file that could not be read is no longer called "too large".
+- When a search limit cut a string, a settings key, a removed name or one of more
+  than 2,000 definitions, the answer names what was not searched. A removed name
+  could drop out of the answer, and the headline claimed "no caller found" for
+  the whole scope.
+- Rust: a module that code reaches through a longer path (`a::b::f()`) or through
+  a `use` counts as used. It was listed with no caller.
+- A definition in a test file is labelled "in a test file (a test or a helper)":
+  the label used to call every helper a test.
+- A read the hook could not finish in time is now called that, and no longer
+  "git refused a read".
+- A review of a large change repeats much less work, parses files and resolves
+  references on all cores, and uses less memory. A very large one may still stop
+  at its time limit.
+- The Linux archives, which npm downloads too, need glibc 2.35 or newer (Ubuntu
+  22.04, Debian 12 and later): up to 1.20.0 the x86-64 ones asked for glibc
+  2.39. The PyPI wheels are not affected (manylinux 2.28).
 - The MCP tool's argument names `--include-raw-diff`, `--include-overflow` and
   `--clipboard` are accepted as CLI flags: they parse as `--with-raw-diff`,
-  `--overflow` and `--copy`. git's `--staged` and `--cached` read as `--diff staged`.
+  `--overflow` and `--copy`. git's `--staged` and `--cached` read as `--diff
+  staged`.
 - `--symbol` outside a git repository, or in one with no commits, names
   `--symbol` in its error rather than `--diff`.
 - `--mode impact -o out.txt` (or `-f txt`) writes the impact text instead of
@@ -132,18 +197,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `library.assets` are two tables, so a migration of one no longer pulls in the
   other's model or queries. A name written without a schema is the one its own
   service's migrations give it, and meets only that service.
-- The hook read a session's own edits off file times against its transcript:
-  a file the inspecting call itself rewrote, one a peer's process rewrote
-  after the session wrote it, the old paths of a renamed directory, and a
-  peer's file written while a call waited to run all landed on the wrong
-  side. `PreToolUse` and `PostToolUse` of each Bash call now read what the
-  checkout holds before and after it, and the paths that differ are the
-  session's, kept for the rest of the session (#662, #668, #674, Forgejo #93,
-  #117). Calls the hook did not see keep the transcript's span.
+- The hook read a session's own edits off file times against its transcript: a
+  file the inspecting call itself rewrote, one a peer's process rewrote after
+  the session wrote it, the old paths of a renamed directory, and a peer's file
+  written while a call waited to run all landed on the wrong side. `PreToolUse`
+  and `PostToolUse` of each Bash call now read what the checkout holds before
+  and after it, and the paths that differ are the session's, kept for the rest
+  of the session ([#662](https://github.com/nikolay-e/diffctx/issues/662),
+  [#668](https://github.com/nikolay-e/diffctx/issues/668),
+  [#674](https://github.com/nikolay-e/diffctx/issues/674)). Calls the hook did
+  not see keep the transcript's span.
 - A push review covered the range a remote-tracking ref moved over, so a
   push a peer made in the shared repository meanwhile, or a second remote
   alias left behind, was reviewed in place of the line's own. It covers the
-  `old..new` git printed for the push (Forgejo #121).
+  `old..new` git printed for the push.
 - A commit or push review of a wide change (about 50 files of a large
   repository) ran past the hook's budget, and the agent got a bare timeout
   line or nothing. The engine's deadline was a fixed share that started after
@@ -152,11 +219,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the time left, the hook waits a further 10 s for that partial answer, a
   partial answer names the changed files with no caller listed and the
   command that finishes the review, and a commit, push or pull request the
-  review could not cover says which files it changes (Forgejo #113).
+  review could not cover says which files it changes.
 - A background line that could only merge claimed a commit another session
   landed in the checkout while it waited, and delivered it as a late
   review. A line claims only the reflog actions its statements can write,
-  and not a commit another session's hook already took (Forgejo #97).
+  and not a commit another session's hook already took.
 - A search over a glob path (`grep -n 'fn total' src/*.rs`) got no answer: the
   hook looked for a repository at `src/*.rs`. A glob now searches the directory
   it starts in, as a path search does.
@@ -166,42 +233,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   link a finding. Changed data files (`.csv`, `.log`, `.txt` other than pip's
   `requirements*`/`constraints*` and `CMakeLists.txt`) are no longer counted
   as "not followed"; an extensionless changed file (`Procfile`, `CODEOWNERS`)
-  still is (Forgejo #123).
+  still is.
 - A C-style loop counter (`for (let k = 1; ...)`) is no longer a definition,
-  so a change on the loop line lists no `k` (Forgejo #94).
+  so a change on the loop line lists no `k`.
 - A file generated from another (`GENERATED from src/x.jsonnet`) is not listed
-  as a separate consumer when its source names the changed file too (Forgejo
-  #110).
-- An unresolved receiver (`x.impact`, `w.write(...)`) in a sibling project
-  that has its own manifest and never imports the module is no possible
-  caller of a definition in another project root (Forgejo #86, Refs #649).
+  as a separate consumer when its source names the changed file too.
+- An unresolved receiver (`x.impact`, `w.write(...)`) in a sibling project that
+  has its own manifest and never imports the module is no possible caller of a
+  definition in another project root
+  ([#649](https://github.com/nikolay-e/diffctx/issues/649)).
 - "Named by path": a sentence in a config's string (a JSON dump, a
   `description:`) is no consumer, and pages and templates rank behind scripts
-  and configs so the cap drops them first (Refs #673).
+  and configs so the cap drops them first
+  ([#673](https://github.com/nikolay-e/diffctx/issues/673)).
 - The readers of a changed key past the cap were counted under "Named by
   path", which then printed only `- and N more` while the key list showed no
   count. Each list now counts its own rows, in the Markdown answer and in
-  `named.by_path` and `named.by_key` (Forgejo #218).
+  `named.by_path` and `named.by_key`.
 - A component loaded with `const Card = lazy(() => import('./Card'))` had no
   callers: the dynamic import now binds the module's default export, so the
-  component it renders is a reference to it (Forgejo #106).
+  component it renders is a reference to it.
 - A change deep inside a YAML block scalar (a dashboard's JSON in a ConfigMap)
   showed the head of the scalar when the budget could not hold it, and
   `--mode locate` pointed there. The changed lines now come first, with the
-  unchanged lines between them counted (Forgejo #101).
+  unchanged lines between them counted.
 - A changed YAML, JSON or TOML value that another file spells was reported
   "not followed" unless it held a camelCase or CONSTANT_CASE word. The value
   itself (`up{job="demo"}`, an address, an image, a path) is now searched whole,
   as the keys were, and the file that spells it is named with its line. A key
   of the typed key table (an environment variable, an image, a route, a table)
   names its readers through the table, which knows `{id}` and `<int:id>` are
-  one route (Forgejo #109). A value is read as its file quotes it: a quote
+  one route. A value is read as its file quotes it: a quote
   opens where a value starts (`["--queue jobs"]`, `FLAGS='--profile nightly'`),
   and compact JSON splits at its commas and after a quoted key, so a word is
-  never searched with a quote or a neighbour attached (Forgejo #262). The
+  never searched with a quote or a neighbour attached. The
   value search is bounded: the smallest changes are searched first, at most 16
   terms from each config and 96 in all, and the configs left out stay "not
   followed" with their count named.
+
+### Known limitations
+
+- The commit hook does not review a range of more than 1,000 changed files: it
+  says so, with their number and the command to run. On the command line a range
+  of 2,000 or more may reach the time limit and print nothing; narrow the range
+  or scope the question to a path.
+- One run searches at most 2,000 edited or added definitions for callers; a larger
+  change is answered up to that bound, and the answer counts the rest as not
+  searched.
+- A repository with very many Markdown files is slow to review.
+- A file that parses into one large error block takes quadratically longer with
+  its size ([#853](https://github.com/nikolay-e/diffctx/issues/853)), and a
+  changed file of several megabytes can take minutes
+  ([#854](https://github.com/nikolay-e/diffctx/issues/854)).
+- A change of more settings keys than are searched says the key search was
+  capped and names the file, not how many keys were left out
+  ([#915](https://github.com/nikolay-e/diffctx/issues/915)).
+- Parsing: some valid Bash is read as a parse error
+  ([#1150](https://github.com/nikolay-e/diffctx/issues/1150)), and a top-level
+  variable read in a script that does not source its file is named as
+  unresolved, not as a reader. A Swift file with a multi-pattern `catch` is not
+  read. A Go file with a syntax error is read in part, as is one valid file we
+  know of ([#1237](https://github.com/nikolay-e/diffctx/issues/1237)); a
+  `//go:linkname` that names a method is not followed.
+- In a checkout shared by several agent sessions the hook can give a commit's
+  review to the wrong session
+  ([#1224](https://github.com/nikolay-e/diffctx/issues/1224)), and it can call a
+  session's own commit one it did not make after a resume
+  ([#1226](https://github.com/nikolay-e/diffctx/issues/1226)) or a push in the
+  same command ([#1203](https://github.com/nikolay-e/diffctx/issues/1203)).
+- Not measured for this release: a check of the answers against the code the
+  tests of real projects run, a comparison with 1.20.0 on a set of reported
+  issues, and the time within which 95 % of reviews answer.
 
 ## [1.20.0] - 2026-10-22
 

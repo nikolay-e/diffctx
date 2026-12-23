@@ -141,9 +141,10 @@ Token counting (--budget, and the summary line on stderr):
 Exit codes:
   0  success, including a partial artifact stopped at --timeout and a
      deletion/rename/lockfile-only diff
-  1  runtime error (unreadable path, write failure)
+  1  runtime error (missing or unreadable path, write failure)
   2  usage error (unknown flag, invalid value, a malformed duration such as
-     1.5h, or a tree-mode flag given with --diff or graph)
+     1.5h, a malformed range or unknown revision, or a tree-mode flag given
+     with --diff or graph)
   3  environment error (git missing, not a repository, bare or shallow clone
      missing the revision, no commits yet)
   4  --diff produced no semantic context (clean tree, everything filtered;

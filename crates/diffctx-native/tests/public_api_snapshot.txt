@@ -27,6 +27,7 @@ grep::grep_files_with_word fn ( repo_root: &Path, source: &Source, word: &str, p
 grep::grep_files_with_word_any_case fn ( repo_root: &Path, source: &Source, word: &str, pathspec: &[String], ) -> Result<Grepped<PathBuf>>
 grep::grep_lines fn ( repo_root: &Path, source: &Source, needles: &[String], rev: Option<&str>, ) -> Result<Grepped<Row>>
 grep::grep_lines_matching fn ( repo_root: &Path, source: &Source, pattern: &str, rev: Option<&str>, pathspec: &[&str], ) -> Result<Grepped<Row>>
+grep::grep_lines_matching_each fn ( repo_root: &Path, source: &Source, searches: &[(String, Vec<&str>)], rev: Option<&str>, more: &dyn Fn() -> bool, ) -> Vec<Result<Grepped<Row>>>
 grep::grep_word_first_lines fn ( repo_root: &Path, source: &Source, word: &str, pathspec: &[String], ) -> Result<Grepped<Row>>
 resource mod
 resource::CoverageReport struct derive(Clone, Debug, Deserialize, JsonSchema, Serialize)

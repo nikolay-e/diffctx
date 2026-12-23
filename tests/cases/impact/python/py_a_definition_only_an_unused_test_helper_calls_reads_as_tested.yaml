@@ -1,0 +1,65 @@
+name: py_a_definition_only_an_unused_test_helper_calls_reads_as_tested
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, tests-reach, entry-role]
+repo:
+  initial_files:
+    shop.py: |
+      def total(x):
+          return x + 1
+
+
+      def other():
+          return 1
+    tests/helpers.py: |
+      from shop import total
+
+
+      def unused_helper():
+          return total(1)
+
+
+      def spare_helper():
+          return 1
+    tests/test_other.py: |
+      from shop import other
+
+
+      def test_other():
+          assert other() == 1
+    tools.py: |
+      def unused_tool():
+          return 1
+  changed_files:
+    shop.py: |
+      def total(x):
+          return x + 2
+
+
+      def other():
+          return 1
+    tests/helpers.py: |
+      from shop import total
+
+
+      def unused_helper():
+          return total(1)
+
+
+      def spare_helper():
+          return 2
+    tools.py: |
+      def unused_tool():
+          return 2
+  commit_message: "shop: total adds two"
+# A limit (docs/limits.md): the file decides a test link, so a helper nothing
+# calls still links what it uses. The edited unused helper is listed with the
+# role of its file, which claims no runner; outside a test path the same is an
+# ordinary definition with no test link.
+expect:
+  changed: [shop.py::total, tests/helpers.py::spare_helper, tools.py::unused_tool]
+  callers: {total: [tests/helpers.py::unused_helper]}
+  not_untested: [total]
+  entry_not_tested: [tests/helpers.py::spare_helper]
+  untested: [tools.py::unused_tool]

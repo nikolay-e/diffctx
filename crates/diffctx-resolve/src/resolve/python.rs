@@ -320,30 +320,7 @@ impl<'a> Engine<'a> {
             } => Some(*class),
             _ => None,
         };
-        // A variable that holds a definition (`quote = compute`) runs it when called.
-        let held = match &outcome {
-            Outcome::Found {
-                entity: Entity::Def(id),
-                evidence,
-            } if r.use_kind == UseKind::Call
-                && matches!(
-                    self.ix.defs[*id].def.kind,
-                    DefKind::Variable | DefKind::Constant
-                ) =>
-            {
-                match self.var_instance(*id) {
-                    entity @ (Entity::Def(_) | Entity::Class(_)) => Some(Outcome::Found {
-                        entity,
-                        evidence: Evidence::through(
-                            EvidenceKind::Aliased,
-                            evidence.through.clone(),
-                        ),
-                    }),
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
+        let (held, rebound) = self.run_through(r, &outcome);
         let (relation, resolution) = self.finish(f, r.use_kind, outcome);
         let guarded = file
             .guards
@@ -366,8 +343,8 @@ impl<'a> Engine<'a> {
             relation
         };
         out.push(binding(&r.name, shown, resolution));
-        if let Some(held) = held {
-            let (relation, resolution) = self.finish(f, r.use_kind, held);
+        for also in held.into_iter().chain(rebound) {
+            let (relation, resolution) = self.finish(f, r.use_kind, also);
             out.push(binding(&r.name, relation, resolution));
         }
         // A class built or handed on that has no `__init__` of its own runs the

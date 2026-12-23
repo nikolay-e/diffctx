@@ -14,10 +14,14 @@
 //! the build's fingerprint: a new binary does not strand it).
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use diffctx_facts::facts::{FactsCache, expired};
+use diffctx_facts::facts::{FactsCache, expired, on_workers};
+use diffctx_facts::parsers::embedded::{embedded_commands, names_word};
 use diffctx_resolve::vocabulary::family::Group;
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Listing, Oid, RepoPath, Result, RunBudget, SnapshotReader,
@@ -31,6 +35,10 @@ const TOKENIZER_VERSION: u32 = 2;
 /// The bytes the token namespace may hold before the least recently used sets
 /// go.
 const CACHE_CAP_BYTES: u64 = 128 * 1024 * 1024;
+
+/// The files tokenised side by side before their sets are merged, which bounds
+/// the sets held at once.
+const SLICE_FILES: usize = 256;
 
 /// The identifiers of `bytes`, ASCII-lowercased (PHP is case-insensitive, and a
 /// collision between cases only over-hedges), each once, in order. An identifier
@@ -182,11 +190,15 @@ struct Head {
     store: Option<Store>,
 }
 
+/// What `embedded_commands` reads of one script.
+type Commands = Vec<(u32, Range<u32>, Vec<Arc<str>>)>;
+
 /// Token to files, built per group on first use, shared by every cell of a run.
 #[derive(Default)]
 pub struct TokenIndex {
     head: OnceLock<Head>,
     groups: Mutex<HashMap<Group, Arc<GroupTokens>>>,
+    embedded: Mutex<HashMap<(RepoPath, String), Commands>>,
 }
 
 impl TokenIndex {
@@ -225,6 +237,30 @@ impl TokenIndex {
         built.insert(group, Arc::clone(&tokens));
         tokens
     }
+
+    /// Where `script`, the text of `file`, hands `runtime` code naming one of `names`. Every
+    /// definition asks the same scripts, so each is parsed once; a failed parse is not kept.
+    fn embedded_naming(
+        &self,
+        file: &RepoPath,
+        script: &str,
+        runtime: &str,
+        names: &[String],
+    ) -> Option<(u32, Range<u32>)> {
+        let mut kept = self
+            .embedded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let commands = match kept.entry((file.clone(), runtime.to_owned())) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(slot) => slot.insert(embedded_commands(script, runtime)?),
+        };
+        names.iter().find_map(|name| {
+            (commands.iter())
+                .find(|(_, _, code)| code.iter().any(|code| names_word(code, name)))
+                .map(|(line, bytes, _)| (*line, bytes.clone()))
+        })
+    }
 }
 
 /// Tokenises the files of `group` in the head listing: the admitted ones by
@@ -252,22 +288,23 @@ fn build(head: &Head, group: Group) -> GroupTokens {
     files.dedup_by(|a, b| a.0 == b.0);
     let mut unread: Vec<u32> = Vec::new();
     let mut postings: HashMap<Box<str>, Vec<u32>> = HashMap::new();
-    for (at, (path, oid, readable)) in files.iter().enumerate() {
-        let at = at as u32;
-        let tokens = if *readable && !expired(&head.run) {
-            token_set(head, path, *oid)
-        } else {
-            None
-        };
+    let sets = files.chunks(SLICE_FILES).flat_map(|slice| {
+        on_workers(&head.run, slice, |&(path, oid, readable)| {
+            (readable && !expired(&head.run))
+                .then(|| token_set(head, path, oid))
+                .flatten()
+        })
+    });
+    for (at, tokens) in (0u32..).zip(sets) {
         let Some(tokens) = tokens else {
             unread.push(at);
             continue;
         };
-        for token in &tokens {
-            match postings.get_mut(&**token) {
+        for token in tokens {
+            match postings.get_mut(&*token) {
                 Some(list) => list.push(at),
                 None => {
-                    postings.insert(token.clone(), vec![at]);
+                    postings.insert(token, vec![at]);
                 }
             }
         }
@@ -337,9 +374,12 @@ impl Store {
             text.push_str(token);
             text.push('\n');
         }
+        // Files of one blob are saved at once: each write has a file of its own.
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let write = WRITES.fetch_add(1, Ordering::Relaxed);
         let temp = self
             .dir
-            .join(format!(".tmp-{}-{}", std::process::id(), oid));
+            .join(format!(".tmp-{}-{write}", std::process::id()));
         let written = std::fs::create_dir_all(&self.dir)
             .and_then(|()| std::fs::write(&temp, text.as_bytes()))
             .and_then(|()| std::fs::rename(&temp, self.dir.join(oid.as_str())));

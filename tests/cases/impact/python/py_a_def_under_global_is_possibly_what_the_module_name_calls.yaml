@@ -1,0 +1,56 @@
+name: py_a_def_under_global_is_possibly_what_the_module_name_calls
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, global, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      handler = slow
+
+
+      def switch():
+          global handler
+
+          def handler():
+              return 2
+
+
+      def main():
+          switch()
+
+
+      def serve():
+          return handler()
+  changed_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      handler = slow
+
+
+      def switch():
+          global handler
+
+          def handler():
+              return 3
+
+
+      def main():
+          switch()
+
+
+      def serve():
+          return handler()
+  commit_message: "app: the replacement answers three"
+expect:
+  changed: [app.py::handler]
+  relations:
+    - {from: "app.py::switch", to: "app.py::handler", kind: reads, resolution: resolved}
+    - {from: "app.py::serve", to: "app.py::handler", kind: calls, resolution: candidate}

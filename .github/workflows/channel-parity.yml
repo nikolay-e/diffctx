@@ -5,7 +5,8 @@
 # unauthenticated GET. Twice a published release turned into a draft (a tag
 # deleted by hand, a tag pruned by the Forgejo push mirror); `gh release
 # download` kept succeeding on the draft while `npm install diffctx` 404'd for
-# ten days, and both were found by hand. This job finds them on a schedule.
+# ten days, and both were found by hand. This job finds them on a schedule, and a
+# stable release calls it before it closes any issue.
 #
 # Known-bad probe: `gh workflow run channel-parity.yml -f expect_version=9.9.9`
 # must go red on every line — pass `file_issue=false` to keep the probe from
@@ -15,6 +16,14 @@ name: Release channel parity
 permissions: {}
 
 'on':
+  workflow_call:
+    inputs:
+      expect_version:
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
@@ -39,13 +48,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           # Every release tag is checked against main's history.
           fetch-depth: 0
 
       - name: Resolve the expected version
         id: expect
         env:
-          INPUT_VERSION: ${{ github.event.inputs.expect_version }}
+          INPUT_VERSION: ${{ inputs.expect_version }}
         run: |
           version="$INPUT_VERSION"
           if [ -z "$version" ]; then

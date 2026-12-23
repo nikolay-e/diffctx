@@ -1292,11 +1292,18 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
         .collect();
     needles.sort();
     needles.dedup();
+    let mut cut = FxHashSet::default();
     if needles.len() > MAX_LITERAL_NEEDLES {
         state
             .run
             .note(diffctx_snapshot::resource::LimitReason::CandidateLimit);
-        needles.truncate(MAX_LITERAL_NEEDLES);
+        let dropped = needles.split_off(MAX_LITERAL_NEEDLES);
+        if read_or_note(state, state.run.source().list_paths(&state.root_dir))
+            .iter()
+            .any(|path| declared.runs(path))
+        {
+            cut.extend(dropped);
+        }
     }
     if needles.is_empty() {
         return Search::answered(Vec::new());
@@ -1341,9 +1348,10 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
                         })
                         .collect(),
                 );
-                // A test that spells a string too many files spell may assert this
-                // definition's: no run is made of it, and none is ruled out.
+                // A test may assert a string too many files spell, or one left
+                // unsearched: no run is made of it, and none is ruled out.
                 (!tests.is_empty()
+                    || literals.iter().any(|l| cut.contains(l))
                     || shared
                         .into_iter()
                         .any(|l| run_rows.iter().any(|(p, _, t)| spells(l, p, t))))

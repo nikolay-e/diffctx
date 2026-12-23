@@ -4,6 +4,7 @@ from typing import Any, TypeVar
 _T = TypeVar("_T")
 
 class GitError(Exception): ...
+class GitUsageError(GitError): ...
 
 # Subclasses TimeoutError so `except TimeoutError` catches an expired compute
 # deadline without importing anything from the extension.

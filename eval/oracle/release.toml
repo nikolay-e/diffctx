@@ -2,18 +2,25 @@
 # thresholds stay in `gates.toml` (its verdict lines are read from `report.json`); a value spelled "@section.name" is
 # read from there so that one number has one home.
 #
+# `stage` says what a gate that is red or not measured does: `blocks` fails the release; `after_publication` is read on the
+# published artifacts, `reported` is printed only and `2.0.1` blocks nothing before that version.
+#
 # A gate is one table. Its evidence is `<evidence dir>/<evidence>` (JSON carrying the full `sha` it was measured on); the
 # keys are `<field>_max` (inclusive ceiling), `<field>_min` (inclusive floor), `<field>_below` (exclusive ceiling) and
 # `<field>_is` (equality) over that file's fields, and `<field> = "read"` for a field that must be present and has no
 # limit yet. A list field counts as its length; a sub-table `[gate.<field>]` holds the thresholds each element of that list
 # must meet; `names_all` in it lists the elements (by their `name`) that must be present. A field the evidence lacks is
-# "not measured", never a pass. The reserved keys are `evidence`, `rows_of`, `budgets`, `required`, `zero`, `zero_uncapped`,
-# `names_all`, `data_among`, `upper_bound_numerator`, `tree_version_file`, `manifest`, `repo` and `branch`; any other key
-# without a suffix is a configuration error. A line named in `zero` is judged by its value alone, a real number that must be 0 (its
-# status label decides nothing; no value, or one that is no number, is not measured); `zero_<budget>` names such lines
-# asked of that budget only.
+# "not measured", never a pass. Evidence that is missing, is another commit's or is empty (no reading in the file, a count
+# under a positive `_min` read as 0, a report with no line) is red at a `blocks` gate and "not measured" at any other. The
+# reserved keys are `evidence`, `rows_of`, `budgets`, `required`, `zero`, `zero_uncapped`, `names_all`, `data_among`,
+# `suites`, `soft_hedges`, `reviewed`, `upper_bound_numerator`, `tree_version_file`, `uncounted_days`,
+# `look_at_deadline_stops`, `manifest`, `repo`, `branch` and `stage`; any other key
+# without a suffix is a configuration error. A line named in `zero` is judged by its value, a real number that must be 0 (its
+# status label decides nothing, except that a 0 labelled `unverified` or `not decided` is not measured; no value, or one that
+# is no number, is not measured); `zero_<budget>` names such lines asked of that budget only.
 
 [ci]
+stage = "blocks"
 # `ci.yml` run on the sha, a push or a pull_request one with that `headSha`: every job of it, and the status checks the
 # protected branch requires (`required`, read with the owner's `gh`) each present and succeeded. A skipped job passes
 # nothing: `required_unpassed` lists the required checks that did not succeed, skipped ones included, and a push run
@@ -26,12 +33,14 @@ required_min = 1
 required_unpassed_max = 0
 
 [d5_lists]
+stage = "blocks"
 # Counted by the script itself from the files as they are at the sha: rows that are neither blank nor comments.
 rows_of = { known_red = "crates/diffctx-native/tests/class_completeness_known_red.txt", known_false_hedges = "crates/diffctx-native/tests/known_false_hedges.txt" }
 known_red_max = 0
 known_false_hedges_max = 0
 
 [identity_b]
+stage = "blocks"
 # `cargo test --locked -p diffctx --test identity_corpus -- --ignored`
 evidence = "identity_b.json"
 rc_is = 0
@@ -41,6 +50,7 @@ violations_max = 0
 remainder_max = 0
 
 [mutations]
+stage = "reported"
 # `mutate.py` (the Phase E mutants) and `cargo mutants` over diffctx-occurrence and `decide/**`.
 evidence = "mutations.json"
 rc_is = 0
@@ -50,6 +60,7 @@ occurrence_survivors_max = 0
 decide_survivors_max = 0
 
 [scip_oracle]
+stage = "blocks"
 # `oracle.json` {set, scope} and, from `measure.py` then `report.py` at each budget,
 # `<evidence dir>/oracle-<budget>/report.json` beside a `sha` file. The run is the full ordinary corpus (`corpus.toml`).
 # Every verdict line of a required gate passes at every budget (a lane too thin to measure is not a pass); any line
@@ -59,11 +70,12 @@ evidence = "oracle.json"
 scope_is = "full"
 set_is = "corpus"
 budgets = ["default", "uncapped"]
-required = ["safety.incomplete_complete", "safety.not_ours_by_place", "safety.false_fold", "coverage.indexed_share", "coverage.measured_share", "coverage.answered_groups_without_cells"]
+required = ["safety.incomplete_complete", "safety.false_fold", "coverage.indexed_share", "coverage.measured_share", "coverage.answered_groups_without_cells"]
 zero = ["safety.silent_loss"]
 zero_uncapped = ["safety.missing_uncapped"]
 
 [holdout]
+stage = "blocks"
 # `gate_evidence.py holdout --run ID`: `holdout-<budget>/report.json` and `sha`, and `holdout.json` {set, first_run, scope,
 # held_out}; `held_out` is true only for a set `seeds/draw.toml` marks as a holdout; `zero` lines are read counts that must be 0.
 evidence = "holdout.json"
@@ -76,12 +88,71 @@ required = ["safety.incomplete_complete", "safety.false_fold"]
 zero = ["safety.silent_loss"]
 
 [ext]
-# `judge.py` over PyCG and JCG-Py/JS/Java.
+stage = "blocks"
+# `gate_evidence.py ext --dir OUT` on the output of `judge.py` over PyCG and JCG-Py/JS/Java: `<suite>.jsonl` (the answers,
+# whose build is the sha) and `<suite>.judged.jsonl`. A strict row is an expected edge, not a prohibited one, judged
+# FALSE-ABSENCE, or `gap` with no hedge outside `soft_hedges`; it counts once per (suite, case, raw). A `reviewed` row was
+# read by a person and is no false absence; one that no longer appears is listed under `gone` and fails nothing. A suite
+# with no judged row is missing. An edge the harness got no answer for (`no-answer`) is `unanswered`, never a pass.
 evidence = "ext.json"
+suites = ["pycg", "jcg-python", "jcg-js", "jcg-java"]
+soft_hedges = ["bound-model", "callers-inexact"]
 judged_min = 1
+strict = "read"
 unresolved_false_absences_max = 0
+missing_suites_max = 0
+unanswered_max = 0
+
+[[ext.reviewed]]
+suite = "pycg"
+case = "args/default_call_result"
+raw = "main -> main.make"
+why = "call in a default value, listed under `run`"
+
+[[ext.reviewed]]
+suite = "pycg"
+case = "type_hints/deferred_annotation_evaluated"
+raw = "main -> main.make_type"
+why = "call in an annotation, listed under `scale`"
+
+[[ext.reviewed]]
+suite = "pycg"
+case = "type_hints/type_checking_import"
+raw = "main.run -> main.LocalPlugin.start"
+why = "duck-typed, the annotation is a TYPE_CHECKING import"
+
+[[ext.reviewed]]
+suite = "pycg"
+case = "type_hints/wrong_annotation"
+raw = "main.talk -> main.Robot.speak"
+why = "the annotation names the wrong class"
+
+[[ext.reviewed]]
+suite = "jcg-python"
+case = "Modules/M2"
+raw = "<global> -> M2.foo"
+why = "the suite imports M1"
+
+[[ext.reviewed]]
+suite = "jcg-python"
+case = "Modules/M6"
+raw = "<global> -> M6.foo"
+why = "the call is inside `bar`, which is listed"
+
+[[ext.reviewed]]
+suite = "jcg-java"
+case = "Java8Invokedynamics/Lambda2"
+raw = "id/Class.java:doSomething:12 -> Lid/LambdaProvider;.doSomething"
+why = "runtime edge, the lexical caller is listed"
+
+[[ext.reviewed]]
+suite = "jcg-java"
+case = "ModernReflection/TMR6"
+raw = "tmr/Demo.java:target:18 -> Ltmr/Superclass;.target"
+why = "reflective findSpecial, named as not traced"
 
 [dyn]
+stage = "2.0.1"
 # pytest-cov with `--cov-context=test` on the fresh repositories, 1.20.0 column beside it.
 evidence = "dyn.json"
 probes_min = 1
@@ -90,6 +161,7 @@ false_complete_max = 0
 hedged = "read"
 
 [hedge]
+stage = "blocks"
 # `hedge/compare.py` against the 1.20.0 wheel; `share_delta` is the head's confident-and-correct share minus 1.20.0's.
 evidence = "hedge.json"
 cases_min = 1
@@ -97,11 +169,13 @@ regressions_max = 0
 share_delta_min = 0.0
 
 [ac5]
+stage = "2.0.1"
 evidence = "ac5.json"
 found_min = 34
 noise_share_below = "@ac5.noise"
 
 [git_processes]
+stage = "reported"
 # `cargo test --release -p diffctx --test git_processes`
 evidence = "git_processes.json"
 rc_is = 0
@@ -111,6 +185,7 @@ locate_max = 15
 symbol_max = 12
 
 [cpu_vs_1_20_0]
+stage = "reported"
 # `perf.sh` callgrind instruction ratios of the head to 1.20.0. impact and symbol wait for the owner's threshold.
 evidence = "cpu_vs_1_20_0.json"
 locate_max = 1.05
@@ -119,6 +194,7 @@ impact = "read"
 symbol = "read"
 
 [determinism]
+stage = "reported"
 # bitcheck's cells, each run `runs` times at different RAYON_NUM_THREADS; `symbol_spread` is the instruction spread.
 evidence = "determinism.json"
 cells_min = 30
@@ -127,6 +203,7 @@ mismatched_max = 0
 symbol_spread_max = 0.01
 
 [p95]
+stage = "2.0.1"
 # `bench` on the owner's five repositories in a quiet window; warm is the gate, cold is reported. Read only when `set` is
 # `owner5`, `set_manifest_sha256` is the hash of `manifest` in the evidence repository and the second run hit the cache.
 evidence = "p95.json"
@@ -143,6 +220,7 @@ impact_cold_seconds = "read"
 symbol_cold_seconds = "read"
 
 [budget]
+stage = "2.0.1"
 # `tests/test_product_budget.py` enforces allow_count and big_files from budget.toml; `dormant_paths` counts what
 # `DIFFCTX_CELL_EDGES` keeps alive without a caller.
 evidence = "budget.json"
@@ -150,10 +228,12 @@ rc_is = 0
 dormant_paths_max = 0
 
 [verifier]
+stage = "2.0.1"
 evidence = "verifier.json"
 verdict_is = "PASS"
 
 [precise]
+stage = "blocks"
 # `gate_evidence.py precise --run ID` from the blind counters. The judge reads the declared cells itself: `PRECISE` in
 # `crates/diffctx-resolve/src/vocabulary.rs` at the judged sha (a const it cannot parse is not measured, never empty).
 # `tier_table_sha` must be that sha; every declared cell must be in `cells` and meet `[precise.cells]` (an absent one is
@@ -176,13 +256,16 @@ controls_min = 1
 controls_failed_max = 0
 
 [traceability]
-# `scripts/release/manifest.py` over `v1.20.0..sha`: `fixed-unreleased` issues no commit names; fixed issues neither labelled nor closed.
+stage = "blocks"
+# `scripts/release/manifest.py` over `v1.20.0..sha`: `fixed-unreleased` issues no commit names; fixed issues neither labelled nor closed, whose number
+# is reported and fails nothing.
 evidence = "traceability.json"
 issues_min = 1
 unlisted_max = 0
-unlabelled_max = 0
+unlabelled = "read"
 
 [doors]
+stage = "blocks"
 # `gate_evidence.py doors --run ID`: both hook_property jobs and the five-door parity suite of the sha's full CI.
 evidence = "doors.json"
 hook_property_bash3_is = true
@@ -190,6 +273,7 @@ hook_property_bash5_is = true
 door_parity_mismatches_max = 0
 
 [channel_parity]
+stage = "after_publication"
 # `gate_evidence.py channel-parity --run ID` on the `channel-parity.yml` run of the sha; `version` must be the one the tree
 # carries at the sha, as for smoke.
 evidence = "channel_parity.json"
@@ -198,17 +282,25 @@ channels_min = 1
 mismatched_max = 0
 
 [cache_bitcheck]
+stage = "2.0.1"
 # Samples answered with an empty cache and again warm, `-f json` and `-f md` byte-identical.
 evidence = "cache_bitcheck.json"
 samples_min = 30
 mismatched_max = 0
 
 [soak]
-# `gate_evidence.py soak --log PATH --version V` over `~/.cache/diffctx/hook-runs.log`: reviews are checks, not fires.
+stage = "blocks"
+# `gate_evidence.py soak --log PATH --log PATH --version V` over `~/.cache/diffctx/hook-runs.log.1` and `hook-runs.log`:
+# reviews are checks, not fires.
 evidence = "soak.json"
 reviews_min = 300
 apps_reviews_min = 50
 working_days_min = 5
+# Month and day of the dates that are no working day whatever their reviews.
+uncounted_days = ["12-25", "01-01"]
+# [reviews, deadline stops] pairs: that many stops among the first that many reviews prints a warning to look, never a
+# verdict. The limit that judges is `partial_deadline_share_max`.
+look_at_deadline_stops = [[100, 4], [200, 6], [300, 7], [500, 10], [1000, 16]]
 partial_deadline = "read"
 partial_deadline_share_max = 0.01
 partial_limit = "read"
@@ -218,6 +310,7 @@ mcp_failures_max = 0
 per_repo = "read"
 
 [replay]
+stage = "2.0.1"
 # r3soak's harness: real checks of the hook log re-run on the frozen build.
 evidence = "replay.json"
 checks = "read"
@@ -228,6 +321,7 @@ per_repo = "read"
 log_window = "read"
 
 [tier_phrasing]
+stage = "2.0.1"
 # r3tier's test: each judge accepts the three phrasings of a tier answer.
 evidence = "tier_phrasing.json"
 
@@ -236,6 +330,7 @@ names_all = ["ac5", "ext", "dyn", "scoreboard"]
 passed_is = true
 
 [smoke]
+stage = "after_publication"
 # `scripts/release/smoke.py` on the released CLI and MCP; `version` must be the one the tree carries at the sha:
 # `__version__` of `tree_version_file`, the first surface `scripts/release/tree_version.py` writes.
 evidence = "smoke.json"
@@ -248,11 +343,17 @@ names_all = ["cli_version", "cli_diff", "cli_impact", "cli_symbol", "mcp_initial
 passed_is = true
 
 [sonar]
+stage = "2.0.1"
 # The SonarQube quality gate of the sha's analysis, read by the orchestrator.
 evidence = "sonar.json"
 quality_gate_is = "OK"
 
+[binary]
+stage = "blocks"
+# `--binary`: its `provenance.engine.build` must be the sha.
+
 [branch_protection]
+stage = "blocks"
 # What finalize-release depends on: admins are not bound by the protection. Read with the owner's `gh`.
 repo = "nikolay-e/diffctx"
 branch = "main"

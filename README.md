@@ -14,7 +14,17 @@ deterministic, no index, no model calls. Caller resolution is static and per
 language; where it cannot resolve, the answer says so instead of printing a
 zero.
 
-> Formerly published as `treemapper` — every command, flag, and API call works unchanged.
+> Formerly published as `treemapper`.
+
+## Breaking in 2.0
+
+- The JSON of every mode is a new v2 schema, and v1 is gone.
+- The licence is PolyForm Shield 1.0.0; 1.20.0 and earlier keep the licence
+  they were released under.
+- Python 3.11 or newer, and zsh files are no longer read.
+
+What to change, field by field and flag by flag:
+[migration guide][migration].
 
 ## Install
 
@@ -41,7 +51,9 @@ The native binary — cargo, npm, Docker, Scoop and the
 [release archives](https://github.com/nikolay-e/diffctx/releases/latest) for
 Linux, macOS and Windows on x64 and ARM — answers `--diff` and `--symbol` in
 every mode; whole-tree export, Markdown packs, `diffctx graph` and the MCP
-server need the Python package.
+server need the Python package. The Linux archives, which the npm wrapper
+downloads too, need glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later);
+the PyPI wheels need glibc 2.28.
 
 ### Any MCP client
 
@@ -55,7 +67,7 @@ gemini mcp add diffctx uvx -- --from 'diffctx[mcp]' diffctx-mcp
 ```
 
 Antigravity, Cursor, VS Code, Claude Desktop, Windsurf, Zed, Continue and the
-Python API: [integrations](docs/product/integrations.md).
+Python API: [integrations][integrations].
 
 ### Agent plugins
 
@@ -74,13 +86,13 @@ agy plugin install https://github.com/nikolay-e/diffctx/tree/main/plugins/diffct
 codex plugin marketplace add nikolay-e/diffctx
 codex plugin add diffctx@diffctx
 
-# Gemini CLI (until 2.0.0 the extension ships only with pre-releases)
-gemini extensions install https://github.com/nikolay-e/diffctx --pre-release
+# Gemini CLI
+gemini extensions install https://github.com/nikolay-e/diffctx
 ```
 
 ### CI
 
-The [GitHub Action](docs/product/github-action.md) hands a pull request's diff
+The [GitHub Action][action] hands a pull request's diff
 context to any review step.
 
 ## Usage
@@ -96,7 +108,12 @@ diffctx .                               # whole-tree export, Markdown
 
 `--diff` takes a git range, `staged`, or a duration window ending now (`24h`,
 `90min`, `2w`). Every flag, default and exit code:
-[command-line reference](docs/product/cli.md).
+[command-line reference][cli].
+
+One impact run searches the callers of at most 2,000 edited or added definitions
+and says how many it left out. Parsed files are kept in
+`~/.cache/diffctx/facts`, up to 1 GiB; it is safe to delete, and
+`DIFFCTX_CACHE_DIR` moves it.
 
 ![diffctx demo](https://raw.githubusercontent.com/nikolay-e/diffctx/main/docs/demo/demo.gif)
 
@@ -106,7 +123,9 @@ What an answer promises depends on the file's language. Where diffctx cannot
 resolve a reference it says so; it never prints a zero for a language it does
 not model. For a language it does model, a zero is the model's finding until
 that language's cell is precise: the answer says "(heuristic model)" and JSON
-carries `summary.bound` (`model`, or `precise`).
+carries `summary.bound` (`model`, or `precise`). "Shell" means `sh` and bash:
+zsh files are not read, so a call in one is listed as not followed rather than
+counted.
 
 | Tier | Languages | What an answer promises |
 | --- | --- | --- |
@@ -119,24 +138,35 @@ carries `summary.bound` (`model`, or `precise`).
 Whole-repo packers export everything; code-graph servers answer queries
 against a maintained index. diffctx is **diff-seeded**: the input is a change,
 the output is what it touches and what explains it. Measured results, and when
-the other two fit better: [COMPARISON.md](COMPARISON.md).
+the other two fit better: [COMPARISON.md][comparison].
 
 ## More
 
 - [Documentation site](https://diffctx.com/) — the pipeline end to end
-- [Command-line reference](docs/product/cli.md) — rendered from `diffctx --help`
-- [Integrations](docs/product/integrations.md) — install, MCP clients, Python API
-- [FAQ](docs/product/faq.md) — heuristic or oracle, ignore rules, monorepos, secrets
-- [Token counting](docs/product/token-budget.md) — `--budget` for non-GPT models
-- [Benchmarks](BENCHMARKS.md) and the [paper](https://doi.org/10.5281/zenodo.18824579)
-- [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
-- [Parameter strategy](docs/engineering/parameter-strategy.md)
+- [Command-line reference][cli] — rendered from `diffctx --help`
+- [Integrations][integrations] — install, MCP clients, Python API
+- [FAQ][faq] — heuristic or oracle, ignore rules, monorepos, secrets
+- [Token counting][tokens] — `--budget` for non-GPT models
+- [Benchmarks][benchmarks] and the [paper](https://doi.org/10.5281/zenodo.18824579)
+- [Changelog][changelog] · [Security][security]
+- [Parameter strategy][parameters]
 
 [PolyForm Shield 1.0.0][license] — free to use, modify, and redistribute for
 any non-competing purpose; selling clones, offering competing products or
 services, and removing attribution are prohibited. No trademark rights in
 `diffctx` or `treemapper` are granted.
 
+[migration]: https://github.com/nikolay-e/diffctx/blob/main/MIGRATION.md
+[integrations]: https://github.com/nikolay-e/diffctx/blob/main/docs/product/integrations.md
+[action]: https://github.com/nikolay-e/diffctx/blob/main/docs/product/github-action.md
+[cli]: https://github.com/nikolay-e/diffctx/blob/main/docs/product/cli.md
+[comparison]: https://github.com/nikolay-e/diffctx/blob/main/COMPARISON.md
+[faq]: https://github.com/nikolay-e/diffctx/blob/main/docs/product/faq.md
+[tokens]: https://github.com/nikolay-e/diffctx/blob/main/docs/product/token-budget.md
+[benchmarks]: https://github.com/nikolay-e/diffctx/blob/main/BENCHMARKS.md
+[changelog]: https://github.com/nikolay-e/diffctx/blob/main/CHANGELOG.md
+[security]: https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md
+[parameters]: https://github.com/nikolay-e/diffctx/blob/main/docs/engineering/parameter-strategy.md
 [license]: https://github.com/nikolay-e/diffctx/blob/main/LICENSE.md
 [license-badge]: https://img.shields.io/badge/license-PolyForm_Shield_1.0.0-blue
 

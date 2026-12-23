@@ -7,15 +7,16 @@ import signal
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable
+from difflib import get_close_matches
 from functools import partial, wraps
 from pathlib import Path
-from typing import NamedTuple, ParamSpec, TypeVar
+from typing import Any, NamedTuple, ParamSpec, TypeVar
 
 import anyio
 import anyio.to_thread
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, InputRequiredResult, Tool, ToolAnnotations
 
 from diffctx._diffctx import BUILD_LABEL, CancelToken, count_tokens
 from diffctx._diffctx import DEFAULT_TIMEOUT as _DEFAULT_TIMEOUT_SECONDS
@@ -311,10 +312,35 @@ async def _copy_or_degrade(content: str) -> str | None:
         return f"Note: clipboard unavailable ({e}); returning content instead.\n\n"
 
 
+class _DeclaredArgumentsServer(MCPServer):
+    # The SDK drops an undeclared argument, so a misspelt one answers another question.
+    async def list_tools(self) -> list[Tool]:
+        return [
+            tool.model_copy(update={"input_schema": {**tool.input_schema, "additionalProperties": False}})
+            for tool in await super().list_tools()
+        ]
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        for tool in await self.list_tools():
+            if tool.name != name:
+                continue
+            declared = list(tool.input_schema["properties"])
+            unknown = [
+                f"{key!r} (nearest declared: {get_close_matches(key, declared, 1, 0)[0]!r})"
+                for key in arguments
+                if key not in declared
+            ]
+            if unknown:
+                raise ToolError(f"{name} does not declare the argument {', '.join(unknown)}; nothing was run")
+        return await super().call_tool(name, arguments, context)
+
+
 # With tool search on (Claude Code's default) the tool definition is deferred:
 # an agent sees only these instructions until it searches, so they, not the
 # description, decide whether the tool is ever reached for (#289).
-mcp = MCPServer(
+mcp = _DeclaredArgumentsServer(
     "diffctx",
     version=BUILD_LABEL,
     instructions=(

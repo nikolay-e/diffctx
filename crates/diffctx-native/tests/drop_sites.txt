@@ -48,12 +48,14 @@ cap | diffctx-answer/src/impact.rs:MAX_BLAMED_SYMBOLS | -
 cap | diffctx-answer/src/impact.rs:MAX_CALLERS_SHOWN_PER_FILE | -
 cap | diffctx-answer/src/impact.rs:MAX_CHANGED_FILES_LISTED | -
 cap | diffctx-answer/src/impact.rs:MAX_DEFINITIONS | -
+cap | diffctx-answer/src/impact.rs:MAX_DEFINITIONS_SEARCHED | -
 cap | diffctx-answer/src/impact.rs:MAX_REMOVED_HITS_PER_FILE | -
 cap | diffctx-answer/src/impact.rs:MAX_REMOVED_NAMES_TRACED | -
 cap | diffctx-answer/src/impact.rs:MAX_REMOVED_NAME_HITS | -
 cap | diffctx-answer/src/impact.rs:MAX_SIGNATURE_LINES | -
 cap | diffctx-answer/src/impact.rs:MAX_TEST_HOPS | -
 cap | diffctx-answer/src/impact.rs:MAX_UNANALYSED_LISTED | -
+cap | diffctx-answer/src/impact/build/targets.rs:MAX_UNSEARCHED_LISTED | -
 cap | diffctx-answer/src/impact/coverage.rs:MAX_UNREAD_DIRECTORIES_NAMED | -
 cap | diffctx-answer/src/impact/deliver.rs:AUTOMATIC_TOKEN_CAP | axis budget
 cap | diffctx-answer/src/impact/deliver.rs:MAX_OMITTED_NAMED | -

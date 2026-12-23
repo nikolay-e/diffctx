@@ -52,11 +52,12 @@ consumer can tell two runs apart without diffing their text.
 The run is bounded and says what bounded it. `--timeout` (default 300 s) is a
 cooperative wall-clock deadline; byte, candidate-file, edge-contribution and
 need caps bound memory. A run that hits any of them still produces a valid
-artifact, marked `coverage.status: partial` with the limit reasons named. The
-three instances that used to take 40–100 s and 5–11 GB (home-assistant,
-polars, kubernetes) run in 4–60 s and under 3.5 GB after the graph builders
-were bounded; the remaining cost on the largest is parsing 145 MB of generated
-Go, not selection.
+artifact, marked `coverage.status: partial` with the limit reasons named. One
+impact run also searches the callers of at most 2,000 edited or added definitions and
+counts the rest as not searched. The three instances that used to take 40–100 s
+and 5–11 GB (home-assistant, polars, kubernetes) run in 4–60 s and under 3.5 GB
+after the graph builders were bounded; the remaining cost on the largest is
+parsing 145 MB of generated Go, not selection.
 
 ## Why is the raw diff not in the output by default?
 
@@ -73,8 +74,9 @@ floors apply everywhere: secret-by-name files (`id_rsa`, `*.pem`, `.env`-style
 paths your ignore rules cover) are withheld from every read surface, and a
 last pass replaces credential-shaped strings (cloud and API keys, tokens,
 JWTs, PEM blocks) with `[REDACTED:<category>]`, reporting the count in the
-artifact. Neither is a guarantee; [SECURITY.md](https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md) states
-exactly what is and is not caught.
+artifact. Neither is a guarantee;
+[SECURITY.md](https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md)
+states exactly what is and is not caught.
 
 ## Which files does it never read?
 
@@ -95,9 +97,14 @@ Diff mode caches per-blob tokenization in the OS cache directory (e.g.
 `DIFFCTX_TOKEN_CACHE_DIR` moves it; `DIFFCTX_TOKEN_CACHE_MAX_BYTES` caps it
 (default 512 MB, `0` disables eviction).
 
+Parsed files are kept too, in `~/.cache/diffctx/facts` (`%LOCALAPPDATA%` on
+Windows, `$XDG_CACHE_HOME` when set), up to 1 GiB. It is safe to delete, and
+`DIFFCTX_CACHE_DIR` moves it.
+
 ## Is the output deterministic?
 
 Yes. Same repository state, same range, same configuration, same artifact.
-No model is called, no network is used, nothing persists between runs. The
-`provenance` block carries the effective-configuration hash so an unexpected
-difference can be traced to a parameter rather than guessed at.
+No model is called and no network is used. The two caches above persist between
+runs; they save work and are safe to delete. The `provenance` block carries the
+effective-configuration hash so an unexpected difference can be traced to a
+parameter rather than guessed at.

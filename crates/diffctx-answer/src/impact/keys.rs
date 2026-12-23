@@ -9,6 +9,7 @@ pub(super) mod changed;
 
 use super::ScoredState;
 use super::carried::{Strings, names_in_carried_code};
+use super::changes::{ByWord, OwnSpans, PatternOf, covers, opening_words, patterns};
 use super::removed::noted_or_default;
 use crate::decide::cells::Cells;
 use diffctx_base::types::{names_word, whole_word_at};
@@ -340,7 +341,6 @@ pub(super) struct LiteralNames {
 
 pub(super) const MIN_LITERAL_NAME: usize = 4;
 const MIN_CALL_NAME: usize = 2;
-const NAMES_PER_SEARCH: usize = 40;
 const SQL_VERBS: &[&str] = &[
     "select", "insert", "update", "delete", "with", "call", "merge", "refresh", "truncate",
     "grant", "revoke", "drop", "alter", "create", "copy", "vacuum", "analyze", "reindex",
@@ -365,7 +365,7 @@ const TITLES: &[&str] = &[
     "describe", "it", "test", "suite", "context", "specify", "join",
 ];
 /// A fixed prefix an environment variable spells a name with.
-const NAME_PREFIXES: &[&str] = &["TF_VAR_"];
+pub(super) const NAME_PREFIXES: &[&str] = &["TF_VAR_"];
 const TEMPLATE_GLOBS: &[&str] = &[
     ":(glob,icase)**/*.html",
     ":(glob,icase)**/*.htm",
@@ -1016,19 +1016,19 @@ fn command_pattern(names: &[&str]) -> String {
     format!(r#"(^|[[:space:];&|(`{{"'])({all})([[:space:];&|)`}}"']|$)"#)
 }
 
-/// The lines with an inline handler attribute that calls one of `names`.
+/// The lines with an inline handler attribute that calls one of `names`, and the
+/// lines of a doctest that spell one.
 fn handler_pattern(names: &[&str]) -> String {
+    let prompts = alternation(DOCTEST_PROMPTS.iter().copied());
     let all = alternation(names.iter().copied());
     format!(
-        r#"[Oo][Nn][[:alpha:]]+[[:space:]]*=[[:space:]]*["'{{][^"'{{}}]*({all})[[:space:]]*[(]"#
+        r#"[Oo][Nn][[:alpha:]]+[[:space:]]*=[[:space:]]*["'{{][^"'{{}}]*({all})[[:space:]]*[(]|({prompts}).*(^|[^[:alnum:]_])({all})([^[:alnum:]_]|$)"#
     )
 }
 
-/// The lines of a doctest that spell one of `names`.
-fn doctest_pattern(names: &[&str]) -> String {
-    let prompts = alternation(DOCTEST_PROMPTS.iter().copied());
-    let all = alternation(names.iter().copied());
-    format!(r"({prompts}).*(^|[^[:alnum:]_])({all})([^[:alnum:]_]|$)")
+/// The template lines that call one of `names` as a member.
+fn template_pattern(names: &[&str]) -> String {
+    format!(r"[.]({})[(]", alternation(names.iter().copied()))
 }
 
 /// Whether `text` is a doctest line that uses `name` as a whole word.
@@ -1087,13 +1087,14 @@ pub(super) fn runs_as_shell(state: &ScoredState, path: &str) -> bool {
 pub(super) type OwnSpan = (String, String, (u32, u32));
 
 /// Whether a changed definition named `name` is Java's or Kotlin's.
-fn defined_on_the_jvm(own: &[OwnSpan], name: &str) -> bool {
-    own.iter().any(|(file, own_name, _)| {
-        own_name == name
-            && matches!(
+fn defined_on_the_jvm(own: &OwnSpans<'_>, name: &str) -> bool {
+    own.get(name).is_some_and(|files| {
+        files.keys().any(|file| {
+            matches!(
                 super::callers::extension(file).as_str(),
                 "java" | "kt" | "kts"
             )
+        })
     })
 }
 
@@ -1107,7 +1108,7 @@ impl LiteralNames {
         cells: &Cells,
         diff_range: Option<&str>,
         names: &[&str],
-        own: &[OwnSpan],
+        own: &OwnSpans<'_>,
     ) -> Self {
         let mut wanted: Vec<&str> = names
             .iter()
@@ -1121,8 +1122,8 @@ impl LiteralNames {
         }
         let shell_functions: rustc_hash::FxHashSet<&str> = own
             .iter()
-            .filter(|(file, ..)| runs_as_shell(state, file))
-            .map(|(_, name, _)| name.as_str())
+            .filter(|(_, files)| files.keys().any(|file| runs_as_shell(state, file)))
+            .map(|(&name, _)| name)
             .collect();
         let head = super::changes::head_of(diff_range);
         let source = state.run.source();
@@ -1134,161 +1135,167 @@ impl LiteralNames {
         let mut rows: rustc_hash::FxHashMap<String, Vec<(String, u32)>> =
             rustc_hash::FxHashMap::default();
         let mut bare: rustc_hash::FxHashSet<(String, String)> = rustc_hash::FxHashSet::default();
-        for chunk in wanted.chunks(NAMES_PER_SEARCH) {
-            if !state.run.check() {
-                break;
-            }
-            let (long, short): (Vec<&str>, Vec<&str>) =
-                chunk.iter().copied().partition(|n| literal_name(n));
-            let callable: Vec<&str> = chunk.iter().copied().filter(|n| call_name(n)).collect();
-            let mut found = Vec::new();
-            if !callable.is_empty() {
-                found.push((call_pattern(&callable), unmapped.clone(), Shape::Call));
-                let pattern = format!(
-                    "{}|{}",
-                    handler_pattern(&callable),
-                    doctest_pattern(&callable)
-                );
-                found.push((pattern, Vec::new(), Shape::Handler));
-            }
-            let commands: Vec<&str> = chunk
-                .iter()
-                .copied()
-                .filter(|n| shell_functions.contains(n) && call_name(n))
-                .collect();
-            if !commands.is_empty() {
-                found.push((command_pattern(&commands), Vec::new(), Shape::Command));
-            }
-            if !long.is_empty() {
-                let templates = format!(r"[.]({})[(]", alternation(long.iter().copied()));
-                found.push((literal_pattern(&long), Vec::new(), Shape::Literal));
-                found.push((templates, TEMPLATE_GLOBS.to_vec(), Shape::Literal));
-            }
-            if !short.is_empty() {
-                found.push((quoted_pattern(&short), Vec::new(), Shape::Argument));
-            }
-            for (pattern, pathspec, shape) in found {
-                let grepped = super::removed::read_or_note(
-                    state,
-                    diffctx_snapshot::grep::grep_lines_matching(
-                        &state.root_dir,
-                        &source,
-                        &pattern,
-                        head.as_deref(),
-                        &pathspec,
-                    ),
-                );
+        let (long, short): (Vec<&str>, Vec<&str>) =
+            wanted.iter().copied().partition(|n| literal_name(n));
+        let callable: Vec<&str> = wanted.iter().copied().filter(|n| call_name(n)).collect();
+        let commands: Vec<&str> = (callable.iter().copied())
+            .filter(|n| shell_functions.contains(n))
+            .collect();
+        let searches: [(Shape, &[&str], PatternOf, &[&str]); 6] = [
+            (Shape::Call, &callable, call_pattern, &unmapped),
+            (Shape::Handler, &callable, handler_pattern, &[]),
+            (Shape::Command, &commands, command_pattern, &[]),
+            (Shape::Literal, &long, literal_pattern, &[]),
+            (Shape::Literal, &long, template_pattern, TEMPLATE_GLOBS),
+            (Shape::Argument, &short, quoted_pattern, &[]),
+        ];
+        let by_word = ByWord::of(wanted.iter().flat_map(|&name| {
+            (std::iter::once(name).chain(dynamic_heads(name))).map(move |spelled| (spelled, name))
+        }));
+        let mut asked: Vec<(String, Vec<&str>)> = Vec::new();
+        let of_shape = searches.map(|(shape, searched, pattern_of, pathspec)| {
+            let before = asked.len();
+            let batches = patterns(searched, pattern_of).into_iter();
+            asked.extend(batches.map(|pattern| (pattern, pathspec.to_vec())));
+            (shape, asked.len() - before)
+        });
+        let mut answered = diffctx_snapshot::grep::grep_lines_matching_each(
+            &state.root_dir,
+            &source,
+            &asked,
+            head.as_deref(),
+            &|| state.run.check(),
+        )
+        .into_iter();
+        for (shape, batches) in of_shape {
+            // Every batch is read before any row, so the batching never orders the rows.
+            let mut selected = Vec::new();
+            for grepped in answered.by_ref().take(batches) {
+                let grepped = super::removed::read_or_note(state, grepped);
                 state.run.note_withheld(grepped.withheld);
-                let mut parsed = rustc_hash::FxHashMap::default();
-                let mut sniffed: rustc_hash::FxHashMap<&str, bool> =
-                    rustc_hash::FxHashMap::default();
-                for (path, line, text) in state.run.bounded(&grepped.rows) {
-                    if set_aside(path, text, shape == Shape::Handler)
-                        || super::unanalysed::platform_words(state, path, *line, text)
-                    {
-                        continue;
+                selected.extend(grepped.rows);
+            }
+            selected.sort_unstable();
+            selected.dedup();
+            let mut parsed = rustc_hash::FxHashMap::default();
+            let mut sniffed: rustc_hash::FxHashMap<&str, bool> = rustc_hash::FxHashMap::default();
+            let lines = state.run.bounded(&selected);
+            let mut admitted = lines.filter_map(|(path, line, text)| {
+                if set_aside(path, text, shape == Shape::Handler)
+                    || super::unanalysed::platform_words(state, path, *line, text)
+                {
+                    return None;
+                }
+                let reading = Reading::of(path);
+                let language = diffctx_base::languages::get_language_for_file(path);
+                let eligible = match shape {
+                    Shape::Call => *sniffed
+                        .entry(path)
+                        .or_insert_with(|| unread_file(state, path)),
+                    Shape::Literal => reading.is_some(),
+                    Shape::Argument => {
+                        reading.is_some_and(|r| !r.values && !r.json) && language.is_some()
                     }
-                    let reading = Reading::of(path);
-                    let language = diffctx_base::languages::get_language_for_file(path);
-                    let eligible = match shape {
-                        Shape::Call => *sniffed
-                            .entry(path)
-                            .or_insert_with(|| unread_file(state, path)),
-                        Shape::Literal => reading.is_some(),
-                        Shape::Argument => {
-                            reading.is_some_and(|r| !r.values && !r.json) && language.is_some()
-                        }
-                        Shape::Command => !*sniffed
-                            .entry(path)
-                            .or_insert_with(|| runs_as_shell(state, path)),
-                        Shape::Handler => true,
-                    };
-                    if !eligible {
-                        continue;
+                    Shape::Command => !*sniffed
+                        .entry(path)
+                        .or_insert_with(|| runs_as_shell(state, path)),
+                    Shape::Handler => true,
+                };
+                eligible.then_some((path, line, text, reading, language))
+            });
+            // A literal's lines are all admitted before one is read, so their files parse together.
+            let ahead: Vec<_> = match shape {
+                Shape::Literal => admitted.by_ref().collect(),
+                _ => Vec::new(),
+            };
+            let holding: Vec<&str> = (ahead.iter())
+                .filter(|(.., reading, _)| reading.is_some_and(|r| !r.values))
+                .map(|(path, ..)| path.as_str())
+                .collect();
+            cells.prefetch_held_strings(&holding);
+            for (path, line, text, reading, language) in ahead.into_iter().chain(admitted) {
+                let handler_file = HANDLER_EXTENSIONS
+                    .split(' ')
+                    .any(|e| e == super::callers::extension(path));
+                let inside = |name: &str| covers(own, path, name, *line);
+                let held = match reading {
+                    Some(r) if !r.values && shape == Shape::Literal => {
+                        noted_or_default(state, cells.held_strings_at(path, *line))
                     }
-                    let handler_file = HANDLER_EXTENSIONS
-                        .split(' ')
-                        .any(|e| e == super::callers::extension(path));
-                    let inside = |name: &str| {
-                        own.iter().any(|(file, own_name, (from, to))| {
-                            file == path && own_name == name && (*from..=*to).contains(line)
-                        })
-                    };
-                    let held = match reading {
-                        Some(r) if !r.values && shape == Shape::Literal => {
-                            noted_or_default(state, cells.held_strings_at(path, *line))
-                        }
-                        _ => Vec::new(),
-                    };
-                    let commands = if shape == Shape::Command {
-                        commands_at(state, cells, &mut parsed, path, *line, text)
-                    } else {
-                        Vec::new()
-                    };
-                    let hit =
-                        |name: &str, held: &[(HeldAs, String)]| match (shape, reading, language) {
-                            (Shape::Call, ..) => call_name(name) && called(text, name),
-                            (Shape::Literal, Some(reading), _) => {
-                                let Some(reading) = (if reading.json {
-                                    defined_on_the_jvm(own, name).then_some(Reading {
-                                        values: true,
-                                        ..reading
-                                    })
-                                } else {
-                                    Some(reading)
-                                }) else {
-                                    return false;
-                                };
-                                literal_name(name)
-                                    && (spells_literally(text, name, reading, held)
-                                        || (reading.php && data_provider_named(text, name)))
-                            }
-                            (Shape::Argument, _, Some(language)) => {
-                                !literal_name(name) && reflects(text, name, language)
-                            }
-                            (Shape::Command, ..) => {
-                                commands.iter().any(|command| runs_command(command, name))
-                            }
-                            (Shape::Handler, ..) => {
-                                (handler_file && handler_calls(text, name))
-                                    || (call_name(name) && doctested(text, name))
-                            }
-                            _ => false,
+                    _ => Vec::new(),
+                };
+                let commands = if shape == Shape::Command {
+                    commands_at(state, cells, &mut parsed, path, *line, text)
+                } else {
+                    Vec::new()
+                };
+                let hit = |name: &str, held: &[(HeldAs, String)]| match (shape, reading, language) {
+                    (Shape::Call, ..) => call_name(name) && called(text, name),
+                    (Shape::Literal, Some(reading), _) => {
+                        let Some(reading) = (if reading.json {
+                            defined_on_the_jvm(own, name).then_some(Reading {
+                                values: true,
+                                ..reading
+                            })
+                        } else {
+                            Some(reading)
+                        }) else {
+                            return false;
                         };
-                    for name in chunk.iter().filter(|n| !inside(n) && hit(n, &held)) {
-                        let as_callable = |(how, held): &(HeldAs, String)| {
-                            *how == HeldAs::Callable && held == name
-                        };
-                        let alone = reading.is_some_and(|r| r.php)
-                            && held.iter().any(as_callable)
-                            && !hit(
-                                name,
-                                &held
-                                    .iter()
-                                    .filter(|&h| !as_callable(h))
-                                    .cloned()
-                                    .collect::<Vec<_>>(),
-                            );
-                        let key = ((*name).to_string(), path.clone());
-                        let named = rows.entry((*name).to_string()).or_default();
-                        match named.iter_mut().find(|(p, _)| p == path) {
-                            None => {
-                                named.push((path.clone(), *line));
-                                if alone {
-                                    bare.insert(key);
-                                }
+                        literal_name(name)
+                            && (spells_literally(text, name, reading, held)
+                                || (reading.php && data_provider_named(text, name)))
+                    }
+                    (Shape::Argument, _, Some(language)) => {
+                        !literal_name(name) && reflects(text, name, language)
+                    }
+                    (Shape::Command, ..) => {
+                        commands.iter().any(|command| runs_command(command, name))
+                    }
+                    (Shape::Handler, ..) => {
+                        (handler_file && handler_calls(text, name))
+                            || (call_name(name) && doctested(text, name))
+                    }
+                    _ => false,
+                };
+                // A shell's command can run past the line that was found.
+                let opened = match shape {
+                    Shape::Command => {
+                        by_word.opened_by(commands.iter().flat_map(|c| opening_words(c)))
+                    }
+                    _ => by_word.opened_by(opening_words(text)),
+                };
+                for name in opened.into_iter().filter(|n| !inside(n) && hit(n, &held)) {
+                    let as_callable =
+                        |(how, held): &(HeldAs, String)| *how == HeldAs::Callable && held == name;
+                    let alone = reading.is_some_and(|r| r.php)
+                        && held.iter().any(as_callable)
+                        && !hit(
+                            name,
+                            &held
+                                .iter()
+                                .filter(|&h| !as_callable(h))
+                                .cloned()
+                                .collect::<Vec<_>>(),
+                        );
+                    let key = (name.to_string(), path.clone());
+                    let named = rows.entry(name.to_string()).or_default();
+                    match named.iter_mut().find(|(p, _)| p == path) {
+                        None => {
+                            named.push((path.clone(), *line));
+                            if alone {
+                                bare.insert(key);
                             }
-                            Some(row) if !alone && bare.remove(&key) => row.1 = *line,
-                            Some(_) => {}
                         }
+                        Some(row) if !alone && bare.remove(&key) => row.1 = *line,
+                        Some(_) => {}
                     }
                 }
             }
         }
         let mut spelled = qualified_spellings_of(
-            own.iter()
-                .filter(|(_, name, _)| names.contains(&name.as_str()))
-                .map(|(file, name, _)| (file.as_str(), name.as_str())),
+            (names.iter().filter_map(|name| own.get_key_value(name)))
+                .flat_map(|(&name, files)| files.keys().map(move |&file| (file, name))),
         );
         spelled.sort_unstable();
         spelled.dedup();
@@ -1300,12 +1307,15 @@ impl LiteralNames {
             let grepped = super::changes::spelled_lines(state, diff_range, &needles);
             state.run.note_withheld(grepped.withheld);
             let consoles = std::cell::OnceCell::new();
+            let by_spelling = ByWord::of(
+                (spelled.iter().enumerate()).map(|(at, (spelling, _))| (spelling.as_str(), at)),
+            );
             for (path, line, text) in state.run.bounded(&grepped.rows) {
                 if set_aside(path, text, false) {
                     continue;
                 }
-                for (_, (file, name)) in spelled
-                    .iter()
+                for (_, (file, name)) in (by_spelling.opened_by(opening_words(text)).into_iter())
+                    .map(|at| &spelled[at])
                     .filter(|(s, _)| spells_qualified(text, s, path))
                 {
                     if path.ends_with("pyproject.toml")
@@ -1315,9 +1325,7 @@ impl LiteralNames {
                     {
                         continue;
                     }
-                    let inside = own.iter().any(|(file, own_name, (from, to))| {
-                        file == path && own_name == name && (*from..=*to).contains(line)
-                    });
+                    let inside = covers(own, path, name, *line);
                     let named = rows.entry((*name).to_string()).or_default();
                     if !inside && !named.iter().any(|(p, _)| p == path) {
                         named.push((path.clone(), *line));
@@ -1327,9 +1335,7 @@ impl LiteralNames {
         }
         let callable: Vec<&str> = wanted.iter().copied().filter(|n| call_name(n)).collect();
         for (name, path, line) in names_in_carried_code(state, cells, head.as_deref(), &callable) {
-            let inside = own.iter().any(|(file, own_name, (from, to))| {
-                *file == path && *own_name == name && (*from..=*to).contains(&line)
-            });
+            let inside = covers(own, &path, &name, line);
             let named = rows.entry(name).or_default();
             if !inside && !named.iter().any(|(p, _)| *p == path) {
                 named.push((path, line));

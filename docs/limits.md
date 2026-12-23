@@ -73,6 +73,9 @@ proof, so that an empty list is not read as "nothing uses it".
 - **A fixture that calls the changed function** is named as the test the function is reachable from
   ("reachable from tests: test_client.py::result"), though pytest collects the test that requests it. The
   file does reach the function (`s3_py_fixture_calling_the_changed_function_is_named_as_the_test`).
+- **A link to tests is decided by the file**, not by the function, in every language: a definition that
+  only an unused helper under a test path calls reads as reachable from tests, and the counts "without a
+  static test link" leave it out (`py_a_definition_only_an_unused_test_helper_calls_reads_as_tested`).
 - **A local decorator** that only wraps and calls its argument is still read as a framework registration:
   the entry role says "reached through the framework, not traced". Over-cautious, never a false clear
   (`s3_py_local_decorator_is_reported_as_a_framework_registration`).
@@ -87,7 +90,7 @@ proof, so that an empty list is not read as "nothing uses it".
   (`gh482_dict_key_reader_is_a_textual_match_of_the_function_of_that_name`; the target case
   `gh482_dict_key_readers_across_languages_are_listed` stays red) (gh#482).
 - **The automatic symbol block is capped near 120 tokens**: callers that do not fit are counted, "7 weaker
-  caller(s) omitted to stay under 120 tokens; a larger budget (--budget, budget_tokens) lists them"; run
+  caller(s) omitted to stay under 120 tokens; a larger budget lists them"; run
   `--symbol NAME` for the full list, one name per call
   (`py_symbol_under_a_small_budget_counts_the_callers_it_omits`).
 - **A module moved with an edit under 50% similarity is a removal plus an addition**: git reads a delete
@@ -287,12 +290,14 @@ proof, so that an empty list is not read as "nothing uses it".
 - **The graph summary mixes node levels** (gh#412): `graph --summary` prints fragment-level Nodes and
   Edges beside a directory-level cycle; `--level file` drops the most-referenced list. The level is named
   on the "Module metrics" line only. No case pins it.
-- **A range of 2,000+ changed files may still end at the watchdog with no answer** (r3speed): the container
-  search, the reading of what a runner configuration loads and the discovery of related files (one edge
-  builder at a time) stop at the deadline (`deadline_answer.rs`), and the resolvers' file opens already
-  did; what is left is the work inside one builder once started (its edge loop and its scan of the
-  candidates) and the steps bound by the edge count. A run that reaches the CLI watchdog (exit 124)
-  prints nothing. Narrow the range or scope the question to a path.
+- **One impact run searches the callers of at most 2,000 edited or added definitions**: a larger change is answered
+  up to that bound, and the rest are counted as not searched (`candidate_limit`), never said to have no
+  caller
+  (`definitions_past_the_bound_are_counted_and_never_said_to_have_no_caller`).
+- **A hook does not review a range of more than 1,000 changed files**: it says so, with their number and
+  the command to run (`stop=limit`, outcome `too-wide`). The command line reviews it in full, though one of
+  2,000+ files may still reach the CLI watchdog (exit 124) and print nothing: narrow the range or scope the
+  question to a path.
 
 ## Hook
 

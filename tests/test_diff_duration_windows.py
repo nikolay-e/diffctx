@@ -13,7 +13,6 @@ from .conftest import run_diffctx_subprocess
 
 EXIT_OK = 0
 EXIT_USAGE = 2
-EXIT_ENVIRONMENT = 3
 EXIT_EMPTY_DIFF = 4
 
 _LONG_AGO = "2020-01-01T00:00:00+00:00"
@@ -110,7 +109,7 @@ class TestDurationWindows:
 
     def test_a_near_miss_of_the_grammar_is_still_a_revision(self, straddling_repo):
         result = run_diffctx_subprocess([".", "--diff", "8dd"], cwd=straddling_repo)
-        assert result.returncode == EXIT_ENVIRONMENT
+        assert result.returncode == EXIT_USAGE
         assert "unknown git revision '8dd'" in result.stderr
 
     @pytest.mark.parametrize("typo", ["1.5h", "99999999999w"])

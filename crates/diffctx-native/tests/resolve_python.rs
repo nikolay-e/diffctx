@@ -44,6 +44,9 @@ fn open(repo: Repo, range: RangeSpec) -> Fixture {
 
 /// The Python cases the resolver cannot answer yet, each with the reason (held both
 /// ways by `resolve_corpus::run`).
+const THROUGH_A_VARIABLE: &str = "the module file reads what its variable holds, and a function \
+     calls the variable: the resolver binds both steps, and the answer joins them";
+
 const RED: &[(&str, &str)] = &[
     (
         "impact/python/mut_py_field_moved_between_files_of_one_module_with_a_new_value_is_changed",
@@ -277,6 +280,38 @@ const RED: &[(&str, &str)] = &[
     (
         "impact/python/py_removed_defaulted_field_of_an_undecorated_class_keeps_the_class_row",
         "whether a removed field of an undecorated class leaves the class row is the pipeline's judgement of the construction; the resolver binds every construction",
+    ),
+    (
+        "impact/python/py_a_def_under_global_is_possibly_what_the_module_name_calls",
+        THROUGH_A_VARIABLE,
+    ),
+    (
+        "impact/python/py_a_global_reset_to_none_keeps_the_caller_complete",
+        THROUGH_A_VARIABLE,
+    ),
+    (
+        "impact/python/py_a_local_def_named_like_a_module_variable_keeps_its_caller_complete",
+        THROUGH_A_VARIABLE,
+    ),
+    (
+        "impact/python/py_a_local_named_like_a_module_variable_keeps_its_caller_complete",
+        THROUGH_A_VARIABLE,
+    ),
+    (
+        "impact/python/py_a_module_variable_bound_once_keeps_its_caller_complete",
+        THROUGH_A_VARIABLE,
+    ),
+    (
+        "impact/python/py_global_rebound_by_a_def_keeps_the_calls_of_the_first_target_open",
+        THROUGH_A_VARIABLE,
+    ),
+    (
+        "impact/python/py_global_rebound_by_an_import_keeps_the_calls_of_the_new_target_open",
+        THROUGH_A_VARIABLE,
+    ),
+    (
+        "impact/python/py_module_twins_that_bind_one_name_to_two_functions_keep_the_calls_open",
+        THROUGH_A_VARIABLE,
     ),
 ];
 

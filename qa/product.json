@@ -1,0 +1,16 @@
+{
+  "install": [
+    {
+      "from": "archive",
+      "url": "https://github.com/nikolay-e/diffctx/releases/download/v{version}/diffctx-{version}-{arch}-unknown-linux-gnu.tar.gz",
+      "commands": { "diffctx": "diffctx" },
+      "glibc": "2.36"
+    },
+    {
+      "from": "pypi",
+      "package": "diffctx[mcp]",
+      "commands": { "diffctx-py": "diffctx", "diffctx-mcp": "diffctx-mcp" }
+    }
+  ],
+  "mcp": ["diffctx-mcp"]
+}

@@ -25,7 +25,7 @@ const PAUSE: Duration = Duration::from_millis(50);
 
 /// The most patterns one search may carry: a run that hands git every removed
 /// name at once overflows its arguments or its matcher.
-const PATTERNS_PER_SEARCH: usize = 500;
+const PATTERNS_PER_SEARCH: usize = 1000;
 
 /// Past this many removed names a run traces the rest no further.
 const REMOVED_NAMES: usize = 2000;

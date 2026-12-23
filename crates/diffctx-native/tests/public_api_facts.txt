@@ -16,7 +16,7 @@ facts use cache::{CacheKey, CacheStats, DEFAULT_CAP_BYTES, FINGERPRINT, FactsCac
 facts use changes::{DefChange, Delta, Origin, SemanticChangeSet, SemanticDef, semantic_changes}
 facts use changes::{holds_data, members_of}
 facts use extractor::{Extractor, Registry, expired}
-facts use file::{facts_of, text_of_facts}
+facts use file::{facts_of, facts_of_each, on_workers, text_of_facts}
 facts use hash::{Hasher, hash_text, hash_tokens}
 facts use ids::{ModulePath, Name, ProjectId, Span, TypeName}
 facts use language::Language
@@ -290,7 +290,7 @@ parsers::Syntax::of_file fn (path: &str, content: &str) -> Option<Self>
 parsers::Syntax::position fn (&self, start: usize, end: usize) -> Option<String>
 parsers::code_text fn (path: &str, content: &str) -> std::sync::Arc<str>
 parsers::embedded mod
-parsers::embedded::embedded_naming fn ( script: &str, runtime: &str, name: &str, ) -> Option<(u32, std::ops::Range<u32>)>
+parsers::embedded::embedded_commands fn ( script: &str, runtime: &str, ) -> Option<Vec<(u32, Range<u32>, Vec<Arc<str>>)>>
 parsers::embedded::names_word fn (text: &str, name: &str) -> bool
 parsers::fragment_file fn (path: Arc<str>, content: &str) -> Vec<Fragment>
 parsers::keyword_calls mod

@@ -279,11 +279,13 @@ impl SnapshotReader {
     /// made the loss go away.
     pub fn losses(&self) -> Vec<Loss> {
         let side = self.role();
-        let failures = self
+        let mut failures = self
             .inner
             .failures
             .lock()
             .map_or_else(|poisoned| poisoned.into_inner().clone(), |f| f.clone());
+        // Readers on several threads record in whatever order they fail.
+        failures.sort();
         let unread = self
             .inner
             .untracked

@@ -1,0 +1,54 @@
+name: py_global_rebound_before_a_module_level_call_keeps_the_calls_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, global, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def draft():
+          return 1
+
+
+      def final():
+          return 2
+
+
+      price = draft
+
+
+      def publish():
+          global price
+          price = final
+
+
+      publish()
+      price()
+  changed_files:
+    app.py: |
+      def draft():
+          return 1
+
+
+      def final():
+          return 3
+
+
+      price = draft
+
+
+      def publish():
+          global price
+          price = final
+
+
+      publish()
+      price()
+  commit_message: "app: the final price is three"
+expect:
+  changed: [app.py::final]
+  relations:
+    - {from: "app.py::publish", to: "app.py::final", kind: reads, resolution: resolved}
+  partial:
+    app.py::final:
+      calls: unlanded

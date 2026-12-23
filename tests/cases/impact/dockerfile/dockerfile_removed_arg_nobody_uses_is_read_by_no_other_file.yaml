@@ -1,0 +1,23 @@
+name: dockerfile_removed_arg_nobody_uses_is_read_by_no_other_file
+mode: impact
+source: fj#542
+tags: [dockerfile, scope, removal, control]
+repo:
+  initial_files:
+    a/Dockerfile: |
+      FROM alpine:3
+      ARG TOOL_VERSION=1
+      RUN echo one two three four five six seven
+    b/Dockerfile: |
+      FROM alpine:3
+      RUN echo $TOOL_VERSION
+  changed_files:
+    a/Dockerfile: |
+      FROM alpine:3
+      RUN echo one two three four five six seven
+  commit_message: Drop an unused build argument
+expect:
+  changed: ['a/Dockerfile::0.TOOL_VERSION', 'a/Dockerfile::0']
+  removed: ['a/Dockerfile::0.TOOL_VERSION']
+  decoys:
+    a/Dockerfile::0.TOOL_VERSION: [b/Dockerfile]

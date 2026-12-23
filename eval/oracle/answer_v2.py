@@ -39,18 +39,20 @@ def _remainder(name: str, listing: object, unreadable: list[str]) -> int:
     return max(0, total - len(items))
 
 
-def _remainders(data: dict, targets: dict[str, TargetAnswer], resolve: Resolver, unreadable: list[str]) -> tuple[dict, list[str]]:
+def _remainders(
+    data: dict, targets: dict[str, TargetAnswer], resolve: Resolver, unreadable: list[str]
+) -> tuple[dict, list[tuple[str, str | None]]]:
     """What each listing counts and names nowhere, by listing; the cap-shed definitions it does name join `targets`, shed.
     Every listing counts its whole total and names the first items: the rest is counted, named nowhere."""
     by_set: dict[str, int] = {}
-    named: list[str] = []
+    named: list[tuple[str, str | None]] = []  # key and lines: one name may be several definitions of a file
     omitted = data.get("omitted")
     if omitted:
         listing = omitted.get("definitions") if isinstance(omitted, dict) else None
         by_set["omitted"] = _remainder("omitted", listing, unreadable)
         for item in (listing or {}).get("items", []):
             gone_key = _ref_key(item["def"], resolve)
-            named.append(gone_key)
+            named.append((gone_key, item["def"].get("lines")))
             gone = targets.setdefault(gone_key, TargetAnswer(gone_key))
             gone.unresolved = gone.unresolved or SHED
             gone.callers_omitted += _shed_total(item.get("shed", {}))
@@ -153,8 +155,8 @@ def parse_v2(data: dict, resolve: Resolver) -> Answer:
         empty=bool(data.get("empty", False)),
         unnamed_omitted=unnamed,
         unnamed_by_set={name: count for name, count in sorted(by_set.items()) if count},
-        omitted_definitions=sorted(named_omitted),
-        duplicate_named=sorted({key for key in named_omitted if named_omitted.count(key) > 1}),
+        omitted_definitions=sorted(key for key, _ in named_omitted),
+        duplicate_named=sorted({key for key, lines in named_omitted if named_omitted.count((key, lines)) > 1}),
         unreadable=unreadable,
         truncated_unattributed=0 if attributed else shed_all,
         truncated=shed_all,

@@ -1,0 +1,58 @@
+name: py_global_rebound_by_a_def_keeps_the_calls_of_the_first_target_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, global, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      handler = slow
+
+
+      def switch():
+          global handler
+
+          def handler():
+              return 2
+
+
+      def main():
+          switch()
+
+
+      def serve():
+          return handler()
+  changed_files:
+    app.py: |
+      def slow():
+          return 3
+
+
+      handler = slow
+
+
+      def switch():
+          global handler
+
+          def handler():
+              return 2
+
+
+      def main():
+          switch()
+
+
+      def serve():
+          return handler()
+  commit_message: "app: slow answers three"
+expect:
+  changed: [app.py::slow]
+  relations:
+    - {from: "app.py::handler", to: "app.py::slow", kind: reads, resolution: resolved}
+  partial:
+    app.py::slow:
+      calls: unlanded

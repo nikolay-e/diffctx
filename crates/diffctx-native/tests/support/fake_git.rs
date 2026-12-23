@@ -6,10 +6,13 @@
 // call numbered FAKE_GIT_FAIL_INDEX fails like a refused read. The numbers
 // are the same for the same run, so a sweep can fail each call in turn.
 //
+// The call log takes each argument list in one write (`dd obs=`): searches run
+// at once, and `echo` appends a long list in pieces that splice into another's.
+//
 // A stalling mode records it in the file FAKE_GIT_STALLED names, when its output
 // stops: the event a run's stall knob (DIFFCTX_TEST_GIT_STALL_FILE) waits for.
 pub(crate) const FAKE_GIT: &str = r#"#!/bin/sh
-echo "$*" >> "$FAKE_GIT_CALLS"
+printf '%s\n' "$*" | dd obs=1048576 2>/dev/null >> "$FAKE_GIT_CALLS"
 if [ -n "$FAKE_GIT_SLOTS" ]; then
   until mkdir "$FAKE_GIT_SLOTS/lock" 2>/dev/null; do :; done
   read -r n < "$FAKE_GIT_SLOTS/next"

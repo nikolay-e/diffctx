@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import report
 from answer import V2
 from changed import ChangedDefinition
 from compare import (
@@ -597,7 +598,7 @@ def test_one_definition_shed_without_a_name_no_longer_hides_the_others_the_answe
     row = silent_loss(lost, shed)
 
     assert (row["missing"], row["unnamed_omitted"], row["covered_by_count"], row["silent"]) == (3, 1, 1, 2)
-    assert row["unverified"] == ["count-only cover"]
+    assert row["unverified"] == ["count_only_cover"]
     assert [d["target"] for d in row["definitions"]] == [d.key for d in (TARGET, *DEFS_OF_CHECKOUT)]  # every one listed
 
 
@@ -627,7 +628,7 @@ def test_a_default_answer_showing_a_and_reporting_two_omissions_covers_two_missi
     row = silent_loss(lost, narrow)
 
     assert (row["missing"], row["covered_by_count"], row["silent"], row["cap_hit"]) == (2, 2, 0, True)
-    assert row["unverified"] == ["count-only cover"]  # the count cannot say that the two are B and C
+    assert row["unverified"] == ["count_only_cover"]  # the count cannot say that the two are B and C
     assert silent_loss(lost[:1], narrow)["covered_by_count"] == 1  # never more than what is missing
 
 
@@ -645,6 +646,21 @@ def test_a_name_listed_twice_among_the_shed_ones_is_one_input_counted_twice_and_
     assert row["omitted_definitions"] == [charge.key, charge.key] and row["unverified"] == ["duplicate named omitted items"]
     once = silent_loss(lost, parse_answer(_shed_answer([("charge", "1-3")], 2), RESOLVE))
     assert (once["silent"], once["covered_by_count"], once["duplicate_named"]) == (0, 1, [])
+
+
+def test_two_definitions_of_one_name_at_different_lines_are_two_items_not_one_listed_twice():
+    apart = parse_answer(_shed_answer([("charge", "1-3"), ("charge", "20-22")], 2), RESOLVE)
+
+    assert apart.duplicate_named == [] and silent_loss([], apart)["unverified"] == []
+
+
+def test_a_count_only_cover_reaches_the_report_as_one_reason_under_one_name():
+    lost = [missing_definition(d, parse_answer(_v2(), RESOLVE)) for d in DEFS["shop/checkout.py"]]
+    row = silent_loss(lost, parse_answer(_shed_answer([], 2), RESOLVE))
+
+    found = report.silent_loss_report([{**row, "language": "python", "mode": "impact", "repo": "shop", "commit": "c"}])
+
+    assert found["unverified"] == {report.COUNT_ONLY_COVER: 1}
 
 
 def test_the_remainder_of_each_listing_is_kept_by_listing_and_never_summed_into_another_set():

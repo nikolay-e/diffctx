@@ -7,6 +7,7 @@ use crate::answer::render::raw_place;
 
 use crate::answer::{Answer, RenderCtx};
 
+use crate::decide::gap::Gap;
 use crate::decide::{self};
 
 use super::text::render;
@@ -372,6 +373,8 @@ fn omit(output: &mut ImpactOutput, i: usize) {
     };
     // The rows it folded are counted with it: the header still names them.
     let entry = omitted_entry(output);
+    let unread = unread_gap([&sym, &*entry]);
+    entry.coverage = decide::coverage::Coverages::partial(Gap::Capped).with(unread);
     entry.folded.extend(sym.folded);
     if let Some(Unknown::Omitted {
         count, incomplete, ..
@@ -392,6 +395,16 @@ fn omit(output: &mut ImpactOutput, i: usize) {
     // most callers, so a module of thirty thousand removals does not
     // outgrow the cap with its own list.
     entry.omitted.truncate(MAX_OMITTED_NAMED);
+}
+
+/// The first by reason, so the cap does not change which unread file leaves the scope open.
+pub(crate) fn unread_gap<'a>(symbols: impl IntoIterator<Item = &'a ChangedSymbol>) -> Option<Gap> {
+    let gaps = (symbols.into_iter()).flat_map(|s| s.coverage.all().gaps().to_vec());
+    gaps.filter(|g| matches!(g, Gap::Unaccounted { reason, .. } if reason.lists_the_file()))
+        .min_by_key(|g| match g {
+            Gap::Unaccounted { reason, files, .. } => Some((*reason, *files)),
+            _ => None,
+        })
 }
 
 /// A definition the answer lists by its role and the cap then drops has no name
@@ -696,5 +709,5 @@ pub fn render_automatic(output: &mut ImpactOutput, cap: u32) -> String {
     fold_rows(output);
     let measure = |o: &ImpactOutput| diffctx_base::tokenizer::count_tokens(&render(o, true));
     fit_with(output, cap, &measure);
-    render(output, true)
+    diffctx_base::sanitize::sanitize(&render(output, true)).0
 }

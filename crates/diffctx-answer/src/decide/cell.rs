@@ -17,8 +17,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_facts::facts::{
-    DefKey, DefKind, EntryPoint, FactsCache, FileFacts, HeldString, Language, LocalKey, ModulePath,
-    Name, ProjectId, Scope, facts_of, text_of_facts,
+    Def, DefKey, DefKind, Disambig, EntryPoint, FactsCache, FileFacts, HeldString, Language,
+    LocalKey, ModulePath, Name, ProjectId, Scope, facts_of, text_of_facts,
 };
 
 use diffctx_occurrence::tokens::occurrence::debug::Written;
@@ -145,6 +145,35 @@ pub(crate) struct Cell {
     framework_entries: RefCell<FxHashMap<(RepoPath, SideTag), Option<Rc<Vec<EntryPoint>>>>>,
     /// Held strings per head file, memoized after the first read.
     held_strings: RefCell<FxHashMap<RepoPath, Option<Rc<Vec<HeldString>>>>>,
+    /// Declarations per `(file, side)`, memoized after the first read.
+    declarations: RefCell<FxHashMap<(RepoPath, SideTag), Option<Rc<FileDeclarations>>>>,
+    /// The head's definitions by file and key, ties in the resolver's order.
+    by_holder: OnceCell<Vec<usize>>,
+    /// The head's members of Rust types, by the type and what tells them apart.
+    owned: OnceCell<FxHashSet<(DefKey, Name, Option<Disambig>, DefKind)>>,
+}
+
+/// One file's definitions on one side, found by key without a walk of the file.
+struct FileDeclarations {
+    facts: FileFacts,
+    /// By key, in source order among equals.
+    by_key: Vec<Def>,
+}
+
+impl FileDeclarations {
+    fn of(&self, key: &LocalKey) -> &[Def] {
+        let from = self.by_key.partition_point(|d| d.local < *key);
+        let len = self.by_key[from..].partition_point(|d| d.local == *key);
+        &self.by_key[from..from + len]
+    }
+
+    /// Every definition `container` holds under `name`, whatever else tells them apart.
+    fn named(&self, container: &[Name], name: &Name) -> &[Def] {
+        let held = |d: &Def| (d.local.container.as_slice(), &d.local.name).cmp(&(container, name));
+        let from = self.by_key.partition_point(|d| held(d).is_lt());
+        let len = self.by_key[from..].partition_point(|d| held(d).is_eq());
+        &self.by_key[from..from + len]
+    }
 }
 
 /// The context the cell reads: the range the run analysed, or one snapshot of
@@ -442,6 +471,9 @@ impl Cell {
             accounted: RefCell::default(),
             framework_entries: RefCell::default(),
             held_strings: RefCell::default(),
+            declarations: RefCell::default(),
+            by_holder: OnceCell::new(),
+            owned: OnceCell::new(),
         };
         // A queried name has no diff: the lines a symbol run anchors its
         // definitions on are no hunks, and a use inside one is a caller.
@@ -805,6 +837,44 @@ impl Cell {
     fn defs_in(&self, file: &str) -> impl Iterator<Item = &diffctx_resolve::resolve::Definition> {
         let at = self.defs_by_file.get(file).into_iter().flatten();
         at.map(|at| &self.head.definitions()[*at])
+    }
+
+    /// Where the head's definitions of `file` stand that `container` holds under `name`.
+    fn held_as(&self, file: &str, container: &[Name], name: &Name) -> &[usize] {
+        let defs = self.head.definitions();
+        let by_holder = self.by_holder.get_or_init(|| {
+            let key = |at: usize| (defs[at].file.as_str(), &defs[at].key.local);
+            let mut all: Vec<usize> = (0..defs.len()).collect();
+            all.sort_by(|&a, &b| key(a).cmp(&key(b)));
+            all
+        });
+        let held = |at: usize| {
+            let local = &defs[at].key.local;
+            (
+                defs[at].file.as_str(),
+                local.container.as_slice(),
+                &local.name,
+            )
+                .cmp(&(file, container, name))
+        };
+        let from = by_holder.partition_point(|&at| held(at).is_lt());
+        let len = by_holder[from..].partition_point(|&at| held(at).is_eq());
+        &by_holder[from..from + len]
+    }
+
+    fn declarations(&self, side: SideTag, file: &RepoPath) -> Result<Option<Rc<FileDeclarations>>> {
+        let at = (file.clone(), side);
+        let known = self.declarations.borrow().get(&at).cloned();
+        if let Some(known) = known {
+            return Ok(known);
+        }
+        let read = facts_of(&self.ctx, side, &self.cache, file)?.map(|facts| {
+            let mut by_key: Vec<Def> = facts.defs().cloned().collect();
+            by_key.sort_by(|a, b| a.local.cmp(&b.local));
+            Rc::new(FileDeclarations { facts, by_key })
+        });
+        self.declarations.borrow_mut().insert(at, read.clone());
+        Ok(read)
     }
 
     /// The head's definitions in `file` whose bytes hold `site`.

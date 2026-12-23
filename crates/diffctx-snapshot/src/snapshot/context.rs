@@ -83,8 +83,13 @@ impl AnalysisContext {
         };
         head.set_role(SideTag::Head);
         base.set_role(SideTag::Base);
-        let workspace =
-            WorkspaceModel::read(&head).map_err(|e| SnapshotError::Workspace(e.to_string()))?;
+        let workspace = WorkspaceModel::read(&head).map_err(|e| {
+            let text = e.to_string();
+            match e.cause.downcast::<SnapshotError>() {
+                Ok(cause) if cause.is_interruption() => *cause,
+                _ => SnapshotError::Workspace(text),
+            }
+        })?;
         Ok(Self {
             root,
             range,

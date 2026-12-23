@@ -72,8 +72,9 @@ impl StringPieces {
 pub(crate) struct Spelled {
     /// (path, line, text) of each line that holds a needle.
     pub rows: Vec<(String, u32, String)>,
-    /// Files past the size cap or unreadable: one of them may spell a needle.
-    pub unread: Vec<String>,
+    /// (path, why) of each file past the size cap or unreadable: one of them may
+    /// spell a needle.
+    pub unread: Vec<(String, &'static str)>,
 }
 
 /// The most a file of no language the token index groups may hold to be read whole
@@ -91,6 +92,8 @@ pub(crate) struct Cells {
     range: Option<String>,
     symbol: bool,
     bare: OnceCell<std::result::Result<Bare, String>>,
+    /// What each cell's own open lost: its verdicts and the run's stops say it already.
+    lost_at_open: BTreeSet<Option<String>>,
     strings: RefCell<FxHashMap<String, Option<Rc<StringPieces>>>>,
 }
 
@@ -99,6 +102,7 @@ impl Cells {
         let tokens = Arc::new(TokenIndex::default());
         let mut cells = Vec::new();
         let mut lost = Vec::new();
+        let mut lost_at_open = BTreeSet::new();
         for family in Family::ALL
             .into_iter()
             .filter(|f| Cell::concerns(*f, state, symbol))
@@ -111,6 +115,7 @@ impl Cells {
                     for stop in cell.stops() {
                         state.run.note(stop);
                     }
+                    lost_at_open.extend(failed_reads(cell.ctx.losses().into_iter()));
                     cells.push(cell);
                 }
                 Err(e) => {
@@ -130,6 +135,7 @@ impl Cells {
             range: range.map(str::to_string),
             symbol,
             bare: OnceCell::new(),
+            lost_at_open,
             strings: RefCell::default(),
         }
     }
@@ -168,7 +174,7 @@ impl Cells {
     /// spelled back. The token index names the files that spell every identifier
     /// of a needle, whatever their language; the head's own bytes give the lines.
     /// A file of no language the index groups is read whole when it is small, and
-    /// a file the index could not tokenise (past the size cap) is not searched.
+    /// a file the index could not tokenise is not searched.
     pub(crate) fn spelled_lines(&self, state: &ScoredState, needles: &[String]) -> Result<Spelled> {
         let (ctx, cache) = match self.cells.first() {
             Some(cell) => (&cell.ctx, &cell.cache),
@@ -184,11 +190,11 @@ impl Cells {
             .collect();
         let mut groups: Vec<Group> = Vec::new();
         let mut candidates: BTreeMap<&str, &RepoPath> = BTreeMap::new();
-        let mut unread: BTreeSet<String> = listing
+        let mut unread: BTreeMap<String, &'static str> = listing
             .not_analysed
             .iter()
             .filter(|(_, reason)| *reason == NotAnalysedReason::Oversize)
-            .map(|(path, _)| path.as_str().to_string())
+            .map(|(path, _)| (path.as_str().to_string(), "too_large"))
             .collect();
         for entry in &listing.entries {
             match Group::of_path(&entry.path) {
@@ -201,7 +207,7 @@ impl Cells {
                     candidates.insert(entry.path.as_str(), &entry.path);
                 }
                 None => {
-                    unread.insert(entry.path.as_str().to_string());
+                    unread.insert(entry.path.as_str().to_string(), "too_large");
                 }
             }
         }
@@ -214,7 +220,7 @@ impl Cells {
                         .binary_search_by(|entry| entry.path.cmp(path))
                         .is_ok()
                     {
-                        unread.insert(path.as_str().to_string());
+                        unread.insert(path.as_str().to_string(), "unreadable");
                     }
                 }
             }
@@ -252,6 +258,10 @@ impl Cells {
         }
         rows.sort_unstable();
         rows.dedup();
+        // The index skips files past the deadline, which the run's limits already name.
+        if !state.run.check() {
+            unread.retain(|_, why| *why != "unreadable");
+        }
         Ok(Spelled {
             rows,
             unread: unread.into_iter().collect(),
@@ -261,12 +271,24 @@ impl Cells {
     /// Whether a read of a context the cells opened failed, whenever it was made: a
     /// limit of the run, whose own view of the snapshots never met it.
     pub(crate) fn lost_a_read(&self) -> Option<LimitReason> {
+        failed_reads(self.losses())
+            .next()
+            .map(|_| LimitReason::ReadFailed)
+    }
+
+    /// The files of the reads that failed since their cell opened, which no verdict settled
+    /// at the open says; `None` for a loss that names no file, and so opens every claim.
+    pub(crate) fn lost_since_open(&self) -> BTreeSet<Option<String>> {
+        failed_reads(self.losses())
+            .filter(|lost| !self.lost_at_open.contains(lost))
+            .collect()
+    }
+
+    fn losses(&self) -> impl Iterator<Item = Loss> + '_ {
         let bare = self.bare.get().into_iter().flatten();
         (self.cells.iter().map(|cell| &cell.ctx))
             .chain(bare.map(|bare| &bare.ctx))
             .flat_map(AnalysisContext::losses)
-            .any(|loss| matches!(loss, Loss::ReadFailed { .. } | Loss::SnapshotChanged { .. }))
-            .then_some(LimitReason::ReadFailed)
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Cell> {
@@ -296,6 +318,21 @@ impl Cells {
         self.of(rel)
             .or_else(|| self.cells.first())
             .map_or_else(|| Ok(Vec::new()), |cell| cell.held_strings_at(rel, line))
+    }
+
+    /// Parses the files of `rels` together, each by the cell that
+    /// [`Self::held_strings_at`] asks.
+    pub(crate) fn prefetch_held_strings(&self, rels: &[&str]) {
+        let mut asked: Vec<Vec<&str>> = vec![Vec::new(); self.cells.len()];
+        for rel in rels.iter().copied().collect::<BTreeSet<_>>() {
+            let at = self.cells.iter().position(|cell| cell.owns(rel));
+            if let Some(files) = asked.get_mut(at.unwrap_or(0)) {
+                files.push(rel);
+            }
+        }
+        for (cell, files) in self.cells.iter().zip(asked) {
+            cell.prefetch_held_strings(&files);
+        }
     }
 
     /// The head text of `rel` and its string literals, read by the cell that
@@ -359,6 +396,12 @@ impl Cells {
     }
 }
 
+fn failed_reads(losses: impl Iterator<Item = Loss>) -> impl Iterator<Item = Option<String>> {
+    losses
+        .filter(|loss| matches!(loss, Loss::ReadFailed { .. } | Loss::SnapshotChanged { .. }))
+        .map(|loss| loss.path().map(|path| path.as_str().to_string()))
+}
+
 /// Whether a line that names a definition the range removed is stranded by it: a
 /// use that now finds nothing, or an export that still offers the missing name. In
 /// the code families a name written where a type is expected, and an import of it,
@@ -409,6 +452,7 @@ pub(super) fn merge(by_key: &mut BTreeMap<(DefKey, String), Changed>, changed: C
             }
             known.not_layout |= changed.not_layout;
             known.api |= changed.api;
+            known.public |= changed.public;
             known.delta = known.delta.or(changed.delta);
             known.origin = known.origin.or(changed.origin);
             known.how = match (known.how, changed.how) {

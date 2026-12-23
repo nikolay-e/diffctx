@@ -1271,7 +1271,8 @@ impl ImpactV2 {
     /// (the engine's constant). Where v1 did not carry a fact (a change's delta, the
     /// split of shed rows) the field says so by its absence or by `unclassified`.
     pub fn from_v1(v1: &ImpactOutput, hops: usize) -> Self {
-        let scope = impact::coverage::scope_coverage(v1);
+        let unread = impact::deliver::unread_gap(&v1.changed);
+        let scope = impact::coverage::scope_coverage(v1).with(unread);
         let listing = |items: &[String], omitted: usize| Listing::of(items.to_vec(), omitted);
         let (omitted_entry, listed): (Vec<&ChangedSymbol>, Vec<&ChangedSymbol>) = v1
             .changed

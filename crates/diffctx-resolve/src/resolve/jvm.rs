@@ -28,11 +28,12 @@ use std::ops::Range;
 use super::index::Path;
 use super::{
     EvidenceKind, Relation, Resolution, Solved, UnresolvedReason, is_callable, java, kotlin,
-    plain_relation, solved::computers_of,
+    plain_relation,
+    solved::{Gathered, computers_of, gather, reader_of},
 };
 use diffctx_facts::facts::{
     Def, DefKey, DefKind, Disambig, Export, Fact, FactsCache, FileFacts, ImportKind, Language,
-    LocalKey, Name, Namespace, Scope, Span, UseKind, Visibility, expired, facts_of,
+    LocalKey, Name, Namespace, Scope, Span, UseKind, Visibility,
 };
 use diffctx_snapshot::snapshot::workspace::ProjectId;
 use diffctx_snapshot::snapshot::{AnalysisContext, Loss, Result, SideTag, Stage, WorkspaceModel};
@@ -45,35 +46,26 @@ impl Solved {
         cache: &FactsCache,
         own: Language,
     ) -> Result<Self> {
-        let reader = match side {
-            SideTag::Base => &ctx.base,
-            SideTag::Head => &ctx.head,
-        };
-        let listing = cache.listing(reader)?;
-        let (mut kotlin_files, mut java_files) = (Vec::new(), Vec::new());
-        let mut losses = Vec::new();
-        let mut read = Vec::new();
-        for entry in &listing.entries {
-            let language = Language::from_path(&entry.path);
-            if !matches!(language, Some(Language::Kotlin | Language::Java)) {
-                continue;
-            }
-            if expired(&ctx.run) {
-                losses.push(Loss::Deadline {
-                    stage: Stage::Search,
-                });
-                break;
-            }
-            if let Some(file) = facts_of(ctx, side, cache, &entry.path)? {
-                losses.extend(file.losses());
-                read.push(entry.path.clone());
-                if language == Some(Language::Kotlin) {
-                    kotlin_files.push(file);
-                } else {
-                    java_files.push(file);
-                }
-            }
-        }
+        let reader = reader_of(ctx, side);
+        let Gathered {
+            files,
+            mut losses,
+            read,
+            ..
+        } = gather(
+            ctx,
+            side,
+            cache,
+            |entry, _| {
+                matches!(
+                    Language::from_path(&entry.path),
+                    Some(Language::Kotlin | Language::Java)
+                )
+            },
+            |_| true,
+        )?;
+        let (kotlin_files, java_files): (Vec<_>, Vec<_>) =
+            (files.into_iter()).partition(|file| file.language() == Language::Kotlin);
         let (kotlin_definitions, mut bindings, kotlin_stopped) =
             kotlin::solve(ctx, &kotlin_files, &java_files);
         let setters = setters(&java_files);

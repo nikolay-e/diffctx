@@ -29,8 +29,9 @@ changed_lines::HunkText::new_range fn (&self) -> (u32, u32)
 changed_lines::hunk_texts fn (diff_text: &str) -> Vec<HunkText>
 changed_lines::reverted fn (new: &str, runs: &[HunkText]) -> Option<String>
 container mod
+container::by_path fn <'a>( all: impl IntoIterator<Item = &'a Fragment>, ) -> FxHashMap<&'a str, Vec<&'a Fragment>>
 container::innermost fn <'a>(mut frags: Vec<&'a Fragment>) -> Vec<&'a Fragment>
-container::named_container_of fn <'a>(core: &'a Fragment, all: &'a [Fragment]) -> Option<&'a Fragment>
+container::named_container_of fn <'a>( core: &'a Fragment, files: &FxHashMap<&str, Vec<&'a Fragment>>, ) -> Option<&'a Fragment>
 container::within fn (id: &FragmentId, outer: &Fragment) -> bool
 excerpt mod
 excerpt::generate_core_excerpts fn ( all_fragments: &[Fragment], core_ids: &FxHashSet<FragmentId>, hunks: &[DiffHunk], ) -> FxHashMap<FragmentId, Fragment>

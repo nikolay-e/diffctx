@@ -40,7 +40,7 @@ pub use changes::{DefChange, Delta, Origin, SemanticChangeSet, SemanticDef, sema
 pub use changes::{holds_data, members_of};
 pub use extractor::{Extractor, Registry, expired};
 pub(crate) use file::is_minified;
-pub use file::{facts_of, text_of_facts};
+pub use file::{facts_of, facts_of_each, on_workers, text_of_facts};
 pub use hash::{Hasher, hash_text, hash_tokens};
 pub use ids::{ModulePath, Name, ProjectId, Span, TypeName};
 pub use language::Language;

@@ -5,7 +5,9 @@ use std::path::Path;
 
 use crate::decide::{self};
 
-use diffctx_base::types::Fragment;
+use diffctx_base::changed_lines::HunkText;
+use diffctx_base::types::{Fragment, FragmentId};
+use rustc_hash::FxHashSet;
 
 use super::super::MAX_DEFINITIONS;
 use super::super::callers::is_member;
@@ -30,6 +32,44 @@ pub(super) struct Core<'a, 't> {
     pub(super) class_use: Option<super::class_use::ClassUse>,
 }
 
+/// Layout only: the definition is listed as such and nothing is searched for it. A query names the
+/// definition it wants traced, so nothing of it is set aside.
+pub(super) fn layout_only(
+    cx: &Impact<'_>,
+    core_hunks: &[&HunkText],
+    def: Option<&decide::changed::Changed>,
+) -> bool {
+    // A formatter run or a comment changes nothing a caller sees (#370),
+    // and neither does a definition moved verbatim within its file. The
+    // facts layer says it for its languages: the hashes of the definition
+    // did not move.
+    // The run's own formatter test (`settle_layout`) still decides what the
+    // hashes cannot see through: a trailing comma, a quote style.
+    let hunk_layout = || set_aside_by_hunks(core_hunks, &cx.state.hunk_texts, def);
+    // A decorated definition (a decorator may read what the edit touched) or a
+    // type whose data members swapped places is never set aside as layout. A
+    // comment-only edit is traced and folds as no code change; a doc edit is listed.
+    cx.query.is_none()
+        && match def {
+            Some(def) => {
+                !def.not_layout
+                    && (matches!(def.how, decide::changed::How::Edited { layout_only: true })
+                        || hunk_layout())
+            }
+            None => hunk_layout(),
+        }
+}
+
+/// It only borders a deleted definition: no part of the diff, and nothing is searched for it.
+pub(super) fn only_borders(
+    cx: &Impact<'_>,
+    bordering: &FxHashSet<&FragmentId>,
+    core: &Fragment,
+    def: Option<&decide::changed::Changed>,
+) -> bool {
+    cx.query.is_none() && def.is_none() && bordering.contains(&core.id)
+}
+
 /// `None` when the definition is layout only, or only borders a deleted one: nothing is traced for it.
 pub(super) fn read<'a, 't>(
     cx: &Impact<'a>,
@@ -37,45 +77,26 @@ pub(super) fn read<'a, 't>(
     core: &'a Fragment,
     found: &mut Findings,
 ) -> Option<Core<'a, 't>> {
-    let state = cx.state;
     let query = cx.query;
     let cells = cx.cells;
     let definitions = &cx.definitions;
     let bordering = &t.bordering;
     let cell_defs = &t.cell_defs;
-    let hunks_in = |core: &Fragment| cx.hunks_in(core);
     let file_of = |f: &Fragment| cx.file_of(f);
-    let core_hunks = hunks_in(core);
+    let core_hunks = cx.hunks_in(core);
     let py = cell_defs.get(&core.id);
+    if layout_only(cx, &core_hunks, py) {
+        found.layout_only.push(cx.told_apart(core, py));
+        return None;
+    }
+    if only_borders(cx, bordering, core, py) {
+        return None;
+    }
     let verdict = py.and_then(|def| {
         let cell = cells.of(&def.file)?;
         let _t = diffctx_base::profile::detail("impact.callers.verdict", "");
         Some(cell.verdict(def))
     });
-    // A formatter run or a comment changes nothing a caller sees (#370),
-    // and neither does a definition moved verbatim within its file. The
-    // facts layer says it for its languages: the hashes of the definition
-    // did not move.
-    // The run's own formatter test (`settle_layout`) still decides what the
-    // hashes cannot see through: a trailing comma, a quote style.
-    let hunk_layout = set_aside_by_hunks(&core_hunks, &state.hunk_texts, py);
-    // A decorated definition (a decorator may read what the edit touched) or a
-    // type whose data members swapped places is never set aside as layout. A
-    // comment-only edit is traced and folds as no code change; a doc edit is listed.
-    let layout = match py {
-        Some(def) => {
-            (matches!(def.how, decide::changed::How::Edited { layout_only: true }) || hunk_layout)
-                && !def.not_layout
-        }
-        None => hunk_layout,
-    };
-    if query.is_none() && layout {
-        found.layout_only.push(cx.told_apart(core, py));
-        return None;
-    }
-    if query.is_none() && py.is_none() && bordering.contains(&core.id) {
-        return None;
-    }
     found.traced_definitions += 1;
     found
         .traced_names

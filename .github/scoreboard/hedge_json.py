@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hedge_json.py <out> <sha> [<dest>]: the `hedge` gate's evidence from compare.py's output in <out>.
+"""hedge_json.py <out> <sha> [<dest>]: the `hedge` gate's evidence from hedge_compare.py's output in <out>.
 
 cases        rows of cases.tsv: impact and symbol cases both binaries were asked.
 regressions  transitions labelled REGRESSION (a right answer of 1.20.0 became a hedge or lost a right row).

@@ -1,15 +1,56 @@
 //! What a call makes and what a variable is assigned: the object a name holds
 //! when the code builds it, returns it or copies it from another name.
 
-use super::super::{EvidenceKind, UnresolvedReason};
+use super::super::index::scope_path;
+use super::super::{CandidateReason, Evidence, EvidenceKind, UnresolvedReason};
 use super::{Engine, Entity, Lead, Lookup, MAX_DEPTH, Outcome};
-use diffctx_facts::facts::{DefKind, Fact, Name, Ref, UseKind};
+use diffctx_facts::facts::{DefKind, Fact, LocalKind, Name, Receiver, Ref, Scope, UseKind};
 
 /// The calls of outside code that make an object whose attributes the program
 /// sets: a namespace or a module built at run time may hold any function of ours.
 const NAMESPACE_MAKERS: [&str; 2] = ["SimpleNamespace", "module_from_spec"];
 
 impl<'a> Engine<'a> {
+    /// What a call of a name may run beside what the name is bound to: the
+    /// definition the variable holds (`quote = compute`), and those a function
+    /// gives the module's name under `global`.
+    pub(super) fn run_through(
+        &self,
+        r: &Ref,
+        outcome: &Outcome,
+    ) -> (Option<Outcome>, Option<Outcome>) {
+        let Outcome::Found {
+            entity: Entity::Def(id) | Entity::Class(id),
+            evidence,
+        } = outcome
+        else {
+            return (None, None);
+        };
+        if r.use_kind != UseKind::Call {
+            return (None, None);
+        }
+        let def = &self.ix.defs[*id].def;
+        let held = match def.kind {
+            DefKind::Variable | DefKind::Constant => match self.var_instance(*id) {
+                entity @ (Entity::Def(_) | Entity::Class(_)) => Some(Outcome::Found {
+                    entity,
+                    evidence: Evidence::through(EvidenceKind::Aliased, evidence.through.clone()),
+                }),
+                _ => None,
+            },
+            _ => None,
+        };
+        let rebound = self.ix.files[self.ix.defs[*id].file]
+            .global_defs
+            .get(&def.local.name)
+            .filter(|_| def.local.container.is_empty())
+            .map(|ids| Outcome::Candidates {
+                ids: ids.iter().copied().collect(),
+                reason: CandidateReason::AnyNamespace,
+            });
+        (held, rebound)
+    }
+
     /// The object a call makes: an instance of the class it constructs, or of
     /// the class a function annotated `-> Cls` returns.
     pub(super) fn call_result(
@@ -400,22 +441,10 @@ impl<'a> Engine<'a> {
     /// a number. What it binds is the language's own object, never a class of the
     /// repository.
     fn literal_after(&self, f: usize, after: u32) -> bool {
-        let Some(text) = self.text(f) else {
+        let Some(rest) = self.assigned_text(f, after) else {
             return false;
         };
-        let Some(tail) = text.get(after as usize..) else {
-            return false;
-        };
-        let tail = String::from_utf8_lossy(&tail[..tail.len().min(96)]).into_owned();
-        let line = tail.split('\n').next().unwrap_or("");
-        let Some((before, rest)) = line.split_once('=') else {
-            return false;
-        };
-        let before = before.trim();
-        if !(before.is_empty() || before.starts_with(':')) || rest.starts_with('=') {
-            return false;
-        }
-        let mut chars = rest.trim_start().chars();
+        let mut chars = rest.chars();
         match chars.next() {
             Some('[' | '{' | '"' | '\'') => true,
             Some(c) if c.is_ascii_digit() => true,
@@ -424,6 +453,109 @@ impl<'a> Engine<'a> {
             }
             _ => false,
         }
+    }
+
+    /// What follows the `=` of an assignment whose target ends at `after`, on its line.
+    fn assigned_text(&self, f: usize, after: u32) -> Option<String> {
+        let text = self.text(f)?;
+        let tail = text.get(after as usize..)?;
+        let tail = String::from_utf8_lossy(&tail[..tail.len().min(96)]);
+        let (before, rest) = tail.split('\n').next()?.split_once('=')?;
+        let before = before.trim();
+        ((before.is_empty() || before.starts_with(':')) && !rest.starts_with('='))
+            .then(|| rest.trim().to_string())
+    }
+
+    /// Whether the write at `site` gives the name no value of its own: the
+    /// `global` statement's mention of it, an augmented assignment, which
+    /// extends the object the name already holds, or `None`. A write whose text
+    /// is not there counts as a value.
+    fn adds_no_value(&self, f: usize, site: &std::ops::Range<u32>) -> bool {
+        let Some(text) = self.text(f) else {
+            return false;
+        };
+        let augmented = |tail: &[u8]| matches!(tail.trim_ascii_start(), [operator, ..] if b"+-*/%&|^@<>".contains(operator));
+        let head = text.get(..site.start as usize);
+        head.and_then(|head| head.rsplit(|b| *b == b'\n' || *b == b';').next())
+            .is_some_and(|s| s.trim_ascii_start().starts_with(b"global "))
+            || text.get(site.end as usize..).is_some_and(augmented)
+            || self
+                .assigned_text(f, site.end)
+                .is_some_and(|rest| rest.split(['#', ';']).next().map(str::trim) == Some("None"))
+    }
+
+    /// Whether every binding of a module's name gives it `held`: no import of
+    /// the module's own code takes it, and every assignment, the module's or one
+    /// a function makes under `global`, gives that object.
+    fn rebound_alike(&self, f: usize, name: &Name, held: &Entity) -> bool {
+        if self.imports_or_defines(f, &[], name) {
+            return false;
+        }
+        let file = &self.ix.files[f];
+        let mut facts = file.facts.blob.facts.iter().enumerate();
+        facts.all(|(at, fact)| {
+            let (written, site) = match fact {
+                Fact::Definition(def)
+                    if def.local.container.is_empty()
+                        && matches!(def.kind, DefKind::Variable | DefKind::Constant) =>
+                {
+                    (&def.local.name, &def.name_span)
+                }
+                Fact::LocalBinding(local)
+                    if local.kind == LocalKind::Variable
+                        && matches!(local.enclosing, Scope::Module) =>
+                {
+                    (&local.name, &local.site)
+                }
+                // A write in a function of a name it does not bind is the module's.
+                Fact::Reference(r)
+                    if r.use_kind == UseKind::Write
+                        && r.qualifier.is_empty()
+                        && matches!(r.receiver, Receiver::None)
+                        && (matches!(r.enclosing, Scope::Module)
+                            || !file
+                                .locals
+                                .get(&scope_path(&r.enclosing))
+                                .is_some_and(|bound| bound.contains(name))) =>
+                {
+                    if r.name == *name
+                        && self.imports_or_defines(f, &scope_path(&r.enclosing), name)
+                    {
+                        return false;
+                    }
+                    (&r.name, &r.site)
+                }
+                _ => return true,
+            };
+            written != name
+                || self.adds_no_value(f, &site.bytes)
+                || self.value_of(f, at + 1, site.bytes.end).as_ref() == Some(held)
+        })
+    }
+
+    /// Whether an `import` statement of `scope`, or a `def` or `class` statement
+    /// of a function, binds `name`.
+    fn imports_or_defines(&self, f: usize, scope: &[Name], name: &Name) -> bool {
+        let file = &self.ix.files[f];
+        file.imports
+            .iter()
+            .any(|import| import.scope == scope && import.local.as_ref() == Some(name))
+            || !scope.is_empty()
+                && file
+                    .by_path
+                    .contains_key(&[scope, std::slice::from_ref(name)].concat())
+    }
+
+    /// The object the assignment whose target ends at `after` gives, when the
+    /// text shows one; `next` is the first fact past the target.
+    fn value_of(&self, f: usize, next: usize, after: u32) -> Option<Entity> {
+        if self.literal_after(f, after) {
+            return Some(Entity::Builtin);
+        }
+        let value = self.value_fact(f, next, after);
+        self.call_assigned_after(f, value, after, 0)
+            .or_else(|| self.alias_after(f, value, after, 0))
+            .map(|(entity, _)| entity)
     }
 
     /// The instance of the class a function's `-> Cls` annotation names; without
@@ -516,17 +648,14 @@ impl<'a> Engine<'a> {
                 return typed;
             }
         }
-        if self.literal_after(rec.file, rec.def.name_span.bytes.end) {
-            return Entity::Builtin;
-        }
-        let after = rec.def.name_span.bytes.end;
-        let value = self.value_fact(rec.file, rec.fact + 1, after);
-        match self
-            .call_assigned_after(rec.file, value, after, 0)
-            .or_else(|| self.alias_after(rec.file, value, after, 0))
-        {
-            Some((entity, _)) => entity,
-            None => Entity::Unknown,
+        match self.value_of(rec.file, rec.fact + 1, rec.def.name_span.bytes.end) {
+            Some(held)
+                if !rec.def.local.container.is_empty()
+                    || self.rebound_alike(rec.file, &rec.def.local.name, &held) =>
+            {
+                held
+            }
+            _ => Entity::Unknown,
         }
     }
 

@@ -78,6 +78,92 @@ pub(super) fn names_of(symbol: &str) -> Vec<String> {
     names
 }
 
+/// The definitions' own lines by literal name, then file.
+pub(super) type OwnSpans<'a> = FxHashMap<&'a str, FxHashMap<&'a str, Vec<(u32, u32)>>>;
+
+pub(super) fn own_spans(own: &[super::keys::OwnSpan]) -> OwnSpans<'_> {
+    let mut spans = OwnSpans::default();
+    for (file, name, lines) in own {
+        let files = spans.entry(name.as_str()).or_default();
+        files.entry(file.as_str()).or_default().push(*lines);
+    }
+    spans
+}
+
+/// Whether `line` of `file` is a definition of `name`'s own.
+pub(super) fn covers(own: &OwnSpans<'_>, file: &str, name: &str, line: u32) -> bool {
+    own.get(name)
+        .and_then(|files| files.get(file))
+        .is_some_and(|spans| spans.iter().any(|&(from, to)| (from..=to).contains(&line)))
+}
+
+/// Git refuses a pattern of about 31 KB, and a refused search is a lost read.
+const PATTERN_BYTES: usize = 16 * 1024;
+
+pub(super) type PatternOf = fn(&[&str]) -> String;
+
+/// The patterns that between them search all of `names`, each of as many names as
+/// stay under the bound; one name always forms a batch.
+pub(super) fn patterns(mut names: &[&str], pattern_of: PatternOf) -> Vec<String> {
+    let mut patterns = Vec::new();
+    while !names.is_empty() {
+        let (mut take, mut over) = (1_usize, names.len() + 1);
+        while take + 1 < over {
+            let probe = take.midpoint(over).min(take * 2);
+            if pattern_of(&names[..probe]).len() <= PATTERN_BYTES {
+                take = probe;
+            } else {
+                over = probe;
+            }
+        }
+        let (batch, rest) = names.split_at(take);
+        patterns.push(pattern_of(batch));
+        names = rest;
+    }
+    patterns
+}
+
+/// The words of `text`, and what follows a name prefix inside one.
+pub(super) fn opening_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !super::keys::word_char(c))
+        .filter(|word| !word.is_empty())
+        .flat_map(|word| {
+            let suffixes = super::keys::NAME_PREFIXES.iter().flat_map(move |prefix| {
+                word.match_indices(prefix)
+                    .map(move |(at, _)| &word[at + prefix.len()..])
+            });
+            std::iter::once(word).chain(suffixes)
+        })
+}
+
+/// Items keyed by the first word of what spells them, so a line is tested against
+/// the items its own words open and never against all of them.
+pub(super) struct ByWord<'a, T>(FxHashMap<&'a str, Vec<T>>);
+
+impl<'a, T: Copy + Ord> ByWord<'a, T> {
+    pub(super) fn of(spelled: impl IntoIterator<Item = (&'a str, T)>) -> Self {
+        let mut keyed: FxHashMap<&str, Vec<T>> = FxHashMap::default();
+        for (spelling, item) in spelled {
+            let first = opening_words(spelling).next().unwrap_or("");
+            keyed.entry(first).or_default().push(item);
+        }
+        Self(keyed)
+    }
+
+    /// The items `words` open, and those spelled with no word, each once, in order.
+    pub(super) fn opened_by<'w>(&self, words: impl Iterator<Item = &'w str>) -> Vec<T> {
+        let mut opened: Vec<T> = words
+            .chain([""])
+            .filter_map(|word| self.0.get(word))
+            .flatten()
+            .copied()
+            .collect();
+        opened.sort_unstable();
+        opened.dedup();
+        opened
+    }
+}
+
 /// No runtime crosses from one to the other: a Kotlin test cannot run a
 /// Swift function, and a Python name in a Kotlin file is not a call of it
 /// (#458, #487).
@@ -411,19 +497,19 @@ pub(super) fn moved_verbatim(
     run: &diffctx_base::changed_lines::HunkText,
     hunks: &[diffctx_base::changed_lines::HunkText],
 ) -> bool {
-    let text = |lines: &[String]| -> Vec<String> {
+    // Compared line by line, never collected: a new file is one run, asked about once for each of
+    // the definitions in it.
+    fn text(lines: &[String]) -> impl Iterator<Item = &str> {
         lines
             .iter()
             .filter(|l| !l.trim().is_empty())
-            .map(|l| l.trim_end().to_string())
-            .collect()
-    };
-    let added = text(&run.added);
+            .map(|l| l.trim_end())
+    }
     run.removed.is_empty()
-        && !added.is_empty()
-        && hunks
-            .iter()
-            .any(|h| h.path == run.path && h.added.is_empty() && text(&h.removed) == added)
+        && text(&run.added).next().is_some()
+        && hunks.iter().any(|h| {
+            h.added.is_empty() && h.path == run.path && text(&h.removed).eq(text(&run.added))
+        })
 }
 
 /// Whether a definition's hunks are only a formatter's or a move. The

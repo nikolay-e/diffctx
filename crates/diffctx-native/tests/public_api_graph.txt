@@ -101,10 +101,9 @@ keytable::TypedLink.key field String
 keytable::TypedLink.kind field &'static str
 keytable::TypedLink.strength field &'static str
 keytable::build_sites fn (fragments: &[Fragment], repo_root: Option<&Path>) -> Vec<BuildSite>
-keytable::counterparts_of_change fn ( fragments: &[Fragment], repo_root: Option<&Path>, lines: Option<std::sync::Arc<ChangedLines>>, ) -> Vec<Counterpart>
+keytable::counterparts_of_change fn ( fragments: &[Fragment], repo_root: Option<&Path>, lines: Option<std::sync::Arc<ChangedLines>>, dockerfiles: &[String], ) -> Vec<Counterpart>
 keytable::is_json fn (rel: &str) -> bool
 keytable::metric_readers fn ( fragments: &[Fragment], repo_root: Option<&Path>, lines: Option<std::sync::Arc<ChangedLines>>, ) -> Vec<Counterpart>
-keytable::runs_named_after fn ( fragments: &[Fragment], repo_root: Option<&Path>, dockerfiles: &[String], ) -> Vec<Counterpart>
 keytable::typed_links fn (fragments: &[Fragment], repo_root: Option<&Path>) -> Vec<TypedLink>
 ppr mod
 scoring mod

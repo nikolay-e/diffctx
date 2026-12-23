@@ -603,8 +603,8 @@ fn a_malformed_duration_names_the_duration_syntax() {
     );
 }
 
-/// "Not a repository" and "does not exist" are environment failures (3),
-/// like every other git refusal.
+/// "Not a repository" is an environment failure (3), like every other git
+/// refusal; a directory that does not exist cannot be read, a runtime error (1).
 #[test]
 fn a_directory_outside_git_is_an_environment_error() {
     let plain = TempDir::new().expect("tempdir");
@@ -619,7 +619,7 @@ fn a_directory_outside_git_is_an_environment_error() {
     let out = run(plain.path(), &[missing.to_str().unwrap(), "--diff", "HEAD"]);
     assert_eq!(
         out.status.code(),
-        Some(3),
+        Some(1),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );

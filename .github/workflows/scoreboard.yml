@@ -324,7 +324,7 @@ jobs:
             --bin "BASE=$RUNNER_TEMP/v120/bin/diffctx" --bin "HEAD=$HEAD_BIN"
       - name: The reading
         run: |
-          "$RUNNER_TEMP/v120/bin/python" -I .github/scoreboard/hedge/compare.py --out "$RUNNER_TEMP/hedge"
+          "$RUNNER_TEMP/v120/bin/python" -I .github/scoreboard/hedge/hedge_compare.py --out "$RUNNER_TEMP/hedge"
           python3 -I .github/scoreboard/hedge_json.py "$RUNNER_TEMP/hedge" "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           head -c 60000 "$RUNNER_TEMP/hedge/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

@@ -2,12 +2,12 @@
 //! indexed for the questions the resolver asks.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use diffctx_facts::facts::{
     Def, DefKey, DefKind, Disambig, EntryKind, Export, Fact, FileFacts, Import, ImportKind,
-    LocalKind, Name, Scope,
+    LocalKind, Name, Receiver, Scope, UseKind,
 };
 use diffctx_snapshot::snapshot::WorkspaceModel;
 use diffctx_snapshot::snapshot::workspace::ProjectId;
@@ -75,6 +75,8 @@ pub(super) struct FileRec {
     pub first_param: HashMap<Path, Name>,
     /// Where a local variable is bound, by scope and name: fact indices.
     pub variables: HashMap<(Path, Name), Vec<usize>>,
+    /// The `def`s and `class`es functions give a module's name under `global`.
+    pub global_defs: HashMap<Name, BTreeSet<usize>>,
     pub imports: Vec<ImportRec>,
     /// The bytes of the `if __name__ == "__main__":` statements.
     pub guards: Vec<Range<u32>>,
@@ -166,6 +168,7 @@ impl Index {
                 locals: HashMap::new(),
                 first_param: HashMap::new(),
                 variables: HashMap::new(),
+                global_defs: HashMap::new(),
                 imports: Vec::new(),
                 guards: Vec::new(),
                 mentions: Vec::new(),
@@ -210,6 +213,7 @@ impl Index {
 
     fn read(&mut self, at: usize) {
         let blob = std::sync::Arc::clone(&self.files[at].facts.blob);
+        let mut writes = Vec::new();
         for (fact_at, fact) in blob.facts.iter().enumerate() {
             match fact {
                 Fact::Definition(def) => self.add_def(at, fact_at, def),
@@ -233,6 +237,13 @@ impl Index {
                     }
                 }
                 Fact::Import(import) => self.add_import(at, import),
+                Fact::Reference(r)
+                    if r.use_kind == UseKind::Write
+                        && r.qualifier.is_empty()
+                        && matches!(r.receiver, Receiver::None) =>
+                {
+                    writes.push((scope_path(&r.enclosing), r.name.clone()));
+                }
                 Fact::Export(Export::Named {
                     name, from: None, ..
                 }) => {
@@ -245,6 +256,21 @@ impl Index {
                     self.files[at].mentions.push(mention.text.clone());
                 }
                 _ => {}
+            }
+        }
+        // A function writes a name it does not bind only under `global`; a class
+        // body's write makes a member of the class.
+        for (mut path, name) in writes {
+            let in_function = self
+                .owner(at, &path)
+                .is_some_and(|owner| self.defs[owner].def.kind != DefKind::Class);
+            let file = &mut self.files[at];
+            if !in_function || file.locals.get(&path).is_some_and(|l| l.contains(&name)) {
+                continue;
+            }
+            path.push(name.clone());
+            if let Some(ids) = file.by_path.get(&path) {
+                file.global_defs.entry(name).or_default().extend(ids);
             }
         }
         // Methods and nested classes by name, once the owners are known.

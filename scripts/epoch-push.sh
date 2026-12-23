@@ -7,6 +7,8 @@
 #
 #   scripts/epoch-push.sh        fold every commit since main into the epoch commit,
 #                                push it to `next` on every remote, open the epoch PR
+#   scripts/epoch-push.sh last   the same, under the last commit's message alone: after a squash
+#                                merge the log above main still names what main already carries
 #   scripts/epoch-push.sh land   fast-forward `main` to the epoch commit on every remote
 set -euo pipefail
 
@@ -80,6 +82,7 @@ $foreign"
   preflight
   msg=$(mktemp)
   trap 'rm -f "$msg"' RETURN
+  [[ "${1:-}" != last ]] || ours=(-1 HEAD)
   git log --reverse --format=%B "${ours[@]}" | git stripspace >"$msg"
 
   # Every folded commit already took its tree and its message through pre-commit and
@@ -115,6 +118,7 @@ land() {
 
 case "${1:-}" in
 "") fold ;;
+last) fold last ;;
 land) land ;;
-*) die "usage: scripts/epoch-push.sh [land]" ;;
+*) die "usage: scripts/epoch-push.sh [last | land]" ;;
 esac

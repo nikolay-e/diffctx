@@ -39,6 +39,8 @@ listed case that starts passing also fails) are in `CONTRIBUTING.md`.
 - The tree carries the next development version; every user pin (plugin, Action,
   docs, `server.json`, npm, Scoop, `CITATION.cff`) stays on the last release
   until a release moves it.
+- `qa/` is what an outside check of the published release reads at its tag: a
+  change of documented behaviour changes it in the same commit.
 - Language tiers are the table in the README and in
   `crates/diffctx-resolve/src/vocabulary.rs`; Tier 3 is "not modelled" and never
   claims an absence.

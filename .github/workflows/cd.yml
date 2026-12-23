@@ -108,6 +108,19 @@ jobs:
     name: Prepare Version Commit
     needs: check-credentials
     runs-on: ubuntu-latest
+    env:
+      # Every file the release commit moves.
+      RELEASE_FILES: >-
+        src/diffctx/version.py pyproject.toml Cargo.toml Cargo.lock uv.lock
+        server.json action.yml plugin/.claude-plugin/plugin.json plugin/.mcp.json plugin/pyproject.toml
+        plugin/hooks/diffctx-impact.sh plugin/hooks/diffctx-session.sh
+        plugin/skills/commit/SKILL.md plugin/skills/diffctx/SKILL.md plugin/skills/impact/SKILL.md
+        plugins/diffctx/plugin.json plugins/diffctx/mcp_config.json plugins/diffctx/mcp.json
+        plugins/diffctx/gemini-extension.json plugins/diffctx/scripts/diffctx-hook.py
+        plugins/diffctx/skills/diffctx-commit/SKILL.md plugins/diffctx/skills/diffctx/SKILL.md
+        plugins/diffctx/skills/diffctx-impact/SKILL.md
+        docs/product/github-action.md CITATION.cff
+        CHANGELOG.md
     outputs:
       version: ${{ steps.set_outputs.outputs.version }}
       semver: ${{ steps.set_outputs.outputs.semver }}
@@ -232,7 +245,7 @@ jobs:
               plug = pathlib.Path(manifest)
               doc = json.loads(plug.read_text(encoding="utf-8"))
               doc["version"] = ver
-              plug.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+              plug.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
           for mcp_path in (
               "plugin/.mcp.json",
@@ -245,7 +258,7 @@ jobs:
               args = doc["mcpServers"]["diffctx"]["args"]
               [i] = [i for i, a in enumerate(args) if a.startswith("diffctx[mcp]==")]
               args[i] = f"diffctx[mcp]=={ver}"
-              mcp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+              mcp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
           # The hooks run the same pinned package, and the skills name it for
           # the no-MCP fallback; the version is written plainly in each: the
@@ -274,7 +287,7 @@ jobs:
           doc["version"] = ver
           for pkg in doc["packages"]:
               pkg["version"] = ver
-          srv.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+          srv.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
           # The action doc pins `nikolay-e/diffctx@v<semver>` in its examples;
           # test_version_consistency gates them against the release, so a
@@ -337,16 +350,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/diffctx/version.py pyproject.toml Cargo.toml Cargo.lock uv.lock \
-            server.json action.yml plugin/.claude-plugin/plugin.json plugin/.mcp.json plugin/pyproject.toml \
-            plugin/hooks/diffctx-impact.sh plugin/hooks/diffctx-session.sh \
-            plugin/skills/commit/SKILL.md plugin/skills/diffctx/SKILL.md plugin/skills/impact/SKILL.md \
-            plugins/diffctx/plugin.json plugins/diffctx/mcp_config.json plugins/diffctx/mcp.json \
-            plugins/diffctx/gemini-extension.json plugins/diffctx/scripts/diffctx-hook.py \
-            plugins/diffctx/skills/diffctx-commit/SKILL.md plugins/diffctx/skills/diffctx/SKILL.md \
-            plugins/diffctx/skills/diffctx-impact/SKILL.md \
-            docs/product/github-action.md CITATION.cff \
-            CHANGELOG.md
+          read -r -a files <<<"$RELEASE_FILES"
+          git add "${files[@]}"
           if ! git diff --staged --quiet; then
             git commit -m "Release version ${SEMVER}"
           else
@@ -371,6 +376,23 @@ jobs:
             exit 1
           fi
           echo "Only tree surfaces changed: no pin moves."
+
+      # 2.0.0 is the product its last candidate was: what was tested is what ships.
+      - name: A stable release is its last candidate
+        if: steps.kind.outputs.prerelease != 'true'
+        continue-on-error: ${{ inputs.build_only }}
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          read -r -a files <<<"$RELEASE_FILES"
+          python scripts/release/stable_commit.py "$VERSION" "${files[@]}"
+
+      # finalize-release renders the same text after PyPI has published, so an
+      # empty section fails here, while nothing is public.
+      - name: The release has its text
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: python scripts/release/release_notes.py "$VERSION"
 
       - name: Check tag doesn't already exist
         env:
@@ -651,7 +673,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-latest
+          # Both Linux binaries start on any glibc from 2.35: they are built on
+          # ubuntu-22.04, so a moving `-latest` image cannot raise the floor.
+          - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
           - runner: ubuntu-22.04-arm
@@ -696,6 +720,16 @@ jobs:
         env:
           DIFFCTX_BUILD_SHA: ${{ needs.prepare-version.outputs.commit_sha }}
         run: cargo build --release --locked --bin diffctx --target ${{ matrix.target }}
+
+      - name: The Linux binary keeps the glibc floor
+        if: endsWith(matrix.target, '-linux-gnu')
+        shell: bash
+        working-directory: ./repo
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          readelf --dyn-syms --wide "./target/${TARGET}/release/diffctx" |
+            python3 .github/scripts/glibc-floor.py 2.35
 
       - name: Package binary (tar.gz)
         if: matrix.archive == 'tar.gz'
@@ -781,7 +815,7 @@ jobs:
 
   publish-to-pypi:
     name: Publish to PyPI
-    needs: [ci, prepare-version, build-wheels, build-sdist]
+    needs: [ci, prepare-version, build-wheels, build-sdist, build-binaries]
     if: github.event.inputs.publish_to_pypi == 'true'
     runs-on: ubuntu-latest
     environment:
@@ -1317,6 +1351,12 @@ jobs:
         with:
           subject-path: ./release-assets/*
 
+      - name: Render the release text
+        working-directory: ./repo
+        env:
+          VERSION: ${{ needs.prepare-version.outputs.version }}
+        run: python3 scripts/release/release_notes.py "$VERSION" > ../release-notes.md
+
       - name: Create GitHub Release with the standalone binaries
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
@@ -1325,7 +1365,7 @@ jobs:
           draft: false
           prerelease: ${{ needs.prepare-version.outputs.prerelease == 'true' }}
           make_latest: ${{ needs.prepare-version.outputs.prerelease == 'true' && 'false' || 'true' }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: ./release-assets/*
 
   publish-crate:
@@ -1913,10 +1953,30 @@ jobs:
           DIFFCTX_CASE_TAG: smoke
         run: cargo test --release --locked --test yaml_cases
 
+  # The weekly parity probe, run on main, where the release left its manifests.
+  verify-channels:
+    name: Every channel serves this release
+    needs:
+      - prepare-version
+      - smoke-published
+      - smoke-pypi-free-threaded
+      - smoke-scoop
+      - publish-crate
+      - publish-mcp-registry
+    if: github.event.inputs.publish_to_pypi == 'true' && needs.prepare-version.outputs.prerelease != 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/channel-parity.yml
+    with:
+      expect_version: ${{ needs.prepare-version.outputs.semver }}
+      ref: main
+
   # Closing is the last step of a release and never earlier: every channel is
-  # published and the smoke ran on what they serve. The label, not a commit
-  # message, says which issues this release fixed (#595). Forgejo is closed by
-  # hand from the releasing session; no Forgejo credential lives here.
+  # published, the smoke ran on what they serve and every one of them names this
+  # version. The label, not a commit message, says which issues this release
+  # fixed (#595). Forgejo is closed by hand from the releasing session; no
+  # Forgejo credential lives here.
   close-released-issues:
     name: Close the issues this release fixed
     needs:
@@ -1926,6 +1986,7 @@ jobs:
       - smoke-scoop
       - publish-crate
       - publish-mcp-registry
+      - verify-channels
     if: github.event.inputs.publish_to_pypi == 'true' && needs.prepare-version.outputs.prerelease != 'true'
     runs-on: ubuntu-latest
     permissions:

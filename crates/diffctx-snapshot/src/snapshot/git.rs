@@ -403,6 +403,11 @@ impl Exec {
         }
     }
 
+    /// A test fails one numbered read of the run: its work keeps one order.
+    pub(crate) fn counts_reads(&self) -> bool {
+        self.budget.read_fault.is_some()
+    }
+
     /// The injected fault of a test run, when this read is the one it names.
     pub(crate) fn inject_read_fault(&self, reading: SideTag) -> Result<()> {
         match &self.budget.read_fault {

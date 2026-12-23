@@ -190,7 +190,7 @@ If `git status` shows modifications you didn't make: stop before any
 commit/revert; confirm a live concurrent writer (mtimes, `ps`); stage
 YOUR files by explicit path only; treat local build/test results as
 invalid for HEAD (CI on the pushed commit is the only honest verifier).
-Parallel work belongs in `git worktree`s, one session per checkout.
+Never a worktree: `AGENTS.md` § One checkout, no worktrees.
 
 ## Output-Format Grep Traps
 

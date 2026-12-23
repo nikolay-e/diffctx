@@ -186,6 +186,7 @@ disable_error_code = [ "type-arg" ]
 
 [[tool.mypy.overrides]]
 module = [ "diffctx.mcp.*" ]
+disallow_subclassing_any = false
 disallow_untyped_decorators = false
 
 [tool.pytest]

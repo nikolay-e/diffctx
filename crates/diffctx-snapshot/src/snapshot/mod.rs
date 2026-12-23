@@ -51,6 +51,7 @@ pub use git::{
     git_command, set_git_timeout,
 };
 pub(crate) use git::{GitMemo, SCAN_STRIDE, enter_run_memoized};
+pub(crate) use grep::lines_matching_each;
 pub use grep::{
     Row, alternation, files_with_declaration, files_with_word, files_with_word_any_case,
     lines_matching, needle_lines, word_first_lines, word_lines,

@@ -22,6 +22,7 @@ pub struct PyScoredState {
 }
 
 create_exception!(_diffctx, GitError, pyo3::exceptions::PyException);
+create_exception!(_diffctx, GitUsageError, GitError);
 
 // Raised when the per-run compute deadline expires. It subclasses the builtin
 // `TimeoutError`, so `except TimeoutError` catches it without importing
@@ -314,7 +315,12 @@ fn hook_respond(
 
 fn map_pipeline_err(e: anyhow::Error) -> PyErr {
     if let Some(git_err) = e.downcast_ref::<RustGitError>() {
-        return GitError::new_err(git_err.to_string());
+        let message = git_err.to_string();
+        return if git_err.is_usage() {
+            GitUsageError::new_err(message)
+        } else {
+            GitError::new_err(message)
+        };
     }
     if let Some(q) = e.downcast_ref::<crate::pipeline::SymbolQueryError>() {
         return if q.malformed {
@@ -968,6 +974,7 @@ pub fn _diffctx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("BUILD_LABEL", diffctx_answer::run_provenance::BUILD_LABEL)?;
     m.add("GitError", m.py().get_type::<GitError>())?;
+    m.add("GitUsageError", m.py().get_type::<GitUsageError>())?;
     m.add(
         "ComputeTimeoutError",
         m.py().get_type::<ComputeTimeoutError>(),

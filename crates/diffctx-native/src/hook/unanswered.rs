@@ -22,10 +22,13 @@ pub(super) fn keep(error: &anyhow::Error) {
     *FAILED.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!("{error:#}{status}"));
 }
 
-/// A read git refused: `error:git`, with the failure kept for the answer.
+/// A read of the hook's own that failed, kept for the answer: `error:deadline`
+/// when it ran out of time, `error:git` otherwise.
 pub(super) fn git(error: impl Into<anyhow::Error>) -> Silence {
-    keep(&error.into());
-    "error:git"
+    match super::failure_reason(&error.into()) {
+        stopped @ "error:deadline" => stopped,
+        _ => "error:git",
+    }
 }
 
 /// `: what failed` once, for the failure kept last; nothing when none was.

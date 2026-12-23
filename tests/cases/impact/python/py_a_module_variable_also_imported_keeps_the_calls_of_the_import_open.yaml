@@ -1,0 +1,43 @@
+name: py_a_module_variable_also_imported_keeps_the_calls_of_the_import_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      handler = slow
+      from other import fast as handler
+
+
+      def serve():
+          return handler()
+    other.py: |
+      def fast():
+          return 2
+  changed_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      handler = slow
+      from other import fast as handler
+
+
+      def serve():
+          return handler()
+    other.py: |
+      def fast():
+          return 3
+  commit_message: "other: fast answers three"
+expect:
+  changed: [other.py::fast]
+  relations: []
+  partial:
+    other.py::fast:
+      calls: unlanded

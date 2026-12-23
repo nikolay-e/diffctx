@@ -98,7 +98,7 @@ pub fn account_local(
 }
 
 /// Each relation of use sealed over the account `of` it makes.
-fn seal(of: impl Fn(Relation) -> Account) -> [Sealed; 6] {
+fn seal<'a>(of: impl Fn(Relation) -> Account<'a>) -> [Sealed; 6] {
     let hedges = USES
         .into_iter()
         .flat_map(|relation| match of(relation).verdict() {
@@ -205,7 +205,7 @@ pub fn account_module(
     }
     seal(|relation| {
         let mut account = Account::new(relation);
-        account.entries.clone_from(&entries);
+        account.entries = &entries;
         account.unread.clone_from(&unread);
         account
     })

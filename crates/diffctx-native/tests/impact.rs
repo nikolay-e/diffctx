@@ -1733,7 +1733,7 @@ fn markdown_is_fitted_on_markdown_and_keeps_its_contracts() {
     assert!(md.contains("db/migrations/0001_init.sql"), "{md}");
 }
 
-/// #466: `--budget` sets the cap, and a shed answer names the flag.
+/// #466: `--budget` sets the cap, and a shed answer says a larger one lists more.
 #[test]
 fn the_budget_sets_the_impact_cap() {
     let tmp = wide_change();
@@ -1754,7 +1754,7 @@ fn the_budget_sets_the_impact_cap() {
         .expect("run diffctx");
     let md = String::from_utf8_lossy(&small.stdout);
     assert!(omitted_in(&md) > 0, "{md}");
-    assert!(md.contains("a larger budget (--budget"), "{md}");
+    assert!(md.contains("a larger budget lists them"), "{md}");
     let out = diffctx_unclocked()
         .current_dir(tmp.path())
         .args([
@@ -3784,10 +3784,9 @@ fn a_run_stopped_at_any_poll_names_the_deadline_or_answers_in_full() {
 /// stopped run still started every chunk. Counted in git calls, not timed: a
 /// chunk is one `git grep -I -P -e n1|n2…` call, or `-I -F -e …` on a git without
 /// PCRE (patterns went from a `-f` file to `-e` arguments in fj#211, one call
-/// per chunk either way). The pattern searches also run as `-P`; theirs begin
-/// with a group or a class, a needle alternation with the letter its names
-/// share. The names are long: a chunk is bounded by its bytes too, so 120 fill
-/// several.
+/// per chunk either way). The pattern searches also run as `-P`; a needle search
+/// is the one whose alternation begins as a spelling of the changed module does.
+/// The names are long: a chunk is bounded by its bytes too, so 120 fill several.
 #[cfg(unix)]
 #[test]
 fn a_stopped_impact_run_starts_one_needle_search_per_poll() {
@@ -3816,39 +3815,49 @@ fn a_stopped_impact_run_starts_one_needle_search_per_poll() {
         dir.path().display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let sweep = support::sweep_polls(
-        |n| {
-            let log = dir.path().join(format!("calls-{n}"));
-            let polls = n.to_string();
-            let env = [
-                ("PATH", path.as_str()),
-                ("REAL_GIT", real.trim()),
-                ("FAKE_GIT_CALLS", log.to_str().expect("utf8")),
-                ("DIFFCTX_TEST_DEADLINE_AFTER_POLLS", polls.as_str()),
-            ];
-            let doc = impact_env(repo, "HEAD~1..HEAD", &env);
-            let calls = std::fs::read_to_string(&log).unwrap_or_default();
-            let searches = calls
-                .lines()
-                .filter(|l| {
-                    l.contains("-I -F -e")
-                        || l.split_once("-I -P -e ")
-                            .is_some_and(|(_, rest)| rest.starts_with(char::is_alphabetic))
-                })
-                .count();
-            (
-                doc["coverage"]["limits"].to_string().contains("deadline"),
-                searches,
-            )
-        },
-        |(stopped, _)| !stopped,
-    );
+    let run = |n: u64| {
+        let log = dir.path().join(format!("calls-{n}"));
+        if log.exists() {
+            std::fs::remove_file(&log).expect("the log of the first ask");
+        }
+        let polls = n.to_string();
+        let env = [
+            ("PATH", path.as_str()),
+            ("REAL_GIT", real.trim()),
+            ("FAKE_GIT_CALLS", log.to_str().expect("utf8")),
+            ("DIFFCTX_TEST_DEADLINE_AFTER_POLLS", polls.as_str()),
+        ];
+        let doc = impact_env(repo, "HEAD~1..HEAD", &env);
+        let calls = std::fs::read_to_string(&log).unwrap_or_default();
+        let searches = calls
+            .lines()
+            .filter(|l| {
+                l.contains("-I -F -e")
+                    || l.split_once("-I -P -e ").is_some_and(|(_, pattern)| {
+                        ["rates", "r(ates", "shop"]
+                            .iter()
+                            .any(|module| pattern.starts_with(module))
+                    })
+            })
+            .count();
+        (
+            doc["coverage"]["limits"].to_string().contains("deadline"),
+            searches,
+        )
+    };
+    let sweep = support::sweep_polls(run, |(stopped, _)| !stopped);
     let searches: Vec<usize> = sweep.iter().map(|(_, (_, count))| *count).collect();
     assert!(searches.last().is_some_and(|&c| c >= 3), "{searches:?}");
-    assert!(
-        searches.windows(2).all(|w| w[1] <= w[0] + 1),
-        "{searches:?}"
-    );
+    // A count is only ever low: a stopped run kills a git that has not logged
+    // itself yet. So a jump is one only if the run before it, asked again, stays low.
+    let mut most = 0;
+    for (n, (_, count)) in &sweep {
+        if *count > most + 1 {
+            most = (0..5).map(|_| run(n - 1).1).fold(most, usize::max);
+        }
+        assert!(*count <= most + 1, "at poll {n}: {searches:?}");
+        most = most.max(*count);
+    }
 }
 
 /// #510: a run whose deadline has passed stops its input-sized loops. The
@@ -4666,7 +4675,12 @@ fn every_changed_class_appears_with_callers_or_as_an_omitted_stub() {
         md.contains("changed definition(s) omitted: the answer cap"),
         "{md}"
     );
-    assert!(md.contains("--budget"), "{md}");
+    let shows_them = md
+        .split_once("the answer cap; a budget of ")
+        .and_then(|(_, rest)| rest.split_once(" shows them"))
+        .and_then(|(tokens, _)| tokens.parse::<u64>().ok());
+    assert!(shows_them.is_some_and(|tokens| tokens > 2000), "{md}");
+    assert!(md.contains("a larger budget lists them"), "{md}");
     assert!(md.contains("  - called from "), "{md}");
     assert!(md.contains(":1-2 (3 caller(s))"), "{md}");
 }

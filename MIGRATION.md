@@ -1,11 +1,16 @@
 # Migrating to diffctx 2.0.0
 
 2.0.0 moves the JSON of every mode to a v2 schema and removes v1 (no
-compatibility flag). Exit codes, `--budget` and `-f md` Markdown keep their
-meaning; the Markdown's wording changed where [the table at the end](#markdown)
-says so. A document names its version in `schema`: `diffctx.impact.v2`,
-`diffctx.locate.v2`, `diffctx.context.v2`. The Python package needs
-[Python 3.11 or newer](#python-311-or-newer).
+compatibility flag). Some failures [exit with another code](#exit-codes), and
+diff-mode flags without a diff are [now an error](#cli-flags). `--budget` and
+`-f md` Markdown keep their meaning; the Markdown's wording changed where
+[the list at the end](#markdown) says so. A document names its version in
+`schema`: `diffctx.impact.v2`, `diffctx.locate.v2`, `diffctx.context.v2`. The
+Python package needs [Python 3.11 or newer](#python-311-or-newer).
+
+The licence changes too: 2.0.0 is under the
+[PolyForm Shield License 1.0.0](LICENSE.md), while 1.20.0 and earlier stay
+under Apache-2.0. Pin `diffctx==1.20.0` to stay on the old terms.
 
 This file covers `diffctx.impact.v2`, `diffctx.locate.v2` and the pack artifact
 `diffctx.context.v2` field by field.
@@ -17,7 +22,7 @@ This file covers `diffctx.impact.v2`, `diffctx.locate.v2` and the pack artifact
    never a field.
 3. Every count of uses is `{n, exact}`; `exact` holds only under a complete
    search. What a zero then rests on is `summary.bound`.
-4. Every unknown is a structured `gaps` entry; no JSON field carries a sentence.
+4. Every unknown is a structured `gaps` entry, never a sentence.
 5. Every row carries one `guard` for its test fact and one `standing` for how
    sure it is.
 
@@ -103,8 +108,8 @@ when nothing else reaches the definition).
 `unaccounted` is the file account of the definition's interaction group: `files`
 of them could be neither bound by a cell nor ruled out by the names they spell,
 and `reason` says why (`read_failed`, `changed`, `too_large`, `not_read`,
-`unparsed`, `no_extractor`, `failed`, `ambiguous`, `manifest`, `other_language`,
-`no_group`); for `manifest`, `detail` is the manifest's path and why it
+`unparsed`, `no_extractor`, `failed`, `ambiguous`, `manifest`,
+`other_language`); for `manifest`, `detail` is the manifest's path and why it
 failed. `unread_directories` names the first ten untracked directories a
 working-tree read did not enter (over its entry budget), `total` counts them: a
 use of the name inside is unknown. A search with no gap is `complete: true`; a
@@ -127,7 +132,8 @@ these are the v1 fields of locate and pack that moved into them.
 | `policy_excluded_count` | `inventory.withheld` | renamed: the one name for files the run withheld |
 | `coverage.limit_reasons` | `coverage.limits` | renamed: impact's name for the same vocabulary; `capped`, `limited_files`, `lossy_files` keep theirs |
 | `budget_tokens` (locate), `budget_needed` | `fit{asked, cap, needs, least, exempt}` | merged; `cap` is the budget the run resolved, `asked` what was requested (absent for auto), `needs` what showing everything takes to the next hundred tokens, `least` set when the least the answer can say outgrows the cap, `exempt` the tokens the cap does not charge (a pack's raw diff) |
-| `provenance`, `redactions` | same | kept; `provenance.engine.build` is where the release smoke reads the build label |
+| `redactions` | same | kept |
+| `provenance` | `provenance` | its own schema moved to `diffctx.provenance.v2`, which drops `input.diff_range` (`range.spec` holds it); `provenance.engine.build` is where the release smoke reads the build label |
 
 ## `diffctx.locate.v1` → `diffctx.locate.v2`
 
@@ -214,12 +220,16 @@ Markdown is not versioned; this is where its changes are promised.
 
 ## GitHub Action, plugin, MCP
 
-Exit codes and `--output-file` are unchanged. The Action and the plugin move to
-the 2.0.0 engine in the release's finalize step; nothing to do unless you parse
-the files they write. The MCP `diffctx_context` tool keeps its parameters and
-gains `include_overflow` (locate; the CLI's `--overflow`); `budget_tokens` is a
-per-mode default (impact 2 000, locate and pack automatic), and `max_tokens` is
-a ceiling the reply is fitted to.
+`--output-file` is unchanged. The Action and the plugin in this repository's
+marketplace move to the 2.0.0 engine in the release's finalize step; nothing to
+do unless you parse the files they write. A plugin installed from Anthropic's
+directory stays on 1.20.0 until that directory takes 2.0.0, which the release
+does not do by itself. The MCP `diffctx_context` tool keeps its parameters and
+gains `include_overflow` (locate; the CLI's `--overflow`), `paths` and `unfold`;
+`budget_tokens` is a per-mode default (impact 2 000, locate and pack automatic),
+and `max_tokens` is a ceiling the reply is fitted to. An argument the tool does
+not declare is refused with the nearest declared one named; it used to be
+dropped.
 
 The pre-v3 tools `get_tree_map` and `get_file_context`, opt-in through
 `DIFFCTX_MCP_LEGACY_TOOLS=1`, are removed; the variable is ignored and a server
@@ -234,6 +244,25 @@ fragments a ranked answer names are read with `diffctx_context` and
 `--diff-ref` and `--budget-tokens`, the MCP argument names the CLI used to take
 as spellings, exit 2 and name the flag to use: `--diff` and `--budget`. The MCP
 arguments `diff_ref` and `budget_tokens` are unchanged.
+
+A diff-mode flag (`--mode`, `--budget`, `--timeout`, `--with-raw-diff`, …)
+without `--diff` or `--symbol` exits 2 in the PyPI package's `diffctx` and
+names the fix. 1.x warned, printed the repository tree and exited 0.
+
+## Exit codes
+
+The PyPI package and the native binary now answer alike. Codes not listed here
+keep their meaning.
+
+| Failure | 1.20.0 PyPI | 1.20.0 native | 2.0.0 |
+| --- | --- | --- | --- |
+| a path that does not exist | 1 | 3 | 1 |
+| unknown revision or malformed range | 3 | 3 | 2 |
+| `--diff staged` or a duration, no commits yet | 3 | 4 | 3 |
+| `--symbol`, no commits yet | 3 | 1 | 3 |
+
+A shallow clone that lacks the revision still exits 3, as do a repository with
+no commits under `--diff HEAD` and a directory that is not a repository.
 
 ## Python 3.11 or newer
 

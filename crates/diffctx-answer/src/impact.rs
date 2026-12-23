@@ -60,6 +60,11 @@ pub(crate) const MAX_REMOVED_NAME_HITS: usize = 500;
 /// of definitions is a generated file: its first names are traced and the rest
 /// are named as not (fj#211).
 const MAX_REMOVED_NAMES_TRACED: usize = 2000;
+/// Edited and added definitions whose callers are searched for: each costs a search
+/// and a verdict, so a merge of tens of thousands never fits a deadline. The rest
+/// are counted as not searched. One set aside as layout takes none of the bound,
+/// and removed names have their own (`MAX_REMOVED_NAMES_TRACED`).
+const MAX_DEFINITIONS_SEARCHED: usize = 2000;
 /// Unanalysed files kept when the answer must shrink; the rest are counted.
 const MAX_UNANALYSED_LISTED: usize = 6;
 /// Unanalysed paths the text names per language; the reader holds the diff.

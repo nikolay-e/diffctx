@@ -25,8 +25,6 @@ use diffctx_facts::facts::{DefKey, DefKind, ModulePath, Name, Scope, Span};
 use diffctx_resolve::resolve::{CandidateReason, Relation, UnresolvedReason};
 use diffctx_snapshot::snapshot::{Loss, RepoPath};
 
-use outcome::stands_in;
-
 pub use diffctx_facts::facts::Lexical;
 pub use implicit::{Known, entered, implicit_kinds};
 pub use local::{account_local, account_module};
@@ -401,10 +399,13 @@ pub(crate) struct Unread {
 
 /// Everything the accounting found for one relation of a definition at one side.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Account {
+pub(crate) struct Account<'a> {
     pub(crate) relation: Relation,
-    /// The code occurrences, each with its outcome.
-    pub(crate) entries: Vec<Entry>,
+    /// The definition's kind, by which a candidate's relation stands against this
+    /// one; `None` for a module, whose candidates count as bound.
+    pub(crate) kind: Option<DefKind>,
+    /// The code occurrences of every relation, each with its outcome.
+    pub(crate) entries: &'a [Entry],
     pub(crate) unread: Vec<Unread>,
     pub(crate) implicit: Vec<Implicit>,
     /// The definition's kind admits `calls` (a property is read, never called).
@@ -421,11 +422,12 @@ pub(crate) struct Account {
     pub(crate) too_common: Option<usize>,
 }
 
-impl Account {
+impl<'a> Account<'a> {
     pub(crate) fn new(relation: Relation) -> Self {
         Self {
             relation,
-            entries: Vec::new(),
+            kind: None,
+            entries: &[],
             unread: Vec::new(),
             implicit: Vec::new(),
             admits_calls: true,
@@ -436,20 +438,13 @@ impl Account {
         }
     }
 
-    /// The account of `relation` over the entries that stand against it for a definition of `kind`.
-    pub(crate) fn over(relation: Relation, kind: DefKind, entries: &[Entry]) -> Self {
-        let mut account = Self::new(relation);
-        account.entries = (entries.iter())
-            .filter(|entry| {
-                !matches!(entry.outcome, Outcome::Candidate(_))
-                    || counts_against(entry, kind, relation)
-            })
-            .map(|entry| Entry {
-                relation: stands_in(entry.relation, kind),
-                ..entry.clone()
-            })
-            .collect();
-        account
+    /// The account of `relation` over the entries of a definition of `kind`.
+    pub(crate) fn over(relation: Relation, kind: DefKind, entries: &'a [Entry]) -> Self {
+        Self {
+            kind: Some(kind),
+            entries,
+            ..Self::new(relation)
+        }
     }
 
     /// `Complete` when nothing stands in the way: no candidate of the relation,
@@ -458,7 +453,7 @@ impl Account {
     /// (a deadline, withheld files, the scope) are the caller's.
     pub(crate) fn verdict(&self) -> Verdict {
         let mut hedges = Vec::new();
-        for entry in &self.entries {
+        for entry in self.entries {
             let at = &entry.occurrence;
             match &entry.outcome {
                 Outcome::Ours
@@ -476,7 +471,11 @@ impl Account {
                     }
                 }
                 Outcome::Candidate(reason) => {
-                    if entry.counts_for(self.relation) {
+                    let counts = self.kind.map_or_else(
+                        || entry.counts_for(self.relation),
+                        |kind| counts_against(entry, kind, self.relation),
+                    );
+                    if counts {
                         hedges.push(Hedge::Candidate {
                             file: at.file.clone(),
                             line: at.line,

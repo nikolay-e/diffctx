@@ -1,5 +1,6 @@
 //! The keys a config change touched and who reads them: operations, typed readers and collection reads.
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -21,6 +22,20 @@ use super::changes::{changed_rels, head_of, is_schema_file, rel};
 use super::output::{CollectionRead, KeySearch, PathReference, StaleReference, UnanalysedFile};
 use super::removed::{MAX_NAMED_BY, MAX_NAMED_BY_PER_TARGET, noted_or_default, read_or_note};
 use super::unanalysed::{MAX_UNTRACED_NAMERS, Nameless, enclosing_names};
+
+/// Each file's fragment texts under the path the answer prints.
+type Contents<'a> = FxHashMap<String, Vec<&'a str>>;
+
+fn contents_by_rel(state: &ScoredState) -> Contents<'_> {
+    let mut contents = Contents::default();
+    for f in &state.all_fragments {
+        contents
+            .entry(rel(state, f.path()))
+            .or_default()
+            .push(&f.content);
+    }
+    contents
+}
 
 /// The operation ids an API description's change wrote or took out: a generated
 /// client calls each by it (`api.getInvoiceById(id)`), so what still spells it
@@ -54,10 +69,11 @@ fn operation_ids(state: &ScoredState, path: &str) -> Vec<String> {
 /// Only a structured config has keys and values; a template's or a
 /// stylesheet's words are prose and selectors. The second list is the keys the
 /// change took out: what still spells one of them is stale.
-fn changed_keys(
-    state: &ScoredState,
+fn changed_keys<'a>(
+    state: &'a ScoredState,
     path: &str,
     nameless: &[Nameless],
+    contents: &OnceCell<Contents<'a>>,
 ) -> (Vec<String>, Vec<String>) {
     if let Some(n) = nameless.iter().find(|n| n.path == path) {
         return (n.terms.clone(), Vec::new());
@@ -95,11 +111,12 @@ fn changed_keys(
         removed.extend(old);
         added.extend(new);
     }
-    let kept = state
-        .all_fragments
-        .iter()
-        .filter(|f| rel(state, f.path()) == path)
-        .flat_map(|f| f.content.lines());
+    let kept = contents
+        .get_or_init(|| contents_by_rel(state))
+        .get(path)
+        .into_iter()
+        .flatten()
+        .flat_map(|text| text.lines());
     let mut dropped =
         super::keys::dropped_words(removed.into_iter(), added.into_iter().chain(kept));
     dropped.extend(super::keys::dropped_definitions(state, path));
@@ -138,6 +155,7 @@ fn typed_readers(state: &ScoredState, untraced: &[String]) -> Vec<(String, Strin
             &state.all_fragments,
             Some(state.root_dir.as_path()),
             state.run.changed_lines(),
+            untraced,
         )
         .into_iter()
         .map(|c| {
@@ -150,23 +168,6 @@ fn typed_readers(state: &ScoredState, untraced: &[String]) -> Vec<(String, Strin
         })
         .filter(|(target, ..)| untraced.contains(target))
         .collect();
-    rows.extend(
-        diffctx_graph::keytable::runs_named_after(
-            &state.all_fragments,
-            Some(state.root_dir.as_path()),
-            untraced,
-        )
-        .into_iter()
-        .map(|c| {
-            let key = format!("{} {}", c.kind, c.key);
-            (
-                c.changed_path,
-                key,
-                rel(state, &c.path),
-                c.line.max(1) as u32,
-            )
-        }),
-    );
     rows.sort();
     rows.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2 == b.2);
     rows
@@ -176,8 +177,8 @@ fn typed_readers(state: &ScoredState, untraced: &[String]) -> Vec<(String, Strin
 /// matches every needle against every line, so a diff of hundreds of configs
 /// (an epoch's corpus cases and workflows) turned a 10 s answer into 330 s
 /// (Forgejo #109). The smallest changes are searched first, a file's longest
-/// terms first; a config left out stays "not followed" and is counted, and a
-/// config with more terms than the cap says the run was limited.
+/// terms first; a config left out stays "not followed" and is counted, and
+/// either cap says the run was limited.
 const MAX_KEY_TERMS_PER_FILE: usize = 16;
 
 const MAX_KEY_NEEDLES: usize = 96;
@@ -201,7 +202,7 @@ pub(super) fn key_references(
     Vec<UnanalysedFile>,
     Vec<StaleReference>,
 ) {
-    if !state.run.check() {
+    if !state.run.check() || untraced.is_empty() {
         return Default::default();
     }
     let typed = typed_readers(state, untraced);
@@ -218,6 +219,7 @@ pub(super) fn key_references(
     });
     let mut schema: FxHashSet<(String, String)> = FxHashSet::default();
     let mut removed: FxHashMap<&String, Vec<String>> = FxHashMap::default();
+    let contents = OnceCell::new();
     let mut candidates: Vec<(usize, &String, Vec<String>, Vec<String>)> = untraced
         .iter()
         .enumerate()
@@ -227,7 +229,7 @@ pub(super) fn key_references(
                 .filter(|(target, ..)| target == path)
                 .map(|(_, key, ..)| key.clone())
                 .collect();
-            let (mut words, dropped) = changed_keys(state, path, nameless);
+            let (mut words, dropped) = changed_keys(state, path, nameless, &contents);
             removed.insert(path, dropped);
             if added.contains(path.as_str()) {
                 for key in super::keys::schema_keys(state, path, &tree) {
@@ -247,17 +249,18 @@ pub(super) fn key_references(
     let mut chosen: Vec<(usize, String, Vec<String>)> = Vec::new();
     for (index, path, mut words, mut readers) in candidates {
         words.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
-        if words.len() > MAX_KEY_TERMS_PER_FILE {
+        let over_file = words.len() > MAX_KEY_TERMS_PER_FILE;
+        words.truncate(MAX_KEY_TERMS_PER_FILE);
+        let fresh = words.iter().filter(|w| !searched.contains(*w)).count();
+        let over_run = searched.len() + fresh > MAX_KEY_NEEDLES;
+        if over_file || over_run {
             state
                 .run
                 .note(diffctx_snapshot::resource::LimitReason::CandidateLimit);
-            words.truncate(MAX_KEY_TERMS_PER_FILE);
             unsearched.insert(path.clone());
         }
-        let fresh = words.iter().filter(|w| !searched.contains(*w)).count();
-        if searched.len() + fresh > MAX_KEY_NEEDLES {
+        if over_run {
             if readers.is_empty() {
-                unsearched.insert(path.clone());
                 continue;
             }
             words.clear();
@@ -301,10 +304,10 @@ pub(super) fn key_references(
     let unread: Vec<UnanalysedFile> = spelled
         .unread
         .iter()
-        .filter(|path| {
-            !changed.contains(*path) && class_of(&state.root_dir, &source, path, "", None).reads()
+        .filter(|(path, _)| {
+            !changed.contains(path) && class_of(&state.root_dir, &source, path, "", None).reads()
         })
-        .map(|path| UnanalysedFile::new(path.clone(), "too_large", Vec::new()))
+        .map(|(path, why)| UnanalysedFile::new(path.clone(), *why, Vec::new()))
         .collect();
     let wanted: FxHashSet<&str> = needles.iter().map(String::as_str).collect();
     let phrases: Vec<&String> = needles
@@ -378,9 +381,10 @@ pub(super) fn key_references(
         rows
     };
     for (target, target_keys) in &keys {
-        let (searchable, too_common): (Vec<&String>, Vec<&String>) = target_keys
+        let (searchable, too_common): (Vec<_>, Vec<_>) = target_keys
             .iter()
-            .partition(|k| rows_of(target, k).len() <= MAX_UNTRACED_NAMERS);
+            .map(|k| (k, rows_of(target, k)))
+            .partition(|(_, rows)| rows.len() <= MAX_UNTRACED_NAMERS);
         // A term too many files spell witnesses no reader: the answer says the
         // search left it out, it never reads as nothing spelling it.
         if !too_common.is_empty() {
@@ -393,11 +397,11 @@ pub(super) fn key_references(
         let mut listed: FxHashSet<(String, u32)> = FxHashSet::default();
         let mut kept_apart: Vec<PathReference> = Vec::new();
         let mut kept_apart_omitted = 0;
-        for key in &searchable {
+        for (key, rows) in &searchable {
             if !claimed.insert(key.as_str()) {
                 continue;
             }
-            for (path, line) in rows_of(target, *key) {
+            for (path, line) in rows.iter().cloned() {
                 if !listed.insert((path.clone(), line)) {
                     continue;
                 }
@@ -442,7 +446,7 @@ pub(super) fn key_references(
         }
         searches.push(KeySearch {
             path: target.clone(),
-            keys: searchable.into_iter().cloned().collect(),
+            keys: searchable.into_iter().map(|(k, _)| k.clone()).collect(),
             named,
             kept_apart_omitted: (kept_apart_omitted > 0).then_some(kept_apart_omitted),
             kept_apart,
