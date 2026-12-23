@@ -242,7 +242,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "diffctx"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "anyhow",
  "brokk-tree-sitter-kotlin",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-answer"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-base"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "libc",
  "once_cell",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-config"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "diffctx-base",
  "once_cell",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-facts"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "brokk-tree-sitter-kotlin",
  "diffctx-base",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-graph"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "diffctx-base",
  "diffctx-config",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-occurrence"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "diffctx-base",
  "diffctx-facts",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-resolve"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "anyhow",
  "diffctx-base",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-select"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "diffctx-base",
  "diffctx-config",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "diffctx-snapshot"
-version = "2.0.0-rc.4"
+version = "2.0.0-rc.5"
 dependencies = [
  "aho-corasick",
  "diffctx-base",
