@@ -125,7 +125,9 @@ land() {
     pr=$(epoch_pr)
     [[ -z "$pr" ]] || gh pr checks -R "$gh_repo" "$pr" >/dev/null || die "the epoch PR #$pr is not green yet"
   fi
-  for r in $remotes; do git push --quiet "$r" "HEAD:refs/heads/main"; done
+  for r in $remotes; do
+    if git mux --version >/dev/null 2>&1; then git mux push --to "$r" next:main; else git push --quiet "$r" HEAD:refs/heads/main; fi
+  done
   echo "epoch-push: main = $(git log -1 --format='%h %s')"
 }
 

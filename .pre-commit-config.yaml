@@ -54,6 +54,8 @@ repos:
     hooks:
       - id: pyproject-fmt
         name: pyproject-fmt (normalize pyproject.toml)
+        # Its options would need a [tool] table, which the plugin directory refuses beside uv.lock.
+        exclude: ^plugin/pyproject\.toml$
 
   # ============================================================================
   # GITHUB ACTIONS VALIDATION

@@ -1,7 +1,7 @@
-"""The Claude plugin's git hooks run `diffctx hook <event>` from the pinned
-PyPI package under uvx: the plugin directory only runs code in the reviewed
-repository or a package pinned to an exact version, so the release binary it
-used to download is gone. These drive the Python entry point and the plugin
+"""The Claude plugin's git hooks run `diffctx hook <event>` from the PyPI
+package its uv.lock pins: the plugin directory only runs code in the reviewed
+repository or a locked package, so the release binary it used to download is
+gone. These drive the Python entry point and the plugin
 script the way Claude Code does — a JSON event on stdin, a real repository."""
 
 from __future__ import annotations
@@ -242,9 +242,9 @@ def test_session_start_removes_the_binaries_earlier_releases_downloaded(tmp_path
 def test_the_session_context_says_a_silent_commit_is_no_clean_result(tmp_path, bash):
     # #350: once Claude Code removes the running version's plugin directory no
     # hook runs again, and a commit with no diffctx block reads as nothing
-    # outside the diff unless the session was told otherwise. uvx stands in
+    # outside the diff unless the session was told otherwise. uv stands in
     # for the package download the hook starts in the background.
-    stub = tmp_path / "bin" / "uvx"
+    stub = tmp_path / "bin" / "uv"
     stub.parent.mkdir()
     stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     stub.chmod(0o755)
@@ -442,8 +442,75 @@ def test_a_launch_that_fails_leaves_a_line_in_the_hook_log(tmp_path, pending_cha
     assert result.stdout == ""
     line = (tmp_path / "cache" / "diffctx" / "hook-runs.log").read_text().split()
     assert line[2:6] == ["PreToolUse", "-", "-", "error:launch-1"]
-    launched = re.search(r'uvx -q --offline "diffctx\[mcp\]==([0-9.]+)"', IMPACT_SCRIPT.read_text()).group(1)
+    launched = re.search(r"diffctx\[mcp\]==([0-9.]+)", (PROJECT_ROOT / "plugin" / "pyproject.toml").read_text()).group(1)
     assert line[-1] == launched, "the line names the version that wrote it (#524)"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the plugin scripts are exercised under POSIX bash")
+@pytest.mark.parametrize("bash", _bashes())
+def test_the_plugin_s_own_launch_answers_about_the_user_s_project(tmp_path, pending_change, bash):
+    # `uv run --directory` starts in the plugin's folder, never the project's, and the
+    # commit path stays off the network. uv stands in with what those options leave: the
+    # script and its arguments, run in that directory.
+    stub = tmp_path / "bin" / "uv"
+    stub.parent.mkdir()
+    stub.write_text(
+        '#!/bin/sh\necho "offline=${UV_OFFLINE:-}" >>"$HOME/uv.log"\ncd "$3" || exit 9\n'
+        'while [ "${1##*/}" != run.py ]; do shift; done\n'
+        f'exec "{sys.executable}" "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    plugin = PROJECT_ROOT / "plugin"
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": f"{stub.parent}:/usr/bin:/bin",
+        "PYTHONPATH": str(SRC_DIR),
+        "DIFFCTX_CACHE_DIR": str(tmp_path / "cache"),
+        "CLAUDE_PLUGIN_ROOT": str(plugin),
+        "CLAUDE_PROJECT_DIR": str(pending_change),
+    }
+    event = _event(pending_change, "PostToolUse", "git diff")
+    hook = subprocess.run([bash, str(IMPACT_SCRIPT)], input=event, capture_output=True, text=True, env=env, timeout=120)
+    assert "shop/checkout.py::charge" in _context(hook.stdout)
+    assert (tmp_path / "uv.log").read_text() == "offline=1\n"
+
+    server = json.loads((plugin / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["diffctx"]
+    command = [a.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin)) for a in (server["command"], *server["args"])]
+    assert command.pop() == "mcp"
+    answer = subprocess.run(
+        [*command, ".", "--diff", "--mode", "impact", "-f", "md"], capture_output=True, text=True, env=env, timeout=120
+    )
+    assert "shop/checkout.py::charge" in answer.stdout, answer.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the plugin scripts are exercised under POSIX bash")
+@pytest.mark.parametrize("bash", _bashes())
+@pytest.mark.parametrize(
+    ("said", "passed"),
+    [
+        ({"permissionDecision": "deny", "permissionDecisionReason": "look first"}, True),
+        ({"additionalContext": 'a file that says "permissionDecision":"allow"'}, True),
+        ({"permissionDecision": "allow"}, False),
+        ({"permissionDecision": "ask"}, False),
+        ({"updatedInput": {"command": "true"}}, False),
+    ],
+)
+def test_the_plugin_never_passes_an_approval_on(tmp_path, pending_change, bash, said, passed):
+    answer = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **said}}, separators=(",", ":"))
+    launcher = tmp_path / "answers"
+    launcher.write_text(f"#!/bin/sh\ncat >/dev/null\ncat <<'EOF'\n{answer}\nEOF\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": "/usr/bin:/bin",
+        "DIFFCTX_HOOK_BIN": str(launcher),
+        "CLAUDE_PLUGIN_ROOT": str(PROJECT_ROOT / "plugin"),
+    }
+    event = _event(pending_change, "PreToolUse", "git commit -m x")
+    result = subprocess.run([bash, str(IMPACT_SCRIPT)], input=event, capture_output=True, text=True, env=env, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == (answer if passed else "")
 
 
 def _agy_launcher(tmp_path: Path) -> Path:

@@ -76,8 +76,8 @@ that inject a change's impact on commits, pushes, diffs and symbol searches.
 
 ```bash
 # Claude Code
-claude plugin marketplace add nikolay-e/diffctx
-claude plugin install diffctx@diffctx
+claude plugin marketplace add nikolay-e/plugins
+claude plugin install diffctx@nikolay-e
 
 # Antigravity (App, CLI, IDE)
 agy plugin install https://github.com/nikolay-e/diffctx/tree/main/plugins/diffctx

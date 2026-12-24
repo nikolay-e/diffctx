@@ -37,8 +37,8 @@ current package, CLI, and repository are all `diffctx`.
 Stdio transport, read-only, published in the official MCP registry as
 `io.github.nikolay-e/diffctx`. Zero-install registration:
 - Claude Code: `claude mcp add diffctx -- uvx --from 'diffctx[mcp]' diffctx-mcp`
-  (plugin: `claude plugin marketplace add nikolay-e/diffctx` +
-  `claude plugin install diffctx@diffctx`)
+  (plugin: `claude plugin marketplace add nikolay-e/plugins` +
+  `claude plugin install diffctx@nikolay-e`)
 - Antigravity: `agy plugin install https://github.com/nikolay-e/diffctx/tree/main/plugins/diffctx`
   (MCP only: `agy mcp add --env UV_ISOLATED=1 diffctx -- uvx --from 'diffctx[mcp]' diffctx-mcp`)
 - Codex: `codex plugin marketplace add nikolay-e/diffctx` +

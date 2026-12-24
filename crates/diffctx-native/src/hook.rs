@@ -531,9 +531,9 @@ fn commit_move(action: &str) -> Option<&'static str> {
     })
 }
 
-/// `rebase (start)`, `(pick)`, `(finish)`, and the same under `pull --rebase`.
+/// `rebase (start)`, `(pick)`, `(finish)`; a `pull` that rebases adds the step to its words as typed.
 fn is_rebase_step(action: &str) -> bool {
-    action.starts_with("rebase") || action.starts_with("pull --rebase")
+    action.starts_with("rebase") || (action.starts_with("pull") && action.ends_with(')'))
 }
 
 fn ancestor_of(repo: &snap::RepoRoot, older: &str, newer: &str) -> Result<bool, Silence> {
@@ -993,9 +993,7 @@ fn is_fresh(marker: &Path, ttl: Duration) -> bool {
         .is_some_and(|age| age < ttl)
 }
 
-/// The hook's own markers are per session: the payload names it, and a
-/// change one session was shown is news to the next (#323). Only what a
-/// file name can carry is kept of the id.
+/// A change one session was shown is news to the next (#323).
 fn session_key(key: &str, session: Option<&str>) -> String {
     let session = file_safe(session);
     if session.is_empty() {
@@ -1018,8 +1016,7 @@ pub fn mark_seen(key: &str) {
     mark_seen_with(key, "");
 }
 
-/// The marker holds the answer's headline, so a later commit of the same
-/// change can say what was shown instead of saying nothing.
+/// The headline lets a later commit of the same change say what was shown.
 fn mark_seen_with(key: &str, headline: &str) {
     let Some(path) = marker(key) else { return };
     if let Some(parent) = path.parent() {
@@ -1039,9 +1036,8 @@ fn unmark(key: &str) {
     }
 }
 
-/// Failed attempts at an answer for this identity. A timeout is never a
-/// review: the answer is retried, up to `MAX_ATTEMPTS` runs, then left alone
-/// rather than costing the deadline on every command.
+/// A timeout is no review: the answer is retried, then left alone rather than
+/// costing the deadline on every command.
 const MAX_ATTEMPTS: u32 = 2;
 
 #[expect(
@@ -1529,11 +1525,22 @@ fn own_changes(
     let (files, others): (Vec<String>, Vec<String>) =
         changed.iter().cloned().partition(|p| writes.wrote(&top, p));
     if files.is_empty() {
-        return Err(if writes.unbracketed > 0 {
-            "unbracketed"
-        } else {
-            "not-this-session"
-        });
+        if writes.unbracketed == 0 {
+            return Err("not-this-session");
+        }
+        // Said once for the files as they stand, not at every look (fj#577).
+        let mut files = Fnv::new();
+        for path in &others {
+            files.feed(path.as_bytes());
+            files.feed(&stamp(&top.join(path)).to_le_bytes());
+        }
+        let key = format!("unbracketed-{:016x}", files.0);
+        let key = session_key(&key, payload["session_id"].as_str());
+        if is_seen(&key) {
+            return Err("seen");
+        }
+        mark_seen(&key);
+        return Err("unbracketed");
     }
     let prior = files
         .iter()
@@ -1791,8 +1798,7 @@ fn ledger_path(session: &str) -> Option<PathBuf> {
     marker(&session_key("wrote", Some(session)))
 }
 
-/// The session and call a Bash event belongs to; a call with no id cannot be
-/// bracketed.
+/// A call with no id cannot be bracketed.
 fn bracket_ids(payload: &serde_json::Value) -> Option<(&str, &str)> {
     if payload["tool_name"].as_str() != Some("Bash") {
         return None;
@@ -3252,7 +3258,7 @@ fn review(
             Err(w @ ("error:git" | "error:deadline")) => return Ok(not_analysed(event, w, trace)),
             // What landed changes no file (an empty commit): said, so that
             // silence does not read as a clean review.
-            Err("clean") => return Ok(nothing_changed(event, trace)),
+            Err("clean") => return Ok(nothing_reached(event, true, true, trace).json),
             landed => landed,
         }
     } else {
@@ -3260,8 +3266,6 @@ fn review(
     };
     let prepared = match prepared {
         Ok(prepared) => prepared,
-        // The inspected files may be the edits of a Bash call the hook could
-        // not bracket: said, never guessed from a file's time.
         Err("unbracketed") => return Ok(not_attributed(event, trace)),
         // A read git refused or did not finish is no clean change: said, with what is known.
         Err(why @ ("error:git" | "error:deadline")) => {
@@ -3336,7 +3340,7 @@ fn answer(
             }
             note_reviewed(made.as_ref(), trace);
             if landed {
-                return Ok(nothing_reached(event, landed, trace));
+                return Ok(nothing_reached(event, landed, false, trace));
             }
             return Err("empty");
         }
@@ -3446,7 +3450,7 @@ fn answer(
     }
     match answer {
         Err("empty") if event == Event::PreToolUse || landed => {
-            Ok(nothing_reached(event, landed, trace))
+            Ok(nothing_reached(event, landed, false, trace))
         }
         answer => answer.map(|a| {
             let deny = gate && a.stop.is_none();
@@ -3510,36 +3514,24 @@ fn with_unread(answer: Result<Reply, Silence>, unread: &[String]) -> Result<Repl
     }
 }
 
-/// A line that records or publishes commits: the events whose silence would
-/// otherwise read as a clean review.
-/// One line, so that no block means the hook did not run (#464).
-fn nothing_reached(event: Event, landed: bool, trace: &mut Trace) -> Answered {
+/// For a line that records or publishes commits, where silence would read as a
+/// clean review: one line, so that no block means the hook did not run (#464).
+fn nothing_reached(event: Event, landed: bool, empty: bool, trace: &mut Trace) -> Answered {
     trace.noted = Some("empty");
     let range = trace.range.as_deref().unwrap_or("this change");
     // What a call landed is what changed in the repository during it: git
     // cannot tell a commit another session made meanwhile from its own.
-    let scope = if landed {
-        ", covering what changed in this repository during this call"
+    let why = if range.split(',').all(|r| r.contains("...")) {
+        // A push of no new patch carries the symmetric range it was judged by (fj#587).
+        "pushes no new patch: each commit it adds repeats one of the old tip on another base, or was on the remote already. What it now rests on was not reviewed"
+    } else if empty {
+        "changes no file, so nothing reaches outside it (it covers what changed in this repository during this call)"
+    } else if landed {
+        "reaches nothing outside the diff, covering what changed in this repository during this call"
     } else {
-        ""
+        "reaches nothing outside the diff"
     };
-    Answered::note(
-        event,
-        &format!("diffctx: {range} reaches nothing outside the diff{scope}."),
-    )
-}
-
-/// What the call recorded touches no file: one line, as `nothing_reached` is.
-fn nothing_changed(event: Event, trace: &mut Trace) -> String {
-    trace.noted = Some("empty");
-    let range = trace.range.as_deref().unwrap_or("this change");
-    hook_json(
-        event,
-        &format!(
-            "diffctx: {range} changes no file, so nothing reaches outside it (it covers what changed in this repository during this call)."
-        ),
-        false,
-    )
+    Answered::note(event, &format!("diffctx: {range} {why}."))
 }
 
 fn not_reviewed(
@@ -3610,14 +3602,10 @@ fn not_analysed(event: Event, why: Silence, trace: &mut Trace) -> String {
     )
 }
 
-/// The log is cut over to `<log>.1` past this size: tens of thousands of
-/// runs, so an audit reads a whole session (#464).
+/// The log is cut over to `<log>.1` past this size (#464).
 const LOG_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
-/// Up to 1.19 the log was `hook.log`, which a pin at or below 1.18.4 still
-/// running beside this one cuts at 256 KiB, overwriting what it rotated
-/// before: a name no older pin writes keeps this history whole (#555). An
-/// audit reads both.
+/// Not `hook.log`: a pin at or below 1.18.4 beside this one would overwrite it (#555).
 const LOG_NAME: &str = "hook-runs.log";
 
 /// One line per run in `<cache>/diffctx/hook-runs.log` (#338): Claude Code keeps

@@ -118,10 +118,13 @@ async function main() {
   const binaryName = process.platform === 'win32' ? 'diffctx.exe' : 'diffctx';
   const extracted = path.join(workDir, binaryName);
   const installed = path.join(binDir, binaryName);
-  fs.copyFileSync(extracted, installed);
+  // Two first runs may install at once: neither may start a half-written binary.
+  const staged = `${installed}.${process.pid}`;
+  fs.copyFileSync(extracted, staged);
   // Carry over the archive's mode instead of a hardcoded literal, so the
   // binary stays executable without widening permissions beyond the release.
-  fs.chmodSync(installed, fs.statSync(extracted).mode & 0o777);
+  fs.chmodSync(staged, fs.statSync(extracted).mode & 0o777);
+  fs.renameSync(staged, installed);
   fs.rmSync(workDir, { recursive: true, force: true });
 }
 

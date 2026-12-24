@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
 from typing import ClassVar
@@ -24,6 +28,22 @@ def _load(name: str) -> dict:
 # The last release, which is what every manifest below pins; the tree itself is
 # a development version after it (tests/test_version_consistency.py).
 RELEASED = _load("server.json")["version"]
+
+
+PLUGIN_LAUNCH = [
+    "run",
+    "--directory",
+    "${CLAUDE_PLUGIN_ROOT}",
+    "--project",
+    "${CLAUDE_PLUGIN_ROOT}",
+    "--frozen",
+    "--isolated",
+    "--no-dev",
+    "--no-build",
+    "--no-config",
+    "--no-python-downloads",
+    "${CLAUDE_PLUGIN_ROOT}/run.py",
+]
 
 
 class TestSuiteTiming:
@@ -79,16 +99,12 @@ class TestClaudePlugin:
         assert entry["name"] == _load("plugin/.claude-plugin/plugin.json")["name"]
         assert (PROJECT_ROOT / entry["source"] / ".claude-plugin" / "plugin.json").is_file()
 
-    def test_plugin_mcp_json_pins_the_released_package(self):
-        """Anthropic's plugin directory blocks an unpinned uvx launcher, and an
-        installed plugin must start the version it was reviewed at."""
+    def test_plugin_mcp_json_starts_the_locked_package(self):
+        """Anthropic's plugin directory takes Python code only from a uv.lock,
+        with these options in this order and no `UV_*` in the server's env
+        (claude.com/docs/plugins/pre-submission-checklist, "Pin the packages")."""
         server = _load("plugin/.mcp.json")["mcpServers"]["diffctx"]
-        assert server["command"] == "uvx"
-        assert server["env"]["UV_ISOLATED"] == "1"
-        # `uvx <package>==<version> <subcommand>` and no option: the only shape
-        # the directory reads as a locked launch. `-c constraints.txt` made it
-        # report "Launcher lock invalid"; `--from` read as an unconfirmed pin.
-        assert server["args"] == [f"diffctx[mcp]=={RELEASED}", "mcp"]
+        assert server == {"command": "uv", "args": [*PLUGIN_LAUNCH, "mcp"]}
 
     def test_plugin_uv_lock_pins_the_launcher_tree_from_pypi(self):
         """The directory takes the uv.lock beside .mcp.json as the launcher's
@@ -96,7 +112,11 @@ class TestClaudePlugin:
         package, the launched one at the version the launcher names."""
 
         plugin = PROJECT_ROOT / "plugin"
-        project = tomllib.loads((plugin / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        manifest = tomllib.loads((plugin / "pyproject.toml").read_text(encoding="utf-8"))
+        # The directory refuses a [tool] or [build-system] table and a dynamic field beside the lock.
+        assert set(manifest) == {"project"}
+        project = manifest["project"]
+        assert "dynamic" not in project
         assert project["dependencies"] == [f"diffctx[mcp]=={RELEASED}"]
 
         lock_path = plugin / "uv.lock"
@@ -109,8 +129,8 @@ class TestClaudePlugin:
         assert {"diffctx", "mcp", "pathspec", "pydantic", "anyio"} <= {p["name"] for p in locked}
         for package in locked:
             assert package["source"] == {"registry": "https://pypi.org/simple"}, package["name"]
-            artifacts = package.get("wheels", []) + ([package["sdist"]] if "sdist" in package else [])
-            assert artifacts, package["name"]
+            assert package.get("wheels"), f"{package['name']}: --no-build installs wheels alone"
+            artifacts = package["wheels"] + ([package["sdist"]] if "sdist" in package else [])
             assert all(a["hash"].startswith("sha256:") for a in artifacts), package["name"]
         [diffctx] = [p for p in locked if p["name"] == "diffctx"]
         assert diffctx["version"] == RELEASED
@@ -231,23 +251,24 @@ class TestPluginHook:
             assert os.access(script, os.X_OK)
             assert script.read_text(encoding="utf-8").splitlines()[-1] == "exit 0"
 
-    def test_the_hooks_run_only_the_pinned_package(self):
-        """The directory runs code from the reviewed repository or a package
-        pinned to an exact version, written plainly in the command (1.18.1 was
-        refused for downloading the release binary). Both scripts launch the
-        MCP server's own pinned spec, so the environment its start cached is
-        the one the git hook finds offline."""
-        pin = f'"diffctx[mcp]=={RELEASED}"'
+    def test_the_hooks_run_only_the_locked_package(self):
+        """The directory runs code from the reviewed repository or a locked
+        package, written plainly in the command (1.18.1 was refused for
+        downloading the release binary). Both scripts launch as the MCP server
+        does, so the packages its start cached are the ones the git hook finds
+        offline."""
+        launch = " ".join(["uv", *(f'"{a}"' if "$" in a else a for a in PLUGIN_LAUNCH)])
         for name in ("diffctx-impact.sh", "diffctx-session.sh"):
             text = (self.HOOKS / name).read_text(encoding="utf-8")
-            assert "export UV_ISOLATED=1" in text
+            assert text.count(launch) == 1, name
             for fetcher in ("curl", "wget", "releases/download", "checksums", "constraints"):
                 assert fetcher not in text, (name, fetcher)
         impact = (self.HOOKS / "diffctx-impact.sh").read_text(encoding="utf-8")
-        assert f"uvx -q --offline {pin}" in impact
+        assert "export UV_OFFLINE=1" in impact
+        assert f'spec="diffctx[mcp]=={RELEASED}"' in impact
         assert '"${args[@]}"' in impact
         session = (self.HOOKS / "diffctx-session.sh").read_text(encoding="utf-8")
-        assert f"uvx -q {pin} --version" in session
+        assert f"({launch} --version </dev/null" in session
         assert f"uvx diffctx=={RELEASED} . --diff --mode impact -f md" in session
         assert f"uvx diffctx=={RELEASED} . --symbol NAME -f md" in session
         assert "&)" in session
@@ -441,6 +462,49 @@ class TestDistributionPins:
         for name in assets:
             (tmp_path / name).write_bytes(b"x")
         assert set(render.collect_checksums(tmp_path, "1.0.0")) == assets
+
+    @pytest.mark.skipif(shutil.which("node") is None or sys.platform == "win32", reason="needs node and a POSIX shell")
+    def test_the_first_run_installs_what_no_install_script_did(self, tmp_path):
+        """npm 12 runs no install script by default, so `npx diffctx` had no binary (fj#589).
+        Only GitHub is replaced: `served.js` answers the download from a local archive."""
+        package = tmp_path / "diffctx"
+        shutil.copytree(PROJECT_ROOT / "packaging/npm", package, ignore=shutil.ignore_patterns("diffctx"))
+        manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
+        (package / "package.json").write_text(json.dumps({**manifest, "version": "9.9.9"}), encoding="utf-8")
+        binary = tmp_path / "diffctx-binary"
+        binary.write_text('#!/bin/sh\necho "ran $1"\n', encoding="utf-8")
+        binary.chmod(0o755)
+        archive = tmp_path / "served.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(binary, arcname="diffctx")
+        targets = re.findall(r"target: '([\w-]+)', archive: 'tar.gz'", (package / "install.js").read_text(encoding="utf-8"))
+        served = tmp_path / "served.js"
+        served.write_text(
+            "const { Readable } = require('node:stream'); const fs = require('node:fs');\n"
+            "require('node:https').get = (url, options, answer) => {\n"
+            f"  fs.appendFileSync({str(tmp_path / 'asked')!r}, url + '\\n');\n"
+            f"  const body = Readable.from([fs.readFileSync({str(archive)!r})]);\n"
+            "  answer(Object.assign(body, { statusCode: 200, headers: {} }));\n"
+            "  return { on() {} };\n"
+            "};\n",
+            encoding="utf-8",
+        )
+
+        def run(checksum: str) -> subprocess.CompletedProcess[str]:
+            sums = {f"diffctx-9.9.9-{target}.tar.gz": checksum for target in targets}
+            (package / "checksums.json").write_text(json.dumps(sums), encoding="utf-8")
+            command = ["node", str(package / "bin/diffctx.js"), "--version"]
+            env = {**os.environ, "NODE_OPTIONS": f"--require {served}"}
+            return subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+
+        refused = run("0" * 64)
+        assert refused.returncode == 1
+        assert "checksum mismatch" in refused.stderr
+        assert not (package / "bin/diffctx").exists()
+
+        good = hashlib.sha256(archive.read_bytes()).hexdigest()
+        assert [run(good).stdout, run(good).stdout] == ["ran --version\n"] * 2
+        assert len((tmp_path / "asked").read_text(encoding="utf-8").splitlines()) == 2, "the second run downloads nothing"
 
     def test_every_workflow_rust_pin_is_the_toolchain_file(self):
         """A pin that missed a bump (maturin-action's rust-toolchain stayed at

@@ -249,9 +249,8 @@ jobs:
   # the published checksums.json carried four keys against a six-entry map.
   # One cell per entry of install.js's TARGETS; darwin-x64 is an x64 Node
   # under Rosetta, which is exactly what an Intel-Mac user runs.
-  # --ignore-scripts keeps npm from running lifecycle scripts implicitly; the
-  # smoke then invokes install.js explicitly — same script, executed as the
-  # deliberate object under test.
+  # --ignore-scripts is what npm 12 does by default: the first run of the
+  # command has to call install.js itself, so the smoke never calls it.
   npm-smoke:
     name: Smoke npx diffctx (${{ matrix.os }}${{ matrix.node_arch && format(', node {0}', matrix.node_arch) || '' }})
     needs: npm
@@ -283,7 +282,7 @@ jobs:
           NODE_ARCH: ${{ matrix.node_arch }}
         run: |
           if [ -n "$NODE_ARCH" ]; then
-            node -p 'process.arch' | grep -qx "$NODE_ARCH"
+            grep -qx "$NODE_ARCH" <<<"$(node -p 'process.arch')"
           fi
           WORK=$(mktemp -d)
           cd "$WORK"
@@ -305,8 +304,7 @@ jobs:
           if [ "$installed" != 1 ]; then
             echo "diffctx@$VERSION never became installable"; exit 1
           fi
-          node node_modules/diffctx/install.js
-          ./node_modules/.bin/diffctx --version | grep -qx "diffctx ${VERSION}"
+          grep -qx "diffctx ${VERSION}" <<<"$(./node_modules/.bin/diffctx --version)"
           echo "$WORK" > "${RUNNER_TEMP}/npm-work"
 
       - name: Smoke - diff mode on a two-commit fixture
@@ -369,7 +367,7 @@ jobs:
           TARGET: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/diffctx
         run: |
           docker pull --quiet "${TARGET}:${VERSION}"
-          docker run --rm "${TARGET}:${VERSION}" --version | grep -qx "diffctx ${VERSION}"
+          grep -qx "diffctx ${VERSION}" <<<"$(docker run --rm "${TARGET}:${VERSION}" --version)"
           mkdir -p smoke && cd smoke
           git init -q
           git config user.email "smoke@test.local"

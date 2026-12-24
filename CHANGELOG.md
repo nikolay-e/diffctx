@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Claude plugin:** the MCP server and the hooks start with `uv run --frozen`
+  from the plugin's own `uv.lock`, so every dependency is the version and hash
+  the release was tested with. Python 3.11 or newer must be installed: uv no
+  longer downloads one for the plugin. The hook script drops any answer that
+  would approve or rewrite a tool call: a denial is all it can pass on.
+- **Claude plugin:** installs from `nikolay-e/plugins` as `diffctx@nikolay-e`. An
+  existing `diffctx@diffctx` install keeps working and updating.
+
+### Fixed
+
+- `npx diffctx` and `npm install diffctx` work on npm 12, which runs no install
+  script by default: the first run downloads the binary and checks its checksum.
+- **Hook:** a commit made after a pull that rebased a local commit is reviewed,
+  and a later push no longer says the session did not make it, however the
+  rebase was asked for (`git pull -q --rebase`, `pull.rebase = true`).
+- **Impact:** a script or config that still names a renamed Terraform module or
+  resource by its old address is listed, where the answer said no caller was found.
+- **Hook:** the line about a pending change it could not attribute is said once
+  for the files as they stand; a push that only moved a branch to a new base says
+  so instead of "changes no file"; inside a `.git` directory the hook is silent
+  and the CLI names the reason.
+
 ## [2.0.0] - 2026-12-25
 
 ### Breaking

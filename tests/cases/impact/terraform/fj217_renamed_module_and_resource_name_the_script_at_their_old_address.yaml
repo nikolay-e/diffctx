@@ -1,0 +1,49 @@
+name: fj217_renamed_module_and_resource_name_the_script_at_their_old_address
+mode: impact
+source: fj#217
+issue_state: open
+tags: [terraform, rename, textual]
+repo:
+  initial_files:
+    main.tf: |
+      module "orders_db" {
+        source = "./modules/db"
+        size   = 3
+      }
+    files.tf: |
+      resource "aws_s3_bucket" "order_files" {
+        bucket = "order-files"
+      }
+    modules/db/main.tf: |
+      variable "size" {
+        type = number
+      }
+    ops/move.sh: |
+      #!/usr/bin/env bash
+      terraform state mv module.orders_db module.archive
+    ops/import.sh: |
+      #!/usr/bin/env bash
+      terraform import aws_s3_bucket.order_files order-files
+  changed_files:
+    main.tf: |
+      module "ledger" {
+        source = "./modules/db"
+        size   = 3
+      }
+    files.tf: |
+      resource "aws_s3_bucket" "receipts" {
+        bucket = "order-files"
+      }
+  commit_message: the orders module and bucket get new names
+expect:
+  exact: false
+  changed: [main.tf::module.ledger, files.tf::aws_s3_bucket.receipts]
+  relations:
+    - {from: ops/move.sh, to: main.tf::module.ledger, kind: reads, resolution: unresolved}
+    - {from: ops/import.sh, to: files.tf::aws_s3_bucket.receipts, kind: reads, resolution: unresolved}
+  discloses: true
+  never_empty: true
+  no_negative_claims: true
+  partial:
+    main.tf::module.ledger: {calls: unaccounted, reads: unaccounted}
+    files.tf::aws_s3_bucket.receipts: {calls: unaccounted, reads: unaccounted}

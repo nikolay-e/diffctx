@@ -544,6 +544,7 @@ fn a_force_push_after_a_rebase_reviews_none_of_the_upstream_commits() {
     let session = Session::new(&world, "s1");
     world.git(&work, &["checkout", "-q", "topic"]);
     world.git(&work, &["push", "-q", "origin", "topic"]);
+    let old = world.git(&work, &["rev-parse", "HEAD"]);
     world.git(&work, &["checkout", "-q", "main"]);
     std::fs::write(
         work.join("tracked.py"),
@@ -556,9 +557,41 @@ fn a_force_push_after_a_rebase_reviews_none_of_the_upstream_commits() {
     world.git(&work, &["rebase", "-q", "main"]);
     let command = "git push -q --force-with-lease origin topic";
     let printed = session.line(&Call::new("t1", &work, command));
-    assert!(printed.contains("diffctx"), "{printed}");
+    assert!(printed.contains("pushes no new patch"), "{printed}");
+    assert!(!printed.contains("changes no file"), "{printed}");
+    let tip = world.git(&work, &["rev-parse", "HEAD"]);
+    assert!(printed.contains(&format!("{old}...{tip}")), "{printed}");
     for upstream in ["tracked.py", "charge"] {
         assert!(!printed.contains(upstream), "{upstream}: {printed}");
+    }
+}
+
+/// A replayed commit of the session's own is no empty change (fj#587): the
+/// answer names the old and the new tip, and what it did not read.
+#[test]
+fn a_push_of_the_same_patch_on_a_new_base_says_so() {
+    for quiet in ["-q ", ""] {
+        let world = hook::world::World::new();
+        let work = world.path(Repo::A);
+        let session = Session::new(&world, "s1");
+        world.git(&work, &["checkout", "-q", "-b", "own", "main"]);
+        pending_edit(&world, Repo::A, 1);
+        world.git(&work, &["commit", "-q", "-am", "own change"]);
+        world.git(&work, &["push", "-q", "origin", "own"]);
+        let old = world.git(&work, &["rev-parse", "HEAD"]);
+        world.git(&work, &["checkout", "-q", "main"]);
+        std::fs::write(work.join("moved.py"), "MOVED = 1\n").expect("HARNESS: write");
+        world.git(&work, &["add", "moved.py"]);
+        world.git(&work, &["commit", "-q", "-m", "upstream"]);
+        world.git(&work, &["push", "-q", "origin", "main"]);
+        world.git(&work, &["checkout", "-q", "own"]);
+        world.git(&work, &["rebase", "-q", "main"]);
+        let new = world.git(&work, &["rev-parse", "HEAD"]);
+        let command = format!("git push {quiet}--force-with-lease origin own");
+        let printed = session.line(&Call::new("t1", &work, &command));
+        let said = format!("{old}...{new} pushes no new patch");
+        assert!(printed.contains(&said), "{command}: {printed}");
+        assert!(!printed.contains("changes no file"), "{printed}");
     }
 }
 
@@ -784,6 +817,33 @@ fn what_a_call_pulls_in_is_not_its_own_change() {
     let caught_up = "git fetch -q origin && git merge -q --ff-only origin/main";
     let printed = Session::new(&world, "s2").line(&Call::new("t2", &work, caught_up));
     assert_eq!(printed, "", "a fast-forward onto fetched commits");
+}
+
+/// A pull that rebases replays the session's local commits, however the line or the
+/// configuration asks for the rebase: the commit made after it is the call's (gh#895, fj#381).
+#[test]
+fn a_commit_after_a_pull_that_replays_a_local_one_is_the_calls() {
+    for pull in [
+        "git pull --rebase --autostash origin main",
+        "git pull -q --autostash --rebase origin main",
+        "git -c pull.rebase=true pull -q --autostash origin main",
+    ] {
+        let world = hook::world::World::new();
+        let work = world.path(Repo::A);
+        let session = Session::new(&world, "s1");
+        pending_edit(&world, Repo::A, 1);
+        session.line(&Call::new("t1", &work, "git commit -q -am first"));
+        world.peer_push(Repo::A);
+        let peer = world.root().join("peer-A");
+        world.git(&peer, &["push", "-q", "origin", "HEAD:main"]);
+        pending_edit(&world, Repo::A, 2);
+        let line = format!("{pull} && git commit -q -am second");
+        let printed = session.line(&Call::new("t2", &work, &line));
+        assert!(printed.contains("caller.py::charge"), "{pull}: {printed}");
+        assert!(!printed.contains("peer_push"), "{pull}: {printed}");
+        let pushed = session.line(&Call::new("t3", &work, "git push -q origin HEAD:main"));
+        assert!(!pushed.contains("did not make"), "{pull}: {pushed}");
+    }
 }
 
 /// Another work tree's move during the call is not the call's unless the line

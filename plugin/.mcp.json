@@ -1,14 +1,22 @@
 {
   "mcpServers": {
     "diffctx": {
-      "command": "uvx",
+      "command": "uv",
       "args": [
-        "diffctx[mcp]==2.0.0",
+        "run",
+        "--directory",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--project",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--frozen",
+        "--isolated",
+        "--no-dev",
+        "--no-build",
+        "--no-config",
+        "--no-python-downloads",
+        "${CLAUDE_PLUGIN_ROOT}/run.py",
         "mcp"
-      ],
-      "env": {
-        "UV_ISOLATED": "1"
-      }
+      ]
     }
   }
 }

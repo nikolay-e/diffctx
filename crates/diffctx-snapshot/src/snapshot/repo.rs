@@ -56,8 +56,8 @@ pub fn open(path: &Path) -> Result<RepoRoot> {
     let work_tree = if bare.trim() == "true" {
         common_dir.clone()
     } else {
-        let top = exec.text(path, &["rev-parse", "--show-toplevel"])?;
-        canonical(Path::new(top.trim()))
+        let top = find_toplevel(path)?;
+        top.ok_or_else(|| SnapshotError::NotARepo(path.to_path_buf()))?
     };
     Ok(RepoRoot {
         work_tree,

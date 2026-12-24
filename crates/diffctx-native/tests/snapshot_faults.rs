@@ -228,6 +228,10 @@ fn find_toplevel_answers_none_where_a_repository_has_no_work_tree() {
             .expect("a git directory"),
         None
     );
+    assert!(matches!(
+        diffctx_snapshot::snapshot::open(&repo.path().join(".git")),
+        Err(SnapshotError::NotARepo(_))
+    ));
     let bare = tempfile::TempDir::new().expect("tempdir");
     let target = bare.path().join("bare.git");
     repo.git(&[

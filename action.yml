@@ -97,7 +97,9 @@ inputs:
     default: 'false'
 
   diffctx-version:
-    description: Exact diffctx release installed from PyPI.
+    description: >-
+      Exact diffctx release installed from PyPI. A prerelease tag of this Action
+      installs the last stable release unless this names the prerelease.
     required: false
     default: 2.0.0
   python-version:

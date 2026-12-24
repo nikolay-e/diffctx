@@ -12,9 +12,9 @@ server of its own, and it makes no model or API calls.
   honour `.gitignore` and `.diffctx/ignore`, and write their output to
   stdout, a file you name, or your clipboard when you ask. Nothing is sent
   anywhere.
-- **Claude plugin** starts that same MCP server through `uvx`. The first start
-  downloads the pinned `diffctx` package and its pinned dependencies from
-  PyPI, and the git hooks run that same pinned package from uv's cache.
+- **Claude plugin** starts that same MCP server through `uv run`. The first start
+  downloads the `diffctx` package and the dependencies its `uv.lock` names from
+  PyPI, and the git hooks run that same locked package from uv's cache.
   Nothing else is fetched, and no request carries anything about you. On
   claude.ai the plugin's skills run
   the CLI inside Claude's own code-execution sandbox instead, under

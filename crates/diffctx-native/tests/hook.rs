@@ -3637,6 +3637,7 @@ fn quoted_text_naming_git_hides_no_git() {
         "gh issue create --title t --body \"$(cat <<'EOF'\nrepro: `git commit -qam change` (then push)\nEOF\n)\"",
         "gh issue create --title t --body 'Run `git commit -am x` first'",
         "git status # never `git push` from here",
+        "for f in a b; do\n  n=$(jq -r .x \"$f\" | grep -c \"git commit\")\n  echo \"$f $n\"\ndone",
     ] {
         let cache = TempDir::new().unwrap();
         let h = hook(repo, cache.path(), &payload(repo, command));
@@ -3801,6 +3802,18 @@ fn a_file_only_an_unbracketed_call_could_have_written_is_named_not_reviewed() {
         h.stdout
     );
     assert!(h.stdout.contains("could not be bracketed"), "{}", h.stdout);
+    // The same look at the same files is answered once, and again once one of them moved (fj#577).
+    let cache = TempDir::new().unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&payload_for("PostToolUse", repo, "git diff")).unwrap();
+    doc["transcript_path"] = main.to_string_lossy().into();
+    let look = || hook_with(repo, cache.path(), "posttooluse", &[], &doc.to_string()).stdout;
+    assert!(look().contains("did not review the pending change"));
+    assert_eq!((look(), look()), (String::new(), String::new()));
+    let pricing = std::fs::read(repo.join("shop/pricing.py")).unwrap();
+    std::fs::write(repo.join("shop/pricing.py"), "RATE = 7\n").unwrap();
+    assert!(look().contains("did not review the pending change"));
+    std::fs::write(repo.join("shop/pricing.py"), pricing).unwrap();
     assert!(
         !h.stdout.contains("shop/shelf.py::refill") && !h.stdout.contains("shop/checkout.py"),
         "{}",

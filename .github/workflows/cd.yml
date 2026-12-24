@@ -112,7 +112,7 @@ jobs:
       # Every file the release commit moves.
       RELEASE_FILES: >-
         src/diffctx/version.py pyproject.toml Cargo.toml Cargo.lock uv.lock
-        server.json action.yml plugin/.claude-plugin/plugin.json plugin/.mcp.json plugin/pyproject.toml
+        server.json action.yml plugin/.claude-plugin/plugin.json plugin/pyproject.toml
         plugin/hooks/diffctx-impact.sh plugin/hooks/diffctx-session.sh
         plugin/skills/commit/SKILL.md plugin/skills/diffctx/SKILL.md plugin/skills/impact/SKILL.md
         plugins/diffctx/plugin.json plugins/diffctx/mcp_config.json plugins/diffctx/mcp.json
@@ -256,7 +256,6 @@ jobs:
               plug.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
           for mcp_path in (
-              "plugin/.mcp.json",
               "plugins/diffctx/mcp_config.json",
               "plugins/diffctx/mcp.json",
               "plugins/diffctx/gemini-extension.json",
@@ -268,10 +267,8 @@ jobs:
               args[i] = f"diffctx[mcp]=={ver}"
               mcp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-          # The hooks run the same pinned package, and the skills name it for
-          # the no-MCP fallback; the version is written plainly in each: the
-          # plugin directory only runs code in the repository or a package
-          # pinned to an exact version.
+          # plugin/ runs what its uv.lock pins from this pyproject.toml; its hooks
+          # log and its skills name that version for the no-MCP fallback.
           for hook in (
               "plugin/pyproject.toml",
               "plugin/hooks/diffctx-impact.sh",
@@ -1244,8 +1241,8 @@ jobs:
         with:
           version: '0.13.13'
 
-      # The plugin directory reads a uv.lock beside .mcp.json as the uvx
-      # launcher's whole dependency tree, and a lock can hash only what PyPI
+      # The plugin runs what this uv.lock pins (`uv run --frozen`), so until it
+      # moves the plugin starts the last release. A lock can hash only what PyPI
       # already serves, so it lands here, one commit on top of the release.
       # Seeded with the root uv.lock, uv keeps every version CI tested.
       - name: Lock the plugin to the published release
@@ -1915,15 +1912,15 @@ jobs:
             npm)
               mkdir "${RUNNER_TEMP}/npm" && cd "${RUNNER_TEMP}/npm"
               npm init -y >/dev/null
+              # As npm 12 installs it: no install script runs, the first run fetches the binary.
               npm install --prefer-online --ignore-scripts "diffctx@${SEMVER}"
-              node node_modules/diffctx/install.js
               bin="${RUNNER_TEMP}/npm/node_modules/.bin/diffctx"
               ;;
             plugin)
               # The pin the release commit launches, read as data: a release
               # that forgot to move it fails here.
               git fetch --quiet --depth=1 origin "$COMMIT_SHA"
-              pin=$(git show FETCH_HEAD:plugin/.mcp.json | jq -r '.mcpServers.diffctx.args[0]')
+              pin=$(git show FETCH_HEAD:plugin/pyproject.toml | grep -o 'diffctx\[mcp\]==[^"]*')
               for agy_mcp in plugins/diffctx/mcp_config.json plugins/diffctx/mcp.json \
                 plugins/diffctx/gemini-extension.json; do
                 other=$(git show "FETCH_HEAD:${agy_mcp}" | jq -r '.mcpServers.diffctx.args[0]')
@@ -1938,8 +1935,18 @@ jobs:
                 [[ "$pin" == "diffctx[mcp]==${VERSION}" ]] || { echo "::error::plugin pin is ${pin}"; exit 1; }
               fi
               mkdir "${RUNNER_TEMP}/plugin"
-              printf '#!/usr/bin/env bash\nexport UV_ISOLATED=1\nexec uvx -q "%s" "$@"\n' "$pin" \
-                > "${RUNNER_TEMP}/plugin/diffctx"
+              if [[ "$PRERELEASE" == true ]]; then
+                printf '#!/usr/bin/env bash\nexport UV_ISOLATED=1\nexec uvx -q "%s" "$@"\n' "$pin" \
+                  > "${RUNNER_TEMP}/plugin/diffctx"
+              else
+                # main carries the lock written after the release commit; the launch is .mcp.json's own.
+                git fetch --quiet --depth=1 origin main
+                git archive FETCH_HEAD plugin | tar -x -C "$RUNNER_TEMP"
+                jq -r --arg root "${RUNNER_TEMP}/plugin" '.mcpServers.diffctx
+                  | [.command, .args[:-1][]] | map(gsub("\\$\\{CLAUDE_PLUGIN_ROOT\\}"; $root) | @sh) | join(" ")
+                  | "#!/usr/bin/env bash\nexport CLAUDE_PROJECT_DIR=$PWD\nexec \(.) \"$@\""' \
+                  "${RUNNER_TEMP}/plugin/.mcp.json" > "${RUNNER_TEMP}/plugin/diffctx"
+              fi
               chmod +x "${RUNNER_TEMP}/plugin/diffctx"
               bin="${RUNNER_TEMP}/plugin/diffctx"
               ;;

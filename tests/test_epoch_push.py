@@ -120,6 +120,25 @@ def test_an_issue_no_commit_names_stops_the_landing(tmp_path, manifest_exit):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+def test_where_git_mux_guards_the_checkout_it_makes_the_landing(tmp_path):
+    git, work, env = _work_repo(tmp_path)
+    git("commit", "--allow-empty", "-m", "fix: change")
+    git("push", "origin", "next")
+    stub = tmp_path / "bin" / "git-mux"
+    stub.parent.mkdir()
+    stub.write_text('#!/bin/sh\n[ "$1" = --version ] || { echo "$@" >"$HOME/mux"; git push -q "$3" "$4"; }\n')
+    stub.chmod(0o755)
+    env |= {"HOME": str(tmp_path), "PATH": f"{stub.parent}{os.pathsep}{env['PATH']}"}
+    (work / "scripts/release").mkdir(parents=True)
+    (work / "scripts/release/manifest.py").write_text("")
+    git("tag", "v1.0.0", "main")
+    result = subprocess.run(["bash", str(SCRIPT), "land"], cwd=work, env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "mux").read_text() == "push --to origin next:main\n"
+    assert git("ls-remote", "origin", "refs/heads/main").split()[0] == git("rev-parse", "HEAD")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
 def test_the_fold_leaves_another_sessions_uncommitted_work_as_it_is(tmp_path):
     git, work, env = _work_repo(tmp_path)
     (work / "shared.txt").write_text("base\n")

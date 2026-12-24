@@ -180,7 +180,8 @@ fn sent(
             old: tip.clone(),
             new: tip,
         };
-        return Ok(Some((format!("{new}..{new}"), spec)));
+        let range = old.map_or_else(|| format!("{new}..{new}"), |_| span.clone());
+        return Ok(Some((range, spec)));
     };
     let commits: Vec<Vec<&str>> = listing.lines().map(|l| l.split(' ').collect()).collect();
     // What the sent commits grow from: of those, the ones no other holds below
@@ -332,7 +333,6 @@ fn reviewed_key(oid: &str, session: Option<&str>) -> String {
     session_key(&format!("rev-{oid}"), session)
 }
 
-/// The commits of `range`, newest first, up to the cap a review lists.
 fn commits_of(root: &Path, range: &str) -> Result<Vec<String>, Silence> {
     Ok(git_checked(root, &["rev-list", "-n", "500", range, "--"])?
         .map_or_else(Vec::new, |list| list.lines().map(str::to_string).collect()))

@@ -836,11 +836,8 @@ impl UntracedNamers {
                 .naming(&name, |p| sets_variable && extension(p) == "hcl")
                 .into_iter()
                 .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]));
-            for file in self
-                .literal_files(&name, member)
-                .into_iter()
-                .chain(assigned)
-            {
+            let literal = self.literal_files(&name, member);
+            for file in literal.into_iter().chain(assigned) {
                 let named = file
                     .lines
                     .iter()
@@ -895,11 +892,14 @@ impl UntracedNamers {
         }
         let own = diffctx_resolve::vocabulary::family::Group::of_name(&sym.path);
         let name = read_as(&sym.path, def.holder(), &def.name);
-        let named: Vec<UnanalysedFile> = self
-            .naming(&name, |p| unaccounted_reader(p, own))
-            .into_iter()
+        // Who still spells the name a rename left is stranded by it (fj#217).
+        let mut named: Vec<UnanalysedFile> = std::iter::once(Cow::Borrowed(&*name))
+            .chain(left_words(def))
+            .flat_map(|word| self.naming(&word, |p| unaccounted_reader(p, own)))
             .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]))
             .collect();
+        named.sort_by(|a, b| a.path.cmp(&b.path));
+        named.dedup_by(|a, b| a.path == b.path);
         if !named.is_empty() {
             Self::disclose(sym, named);
         } else if !searched_as_text(&name) && (quoted || self.unread.could_spell(own)) {

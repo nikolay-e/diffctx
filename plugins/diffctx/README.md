@@ -19,8 +19,8 @@ codex plugin add diffctx@diffctx
 gemini extensions install https://github.com/nikolay-e/diffctx
 ```
 
-Claude Code has its own plugin: `claude plugin marketplace add nikolay-e/diffctx`
-and `claude plugin install diffctx@diffctx`.
+Claude Code has its own plugin: `claude plugin marketplace add nikolay-e/plugins`
+and `claude plugin install diffctx@nikolay-e`.
 
 ## What it bundles
 

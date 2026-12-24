@@ -40,8 +40,8 @@ The server is published in the official MCP registry as
 
 ```bash
 # Claude Code plugin: the server, /diffctx:diffctx, /diffctx:impact and the commit hooks
-claude plugin marketplace add nikolay-e/diffctx
-claude plugin install diffctx@diffctx
+claude plugin marketplace add nikolay-e/plugins
+claude plugin install diffctx@nikolay-e
 
 # Antigravity plugin (App, CLI, IDE): the server, skills, rule and lifecycle hooks
 agy plugin install https://github.com/nikolay-e/diffctx/tree/main/plugins/diffctx

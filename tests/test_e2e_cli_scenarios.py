@@ -313,6 +313,12 @@ class TestDiffModeJourneys:
         assert f"--diff requires a working tree (bare repository: {bare}" in result.stderr
         assert "must be run in a work tree" not in result.stderr
 
+    def test_diff_inside_the_git_directory_says_so(self, diff_repo):
+        inside = diff_repo.path / ".git"
+        result = run_diffctx_subprocess([".", "--diff", "HEAD~1..HEAD"], cwd=inside)
+        assert result.returncode == EXIT_ENVIRONMENT
+        assert f"--diff requires a working tree (git directory: {inside}" in result.stderr
+
     def test_tree_mode_flags_are_refused_with_diff(self, diff_repo):
         result = run_diffctx_subprocess(
             [".", "--diff", "HEAD~1..HEAD", "--max-depth", "1", "--max-file-bytes", "10", "--no-file-size-limit", "-q"],

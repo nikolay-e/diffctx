@@ -48,7 +48,7 @@ def _ensure_git_repo(root_dir: Path, prog: str, flag: str, *, needs_commit: bool
 
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "--is-bare-repository"],
+            ["git", "rev-parse", "--is-bare-repository", "--is-inside-git-dir"],
             stdin=subprocess.DEVNULL,
             cwd=str(root_dir),
             capture_output=True,
@@ -64,8 +64,9 @@ def _ensure_git_repo(root_dir: Path, prog: str, flag: str, *, needs_commit: bool
         if fatal and "not a git repository" not in fatal:
             refuse(f"cannot run git in {root_dir}: {fatal}")
         refuse(f"requires a git repository (cwd: {root_dir}); run it inside a git working tree.")
-    if result.stdout.strip() == "true":
-        refuse(f"requires a working tree (bare repository: {root_dir}); clone it with a working tree or run without {flag}.")
+    if "true" in result.stdout:
+        place = "bare repository" if result.stdout.startswith("true") else "git directory"
+        refuse(f"requires a working tree ({place}: {root_dir}); run it in one or run without {flag}.")
 
     if not needs_commit:
         return

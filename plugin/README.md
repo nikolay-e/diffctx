@@ -30,17 +30,18 @@ context stops paying for itself, under a hard token budget.
 
 ## What it runs
 
-The MCP server starts with `uvx diffctx[mcp]==<version> mcp`,
-with `UV_ISOLATED=1` so a locally installed tool cannot replace the release;
-[uv](https://docs.astral.sh/uv/) must be installed. On first start uv
-downloads that release and its dependencies from PyPI; after that nothing is
-fetched. `uv.lock` lists the dependency set the release was tested with, each
-package with its PyPI hashes; uvx resolves the dependencies itself, within
-the ranges diffctx declares.
+[uv](https://docs.astral.sh/uv/) and Python 3.11 or newer must be installed.
+The MCP server is `uv run --frozen` of `run.py`, three lines that start the
+diffctx command line in your project. The package comes from `uv.lock`: the
+release and the dependency set it was tested with, each with its PyPI hash. On
+first start uv downloads those wheels from PyPI into an environment of their
+own; after that nothing is fetched.
 
-The git hooks run that same pinned package, `diffctx hook <event>`, from uv's
+The git hooks run that same locked package, `diffctx hook <event>`, from uv's
 cache and never touch the network: a session start fills the cache in the
-background. A hash of each reviewed change is
+background. They only add text to the conversation. No hook approves a tool
+call: the one decision one can make is to deny a `git commit`, and only with
+`impact_gate` on. A hash of each reviewed change is
 kept in your user cache so the same change is not reviewed twice; no content
 is stored.
 

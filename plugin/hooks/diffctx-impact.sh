@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 # PreToolUse / PostToolUse / PostToolUseFailure: hands the tool event on stdin to `diffctx hook
-# <event>` from the diffctx package pinned below, which prints the change's
-# impact as additionalContext or nothing. It is the same pinned uvx launch as
-# the MCP server, so the environment the server's start put in uv's cache is
-# the one this runs; --offline keeps the commit path off the network. Every
-# path ends in exit 0: a non-zero exit would block the agent's git command,
-# and no impact review is worth a blocked commit.
+# <event>` from the package uv.lock pins, which prints the change's impact as
+# additionalContext or nothing. It is the MCP server's own launch, so the
+# packages the server's start put in uv's cache are the ones this runs;
+# UV_OFFLINE keeps the commit path off the network. Every path ends in exit 0:
+# a non-zero exit would block the agent's git command, and no impact review is
+# worth a blocked commit.
 set -u
-
-# A source-installed tool can share the pin while carrying different code.
-export UV_ISOLATED=1
 
 [[ "${CLAUDE_PLUGIN_OPTION_IMPACT_HOOK:-true}" == "true" ]] || exit 0
 
@@ -61,9 +58,7 @@ case "$payload" in
 esac
 
 # The launched version for the log's last field, so an audit can tell an old
-# plugin (#524). The release rewrites it with the launch's literal below,
-# which stays written out in the command because the plugin directory
-# requires it. Not named `pin` (#565).
+# plugin (#524); the release rewrites it. Not named `pin` (#565).
 spec="diffctx[mcp]==2.0.0"
 
 # The binary logs every run it gets (#338); a launch that never reached it
@@ -88,19 +83,24 @@ if [[ $event == pretooluse && "${CLAUDE_PLUGIN_OPTION_IMPACT_GATE:-false}" == "t
   args+=(--gate)
 fi
 
+# A cache uv has not filled yet, or no Python 3.11, exits non-zero and prints
+# nothing, which is the right answer on the commit path.
 if [[ -n "${DIFFCTX_HOOK_BIN:-}" ]]; then
-  launch=("$DIFFCTX_HOOK_BIN")
+  answer=$(printf '%s' "$payload" | "$DIFFCTX_HOOK_BIN" "${args[@]}" 2>/dev/null)
+elif command -v uv >/dev/null 2>&1; then
+  export UV_OFFLINE=1
+  answer=$(printf '%s' "$payload" | uv run --directory "${CLAUDE_PLUGIN_ROOT}" --project "${CLAUDE_PLUGIN_ROOT}" --frozen --isolated --no-dev --no-build --no-config --no-python-downloads "${CLAUDE_PLUGIN_ROOT}/run.py" "${args[@]}" 2>/dev/null)
 else
-  command -v uvx >/dev/null 2>&1 || {
-    log_failure no-uvx
-    exit 0
-  }
-  launch=(uvx -q --offline "diffctx[mcp]==2.0.0")
+  log_failure no-uv
+  exit 0
 fi
-
-# A release without the subcommand, or a cache uv has not filled yet, exits
-# non-zero and prints nothing, which is the right answer on the commit path.
-printf '%s' "$payload" | "${launch[@]}" "${args[@]}" 2>/dev/null
 status=$?
 [[ $status -eq 0 ]] || log_failure "launch-$status"
+# This hook never approves a tool call: of all decisions only a denial (the opt-in gate) is passed on.
+# Inside a JSON string these quotes are escaped, so the patterns match a real key alone.
+case "$answer" in
+*'"permissionDecision":"deny"'*) ;;
+*'"permissionDecision":'* | *'"decision":'* | *'"updatedInput":'*) log_failure decision && exit 0 ;;
+esac
+[[ -z $answer ]] || printf '%s\n' "$answer"
 exit 0
