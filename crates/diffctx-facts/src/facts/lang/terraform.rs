@@ -428,7 +428,7 @@ impl<'t> Walker<'t> {
     }
 
     /// Emits one definition; `body` is what its body hash reads.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn define(
         &mut self,
         span_node: Node<'t>,

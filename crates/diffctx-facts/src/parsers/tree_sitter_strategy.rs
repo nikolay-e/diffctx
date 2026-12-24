@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use tree_sitter::{Language, Node, ParseOptions, Parser, Tree};
 
@@ -28,8 +28,7 @@ const BODY_NODE_TYPES: &[&str] = &[
 const CONTAINER_KINDS: &[&str] = &["class", "interface", "struct", "impl"];
 const FUNCTION_CHILD_TYPES: &[&str] = &["arrow_function", "function", "generator_function"];
 
-static LANGUAGE_CACHE: Lazy<FxHashMap<&'static str, Language>> = Lazy::new(|| {
-    #[allow(unused_mut)]
+static LANGUAGE_CACHE: LazyLock<FxHashMap<&'static str, Language>> = LazyLock::new(|| {
     let mut m: FxHashMap<&'static str, Language> = FxHashMap::default();
 
     #[cfg(feature = "tree-sitter-python")]
@@ -223,8 +222,8 @@ pub fn code_only(path: &str, content: &str) -> Option<Arc<str>> {
     Some(result)
 }
 
-static MASKS: Lazy<std::sync::Mutex<FxHashMap<u64, Arc<str>>>> =
-    Lazy::new(|| std::sync::Mutex::new(FxHashMap::default()));
+static MASKS: LazyLock<std::sync::Mutex<FxHashMap<u64, Arc<str>>>> =
+    LazyLock::new(|| std::sync::Mutex::new(FxHashMap::default()));
 
 /// A named declaration the grammar sees: a function, method, class,
 /// interface or a member signature, with the container it sits in.
@@ -411,8 +410,8 @@ pub enum ParseOutcome {
 const OUTCOME_LIMIT: usize = 16_384;
 const ERROR_LINES_KEPT: usize = 3;
 
-static OUTCOMES: Lazy<std::sync::Mutex<FxHashMap<u64, ParseOutcome>>> =
-    Lazy::new(|| std::sync::Mutex::new(FxHashMap::default()));
+static OUTCOMES: LazyLock<std::sync::Mutex<FxHashMap<u64, ParseOutcome>>> =
+    LazyLock::new(|| std::sync::Mutex::new(FxHashMap::default()));
 
 fn content_key(content: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -581,7 +580,13 @@ fn parse_with_deadline(
         let bytes = content.as_bytes();
         let len = bytes.len();
         let tree = parser.parse_with_options(
-            &mut |i, _| (i < len).then(|| &bytes[i..]).unwrap_or_default(),
+            &mut |i, _| {
+                if i < len {
+                    &bytes[i..]
+                } else {
+                    Default::default()
+                }
+            },
             None,
             Some(ParseOptions::new().progress_callback(&mut progress)),
         );
@@ -630,14 +635,14 @@ fn is_container_kind(kind: &str) -> bool {
     CONTAINER_KINDS.contains(&kind)
 }
 
-fn unwrap_decorated<'a>(node: Node<'a>) -> Node<'a> {
+fn unwrap_decorated(node: Node<'_>) -> Node<'_> {
     if node.kind() != "decorated_definition" {
         return node;
     }
     decorated_inner(&node).unwrap_or(node)
 }
 
-fn unwrap_declarator<'a>(mut name_node: Node<'a>) -> Node<'a> {
+fn unwrap_declarator(mut name_node: Node<'_>) -> Node<'_> {
     loop {
         match name_node.kind() {
             "pointer_declarator"
@@ -1761,7 +1766,7 @@ mod grammar_tests {
             })
             .map(|(ext, lang)| (*lang, *ext))
             .collect();
-        missing.sort();
+        missing.sort_unstable();
         assert!(missing.is_empty(), "mapped without a grammar: {missing:?}");
     }
 

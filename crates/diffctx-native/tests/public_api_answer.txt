@@ -363,7 +363,7 @@ decide::changed::Changed.origin field Option<&'static str>
 decide::changed::Changed.public field bool
 decide::changed::Changed::display_name fn (&self) -> String
 decide::changed::Changed::holds fn (&self, inner: &Self) -> bool
-decide::changed::Changed::left_names fn (&self) -> impl Iterator<Item = &str>
+decide::changed::Changed::left_names fn (&self) -> impl Iterator<Item = (Option<&str>, &str)>
 decide::changed::Changed::named_by_its_path fn (&self) -> bool
 decide::changed::Changed::new_parameters fn (&self) -> Vec<String>
 decide::changed::Changed::symbol fn (&self) -> Option<String>
@@ -411,6 +411,7 @@ decide::gap::Reason::Ambiguous variant Ambiguous
 decide::gap::Reason::Changed variant Changed
 decide::gap::Reason::Failed variant Failed
 decide::gap::Reason::Manifest variant Manifest
+decide::gap::Reason::Minified variant Minified
 decide::gap::Reason::NoExtractor variant NoExtractor
 decide::gap::Reason::NotRead variant NotRead
 decide::gap::Reason::OtherLanguage variant OtherLanguage

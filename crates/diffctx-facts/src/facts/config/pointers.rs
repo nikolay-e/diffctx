@@ -192,7 +192,7 @@ fn pointer_of(node: &Node, kind: PointerKind) -> Option<SourcePointer> {
 }
 
 /// The releases a document states: a Helmfile's `releases`, an Argo CD
-/// Application's `source` and `sources` (and an ApplicationSet's template).
+/// Application's `source` and `sources` (and an `ApplicationSet`'s template).
 pub fn releases_of(doc: &Node) -> Vec<Release> {
     let mut releases = Vec::new();
     match document_kind(doc) {

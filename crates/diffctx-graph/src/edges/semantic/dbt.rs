@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -18,15 +18,16 @@ fn is_sql_file(path: &Path) -> bool {
     base::has_ext(path, &[".sql"])
 }
 
-static REF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"\{\{\s*ref\s*\(\s*['"](\w+)['"]\s*\)\s*\}\}"#).unwrap());
-static SOURCE_RE: Lazy<Regex> = Lazy::new(|| {
+static REF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\{\{\s*ref\s*\(\s*['"](\w+)['"]\s*\)\s*\}\}"#).unwrap());
+static SOURCE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"\{\{\s*source\s*\(\s*['"](\w+)['"]\s*,\s*['"](\w+)['"]\s*\)\s*\}\}"#).unwrap()
 });
-static MACRO_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\{\{\s*(\w+)\s*\(").unwrap());
-static MACRO_DEF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\{%-?\s*macro\s+(\w+)").unwrap());
+static MACRO_CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{\{\s*(\w+)\s*\(").unwrap());
+static MACRO_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{%-?\s*macro\s+(\w+)").unwrap());
 
-static DBT_BUILTINS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static DBT_BUILTINS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "ref source config set if for endif endfor else elif block endblock macro endmacro do call ",
         "filter ",
@@ -87,7 +88,7 @@ impl EdgeBuilder for DbtEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(|p| is_sql_file(p), |c| {
+    discover_by_refs!(is_sql_file, |c| {
         is_dbt_file(c)
             .then(|| {
                 extract_refs(c)

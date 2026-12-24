@@ -164,7 +164,7 @@ fn a_template_reads_values_by_their_literal_keys_and_names_what_it_includes() {
 #[test]
 fn an_object_whose_name_a_template_writes_is_no_definition_and_its_literal_references_stay() {
     let blob = template(DEPLOYMENT);
-    assert!(defs(&blob).is_empty());
+    assert_eq!(defs(&blob), [] as [&diffctx_facts::facts::Def; 0]);
     let refs: Vec<(&str, &str)> = blob
         .facts
         .iter()

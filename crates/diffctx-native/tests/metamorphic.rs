@@ -518,7 +518,7 @@ fn order_and_repeat(lang: Lang, id: &str) {
             }
             let concurrent: Vec<Result<Value, String>> = std::thread::scope(|scope| {
                 // Every run starts before the first is joined.
-                #[allow(clippy::needless_collect)]
+                #[expect(clippy::needless_collect)]
                 let runs: Vec<_> = (0..3)
                     .map(|_| scope.spawn(|| b.ask(Mode::Impact, &[], &[])))
                     .collect();
@@ -927,29 +927,29 @@ every_nesting_family!(deep_call_10, |family| super::deep_call(family, 10));
 every_nesting_family!(deep_call_300, |family| super::deep_call(family, 300));
 every_nesting_family!(deep_call_2000, |family| super::deep_call(family, 2000));
 every_family!(syntax_error_near_declaration, |family| {
-    super::syntax_error(family, super::Break::Declaration)
+    super::syntax_error(family, super::Break::Declaration);
 });
 every_family!(syntax_error_near_call, |family| {
-    super::syntax_error(family, super::Break::Call)
+    super::syntax_error(family, super::Break::Call);
 });
 every_family!(caller_over_the_size_cap, |family| {
-    super::over_the_size_cap(family)
+    super::over_the_size_cap(family);
 });
 every_family!(one_letter_name, |family| {
-    super::one_letter(family, None, false)
+    super::one_letter(family, None, false);
 });
 every_family!(one_letter_name_and_a_broken_caller, |family| {
-    super::one_letter(family, Some(super::Break::Call), false)
+    super::one_letter(family, Some(super::Break::Call), false);
 });
 every_family!(one_letter_name_and_an_oversize_caller, |family| {
-    super::one_letter(family, None, true)
+    super::one_letter(family, None, true);
 });
 every_family!(absence_control, |family: super::Family| {
     super::clean_absence(
         family,
         false,
         &format!("absence_control/{}", family.label()),
-    )
+    );
 });
 every_family!(
     absence_control_with_a_broken_unrelated_file,
@@ -961,7 +961,7 @@ every_family!(
                 "absence_control_with_a_broken_unrelated_file/{}",
                 family.label()
             ),
-        )
+        );
     }
 );
 

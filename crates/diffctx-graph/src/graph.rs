@@ -184,7 +184,7 @@ impl Graph {
         &self,
         f: F,
     ) {
-        self.edge_categories.for_each(f)
+        self.edge_categories.for_each(f);
     }
 
     pub fn node_count(&self) -> usize {
@@ -264,7 +264,7 @@ impl Graph {
             .iter()
             .filter_map(|(s, w)| fwd.node_to_idx.get(s).map(|i| (*i, *w)))
             .collect();
-        valid_seeds.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        valid_seeds.sort_unstable_by_key(|a| a.0);
 
         let per_seed: Vec<Vec<(u32, u32, f64)>> = valid_seeds
             .par_iter()
@@ -517,7 +517,7 @@ impl Eq for RankedCandidate {}
 
 impl PartialOrd for RankedCandidate {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.rank(other))
+        Some(self.cmp(other))
     }
 }
 

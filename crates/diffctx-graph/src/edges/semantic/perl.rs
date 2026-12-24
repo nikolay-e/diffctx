@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,18 +14,17 @@ fn is_perl_file(path: &Path) -> bool {
     base::has_ext(path, &[".pl", ".pm", ".t"])
 }
 
-static USE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*use\s+([\w:]+)").unwrap());
-static REQUIRE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)^\s*require\s+(?:['"]([^'"]+)['"]|([\w:]+))"##).unwrap());
-static PACKAGE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*package\s+([\w:]+)").unwrap());
-static SUB_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*sub\s+(\w+)").unwrap());
-static ISA_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r##"(?m)(?:use\s+(?:parent|base)\s+.*?['"]([\w:]+)['"]|@ISA\s*=.*?['"]([\w:]+)['"])"##,
-    )
-    .unwrap()
+static USE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*use\s+([\w:]+)").unwrap());
+static REQUIRE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*require\s+(?:['"]([^'"]+)['"]|([\w:]+))"#).unwrap());
+static PACKAGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*package\s+([\w:]+)").unwrap());
+static SUB_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*sub\s+(\w+)").unwrap());
+static ISA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)(?:use\s+(?:parent|base)\s+.*?['"]([\w:]+)['"]|@ISA\s*=.*?['"]([\w:]+)['"])"#)
+        .unwrap()
 });
-static METHOD_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(\w+)->(\w+)").unwrap());
+static METHOD_CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\w+)->(\w+)").unwrap());
 
 fn extract_uses(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
@@ -46,7 +45,7 @@ fn extract_uses(content: &str) -> FxHashSet<String> {
     refs
 }
 
-static PERL_PRAGMAS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static PERL_PRAGMAS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(
         "strict warnings utf8 lib constant vars feature Exporter Carp Data::Dumper File::Basename",
     )

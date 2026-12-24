@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 use super::env_overrides::{read_env_f64, read_env_fraction, read_env_open_fraction};
 
@@ -18,7 +18,7 @@ impl Default for EgoScoringConfig {
     }
 }
 
-pub static EGO: Lazy<EgoScoringConfig> = Lazy::new(EgoScoringConfig::default);
+pub static EGO: LazyLock<EgoScoringConfig> = LazyLock::new(EgoScoringConfig::default);
 
 pub struct RrfConfig {
     pub k: f64,
@@ -35,7 +35,7 @@ impl Default for RrfConfig {
     }
 }
 
-pub static RRF: Lazy<RrfConfig> = Lazy::new(RrfConfig::default);
+pub static RRF: LazyLock<RrfConfig> = LazyLock::new(RrfConfig::default);
 
 pub struct PitConfig {
     /// Weight on the structural component. `1 - blend` goes to the lexical one.
@@ -62,4 +62,4 @@ impl Default for PitConfig {
     }
 }
 
-pub static PIT: Lazy<PitConfig> = Lazy::new(PitConfig::default);
+pub static PIT: LazyLock<PitConfig> = LazyLock::new(PitConfig::default);

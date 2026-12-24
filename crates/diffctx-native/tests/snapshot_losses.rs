@@ -61,7 +61,7 @@ fn a_failed_read_stays_a_loss_after_its_caller_dropped_the_error() {
     let mut perms = std::fs::metadata(&object)
         .expect("a loose object")
         .permissions();
-    #[allow(
+    #[expect(
         clippy::permissions_set_readonly_false,
         reason = "git writes objects read-only"
     )]

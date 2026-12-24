@@ -798,7 +798,7 @@ fn target_dir_of(target: &str) -> String {
 }
 
 impl Draft {
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a key absent from these maps is a project with no entries, not a failed read"
     )]

@@ -14,7 +14,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use tree_sitter::{Node, Tree};
 
 use crate::parsers::ContentCache;
@@ -279,7 +279,7 @@ impl KotlinFacts {
     }
 }
 
-static CACHE: Lazy<ContentCache<Arc<KotlinFacts>>> = Lazy::new(ContentCache::new);
+static CACHE: LazyLock<ContentCache<Arc<KotlinFacts>>> = LazyLock::new(ContentCache::new);
 
 /// The facts of one blob: from the parse the fragmenter already made of the
 /// same bytes when there was one, else from a parse of their own. `None`
@@ -360,7 +360,7 @@ pub(super) fn extract(root: Node, bytes: &[u8]) -> KotlinFacts {
             }
             "string_literal" | "character_literal" => {
                 hold(node, bytes, kotlin_holds(&node, bytes), &mut facts.held);
-                string_text(node, &mut facts.text)
+                string_text(node, &mut facts.text);
             }
             _ => {}
         }
@@ -464,7 +464,7 @@ fn string_const(node: &Node, bytes: &[u8], facts: &mut KotlinFacts) {
     }
 }
 
-static TYPE_LINE: Lazy<regex::Regex> = Lazy::new(|| {
+static TYPE_LINE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(
         r"(?m)^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*(?:(?:public|private|internal|protected|abstract|open|sealed|data|enum|annotation|inner|value|final|fun|expect|actual)[ \t]+)*(?:class|interface|object)[ \t]+([A-Za-z_]\w*)",
     )
@@ -564,7 +564,7 @@ pub fn end_with_accessors(node: &Node) -> (u32, usize) {
 }
 
 fn declaration(node: &Node, kind: &'static str, owners: &Owners, bytes: &[u8]) -> Declaration {
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a declaration the grammar gives no name node is recorded nameless"
     )]
@@ -575,7 +575,7 @@ fn declaration(node: &Node, kind: &'static str, owners: &Owners, bytes: &[u8]) -
     let effective = effective_visibility(visibility, is_override, owners);
     let body = body_of(node);
     let (end_line, end_byte) = end_with_accessors(node);
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a declaration without modifiers states no annotations"
     )]
@@ -639,7 +639,7 @@ fn constructor_property(node: &Node, owners: &Owners, bytes: &[u8], facts: &mut 
     let modifiers = child(*node, "modifiers");
     let visibility = modifiers.and_then(|m| visibility_of(m, bytes));
     let is_override = modifiers.is_some_and(|m| has_word(m, bytes, "override"));
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a declaration without modifiers states no annotations"
     )]
@@ -795,9 +795,9 @@ fn is_bare_reference(node: &Node) -> bool {
 
 fn receiver_of(node: Node, bytes: &[u8]) -> Receiver {
     match node.kind() {
-        "simple_identifier" | "type_identifier" => name_text(node, bytes)
-            .map(|t| Receiver::Name(t.to_string()))
-            .unwrap_or(Receiver::Expr),
+        "simple_identifier" | "type_identifier" => {
+            name_text(node, bytes).map_or(Receiver::Expr, |t| Receiver::Name(t.to_string()))
+        }
         "this_expression" => Receiver::This,
         "call_expression" => match node.named_child(0) {
             Some(head) if head.kind() == "navigation_expression" => {
@@ -848,13 +848,13 @@ fn receiver_of(node: Node, bytes: &[u8]) -> Receiver {
 
 fn body_of<'a>(node: &Node<'a>) -> Option<Node<'a>> {
     let mut cursor = node.walk();
-    let found = node.children(&mut cursor).find(|c| {
+
+    node.children(&mut cursor).find(|c| {
         matches!(
             c.kind(),
             "function_body" | "class_body" | "enum_class_body" | "statements"
         )
-    });
-    found
+    })
 }
 
 /// Without a body the header ends where the declaration does, short of a
@@ -937,10 +937,9 @@ fn initializer_call(node: &Node, bytes: &[u8]) -> Option<InitCall> {
 
 fn written_type<'t>(node: &Node<'t>) -> Option<Node<'t>> {
     let mut cursor = node.walk();
-    let found = node
-        .children(&mut cursor)
-        .find(|c| matches!(c.kind(), "user_type" | "nullable_type"));
-    found
+
+    node.children(&mut cursor)
+        .find(|c| matches!(c.kind(), "user_type" | "nullable_type"))
 }
 
 fn first_child_type(node: &Node, bytes: &[u8]) -> Option<String> {
@@ -966,8 +965,8 @@ fn has_word(node: Node, bytes: &[u8], word: &str) -> bool {
 
 fn has_token(node: &Node, token: &str) -> bool {
     let mut cursor = node.walk();
-    let found = node.children(&mut cursor).any(|c| c.kind() == token);
-    found
+
+    node.children(&mut cursor).any(|c| c.kind() == token)
 }
 
 fn annotations(modifiers: Node, bytes: &[u8]) -> Vec<String> {
@@ -1146,8 +1145,8 @@ pub(super) fn string_text(node: Node, out: &mut Vec<Range<usize>>) {
 
 pub(super) fn child<'a>(node: Node<'a>, kind: &str) -> Option<Node<'a>> {
     let mut cursor = node.walk();
-    let found = node.children(&mut cursor).find(|c| c.kind() == kind);
-    found
+
+    node.children(&mut cursor).find(|c| c.kind() == kind)
 }
 
 fn dotted(identifier: Node, bytes: &[u8]) -> String {
@@ -1160,7 +1159,7 @@ fn dotted(identifier: Node, bytes: &[u8]) -> String {
         .join(".")
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a node whose bytes are not UTF-8 has no identifier text"
 )]

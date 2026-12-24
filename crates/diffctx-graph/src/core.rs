@@ -4,7 +4,7 @@ use diffctx_base::container::by_path;
 use diffctx_base::types::{DiffHunk, Fragment, FragmentId, FragmentKind};
 
 fn kind_priority(kind: FragmentKind) -> u8 {
-    if kind.is_semantic() { 0 } else { 1 }
+    u8::from(!kind.is_semantic())
 }
 
 fn find_core_for_hunk(frags: &[&Fragment], h_start: u32, h_end: u32) -> FxHashSet<FragmentId> {

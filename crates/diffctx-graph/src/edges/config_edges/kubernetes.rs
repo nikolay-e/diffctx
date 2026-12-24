@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::KUBERNETES;
@@ -10,77 +10,78 @@ use diffctx_config::config::edge_weights::KUBERNETES;
 use super::super::EdgeDict;
 use super::super::base::{self, EdgeBuilder, add_edge};
 
-static YAML_EXTS: Lazy<FxHashSet<&str>> = Lazy::new(|| [".yaml", ".yml"].iter().copied().collect());
+static YAML_EXTS: LazyLock<FxHashSet<&str>> =
+    LazyLock::new(|| [".yaml", ".yml"].iter().copied().collect());
 
-static K8S_API_VERSION_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^apiVersion:\s?([^\s#]{1,100})").unwrap());
-static K8S_KIND_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^kind:\s?(\w+)").unwrap());
-static K8S_METADATA_NAME_RE: Lazy<Regex> = Lazy::new(|| {
+static K8S_API_VERSION_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^apiVersion:\s?([^\s#]{1,100})").unwrap());
+static K8S_KIND_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^kind:\s?(\w+)").unwrap());
+static K8S_METADATA_NAME_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)^metadata:\s*\n\s{2,4}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
-static K8S_NAME_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)^\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
-static ENVFROM_CONFIGMAP_RE: Lazy<Regex> = Lazy::new(|| {
+static K8S_NAME_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r##"(?m)^\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
+static ENVFROM_CONFIGMAP_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)configMapRef:\s?\n\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
-static ENVFROM_SECRET_RE: Lazy<Regex> = Lazy::new(|| {
+static ENVFROM_SECRET_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)secretRef:\s?\n\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
-static CONFIGMAP_REF_RE: Lazy<Regex> = Lazy::new(|| {
+static CONFIGMAP_REF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)configMapKeyRef:\s?\n\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
-static CONFIGMAP_NAME_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)configMapName:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
-static SECRET_REF_RE: Lazy<Regex> = Lazy::new(|| {
+static CONFIGMAP_NAME_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r##"(?m)configMapName:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
+static SECRET_REF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)secretKeyRef:\s?\n\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
-static SECRET_NAME_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)secretName:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
+static SECRET_NAME_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r##"(?m)secretName:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
 
-static SERVICE_NAME_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)serviceName:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
-static BACKEND_SERVICE_RE: Lazy<Regex> = Lazy::new(|| {
+static SERVICE_NAME_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r##"(?m)serviceName:\s?['"]?([^'"#\n]{1,200})"##).unwrap());
+static BACKEND_SERVICE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)service:\s?\n\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
 
-static SELECTOR_MATCH_LABELS_RE: Lazy<Regex> = Lazy::new(|| {
+static SELECTOR_MATCH_LABELS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)selector:\s?\n\s{1,20}matchLabels:\s?\n((?:\s{1,20}[a-zA-Z0-9_./-]{1,100}:\s?[^\n:]+\n){1,50})")
         .unwrap()
 });
-static LABELS_RE: Lazy<Regex> = Lazy::new(|| {
+static LABELS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)labels:\s?\n((?:\s{1,20}[a-zA-Z0-9_./-]{1,100}:\s?[^\n:]+\n){1,50})").unwrap()
 });
-static LABEL_PAIR_RE: Lazy<Regex> = Lazy::new(|| {
+static LABEL_PAIR_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r##"(?m)^\s{0,20}([a-zA-Z0-9_./-]{1,100}):\s?['"]?([a-zA-Z0-9_./-]{1,100})['"]?\s{0,10}$"##,
+        r#"(?m)^\s{0,20}([a-zA-Z0-9_./-]{1,100}):\s?['"]?([a-zA-Z0-9_./-]{1,100})['"]?\s{0,10}$"#,
     )
     .unwrap()
 });
-static SIMPLE_SELECTOR_RE: Lazy<Regex> = Lazy::new(|| {
+static SIMPLE_SELECTOR_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)selector:\s?\n((?:\s{1,20}[a-zA-Z0-9_./-]{1,100}:\s?[^\n:]+\n){1,50})")
         .unwrap()
 });
 
-static VOLUME_CONFIGMAP_RE: Lazy<Regex> = Lazy::new(|| {
+static VOLUME_CONFIGMAP_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)configMap:\s?\n\s{1,20}name:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
-static VOLUME_SECRET_RE: Lazy<Regex> = Lazy::new(|| {
+static VOLUME_SECRET_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)secret:\s?\n\s{1,20}secretName:\s?['"]?([^'"#\n]{1,200})"##).unwrap()
 });
-static VOLUME_PVC_RE: Lazy<Regex> = Lazy::new(|| {
+static VOLUME_PVC_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)persistentVolumeClaim:\s?\n\s{1,20}claimName:\s?['"]?([^'"#\n]{1,200})"##)
         .unwrap()
 });
 
-static K8S_KINDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static K8S_KINDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "Deployment Service ConfigMap Secret Ingress Pod ReplicaSet StatefulSet DaemonSet Job ",
         "CronJob PersistentVolume PersistentVolumeClaim ServiceAccount Role RoleBinding ClusterRole ",
         "ClusterRoleBinding NetworkPolicy HorizontalPodAutoscaler Namespace ",
     ))
 });
-static WORKLOAD_KINDS: Lazy<FxHashSet<&str>> =
-    Lazy::new(|| base::kw("Pod Deployment StatefulSet DaemonSet ReplicaSet Job CronJob"));
+static WORKLOAD_KINDS: LazyLock<FxHashSet<&str>> =
+    LazyLock::new(|| base::kw("Pod Deployment StatefulSet DaemonSet ReplicaSet Job CronJob"));
 fn is_yaml_file(path: &Path) -> bool {
     let ext = diffctx_base::languages::file_ext(path);
     YAML_EXTS.contains(ext.as_str())
@@ -668,7 +669,7 @@ mod tests {
     // Regression for issue #58: these label/selector patterns nest a Unicode
     // negated class under bounded repetition, which compiled past regex's
     // default 10 MiB size limit and made `.unwrap()` abort the whole process
-    // the first time a workload manifest forced the Lazy static. Forcing every
+    // the first time a workload manifest forced the LazyLock static. Forcing every
     // k8s regex here fails CI on any future reintroduction instead of a user.
     #[test]
     fn all_kubernetes_regexes_compile() {

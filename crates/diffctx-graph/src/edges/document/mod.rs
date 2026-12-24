@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashMap;
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -10,9 +10,10 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 use super::EdgeDict;
 use super::base::{EdgeBuilder, add_edge};
 
-static HEADING_PREFIX_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^#+\s*").unwrap());
-static MD_INTERNAL_LINK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[.*?\]\(#([^)]+)\)").unwrap());
-static CITATION_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[@([^\]]+)\]").unwrap());
+static HEADING_PREFIX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#+\s*").unwrap());
+static MD_INTERNAL_LINK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[.*?\]\(#([^)]+)\)").unwrap());
+static CITATION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[@([^\]]+)\]").unwrap());
 
 fn slugify(text: &str) -> String {
     let lower = text.to_lowercase();
@@ -47,7 +48,7 @@ impl EdgeBuilder for DocumentStructureEdgeBuilder {
 
         let mut edges: EdgeDict = FxHashMap::default();
 
-        for (_path, frags) in &mut by_path {
+        for frags in by_path.values_mut() {
             frags.sort_by_key(|f| f.start_line());
             for pair in frags.windows(2) {
                 add_edge(&mut edges, &pair[0].id, &pair[1].id, weight, reverse_factor);
@@ -121,7 +122,7 @@ impl EdgeBuilder for CitationEdgeBuilder {
 
         let mut edges: EdgeDict = FxHashMap::default();
 
-        for (_cit, frag_ids) in &citation_to_frags {
+        for frag_ids in citation_to_frags.values() {
             if frag_ids.len() < 2 {
                 continue;
             }

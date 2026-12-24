@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -16,21 +16,21 @@ fn is_haskell_file(path: &Path) -> bool {
     base::has_ext(path, &[".hs", ".lhs"])
 }
 
-static IMPORT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*import\s+(?:qualified\s+)?([A-Z][\w.]+)").unwrap());
-static MODULE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*module\s+([A-Z][\w.]+)").unwrap());
-static DATA_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:data|newtype|type)\s+([A-Z]\w+)").unwrap());
-static CLASS_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*class\s+(?:.*?=>\s*)?([A-Z]\w+)").unwrap());
-static INSTANCE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*instance\s+.*?\b([A-Z]\w+)\s+([A-Z]\w+)").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
-static FUNC_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^([a-z_]\w*)\s*::").unwrap());
-static CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([a-z_]\w+)\b").unwrap());
+static IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+(?:qualified\s+)?([A-Z][\w.]+)").unwrap());
+static MODULE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*module\s+([A-Z][\w.]+)").unwrap());
+static DATA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:data|newtype|type)\s+([A-Z]\w+)").unwrap());
+static CLASS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*class\s+(?:.*?=>\s*)?([A-Z]\w+)").unwrap());
+static INSTANCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*instance\s+.*?\b([A-Z]\w+)\s+([A-Z]\w+)").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
+static FUNC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^([a-z_]\w*)\s*::").unwrap());
+static CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([a-z_]\w+)\b").unwrap());
 
-static HASKELL_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static HASKELL_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "module where import qualified as hiding data newtype type class instance deriving if then ",
         "else case of let in do return where forall foreign default infixl infixr infix otherwise ",
@@ -122,7 +122,7 @@ impl EdgeBuilder for HaskellEdgeBuilder {
             let imports = extract_imports(&f.content);
             for imp in &imports {
                 if let Some(targets) = module_to_frags.get(imp) {
-                    add_edges_from_ids(&mut edges, &f.id, &targets, import_weight, reverse_factor);
+                    add_edges_from_ids(&mut edges, &f.id, targets, import_weight, reverse_factor);
                 }
                 link_by_name(&f.id, imp, &idx, &mut edges, import_weight, reverse_factor);
             }
@@ -148,7 +148,7 @@ impl EdgeBuilder for HaskellEdgeBuilder {
                     continue;
                 }
                 if let Some(dst_ids) = name_to_defs.get(name) {
-                    add_edges_from_ids(&mut edges, &f.id, &dst_ids, type_weight, reverse_factor);
+                    add_edges_from_ids(&mut edges, &f.id, dst_ids, type_weight, reverse_factor);
                 }
             }
 
@@ -158,7 +158,7 @@ impl EdgeBuilder for HaskellEdgeBuilder {
                     continue;
                 }
                 if let Some(dst_ids) = name_to_defs.get(name) {
-                    add_edges_from_ids(&mut edges, &f.id, &dst_ids, fn_weight, reverse_factor);
+                    add_edges_from_ids(&mut edges, &f.id, dst_ids, fn_weight, reverse_factor);
                 }
             }
         }
@@ -166,7 +166,7 @@ impl EdgeBuilder for HaskellEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(|p| is_haskell_file(p), |c| extract_imports(c)
+    discover_by_refs!(is_haskell_file, |c| extract_imports(c)
         .into_iter()
         .chain(extract_modules(c)));
 }

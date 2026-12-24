@@ -97,7 +97,7 @@ impl Fixture {
     fn start(&self, stall: bool) -> Child {
         let sentinel = self.sentinel();
         // SAFETY: mkfifo(2) only creates the path.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         unsafe {
             libc::mkfifo(sentinel.as_ptr(), 0o600);
         }
@@ -106,7 +106,7 @@ impl Fixture {
         // safe, runs. O_RDWR, because a write-only open of a FIFO with no
         // reader blocks; the descriptor is not close-on-exec, so it follows
         // every descendant.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         unsafe {
             use std::os::unix::process::CommandExt as _;
             command.pre_exec(move || {
@@ -157,7 +157,7 @@ impl Fixture {
     fn sentinel_is_free(&self) -> bool {
         let sentinel = self.sentinel();
         // SAFETY: opens a path we created, reads one byte into a local.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         unsafe {
             let fd = libc::open(sentinel.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK);
             assert!(fd >= 0, "the sentinel cannot be opened");
@@ -223,7 +223,7 @@ fn kill_mid_search(signal: i32) -> Fixture {
     );
     let pid = i32::try_from(run.id()).unwrap();
     // SAFETY: signals the child this test started and still holds.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code)]
     unsafe {
         libc::kill(pid, signal);
     }

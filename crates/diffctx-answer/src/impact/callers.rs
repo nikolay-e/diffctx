@@ -93,7 +93,7 @@ pub(super) fn mentions(caller: &Fragment, symbol: Option<&str>, receiver: &Recei
                 if before.is_some_and(is_word) || after.is_some_and(is_word) {
                     return false;
                 }
-                match (receiver, receiver_before(&code, at)) {
+                match (receiver, receiver_before(code, at)) {
                     (Receiver::Module { stem, aliases }, Some(r)) => {
                         r.eq_ignore_ascii_case(stem) || aliases.iter().any(|a| a == r)
                     }
@@ -321,7 +321,7 @@ pub(super) fn is_import_block(content: &str) -> bool {
             || line == ")"
             || line == "};"
             || line == "}"
-            || line.ends_with(",") && !line.contains('(');
+            || line.ends_with(',') && !line.contains('(');
         if !is_import {
             saw_code = true;
             break;
@@ -331,7 +331,10 @@ pub(super) fn is_import_block(content: &str) -> bool {
 }
 
 pub(super) fn extension(path: &str) -> String {
-    path.rsplit_once('.')
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .rsplit_once('.')
         .map_or("", |(_, e)| e)
         .to_ascii_lowercase()
 }
@@ -339,7 +342,7 @@ pub(super) fn extension(path: &str) -> String {
 /// A file read for its prose, whose consumers find it by its path. Not
 /// `.txt`: `requirements.txt` and `CMakeLists.txt` are read by tools. A stored
 /// patch is one: whoever applies it names its path.
-pub(super) fn is_document(path: &str) -> bool {
+pub(crate) fn is_document(path: &str) -> bool {
     matches!(
         extension(path).as_str(),
         "md" | "markdown" | "rst" | "adoc" | "diff" | "patch"

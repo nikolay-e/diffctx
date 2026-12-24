@@ -9,7 +9,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-#[allow(dead_code)]
 mod common;
 mod key_cases;
 mod support;

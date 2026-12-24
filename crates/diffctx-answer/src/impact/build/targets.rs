@@ -1,6 +1,7 @@
 //! Which definitions the range changed, and which of them the answer traces: the fragments the hunks
 //! seed, the entries of the facts layer anchored on them, and the namers of what they spell.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -342,12 +343,12 @@ pub(super) fn read<'a>(
             &mut cell_apart,
             &mut found.changed,
         );
-        let removed: Vec<&str> = cell_removed
+        let removed: Vec<Cow<'_, str>> = cell_removed
             .iter()
             .chain(&cell_apart)
             .filter_map(spelled_word)
             .collect();
-        let left: Vec<&str> = cell_defs
+        let left: Vec<Cow<'_, str>> = cell_defs
             .values()
             .chain(&cell_apart)
             .flat_map(left_words)

@@ -5,7 +5,9 @@
 
 use std::io::Write as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+#[cfg(unix)]
+use std::process::Command;
+use std::process::Stdio;
 
 use tempfile::TempDir;
 
@@ -369,7 +371,7 @@ fn an_older_pin_says_once_per_session_that_a_newer_one_is_installed() {
     assert!(label == running || label == format!("{running}+source"));
     let log = hook_log(cache.path());
     assert!(
-        log.lines().all(|l| l.split(' ').last() == Some(label)),
+        log.lines().all(|l| l.split(' ').next_back() == Some(label)),
         "{log}"
     );
 }
@@ -795,6 +797,30 @@ fn a_directory_that_is_no_repository_is_not_git_in_any_language() {
     assert!(line.contains(" not-git "), "{line}");
 }
 
+/// A `.git` directory with no part of a repository in it is one git walks past:
+/// a place under it is no repository. One that lost a part is git's refusal.
+#[test]
+fn a_git_directory_with_nothing_of_a_repository_in_it_is_no_repository() {
+    for (left, outcome) in [("ci-changed", " not-git "), ("HEAD", " error:git ")] {
+        let plain = TempDir::new().unwrap();
+        let cache = TempDir::new().unwrap();
+        write(
+            plain.path(),
+            &format!(".git/{left}"),
+            "ref: refs/heads/main\n",
+        );
+        write(
+            plain.path(),
+            "shop/checkout.py",
+            "def total():\n    return 1\n",
+        );
+        let search = search_payload(&plain.path().join("shop"), "Grep", "total");
+        hook_with(plain.path(), cache.path(), "posttooluse", &[], &search);
+        let line = last_log_line(cache.path());
+        assert!(line.contains(outcome), "{left}: {line}");
+    }
+}
+
 /// One command line's `PreToolUse` and `PostToolUse` in `session`, with what
 /// the line does in between.
 fn hook_pair(session: &str, repo: &Path, cache: &Path, command: &str, runs: impl FnOnce()) -> Hook {
@@ -829,6 +855,50 @@ fn a_commit_that_landed_nothing_is_not_answered_with_another_sessions_commit() {
         commit_all(repo, "restock elsewhere");
     });
     assert_eq!(h.stdout, "", "{}", last_log_line(cache.path()));
+}
+
+/// fj#537: whose a commit is takes the calls' own records, not every marker
+/// the cache keeps, and whether the cache can be written is asked once.
+#[test]
+fn whose_a_commit_is_reads_only_the_calls_records() {
+    let tmp = repo_with_pending_change();
+    let cache = TempDir::new().unwrap();
+    let repo = tmp.path();
+    let seen = cache.path().join("diffctx").join("seen");
+    std::fs::create_dir_all(&seen).unwrap();
+    for n in 0..300 {
+        std::fs::write(seen.join(format!("id-{n}")), "shown").unwrap();
+    }
+    let payload = |event: &str| payload_for(event, repo, "./land.sh");
+    hook_with(
+        repo,
+        cache.path(),
+        "pretooluse",
+        &[],
+        &payload("PreToolUse"),
+    );
+    commit_all(repo, "vat");
+    let profile = cache.path().join("run.jsonl");
+    let h = hook_in_env(
+        repo,
+        cache.path(),
+        "posttooluse",
+        &[],
+        &[("DIFFCTX_PROFILE", profile.as_path())],
+        &payload("PostToolUse"),
+    );
+    assert!(
+        h.stdout.contains("shop/checkout.py::charge"),
+        "{}",
+        h.stdout
+    );
+    let run = std::fs::read_to_string(&profile).unwrap();
+    let count = |name: &str| {
+        let doc: serde_json::Value = serde_json::from_str(run.lines().last().unwrap()).unwrap();
+        doc["counts"][name].as_u64().unwrap_or(0)
+    };
+    assert_eq!(count("hook.cache.probed"), 1, "{run}");
+    assert!((1..20).contains(&count("hook.markers.read")), "{run}");
 }
 
 /// gh#894: a line that cannot record anything is never answered, whatever
@@ -1060,6 +1130,28 @@ fn a_cherry_pick_reviews_the_picked_commits() {
 }
 
 #[test]
+fn a_diff_after_a_cd_to_where_the_call_already_is_is_an_inspection() {
+    let tmp = repo_with_pending_change();
+    let repo = tmp.path();
+    // A shell drops the backslashes of an unquoted Windows path.
+    let spelled = |dir: &Path| dir.display().to_string().replace('\\', "/");
+    let here = spelled(repo);
+    let elsewhere = repo_with_pending_change();
+    for (line, own) in [
+        (format!("cd {here} && git diff"), true),
+        (format!("git -C {here}/ diff"), true),
+        (
+            format!("cd {} && git diff", spelled(elsewhere.path())),
+            false,
+        ),
+        ("cd shop && git diff".to_string(), false),
+    ] {
+        let cache = TempDir::new().unwrap();
+        assert_eq!(answered(&inspect(repo, cache.path(), &line)), own, "{line}");
+    }
+}
+
+#[test]
 fn a_git_diff_the_agent_ran_gets_the_impact_after_it() {
     let tmp = repo_with_pending_change();
     let cache = TempDir::new().unwrap();
@@ -1166,7 +1258,6 @@ fn the_strict_gate_denies_once_with_the_impact_attached() {
     for command in [
         "git commit -am vat",
         "git add -A && git commit -m vat",
-        "git commit -m vat -- shop/pricing.py",
         "git commit --pathspec-from-file=paths.txt -m vat",
     ] {
         let out = output_of(&gated(cache.path(), command), "PreToolUse");
@@ -1466,6 +1557,36 @@ fn a_search_on_a_clean_tree_is_answered_as_symbol_would() {
     assert_eq!(search("git log --oneline | grep restock").stdout, "");
 }
 
+/// gh#1250: past two lookups of one user a search ends at once, named in the log, and
+/// leaves the name for a later one. A commit's review takes no place and waits for none.
+#[cfg(unix)]
+#[test]
+fn a_search_that_finds_no_place_is_busy_and_answered_later() {
+    use std::os::fd::AsRawFd;
+    let tmp = repo_with_pending_change();
+    let cache = TempDir::new().unwrap();
+    let repo = tmp.path();
+    let ask = |event: &str, payload: &str| hook_with(repo, cache.path(), event, &[], payload);
+    let edited = search_payload(repo, "Bash", "grep -rn 'total(' shop/");
+    let places = cache.path().join("diffctx/lookups");
+    std::fs::create_dir_all(&places).unwrap();
+    let held: Vec<std::fs::File> = ["0", "1"]
+        .iter()
+        .map(|place| {
+            let file = std::fs::File::create(places.join(place)).unwrap();
+            #[expect(unsafe_code)]
+            let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            assert_eq!(locked, 0);
+            file
+        })
+        .collect();
+    assert_eq!(ask("posttooluse", &edited).stdout, "");
+    let log = std::fs::read_to_string(cache.path().join("diffctx/hook-runs.log")).unwrap();
+    assert!(log.contains(" busy "), "{log}");
+    drop(held);
+    assert!(context_of(&ask("posttooluse", &edited)).contains("charge"));
+}
+
 /// Forgejo #113: a search whose analysis the hook's ceiling cuts says so, by
 /// name, and does not use the name up: silence read as a quiet analysis, and
 /// the next search of the name never tried again. The ceiling is spent before
@@ -1732,6 +1853,12 @@ fn a_search_is_answered_for_each_name_it_seeks_where_it_looked() {
         flags.contains("`total`") && flags.contains("`restock`"),
         "{flags}"
     );
+    let uncalled = context_of(&search(r#"grep -rn "def total\|def refill" shop"#));
+    assert!(
+        uncalled.contains("diffctx on `refill`: defined, no caller resolved"),
+        "{uncalled}"
+    );
+    assert_eq!(search("grep -rn 'def refill' shop").stdout, "");
     let scoped = context_of(&search("grep -n restock legacy/stock.py"));
     assert!(scoped.contains("legacy/stock.py::rerun"), "{scoped}");
     assert!(!scoped.contains("shop/shelf.py"), "{scoped}");
@@ -2061,6 +2188,36 @@ fn a_commit_review_the_deadline_cut_names_the_files_it_did_not_reach() {
         context.contains("--mode impact` runs the review to the end"),
         "{context}"
     );
+}
+
+/// gh#1249: a commit that names its paths takes them from the working tree over
+/// `HEAD`. The gate reviews that content, unstaged and without the rest of the
+/// checkout, and lets the same line pass once it did.
+#[test]
+fn the_strict_gate_reviews_the_paths_a_commit_names() {
+    for command in [
+        "git mux commit -m vat -- shop/pricing.py",
+        "git-mux commit -m vat -- shop/pricing.py",
+        "git commit -m vat -- shop/pricing.py",
+    ] {
+        let tmp = repo_with_pending_change();
+        let cache = TempDir::new().unwrap();
+        let repo = tmp.path();
+        std::fs::write(repo.join("shop/stray.py"), "def stray():\n    return 1\n").unwrap();
+        let ask = || {
+            let line = payload(repo, command);
+            hook_with(repo, cache.path(), "pretooluse", &["--gate"], &line)
+        };
+        let out = output_of(&ask(), "PreToolUse");
+        assert_eq!(out["permissionDecision"], "deny", "{command}");
+        let reason = out["permissionDecisionReason"].as_str().unwrap();
+        assert!(
+            reason.contains("shop/checkout.py::charge"),
+            "{command}: {reason}"
+        );
+        assert!(!reason.contains("stray"), "{command}: {reason}");
+        assert_eq!(ask().stdout, "", "{command}: the retry passes");
+    }
 }
 
 /// The strict gate's commit gets the same partial answer, before it runs: it
@@ -4250,6 +4407,65 @@ fn a_git_mux_commit_is_this_sessions_own() {
     assert!(!context.contains("did not make"), "{context}");
 }
 
+/// In a shared checkout another session's `git mux sync` replays the branch while this
+/// line runs: the commit it lands then grows from the replayed tip, not from where
+/// the line started, and its review does not take in what the sync brought.
+#[test]
+fn a_commit_landed_after_anothers_sync_is_reviewed() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
+    let repo = tmp.path();
+    let cache = TempDir::new().unwrap();
+    git(repo, &["stash", "-q"]);
+    write(repo, "peer.txt", "a peer's commit\n");
+    commit_all(repo, "peer");
+    git(repo, &["stash", "pop", "-q"]);
+    let command = "\
+        up=$(git commit-tree origin/main^{tree} -p origin/main -m upstream) && \
+        git update-ref refs/remotes/origin/main $up && \
+        tip=$(git commit-tree HEAD^{tree} -p $up -m peer) && \
+        git update-ref -m 'git-mux sync' refs/heads/main $tip && \
+        git commit -qam vat";
+    let context = context_of(&run_line(repo, cache.path(), command));
+    assert!(context.contains("what this commit recorded"), "{context}");
+    assert!(context.contains("shop/pricing.py"), "{context}");
+    let parent = git_command(repo)
+        .args(["rev-parse", "HEAD~1"])
+        .output()
+        .unwrap();
+    let from = String::from_utf8(parent.stdout).unwrap();
+    let logged = last_log_line(cache.path());
+    assert!(logged.contains(&format!("{}..", from.trim())), "{logged}");
+}
+
+/// The same for a commit another session amended while this line ran.
+#[test]
+fn a_commit_landed_after_anothers_amend_is_reviewed() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
+    let repo = tmp.path();
+    let cache = TempDir::new().unwrap();
+    git(repo, &["stash", "-q"]);
+    write(repo, "peer.txt", "a peer's commit\n");
+    commit_all(repo, "peer");
+    git(repo, &["stash", "pop", "-q"]);
+    let command = "git commit -qam vat";
+    let before = payload_in_session("s1", repo, command);
+    hook_in_env(repo, cache.path(), "pretooluse", &[], &[], &before);
+    let amend = "git commit -q --amend -m 'peer, reworded'";
+    line_in("s2", repo, cache.path(), &[], amend);
+    sh(repo, &[], command);
+    let after = in_session("s1", &payload_for("PostToolUse", repo, command));
+    let context = context_of(&hook_in_env(
+        repo,
+        cache.path(),
+        "posttooluse",
+        &[],
+        &[],
+        &after,
+    ));
+    assert!(context.contains("what this commit recorded"), "{context}");
+    assert!(context.contains("shop/pricing.py"), "{context}");
+}
+
 /// #640: a push of commits this session's calls made and had reviewed when
 /// they landed says so in one line, and does not list their callers again
 /// under "check these callers" - the one that reached nothing included.
@@ -4563,7 +4779,7 @@ fn a_log_line_names_the_call_and_the_repositories_that_landed() {
         "{log}"
     );
     assert!(
-        landed.split(' ').last() == Some(diffctx_answer::run_provenance::BUILD_LABEL),
+        landed.split(' ').next_back() == Some(diffctx_answer::run_provenance::BUILD_LABEL),
         "the version stays last: {log}"
     );
 }

@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,18 +14,21 @@ fn is_julia_file(path: &Path) -> bool {
     base::has_ext(path, &[".jl"])
 }
 
-static USING_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*using\s+([\w.,\s]+)").unwrap());
-static IMPORT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*import\s+([\w.,:\s]+)").unwrap());
-static INCLUDE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*include\s*\(\s*['"]([^'"]+)['"]"#).unwrap());
-static STRUCT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:mutable\s+)?struct\s+(\w+)").unwrap());
-static ABSTRACT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*abstract\s+type\s+(\w+)").unwrap());
-static FUNC_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:function|macro)\s+(\w+)").unwrap());
-static SHORT_FUNC_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^(\w+)\s*\(.*\)\s*=").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
+static USING_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*using\s+([\w.,\s]+)").unwrap());
+static IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+([\w.,:\s]+)").unwrap());
+static INCLUDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*include\s*\(\s*['"]([^'"]+)['"]"#).unwrap());
+static STRUCT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:mutable\s+)?struct\s+(\w+)").unwrap());
+static ABSTRACT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*abstract\s+type\s+(\w+)").unwrap());
+static FUNC_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:function|macro)\s+(\w+)").unwrap());
+static SHORT_FUNC_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(\w+)\s*\(.*\)\s*=").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
 
 fn extract_imports(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
@@ -80,7 +83,7 @@ impl EdgeBuilder for JuliaEdgeBuilder {
         for f in &frags {
             let self_defs = extract_defs(&f.content);
             for imp in extract_imports(&f.content) {
-                let w = if INCLUDE_RE.is_match(&format!("include(\"{}\")", imp)) {
+                let w = if INCLUDE_RE.is_match(&format!("include(\"{imp}\")")) {
                     include_w
                 } else {
                     using_w

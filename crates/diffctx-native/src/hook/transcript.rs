@@ -10,7 +10,7 @@ use super::{Bracketed, EDIT_TOOLS, Writes};
 const TRANSCRIPT_BUDGET: u64 = 256 * 1024 * 1024;
 
 /// Every line of the last `TRANSCRIPT_BUDGET` bytes of a transcript.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the session's transcript, no file of a repository"
 )]
@@ -53,7 +53,7 @@ pub(super) fn successor(transcript: &Path) -> Option<String> {
 /// What this session and its subagents (`<transcript>/subagents/`) wrote,
 /// streamed line by line, the last `TRANSCRIPT_BUDGET` bytes of each. `None`
 /// when a transcript cannot be opened.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "None is a transcript that cannot be opened or read: the answer says it cannot tell this session's edits (`Inspect { own: None }`)"
 )]

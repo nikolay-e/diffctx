@@ -521,9 +521,9 @@ class TestLandingPageClaims:
 
     def test_the_headline_comparison_names_its_source(self):
         block = self._ratio_block()
-        assert re.search(
-            r'href="https://github\.com/[^"]+/commit/[0-9a-f]{7,40}"', block
-        ), "the headline stat must link the commit it was measured on"
+        assert re.search(r'href="https://github\.com/[^"]+/commit/[0-9a-f]{7,40}"', block), (
+            "the headline stat must link the commit it was measured on"
+        )
         assert "diffctx . --diff" in block, "the headline stat must show the command that reproduces it"
         assert "o200k" in block, "the headline stat must name the tokenizer it counted with"
 

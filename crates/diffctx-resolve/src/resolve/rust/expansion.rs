@@ -51,7 +51,14 @@ impl Engine<'_> {
         let name = Name::new(r.name.as_str().trim_end_matches('!'));
         let mut found: Vec<usize> = Vec::new();
         let krate = self.ix.mods[site.module].krate;
-        if !r.qualifier.is_empty() {
+        if r.qualifier.is_empty() {
+            for d in self.ix.macros.get(&name).into_iter().flatten() {
+                let same_crate = self.ix.mods[self.ix.defs[*d].home].krate == krate;
+                if same_crate || self.reachable(site.file, *d) {
+                    found.push(*d);
+                }
+            }
+        } else {
             let segs = r.qualifier.clone();
             if let Some(Ent::Mod(m)) = self.walk(site, &segs, Want::Type, 0) {
                 if let Some(ids) = self.ix.items.get(m, name.as_str()) {
@@ -59,13 +66,6 @@ impl Engine<'_> {
                 }
             } else {
                 return Outcome::Unresolved(UnresolvedReason::External);
-            }
-        } else {
-            for d in self.ix.macros.get(&name).into_iter().flatten() {
-                let same_crate = self.ix.mods[self.ix.defs[*d].home].krate == krate;
-                if same_crate || self.reachable(site.file, *d) {
-                    found.push(*d);
-                }
             }
         }
         found.retain(|d| self.ix.defs[*d].def.kind == DefKind::Macro);

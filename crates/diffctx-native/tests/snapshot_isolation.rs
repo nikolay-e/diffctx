@@ -52,11 +52,22 @@ fn a_path_into_a_sibling_module_is_a_violation() {
     assert_eq!(violations("use crate::git::Exec;"), ["crate::git"]);
     assert_eq!(violations("use crate::{git, snapshot};"), ["crate::"]);
     assert_eq!(violations("let x = super::super::Thing;"), ["super::super"]);
-    assert!(violations("use crate::snapshot::types::Oid;").is_empty());
-    assert!(violations("use super::BoxError;").is_empty());
+    assert_eq!(
+        violations("use crate::snapshot::types::Oid;"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        violations("use super::BoxError;"),
+        [] as [std::string::String; 0]
+    );
     // A comment that names a path outside the module reaches nothing; the code
     // around it, and a string that holds `//`, still count.
-    assert!(violations("// use crate::parsers::x; super::super::y\n/// crate::a\n//! super::super\n/* crate::b /* super::super */ crate::c */ fn f() {}").is_empty());
+    assert_eq!(
+        violations(
+            "// use crate::parsers::x; super::super::y\n/// crate::a\n//! super::super\n/* crate::b /* super::super */ crate::c */ fn f() {}"
+        ),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         violations("fn f() {} /* a note */ use crate::parsers::Z;").len(),
         1

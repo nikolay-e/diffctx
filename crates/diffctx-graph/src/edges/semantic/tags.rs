@@ -12,8 +12,8 @@ use super::super::base::{self, EdgeBuilder};
 /// Words of a language's syntax and builtins. Narrower than the code
 /// stopwords on purpose: `password` or `order` shared by a config and the
 /// code that reads it is the link this fallback exists for.
-static SYNTAX_WORDS: once_cell::sync::Lazy<rustc_hash::FxHashSet<&'static str>> =
-    once_cell::sync::Lazy::new(|| {
+static SYNTAX_WORDS: std::sync::LazyLock<rustc_hash::FxHashSet<&'static str>> =
+    std::sync::LazyLock::new(|| {
         "self this cls super def fn func function lambda return none null nil undefined \
          true false void var let const val new class struct enum interface impl trait \
          type import from export package module use pub public private protected static \
@@ -69,7 +69,7 @@ impl EdgeBuilder for TagsEdgeBuilder {
 
         let mut edges: EdgeDict = FxHashMap::default();
 
-        for (_, holders) in &ident_index {
+        for holders in ident_index.values() {
             if holders.len() < 2 || holders.len() > TAGS_SEMANTIC.max_fragments_per_ident {
                 continue;
             }
@@ -122,7 +122,7 @@ mod tests {
         }
     }
 
-    /// The fallback keys on the canonical spelling: a snake_case setting in a
+    /// The fallback keys on the canonical spelling: a `snake_case` setting in a
     /// config file meets the same setting in camelCase code, and a name that
     /// only shares two of its words stays apart.
     #[test]

@@ -18,7 +18,7 @@ def _work_repo(tmp_path):
         cwd = work if work.exists() else tmp_path
         return subprocess.check_output(["git", *args], cwd=cwd, env=env, text=True, **kwargs).strip()
 
-    git("init", "--bare", "remote.git")
+    git("init", "--bare", "-b", "main", "remote.git")
     git("init", "-b", "main", "work")
     git("remote", "add", "origin", "../remote.git")
     git("config", "user.name", "Maintainer")
@@ -65,6 +65,14 @@ def test_last_folds_every_commit_under_the_last_message(tmp_path):
     assert result.returncode == 0, result.stderr
     assert git("log", "--format=%s", "origin/main..origin/next") == "fix: second"
     assert git("diff", "--name-only", "origin/main", "origin/next").split() == ["first.txt", "second.txt"]
+    (work / "third.txt").write_text("1\n")
+    git("add", "third.txt")
+    git("commit", "-m", "fix: third")
+    again = subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, text=True, capture_output=True)
+    assert again.returncode == 0, again.stderr
+    git("fetch", "-q", "origin")
+    assert git("rev-parse", "origin/next") == git("rev-parse", "HEAD")
+    assert git("rev-list", "--count", "origin/main..origin/next") == "1"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
@@ -73,19 +81,23 @@ def test_a_failing_pins_preflight_stops_the_push(tmp_path, preflight_exit):
     git, work, env = _work_repo(tmp_path)
     (work / "scripts").mkdir()
     preflight = work / "scripts" / "pins-preflight.sh"
-    preflight.write_text(f'#!/usr/bin/env bash\necho "$1" > preflight-base\nexit {preflight_exit}\n')
+    base = tmp_path / "preflight-base"
+    preflight.write_text(f'#!/usr/bin/env bash\necho "$1" > "{base}"\nexit {preflight_exit}\n')
     preflight.chmod(0o755)
     git("add", "scripts/pins-preflight.sh")
     git("commit", "-m", "fix: change")
+    # Another session's edit of the script itself: the commit's own is the one that judges.
+    preflight.write_text(f"#!/usr/bin/env bash\nexit {1 - preflight_exit}\n")
     result = subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, text=True, capture_output=True)
-    assert (work / "preflight-base").read_text().strip() == "origin/main"
+    assert base.read_text().strip() == "origin/main"
+    assert len(git("worktree", "list").splitlines()) == 1
     pushed = bool(git("branch", "-r", "--list", "origin/next"))
     assert (result.returncode == 0) == (preflight_exit == 0), result.stderr
     assert pushed == (preflight_exit == 0)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
-@pytest.mark.parametrize("manifest_exit", [0, 1])
+@pytest.mark.parametrize("manifest_exit", [0, 1, 75])
 def test_an_issue_no_commit_names_stops_the_landing(tmp_path, manifest_exit):
     git, work, env = _work_repo(tmp_path)
     git("tag", "v1.0.0")
@@ -101,6 +113,8 @@ def test_an_issue_no_commit_names_stops_the_landing(tmp_path, manifest_exit):
         result = subprocess.run(["bash", str(SCRIPT), *step], cwd=work, env=env, text=True, capture_output=True)
     assert (work / "manifest-args").read_text() == "--gate --from v1.0.0 --to HEAD"
     assert (result.returncode == 0) == (manifest_exit == 0), result.stderr
+    assert ("name the issues above" in result.stderr) == (manifest_exit == 1)
+    assert ("the trackers could not be read" in result.stderr) == (manifest_exit == 75)
     landed = git("ls-remote", "origin", "refs/heads/main").split()[0]
     assert landed == (git("rev-parse", "HEAD") if manifest_exit == 0 else before)
 

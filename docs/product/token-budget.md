@@ -27,9 +27,8 @@ at a 32k window — or set `DIFFCTX_TOKEN_SAFETY_FACTOR` (a multiplier ≥ 1.0,
 default 1.0): every count is scaled by it, so the budget is enforced against
 the inflated numbers and the factor is recorded in provenance. diffctx ships
 no model-specific default for it on purpose — the right margin is the
-consumer's own measurement, and `eval/tools/token_count_validate.py` is the
-script that takes it against a model's real token-count endpoint. If a hard
-guarantee matters, measure the produced file with your own model's tokenizer.
+consumer's own measurement: count the produced file with your own model's
+tokenizer.
 
 There is no `--tokenizer` flag: `o200k_base` is pinned (locked by
 `test_tiktoken_o200k_base_encoding_is_pinned`) because every number in the

@@ -287,7 +287,7 @@ def _tool_call(data: dict) -> tuple[str, object, str, bool]:
     args = data.get("tool_input") or {}
     response = data.get("tool_response")
     # Gemini CLI names no call; a line's before and after events still pair on its text.
-    call_id = str(data.get("tool_use_id") or "") or hashlib.sha1(json.dumps(args, sort_keys=True).encode()).hexdigest()[:16]
+    call_id = str(data.get("tool_use_id") or "") or hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()[:16]
     return str(data.get("tool_name") or ""), args, call_id, isinstance(response, dict) and bool(response.get("error"))
 
 

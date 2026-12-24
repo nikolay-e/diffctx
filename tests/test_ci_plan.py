@@ -25,7 +25,6 @@ REQUIRED_OF_MAIN = {
     "Pre-commit hooks",
     "Rust diffctx tests",
     "Architecture & Import Contracts",
-    "Complexity & Maintainability Analysis",
 }
 
 
@@ -314,7 +313,7 @@ def test_the_checks_main_requires_keep_their_names_and_run_on_a_full_run():
     jobs = _ci()
     names = {job.get("name", "") for job in jobs.values()}
     assert REQUIRED_OF_MAIN <= {n.replace("${{ matrix.label }}", "") for n in names}
-    for key in ("lint-type-check", "architecture-checks", "complexity-checks", "rust-diffctx-test"):
+    for key in ("lint-type-check", "architecture-checks", "rust-diffctx-test"):
         assert re.search(r"needs\.plan\.outputs\.(python|rust) == 'true'", jobs[key]["if"]), key
     assert "if" not in jobs["pre-commit"]
 

@@ -19,7 +19,10 @@ use super::callers::is_code_file;
 use super::changes::{Search, announce, changed_rels, rel, spelled_lines};
 use super::dispatch::base_symbol;
 use super::keys::quoted_spans;
-use super::mentions::{Naming, basename_of, commented, naming, path_search, starts_a_program};
+use super::mentions::spelling::is_runnable;
+use super::mentions::{
+    Naming, basename_of, commented, naming, path_search, starts_a_program, unclassified,
+};
 use super::removed::{noted_or_default, read_or_note};
 use super::rust;
 use super::{Cells, Fragment, ScoredState, names_word};
@@ -101,7 +104,7 @@ fn ordered(mut sites: Vec<(String, u32)>) -> Vec<(String, u32)> {
 /// The curried registration calls of `f`, one per statement: the call and the
 /// name of the definition of its own file it registers (`tool("name")(fn)`).
 pub(super) fn curried_registrations(f: &Fragment) -> impl Iterator<Item = (&str, &str)> {
-    static CURRIED: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static CURRIED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^\s*([A-Za-z_][\w.]*\([^()]*\))\(\s*([A-Za-z_][\w.]*)\s*\)\s*$")
             .expect("curried registration regex")
     });
@@ -119,7 +122,7 @@ pub(super) fn curried_registrations(f: &Fragment) -> impl Iterator<Item = (&str,
 /// registry a dispatcher reads by key: each key, the name its value spells and
 /// the line the value sits on.
 pub(super) fn dict_registrations(f: &Fragment) -> impl Iterator<Item = (&str, &str, u32)> {
-    static ENTRY: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static ENTRY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             r#"["']([\w.:/-]{3,})["']\s*:\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[,}]"#,
         )
@@ -258,7 +261,7 @@ fn binary_runs(state: &ScoredState) -> Search<'_, Vec<Run>> {
     })
 }
 
-/// The SwiftPM executables in the analysed fragments: an `.executableTarget(name:
+/// The `SwiftPM` executables in the analysed fragments: an `.executableTarget(name:
 /// "<name>")` of a `Package.swift` builds the product `<name>` from the
 /// `main.swift` of `Sources/<name>` (or of the target's `path:`), whose top-level
 /// code is what runs. A test runs it by the built product's path
@@ -267,7 +270,7 @@ fn swift_product_runs<'a>(
     state: &'a ScoredState,
     declared: &'a DeclaredTests,
 ) -> Search<'a, Vec<Run>> {
-    static TARGET: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static TARGET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             r#"\.executableTarget\(\s*name:\s*"([^"]+)"(?:[^()]*?\bpath:\s*"([^"]+)")?"#,
         )
@@ -337,7 +340,7 @@ fn swift_product_runs<'a>(
     })
 }
 
-/// A command line that starts the SwiftPM product `name`: its built path, or
+/// A command line that starts the `SwiftPM` product `name`: its built path, or
 /// `swift run name`.
 fn runs_product(text: &str, name: &str) -> bool {
     let words: Vec<&str> = text
@@ -550,18 +553,17 @@ fn locates_a_program(text: &str) -> bool {
         || (text.contains("sys.executable") && !text.contains("\"-m\"") && !text.contains("'-m'"))
 }
 
-/// What a command line can start by its path: a shell script, or a program of a
-/// language that has a script form.
-fn is_runnable(path: &str) -> bool {
-    matches!(
-        path.rsplit_once('.').map(|(_, e)| e),
-        Some("sh" | "bash" | "zsh" | "py" | "js" | "mjs" | "cjs" | "rb" | "pl")
-    )
-}
-
 /// The calls that run a file from a path a variable holds: a test that holds one
 /// and spells the script's name runs the script, though no line of it starts a program.
 const LOADERS_BY_PATH: &[&str] = &["spec_from_file_location", "run_path", "SourceFileLoader"];
+
+/// The name a line gives to what it spells: `TOOL = HERE / "mover"`, `const tool = …`.
+fn held_name(line: &str) -> Option<&str> {
+    let (left, _) = line.split_once('=')?;
+    let left = left.split(':').next()?.trim_end();
+    let name = left.rsplit(char::is_whitespace).next()?;
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')).then_some(name)
+}
 
 /// The tests that run a changed script by its path: a test file with a line
 /// that starts a program and spells the path as a command line does (the same
@@ -575,6 +577,7 @@ fn script_runs<'a>(
 ) -> Search<'a, Vec<Run>> {
     let targets: Vec<String> = changed_rels(state)
         .filter(|t| is_runnable(t) && !declared.runs(t))
+        .filter(|t| !unclassified(&state.root_dir, &state.run.source(), t))
         .filter(|t| spelled.contains_key(t.as_str()))
         .collect();
     if targets.is_empty() {
@@ -582,20 +585,27 @@ fn script_runs<'a>(
     }
     let (root, basenames, needles, tree) = path_search(state, &targets);
     Search::of(needles, move |grepped| {
-        let token_re = once_cell::sync::Lazy::force(&super::mentions::PATH_TOKEN);
-        let loaders: FxHashSet<&str> = grepped
+        let token_re = std::sync::LazyLock::force(&super::mentions::PATH_TOKEN);
+        let texts: FxHashMap<&str, String> = grepped
             .rows
             .iter()
             .map(|(path, _, _)| path.as_str())
             .filter(|path| declared.runs(path))
-            .filter(|path| {
-                state
-                    .run
-                    .source()
-                    .read_to_string(&state.root_dir.join(path))
-                    .is_some_and(|text| LOADERS_BY_PATH.iter().any(|w| names_word(&text, w)))
+            .filter_map(|path| {
+                let source = state.run.source();
+                Some((path, source.read_to_string(&state.root_dir.join(path))?))
             })
             .collect();
+        let runs_it = |path: &str, line: &str| {
+            starts_a_program(line)
+                || texts.get(path).is_some_and(|text| {
+                    LOADERS_BY_PATH.iter().any(|w| names_word(text, w))
+                        || held_name(line).is_some_and(|name| {
+                            text.lines()
+                                .any(|l| l != line && starts_a_program(l) && names_word(l, name))
+                        })
+                })
+        };
         let mut out = Vec::new();
         for target in &targets {
             let basename = basename_of(target);
@@ -606,7 +616,7 @@ fn script_runs<'a>(
                     declared.runs(path)
                         && path != target
                         && !commented(text)
-                        && (starts_a_program(text) || loaders.contains(path.as_str()))
+                        && runs_it(path, text)
                         && token_re.find_iter(text).any(|m| {
                             let token = m.as_str().trim_end_matches('.');
                             token.ends_with(basename.as_str())
@@ -654,7 +664,7 @@ enum Spelling {
 }
 
 impl Spelling {
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "an escaped pattern the regex crate refuses leaves the route with no text reach: its caller is listed with no static test link, the cautious side"
     )]
@@ -1065,7 +1075,7 @@ fn framework_runs<'a>(
                         .map(|(path, line, _)| (path.clone(), *line))
                         .collect(),
                 );
-                (!tests.is_empty()).then(|| Run {
+                (!tests.is_empty()).then_some(Run {
                     file: entry.file,
                     symbol: Some(entry.symbol),
                     tests,
@@ -1099,13 +1109,13 @@ fn by_needle<'a>(rows: &'a [Row], needles: &'a [String]) -> FxHashMap<&'a str, V
 /// object (`Component` alike). A route is the text from one `<Route` or `path:`
 /// to the next.
 fn router_routes(text: &str) -> Vec<(u32, String, String)> {
-    static START: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static START: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"<Route\b|\bpath\s*:").expect("route start regex")
     });
-    static PATH: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static PATH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"\bpath\s*[=:]\s*\{?\s*["'`]([^"'`]+)["'`]"#).expect("route path regex")
     });
-    static RENDERS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static RENDERS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\b(?:element\s*[=:]\s*\{?\s*<\s*|Component\s*[=:]\s*\{?\s*)([A-Z]\w*)")
             .expect("route component regex")
     });
@@ -1137,17 +1147,17 @@ fn rendered(
     component: &str,
     spelled: &FxHashMap<&str, &str>,
 ) -> Vec<(String, String)> {
-    static DEFAULT: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static DEFAULT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             r#"import\s+(\w+)\s*(?:,\s*\{[^}]*\})?\s*from\s*["']([^"']+)["']|\b(\w+)\s*=\s*(?:React\.)?lazy\(\s*(?:async\s*)?\(\s*\)\s*=>\s*import\(\s*["']([^"']+)["']"#,
         )
         .expect("default import regex")
     });
-    static NAMED: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static NAMED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"import\s*(?:\w+\s*,\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']"#)
             .expect("named import regex")
     });
-    static EXPORTED: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static EXPORTED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"export\s+default\s+(?:async\s+)?(?:function\s*\*?\s*|class\s+)?(\w+)")
             .expect("default export regex")
     });
@@ -1355,7 +1365,7 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
                     || shared
                         .into_iter()
                         .any(|l| run_rows.iter().any(|(p, _, t)| spells(l, p, t))))
-                .then(|| Run {
+                .then_some(Run {
                     file,
                     symbol: Some(symbol),
                     tests,

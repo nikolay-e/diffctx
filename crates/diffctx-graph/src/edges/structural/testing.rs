@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::testfiles::{
     JVM_TEST_SUFFIX_EXTENSIONS, JVM_TEST_SUFFIXES, is_test_file, naming_links, target_name_of_test,
@@ -13,8 +13,9 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 use super::super::EdgeDict;
 use super::super::base::{self, EdgeBuilder, add_edge_unidirectional, path_to_module};
 
-static IMPORT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))").unwrap());
+static IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))").unwrap()
+});
 
 fn extract_imports(content: &str) -> FxHashSet<String> {
     let mut imports = FxHashSet::default();
@@ -33,7 +34,7 @@ fn has_direct_import(test_imports: &FxHashSet<String>, src_module: &str) -> bool
     if src_module.is_empty() {
         return false;
     }
-    let suffix = format!(".{}", src_module);
+    let suffix = format!(".{src_module}");
     test_imports
         .iter()
         .any(|imp| imp == src_module || imp.ends_with(&suffix))
@@ -133,10 +134,7 @@ impl EdgeBuilder for TestEdgeBuilder {
                 }
             } else {
                 let stem_lower = stem.to_lowercase();
-                for test_stem in [
-                    format!("test_{}", stem_lower),
-                    format!("{}_test", stem_lower),
-                ] {
+                for test_stem in [format!("test_{stem_lower}"), format!("{stem_lower}_test")] {
                     for c in candidate_by_stem.get(&test_stem).unwrap_or(&vec![]) {
                         if diffctx_base::languages::file_ext(c) == ext && is_test_file(c) {
                             discovered.push(c.clone());

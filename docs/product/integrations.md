@@ -103,9 +103,14 @@ from pathlib import Path
 from diffctx import build_diff_context, map_directory, to_markdown, to_yaml
 
 ctx = build_diff_context(
-    Path("."), "HEAD~1..HEAD",
-    budget_tokens=None,   # None = auto; 0 = no fragments; -1 = uncapped; N = cap on the whole artifact
-    alpha=0.6, tau=0.05, full=False, scoring_mode="ego", timeout=300,
+    Path("."),
+    "HEAD~1..HEAD",
+    budget_tokens=None,  # None = auto; 0 = no fragments; -1 = uncapped; N = cap on the whole artifact
+    alpha=0.6,
+    tau=0.05,
+    full=False,
+    scoring_mode="ego",
+    timeout=300,
     with_raw_diff=False,  # True also embeds the raw unified diff (not charged to budget)
 )
 print(to_markdown(ctx))

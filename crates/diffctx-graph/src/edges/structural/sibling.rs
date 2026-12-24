@@ -46,7 +46,7 @@ impl EdgeBuilder for SiblingEdgeBuilder {
 
         let mut edges: EdgeDict = FxHashMap::default();
 
-        for (_dir, files) in &by_dir {
+        for files in by_dir.values() {
             let mut file_list: Vec<&str> = files.clone();
             file_list.sort_unstable();
             if file_list.len() > SIBLING.max_files_per_dir {

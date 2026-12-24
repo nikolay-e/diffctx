@@ -13,7 +13,7 @@ use diffctx_base::languages::runtime_of;
 
 use diffctx_base::types::{Fragment, FragmentId};
 
-use diffctx_facts::parsers::code_text;
+use diffctx_facts::parsers::{Declaration, code_text};
 
 use super::mentions::{is_import_line, reads_imports};
 
@@ -45,7 +45,7 @@ pub(super) fn read_or_note<T: Default>(
 
 /// `noted`, with the empty value in place of `None`: for a caller that has
 /// nothing to add when the read failed, because the run is already marked.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "noted() has marked the run ReadFailed or Deadline before the empty value is used, so the answer is hedged: the empty only stands in for the unread value"
 )]
@@ -96,6 +96,48 @@ fn words_of<'a>(text: &str, wanted: &FxHashSet<&'a str>) -> FxHashSet<&'a str> {
         .collect()
 }
 
+/// The languages whose callers name a definition without its file, so one that moved as it
+/// was is still reached, each with the word that opens the namespace it must keep.
+const REACHED_FROM_ANY_FILE: &[(&str, Option<&str>)] = &[
+    ("csharp", Some("namespace")),
+    ("ruby", None),
+    ("scala", Some("package")),
+];
+
+fn namespace_word(path: &str) -> Option<Option<&'static str>> {
+    let language = diffctx_base::languages::get_language_for_file(path)?;
+    let row = REACHED_FROM_ANY_FILE.iter().find(|(l, _)| *l == language)?;
+    Some(row.1)
+}
+
+/// What a declaration is wherever it stands: its namespace, the types that hold it and its
+/// own lines, indentation aside. `None` in a language that names the file.
+fn identity(path: &str, text: &str, all: &[Declaration], d: &Declaration) -> Option<Vec<String>> {
+    let opens = namespace_word(path)?;
+    let namespace = (text.lines().take(d.start_line as usize - 1)).filter_map(|line| {
+        let name = line.trim().strip_prefix(opens?)?;
+        let name = name.strip_prefix(char::is_whitespace)?;
+        Some(name.trim_matches(|c: char| c.is_whitespace() || "{;:".contains(c)))
+    });
+    let mut holders: Vec<&str> = std::iter::successors(d.container, |&at| all[at].container)
+        .map(|at| &*all[at].name)
+        .collect();
+    holders.reverse();
+    let lines = (d.start_line as usize - 1)..d.end_line as usize;
+    let own = text
+        .lines()
+        .skip(lines.start)
+        .take(lines.len())
+        .map(str::trim);
+    let place = namespace.collect::<Vec<_>>().join(".");
+    Some(
+        [place, holders.join(".")]
+            .into_iter()
+            .chain(own.map(str::to_string))
+            .collect(),
+    )
+}
+
 pub(super) fn removed_definitions(
     state: &ScoredState,
     defined: &FxHashMap<&str, FxHashSet<String>>,
@@ -117,10 +159,13 @@ pub(super) fn removed_definitions(
     // (name, path, its path and lines at the base, exported, its class or
     // interface)
     let mut removed: Vec<(String, String, (String, String), bool, Option<String>)> = Vec::new();
-    let mut named: FxHashSet<String> = FxHashSet::default();
+    let mut named: FxHashSet<(&str, String)> = FxHashSet::default();
+    // What each removed definition was, and what the changed files gained.
+    let mut was: Vec<Option<Vec<String>>> = Vec::new();
+    let mut gained: FxHashSet<Vec<String>> = FxHashSet::default();
     for h in &state.hunk_texts {
         // The facts answer for the files of the cells' languages.
-        if h.removed.is_empty()
+        if (h.removed.is_empty() && namespace_word(&h.path).is_none())
             || !is_code_file(&h.path)
             || read_off_facts(&h.path)
             || !seen.insert(h.path.as_str())
@@ -162,7 +207,16 @@ pub(super) fn removed_definitions(
             continue;
         };
         let still: FxHashSet<&str> = at_head.iter().map(|d| d.name.as_str()).collect();
-        let public = |d: &diffctx_facts::parsers::Declaration| {
+        let stood: FxHashSet<_> = (at_base.iter())
+            .map(|d| identity(old_path, &before, &at_base, d))
+            .collect();
+        gained.extend(
+            (at_head.iter())
+                .map(|d| identity(&h.path, &after, &at_head, d))
+                .filter(|d| !stood.contains(d))
+                .flatten(),
+        );
+        let public = |d: &Declaration| {
             let head = d.head.trim_start();
             is_public(old_path, Some(&d.name), head)
                 || d.container.is_some_and(|c| {
@@ -177,10 +231,13 @@ pub(super) fn removed_definitions(
                 })
         };
         for d in &at_base {
-            if d.name.len() < 3 || still.contains(d.name.as_str()) || !named.insert(d.name.clone())
+            if d.name.len() < 3
+                || still.contains(d.name.as_str())
+                || !named.insert((h.path.as_str(), d.name.clone()))
             {
                 continue;
             }
+            was.push(identity(old_path, &before, &at_base, d));
             removed.push((
                 d.name.clone(),
                 h.path.clone(),
@@ -193,15 +250,19 @@ pub(super) fn removed_definitions(
             ));
         }
     }
+    let mut was = was.into_iter();
+    removed.retain(|_| !was.next().flatten().is_some_and(|d| gained.contains(&d)));
     // One grep for each chunk of removed names, its lines handed to the names
     // they spell as a word: a deleted 1000-function module ran 1000 greps and
     // outlived the deadline.
-    let names: Vec<String> = removed
+    let mut names: Vec<String> = removed
         .iter()
         .take(MAX_REMOVED_NAMES_TRACED)
         .map(|(n, _, _, _, _)| n.clone())
         .collect();
-    if removed.len() > names.len() {
+    names.sort_unstable();
+    names.dedup();
+    if removed.len() > MAX_REMOVED_NAMES_TRACED {
         state
             .run
             .note(diffctx_snapshot::resource::LimitReason::CandidateLimit);
@@ -296,9 +357,10 @@ pub(super) fn removed_definitions(
             continue;
         }
         let hits: Vec<_> = hits_of
-            .remove(name.as_str())
+            .get(name.as_str())
             .into_iter()
             .flatten()
+            .cloned()
             .collect();
         let mut callers: Vec<Caller> = Vec::new();
         // A name on this many lines is a common word, not a reference to the
@@ -310,7 +372,7 @@ pub(super) fn removed_definitions(
             })
         } else {
             (hits.len() > MAX_REMOVED_NAME_HITS).then(|| Unknown::CommonWord {
-                name: name.to_string(),
+                name: name.clone(),
                 lines: hits.len(),
             })
         };

@@ -89,7 +89,7 @@ impl Fixture {
         let sentinel = self.sentinel();
         // SAFETY: mkfifo(2) only creates the path; an existing one is the
         // earlier run's.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         unsafe {
             libc::mkfifo(sentinel.as_ptr(), 0o600);
         }
@@ -98,7 +98,7 @@ impl Fixture {
         // safe, runs. O_RDWR, because a write-only open of a FIFO with no
         // reader blocks; the descriptor is not close-on-exec, so it follows
         // every descendant.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         unsafe {
             use std::os::unix::process::CommandExt as _;
             command.pre_exec(move || {
@@ -218,7 +218,7 @@ impl Fixture {
         );
         let sentinel = self.sentinel();
         // SAFETY: opens a path we created, then reads into a local buffer.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         unsafe {
             let fd = libc::open(sentinel.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK);
             assert!(fd >= 0, "the sentinel cannot be opened");

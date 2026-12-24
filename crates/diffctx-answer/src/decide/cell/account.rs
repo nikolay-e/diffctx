@@ -139,7 +139,7 @@ impl Cell {
         self.stranded_uses(&self.view_of(gone), gone, moved_to).1
     }
 
-    fn ground(&self) -> &Ground {
+    pub(super) fn ground(&self) -> &Ground {
         self.ground
             .get_or_init(|| Ground::read(&self.ctx, &self.cache, &self.head))
     }
@@ -320,7 +320,14 @@ impl Cell {
         if changed.stale.is_empty() {
             return (Vec::new(), false);
         }
-        let ours: Vec<&DefKey> = changed.subjects.iter().map(|s| &s.key).collect();
+        // A name withdrawn from another file's surface leaves its definition where it was:
+        // a use that still lands on it broke nothing.
+        let ours: Vec<&DefKey> = (changed.subjects.iter().map(|s| &s.key))
+            .chain((changed.stale.iter()).filter(|key| {
+                self.definition(key)
+                    .is_some_and(|def| def.file.as_str() != changed.file)
+            }))
+            .collect();
         // The base remembers a use by file, owner and name, not by offset (`Place` in
         // `View`), and `due = rem.due()` puts two uses at one: a followed use clears both,
         // and so would clear a broken one written beside it.

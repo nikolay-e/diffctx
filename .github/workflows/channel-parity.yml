@@ -8,6 +8,9 @@
 # ten days, and both were found by hand. This job finds them on a schedule, and a
 # stable release calls it before it closes any issue.
 #
+# On a schedule it asks for the newest stable release and, while one is out, the
+# newest candidate.
+#
 # Known-bad probe: `gh workflow run channel-parity.yml -f expect_version=9.9.9`
 # must go red on every line — pass `file_issue=false` to keep the probe from
 # opening the issue.
@@ -29,7 +32,7 @@ permissions: {}
   workflow_dispatch:
     inputs:
       expect_version:
-        description: 'Version every channel must serve (default: the last release, as server.json records it)'
+        description: Version every channel must serve (default is that of server.json, and the newest candidate)
         required: false
         default: ''
       file_issue:
@@ -56,18 +59,25 @@ jobs:
         id: expect
         env:
           INPUT_VERSION: ${{ inputs.expect_version }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version="$INPUT_VERSION"
-          if [ -z "$version" ]; then
-            version=$(jq -r .version server.json)
+          set -euo pipefail
+          versions="$INPUT_VERSION"
+          if [ -z "$versions" ]; then
+            versions=$(jq -r .version server.json)
+            # Only a candidate newer than the stable release is what a channel offers as one.
+            newest=$(gh release list --repo "$REPO" --exclude-drafts --limit 1 --json tagName,isPrerelease \
+              --jq '.[] | select(.isPrerelease) | .tagName | ltrimstr("v")')
+            versions="$versions${newest:+ $newest}"
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "expecting $version everywhere"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+          echo "expecting ${versions%% *} everywhere"
 
       - name: Probe every channel
         id: probe
         env:
-          VERSION: ${{ steps.expect.outputs.version }}
+          VERSIONS: ${{ steps.expect.outputs.versions }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           REPORT: ${{ runner.temp }}/parity.md
@@ -78,7 +88,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          VERSION: ${{ steps.expect.outputs.version }}
+          VERSION: ${{ steps.expect.outputs.versions }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPORT: ${{ runner.temp }}/parity.md
         run: |
@@ -107,7 +117,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          VERSION: ${{ steps.expect.outputs.version }}
+          VERSION: ${{ steps.expect.outputs.versions }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -123,7 +133,7 @@ jobs:
         if: steps.probe.outputs.failures != '0'
         env:
           FAILURES: ${{ steps.probe.outputs.failures }}
-          VERSION: ${{ steps.expect.outputs.version }}
+          VERSION: ${{ steps.expect.outputs.versions }}
         run: |
           echo "${FAILURES} channel(s) disagree with ${VERSION}"
           exit 1

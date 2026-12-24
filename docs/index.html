@@ -1159,28 +1159,18 @@
             <b>3.6×</b>
             <span style="font-size: 20px; color: var(--fg-dim)">smaller</span>
           </div>
-          <div class="lbl">than pasting the diff, at the default budget</div>
+          <div class="lbl">than pasting the diff of this 66-file commit</div>
         </div>
       </div>
       <p class="source">
-        Measured on
+        Most pull requests come out <em>larger</em>, as the table shows: the diff is
+        small, and the answer adds the callers, tests and types it does not show.
+        The numbers above are
         <a
           href="https://github.com/home-assistant/core/commit/1d885bd073d9c8037c9c363204b1636662121bb6"
           >home-assistant/core@1d885bd0</a
         >
-        — “Restrict device registry entries to a single config entry and subentry”, 66 files
-        changed — with diffctx 1.20.0, <code>diffctx . --diff 1d885bd0^..1d885bd0</code> at the
-        default auto budget, against <code>git diff 1d885bd0^ 1d885bd0</code>, both counted
-        with the o200k_base tokenizer. Clone the
-        repo and run the command to reproduce it. The selection is smaller than
-        the patch and still carries the callers, types and config the patch
-        alone does not show. A second ratio, against a different baseline:
-        against pasting the 66 changed files whole — 768,268 tokens — it is
-        16.2× (12.9× without the one 158k-token generated test snapshot among
-        them). The ratio is not a constant. On a typical pull request diffctx
-        <em>adds</em> tokens: the diff is small, and the answer carries the
-        callers, tests and types it does not show. The same measurement on
-        recent commits of the same repository:
+        — clone the repository and run the commands under the table to reproduce them.
       </p>
       <div class="sizes">
         <table>

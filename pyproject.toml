@@ -57,7 +57,6 @@ dependencies = [
   "pathspec>=0.11,<2.0",
 ]
 optional-dependencies.dev = [
-  "black>=23.0.0,<27.0",
   "charset-normalizer>=3.0,<4.0",
   "coverage>=7.0,<8.0",
   "hypothesis>=6.0,<7.0",
@@ -70,7 +69,6 @@ optional-dependencies.dev = [
   "pytest-cov>=3.0,<8.0",
   "pytest-xdist>=3.0,<4.0",
   "pyyaml>=6.0.2,<8.0",
-  "radon>=6.0,<7.0",
   "ruff>=0.4,<1.0",
   "tiktoken>=0.9,<1.0",
   "types-pyyaml>=6.0,<7.0",
@@ -130,15 +128,13 @@ include = [
 ]
 features = [ "pyo3/extension-module", "python" ]
 
-[tool.black]
-target-version = [ "py311" ]
-line-length = 130
-
 [tool.ruff]
 target-version = "py311"
 line-length = 130
-lint.select = [ "C901", "E", "F", "I", "N", "RUF", "UP", "W" ]
-lint.ignore = [ "E501" ]  # Line length handled by black
+lint.select = [ "C901", "E", "F", "I", "N", "RUF", "S", "UP", "W" ]
+# Line length is the formatter's; git runs from PATH, with arguments and never a shell.
+lint.ignore = [ "E501", "S101", "S603", "S607" ]
+lint.per-file-ignores."{.github,eval,scripts,tests}/**" = [ "S" ]
 lint.mccabe.max-complexity = 15
 
 [tool.pyproject-fmt]

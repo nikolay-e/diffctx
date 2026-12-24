@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 
 use crate::fold::Basis;
 
-use diffctx_facts::facts::{DefChange, DefKey, DefKind, Delta, Origin, SemanticDef};
+use diffctx_facts::facts::{DefChange, DefKey, DefKind, Delta, Name, Origin, SemanticDef};
 
 use super::verdict::Subject;
 
@@ -165,11 +165,15 @@ impl Changed {
 
     /// The names a renamed definition left: files outside the analysed code may
     /// still spell them.
-    pub fn left_names(&self) -> impl Iterator<Item = &str> {
-        self.stale
-            .iter()
-            .map(|key| key.local.name.as_str())
-            .filter(|name| *name != self.name)
+    pub fn left_names(&self) -> impl Iterator<Item = (Option<&str>, &str)> {
+        (self.stale.iter())
+            .filter(|key| key.local.name.as_str() != self.name)
+            .map(|key| (holder_name(key), key.local.name.as_str()))
+    }
+
+    /// The name of the definition that holds this one.
+    pub(crate) fn holder(&self) -> Option<&str> {
+        self.key().and_then(holder_name)
     }
 
     pub(super) fn key(&self) -> Option<&DefKey> {
@@ -191,13 +195,17 @@ impl Changed {
     }
 
     pub fn display_name(&self) -> String {
-        match (self.kind, self.key().and_then(|k| k.local.container.last())) {
+        match (self.kind, self.holder()) {
             (DefKind::Field | DefKind::Variable | DefKind::Constant, Some(class)) => {
-                format!("{}.{}", class.as_str(), self.name)
+                format!("{class}.{}", self.name)
             }
             _ => self.name.clone(),
         }
     }
+}
+
+fn holder_name(key: &DefKey) -> Option<&str> {
+    key.local.container.last().map(Name::as_str)
 }
 
 pub(super) type Hunks = FxHashMap<String, Vec<(u32, u32)>>;

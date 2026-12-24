@@ -279,9 +279,11 @@ pub struct Tally {
 
 impl Tally {
     pub(crate) fn model_note(&self) -> &'static str {
-        (self.bound == Some(Bound::Model))
-            .then_some(" (heuristic model)")
-            .unwrap_or("")
+        if self.bound == Some(Bound::Model) {
+            " (heuristic model)"
+        } else {
+            ""
+        }
     }
 
     pub fn of(doc: &ImpactV2) -> Self {

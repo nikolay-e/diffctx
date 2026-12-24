@@ -267,6 +267,7 @@ impl<'a> View<'a> {
     /// A removed member's family is what the base side bound at the places it resolved
     /// a use to it (no `@Override` needed); with no base read, a call resolved to a
     /// same-named member is a candidate.
+    #[must_use]
     pub fn removed_sites(
         mut self,
         base: Option<&[&Binding]>,
@@ -802,7 +803,7 @@ impl<'a> Reading<'a> {
             .names
             .iter()
             .any(|(name, alias)| named(alias.as_ref().unwrap_or(name)))
-            || import.default.as_ref().is_some_and(|name| named(name))
+            || import.default.as_ref().is_some_and(&named)
             || match &import.star {
                 Star::Glob => true,
                 Star::Alias(alias) => named(alias),
@@ -1328,10 +1329,24 @@ impl<'a> Reading<'a> {
     }
 
     /// The text of a Helm template outside its actions is the manifest's: values are read inside.
+    /// Another config's own value (`state: enabled`) reads a nested key only by its path.
     fn template_text(&self, occurrence: &Occurrence) -> Option<Witness> {
         let before = &self.text[..occurrence.bytes.start as usize];
         let last = |delimiter: &[u8; 2]| before.windows(2).rposition(|pair| pair == delimiter);
-        (self.file.language() == Language::HelmTemplate
+        let own_text = match self.file.language() {
+            Language::HelmTemplate => true,
+            Language::Config => {
+                let container = &self.subject.key.local.container;
+                let after = &self.text[occurrence.bytes.end as usize..];
+                !container.is_empty()
+                    && !before.ends_with(b".")
+                    && ![&b":"[..], b"\":", b"':"]
+                        .iter()
+                        .any(|key| after.starts_with(key))
+            }
+            _ => false,
+        };
+        (own_text
             && self.subject.key.language == Language::HelmValues
             && last(b"{{") <= last(b"}}"))
         .then(|| Witness::Statement(Name::new("manifest")))

@@ -18,7 +18,6 @@
 *id_ed25519*
 credentials.json
 secrets.json
-.secrets.baseline
 .netrc
 .npmrc
 .yarnrc

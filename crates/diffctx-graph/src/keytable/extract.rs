@@ -4,9 +4,9 @@
 //! One scan per file class, on the file's whole text. A record is a fact about
 //! a line; which fragment the line sits in is the caller's business.
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashSet;
+use std::sync::LazyLock;
 
 use super::tables::{TABLE_PATH, columns, table_record};
 use super::tech::{kafka_property, property_keys};
@@ -163,7 +163,7 @@ pub(crate) enum FileClass {
     Properties,
     /// Any other .template file: envsubst reads the environment.
     Template,
-    /// JSON that may be an OpenAPI document.
+    /// JSON that may be an `OpenAPI` document.
     Json,
     /// Makefile, Jenkinsfile and the like: only their `docker` commands.
     Script,
@@ -337,44 +337,45 @@ pub(super) fn pattern(source: &str) -> Regex {
 
 const NAME: &str = r"([A-Za-z_][A-Za-z0-9_]*)";
 
-static PY_ENV: Lazy<Regex> = Lazy::new(|| {
+static PY_ENV: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"\b(?:os\.)?environ(?:\.get\(|\.setdefault\(|\.pop\(|\[)\s*['"]{NAME}['"]|\bgetenv\(\s*['"]{NAME}['"]"#
     ))
 });
-static JS_ENV: Lazy<Regex> = Lazy::new(|| {
+static JS_ENV: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"\b(?:process|Bun)\.env\.{NAME}|\b(?:process|Bun)\.env\[\s*['"`]{NAME}['"`]\s*\]|\bimport\.meta\.env\.{NAME}|\bDeno\.env\.get\(\s*['"`]{NAME}['"`]"#
     ))
 });
-static GO_ENV: Lazy<Regex> = Lazy::new(|| {
+static GO_ENV: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"\bos\.(?:Getenv|LookupEnv)\(\s*"{NAME}"|\bviper\.BindEnv\(\s*"{NAME}""#
     ))
 });
-static RUST_ENV: Lazy<Regex> = Lazy::new(|| {
+static RUST_ENV: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"\benv::var(?:_os)?\(\s*"{NAME}"|\b(?:option_)?env!\(\s*"{NAME}""#
     ))
 });
-static JVM_ENV: Lazy<Regex> = Lazy::new(|| pattern(&format!(r#"\bSystem\.getenv\(\s*"{NAME}""#)));
-static RUBY_ENV: Lazy<Regex> = Lazy::new(|| {
+static JVM_ENV: LazyLock<Regex> =
+    LazyLock::new(|| pattern(&format!(r#"\bSystem\.getenv\(\s*"{NAME}""#)));
+static RUBY_ENV: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"\bENV\s*\[\s*['"]{NAME}['"]\s*\]|\bENV\.(?:fetch|key\?)\(\s*['"]{NAME}['"]"#
     ))
 });
-static SH_READ: Lazy<Regex> = Lazy::new(|| pattern(r"\$\{?([A-Z][A-Z0-9_]{2,})"));
-static SH_ASSIGN: Lazy<Regex> = Lazy::new(|| {
+static SH_READ: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\{?([A-Z][A-Z0-9_]{2,})"));
+static SH_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r"(?m)^\s*(?:export\s+|declare\s+(?:-x\s+)?|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=",
     )
 });
-static SH_EXPORT: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)="));
-static SH_LOOP: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)^\s*(?:for|read(?:\s+-\w+)*)\s+([A-Za-z_][A-Za-z0-9_]*)\b"));
-static DOTENV: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*="));
+static SH_EXPORT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)="));
+static SH_LOOP: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^\s*(?:for|read(?:\s+-\w+)*)\s+([A-Za-z_][A-Za-z0-9_]*)\b"));
+static DOTENV: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*="));
 
 pub(super) fn first_group<'a>(cap: &regex::Captures<'a>) -> Option<(&'a str, usize)> {
     (1..cap.len())
@@ -551,10 +552,10 @@ fn logical_lines(text: &str) -> Vec<(usize, String)> {
     out
 }
 
-static DOCKER_BUILD: Lazy<Regex> =
-    Lazy::new(|| pattern(r"\b(?:docker|podman)\s+(?:buildx\s+)?build\b(.*)"));
-static DOCKER_RUN: Lazy<Regex> =
-    Lazy::new(|| pattern(r"\b(?:docker|podman)\s+(?:compose\s+)?run\b(.*)"));
+static DOCKER_BUILD: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\b(?:docker|podman)\s+(?:buildx\s+)?build\b(.*)"));
+static DOCKER_RUN: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\b(?:docker|podman)\s+(?:compose\s+)?run\b(.*)"));
 
 /// Options of `docker build` that take a value in the next token.
 const BUILD_VALUE_FLAGS: &[&str] = &[
@@ -701,11 +702,11 @@ fn docker_commands(text: &str, work_dir: WorkDir, out: &mut Vec<RawRecord>) {
     }
 }
 
-static FROM: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?i)^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?"));
-static ENV_PAIR: Lazy<Regex> = Lazy::new(|| pattern(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)="));
-static ENV_LEGACY: Lazy<Regex> = Lazy::new(|| pattern(r"^([A-Za-z_][A-Za-z0-9_]*)\s+\S"));
-static ARG: Lazy<Regex> = Lazy::new(|| pattern(r"(?i)^ARG\s+([A-Za-z_][A-Za-z0-9_]*)"));
+static FROM: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?"));
+static ENV_PAIR: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)="));
+static ENV_LEGACY: LazyLock<Regex> = LazyLock::new(|| pattern(r"^([A-Za-z_][A-Za-z0-9_]*)\s+\S"));
+static ARG: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^ARG\s+([A-Za-z_][A-Za-z0-9_]*)"));
 
 fn dockerfile(text: &str, out: &mut Vec<RawRecord>) {
     let mut stages: FxHashSet<String> = FxHashSet::default();
@@ -1287,7 +1288,7 @@ fn compose(
     }
 }
 
-static INTERPOLATION: Lazy<Regex> = Lazy::new(|| pattern(r"\$\{([A-Za-z_][A-Za-z0-9_]*)"));
+static INTERPOLATION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\{([A-Za-z_][A-Za-z0-9_]*)"));
 
 fn yaml(rel: &str, text: &str, lines: &Lines, compose_file: bool, out: &mut Vec<RawRecord>) {
     let entries = parse_yaml(text);
@@ -1321,11 +1322,13 @@ fn yaml(rel: &str, text: &str, lines: &Lines, compose_file: bool, out: &mut Vec<
 
 // ---------------------------------------------------------------- Terraform
 
-static TF_IMAGE: Lazy<Regex> = Lazy::new(|| pattern(r#"(?m)^\s*"?image"?\s*[=:]\s*"([^"\n]+)""#));
-static TF_ENV_BLOCK: Lazy<Regex> =
-    Lazy::new(|| pattern(r"\b(?:env|environment|env_vars?)\b\s*[=\{\[]"));
-static TF_NAME: Lazy<Regex> = Lazy::new(|| pattern(r#""?name"?\s*[=:]\s*"([^"\n]+)""#));
-static TF_MAP_KEY: Lazy<Regex> = Lazy::new(|| pattern(r#"(?m)^\s*"?([A-Z][A-Z0-9_]*)"?\s*[=:]"#));
+static TF_IMAGE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?m)^\s*"?image"?\s*[=:]\s*"([^"\n]+)""#));
+static TF_ENV_BLOCK: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\b(?:env|environment|env_vars?)\b\s*[=\{\[]"));
+static TF_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r#""?name"?\s*[=:]\s*"([^"\n]+)""#));
+static TF_MAP_KEY: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?m)^\s*"?([A-Z][A-Z0-9_]*)"?\s*[=:]"#));
 
 fn terraform(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
     for cap in TF_IMAGE.captures_iter(text) {
@@ -1443,9 +1446,10 @@ fn route_record(raw: &str, role: Role, mechanism: &'static str, line: usize) -> 
     ))
 }
 
-static NGINX_LOCATION: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)^\s*location\s+([=~*^]+\s+)?(/[^\s{;]*)"));
-static JSON_PATH_KEY: Lazy<Regex> = Lazy::new(|| pattern(r#"(?m)^\s*"(/[^"\n]+)"\s*:\s*\{"#));
+static NGINX_LOCATION: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^\s*location\s+([=~*^]+\s+)?(/[^\s{;]*)"));
+static JSON_PATH_KEY: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?m)^\s*"(/[^"\n]+)"\s*:\s*\{"#));
 
 /// A path a proxy or an Ingress routes by prefix names every route behind it:
 /// the exact path as a strong key, and the same path as a weak one, which
@@ -1493,7 +1497,7 @@ fn openapi_json(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
     }
 }
 
-/// Ingress `path:` values and the keys of an OpenAPI document's `paths:`.
+/// Ingress `path:` values and the keys of an `OpenAPI` document's `paths:`.
 fn yaml_routes(entries: &[Entry], kids: &[Vec<usize>], out: &mut Vec<RawRecord>) {
     let is_openapi = entries
         .iter()
@@ -1536,17 +1540,17 @@ fn yaml_routes(entries: &[Entry], kids: &[Vec<usize>], out: &mut Vec<RawRecord>)
 
 // ---------------------------------------------------------------- tables
 
-static SQL_TABLE_DEF: Lazy<Regex> = Lazy::new(|| {
+static SQL_TABLE_DEF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r"(?i)\b(?:create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+|unlogged\s+)?table|alter\s+table|drop\s+table|truncate\s+table|comment\s+on\s+table)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?{TABLE_PATH}"
     ))
 });
-static ORM_TABLE_DEF: Lazy<Regex> = Lazy::new(|| {
+static ORM_TABLE_DEF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"\b__tablename__\s*=\s*['"](\w+)['"]|\bdb_table\s*=\s*['"](\w+)['"]|\bTable\(\s*['"](\w+)['"]|\bop\.(?:create_table|drop_table|add_column|drop_column|alter_column|create_index|rename_table)\(\s*['"](\w+)['"]|@Table\(\s*name\s*=\s*"(\w+)"|@@map\(\s*"(\w+)"\s*\)|@Entity\(\s*['"](\w+)['"]|\bcreateTable\(\s*['"](\w+)['"]|\bcreate_table\s+:?['"]?(\w+)|TableName\(\)\s*string\s*\{\s*return\s*"(\w+)""#,
     )
 });
-static SQL_TABLE_USE: Lazy<Regex> = Lazy::new(|| {
+static SQL_TABLE_USE: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"(?i)\bselect\b[^;]{{0,2000}}?\bfrom\s+{TABLE_PATH}|\binsert\s+into\s+{TABLE_PATH}|\bdelete\s+from\s+{TABLE_PATH}|\bupdate\s+{TABLE_PATH}[`"\]]?\s+set\b|\bjoin\s+{TABLE_PATH}"#
     ))
@@ -1554,7 +1558,7 @@ static SQL_TABLE_USE: Lazy<Regex> = Lazy::new(|| {
 
 /// The one schema a file states for its models (`schema="stems"`,
 /// `{"schema": "stems"}`, `@@schema("stems")`); several or none give no schema.
-static SCHEMA_LITERAL: Lazy<Regex> = Lazy::new(|| {
+static SCHEMA_LITERAL: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r#"(?:['"]schema['"]\s*:|\bschema\s*[:=]|@@schema\()\s*['"]([A-Za-z_]\w*)['"]"#)
 });
 
@@ -1618,13 +1622,14 @@ fn tables(class: FileClass, text: &str, lines: &Lines, out: &mut Vec<RawRecord>)
 /// The series a metric exposes carry these behind the registered name.
 const SERIES_SUFFIXES: &[&str] = &["_total", "_created", "_count", "_sum", "_bucket"];
 
-static METRIC_DEF: Lazy<Regex> = Lazy::new(|| {
+static METRIC_DEF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"\b(?:Counter|Gauge|Histogram|Summary|Info|Enum)\(\s*['"]{NAME}['"]|Opts\{{[^}}]*?\bName:\s*"{NAME}"|\bnew\s+(?:\w+\.)?(?:Counter|Gauge|Histogram|Summary)\(\s*\{{[^}}]*?\bname\s*:\s*['"]{NAME}['"]"#
     ))
 });
-static PROMQL_NOISE: Lazy<Regex> = Lazy::new(|| pattern(r#""[^"]*"|'[^']*'|\{[^}]*\}"#));
-static PROMQL_NAME: Lazy<Regex> = Lazy::new(|| pattern(r"[A-Za-z_][A-Za-z0-9_]*:?[A-Za-z0-9_:]*"));
+static PROMQL_NOISE: LazyLock<Regex> = LazyLock::new(|| pattern(r#""[^"]*"|'[^']*'|\{[^}]*\}"#));
+static PROMQL_NAME: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"[A-Za-z_][A-Za-z0-9_]*:?[A-Za-z0-9_:]*"));
 
 /// A metric by the name its registration gives: the series suffixes drop, so
 /// `demo_events_total` and `Counter("demo_events")` are one key. A name
@@ -1717,16 +1722,17 @@ fn promql_reads(text: &str, out: &mut Vec<RawRecord>) {
 
 // ---------------------------------------------------------------- protobuf
 
-static PROTO_PACKAGE: Lazy<Regex> = Lazy::new(|| pattern(r"(?m)^\s*package\s+([\w.]+)\s*;"));
-static PROTO_DECL: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)^\s*(?:message|service|enum)\s+([A-Za-z_]\w*)"));
-static PY_PB: Lazy<Regex> = Lazy::new(|| pattern(r"\b(\w+?)_pb2(?:_grpc)?\.(\w+)"));
-static GO_PB: Lazy<Regex> = Lazy::new(|| {
+static PROTO_PACKAGE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^\s*package\s+([\w.]+)\s*;"));
+static PROTO_DECL: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^\s*(?:message|service|enum)\s+([A-Za-z_]\w*)"));
+static PY_PB: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b(\w+?)_pb2(?:_grpc)?\.(\w+)"));
+static GO_PB: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r"\bpb\.([A-Z]\w*)|\bRegister([A-Z]\w*)Server\(|\bNew([A-Z]\w*)Client\(|\bUnimplemented([A-Z]\w*)Server\b",
     )
 });
-static JAVA_PB: Lazy<Regex> = Lazy::new(|| pattern(r"\b([A-Z]\w*)Grpc\b"));
+static JAVA_PB: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b([A-Z]\w*)Grpc\b"));
 
 fn proto_record(
     key: String,
@@ -1864,17 +1870,18 @@ fn proto_uses(lang: CodeLang, text: &str, lines: &Lines, out: &mut Vec<RawRecord
 // ---------------------------------------------------------------- technologies
 // The rules `tech.rs` documents, applied.
 
-static PROPERTY_LINE: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)^[ \t]*([A-Za-z][\w.\-]*)[ \t]*[=:][ \t]*(.*)$"));
-static PLACEHOLDER: Lazy<Regex> = Lazy::new(|| pattern(r"\$\{([A-Za-z_][\w.\-]*)"));
-static SPRING_VALUE: Lazy<Regex> = Lazy::new(|| pattern(r#"@Value\(\s*"\$\{([A-Za-z_][\w.\-]*)"#));
-static DJANGO_ENV: Lazy<Regex> = Lazy::new(|| {
+static PROPERTY_LINE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^[ \t]*([A-Za-z][\w.\-]*)[ \t]*[=:][ \t]*(.*)$"));
+static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\{([A-Za-z_][\w.\-]*)"));
+static SPRING_VALUE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"@Value\(\s*"\$\{([A-Za-z_][\w.\-]*)"#));
+static DJANGO_ENV: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r#"\benv(?:\.(?:str|int|bool|float|list|dict|json|url|path|db|db_url|cache|cache_url|email|email_url|search_url))?\(\s*['"]{NAME}['"]|\bconfig\(\s*['"]{NAME}['"]"#
     ))
 });
-static ENVSUBST: Lazy<Regex> =
-    Lazy::new(|| pattern(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)"));
+static ENVSUBST: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)"));
 
 /// `application.properties` and the Kafka broker files: each setting is a
 /// definition under every key it answers to, each `${placeholder}` in a value

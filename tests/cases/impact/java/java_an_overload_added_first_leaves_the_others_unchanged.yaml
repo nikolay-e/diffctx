@@ -1,0 +1,33 @@
+name: java_an_overload_added_first_leaves_the_others_unchanged
+mode: impact
+source: fj#562
+tags: [java, overload, decoy, withdrawn]
+repo:
+  initial_files:
+    A.java: |
+      class A {
+        void send(String x) {
+          System.out.println(x);
+        }
+      }
+    B.java: |
+      class B {
+        void go(A a) {
+          a.send("s");
+        }
+      }
+  changed_files:
+    A.java: |
+      class A {
+        void send(int x) {
+          System.out.println(x);
+        }
+        void send(String x) {
+          System.out.println(x);
+        }
+      }
+  commit_message: "A: ints too"
+# The new overload takes the first place; the old one says what it said.
+expect:
+  exact: false
+  removed: []

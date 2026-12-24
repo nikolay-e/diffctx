@@ -66,7 +66,7 @@ fn dump(state: &ScoredState, selected: &[Fragment], out_path: &Path) -> std::io:
             "relevance": rel.get(&frag.id).copied().unwrap_or(0.0),
             "is_core": state.core_ids.contains(&frag.id),
             "selected": selected_ids.contains(&frag.id),
-            "seed_hops": hops.get(&frag.id).map(|h| *h as i64).unwrap_or(-1),
+            "seed_hops": hops.get(&frag.id).map_or(-1, |h| *h as i64),
             // Which discovery strategy put this file in the universe at all.
             // `null` for a changed file, which is never discovered — it is the
             // seed. Splits "never surfaced" from "surfaced but not selected",
@@ -74,8 +74,7 @@ fn dump(state: &ScoredState, selected: &[Fragment], out_path: &Path) -> std::io:
             "discovery_source": state
                 .discovery_source
                 .get(&frag.id.path)
-                .map(|s| serde_json::json!(s))
-                .unwrap_or(serde_json::Value::Null),
+                .map_or(serde_json::Value::Null, |s| serde_json::json!(s)),
             "incoming_mass": serde_json::Value::Object(contrib),
         });
         writeln!(w, "{line}")?;

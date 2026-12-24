@@ -547,7 +547,8 @@ impl<'a> Engine<'a> {
             return reads;
         }
         let scope = scope_path(&r.enclosing);
-        let (mut entity, kind) = self.head_entity(f, &scope, &r.qualifier[0], 0);
+        let (mut entity, kind) =
+            self.head_entity(f, &scope, &r.qualifier[0], Some(r.site.bytes.start), 0);
         let mut members = r.qualifier.iter().enumerate().skip(1);
         while let Some((index, member)) = members.next() {
             let (next, through, inherited) = match self.member(f, &entity, member) {
@@ -618,7 +619,7 @@ impl<'a> Engine<'a> {
         {
             return None;
         }
-        let hit = self.lookup_name(f, &scope, head)?;
+        let hit = self.lookup_name(f, &scope, head, Some(r.site.bytes.start))?;
         let (Entity::Class(id) | Entity::Def(id)) = hit.entity else {
             return None;
         };
@@ -655,7 +656,7 @@ impl<'a> Engine<'a> {
             if self.is_local(f, &scope, &r.name) {
                 return Outcome::Unresolved(UnresolvedReason::Local);
             }
-            return match self.lookup_name(f, &scope, &r.name) {
+            return match self.lookup_name(f, &scope, &r.name, Some(r.site.bytes.start)) {
                 Some(hit) => Outcome::Found {
                     entity: hit.entity,
                     evidence: Evidence::through(hit.kind, self.paths(&hit.through)),
@@ -856,7 +857,7 @@ impl<'a> Engine<'a> {
     /// What a bare name means in a scope: the definitions of the scopes around it
     /// (a class's names are seen by its body, not by its methods), then the
     /// imports of those scopes, then the module's star imports.
-    fn lookup_name(&self, f: usize, scope: &[Name], name: &Name) -> Option<Hit> {
+    fn lookup_name(&self, f: usize, scope: &[Name], name: &Name, at: Option<u32>) -> Option<Hit> {
         let file = &self.ix.files[f];
         for depth in (0..=scope.len()).rev() {
             let prefix = &scope[..depth];
@@ -864,7 +865,8 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let named = twins::named_in(&self.ix.defs, &file.children, prefix, name);
-            if let Some(id) = self.ix.primary(&named) {
+            let at = at.filter(|_| depth == scope.len());
+            if let Some(id) = self.ix.primary_at(&named, at) {
                 return Some(Hit {
                     entity: self.entity_of_def(id),
                     kind: EvidenceKind::SameScope,
@@ -914,10 +916,19 @@ impl<'a> Engine<'a> {
         })
     }
 
-    fn lookup_star(&self, f: usize, name: &Name) -> Option<Hit> {
-        if name.as_str().starts_with('_') {
+    /// The file a star import of `f` takes `name` from: `__all__` says which names a star
+    /// takes, and without one, every name but those with a leading underscore.
+    fn starred(&self, f: usize, relative: u32, module: &str, name: &Name) -> Option<usize> {
+        let ModuleRes::File(g) = self.module(f, relative, module) else {
             return None;
-        }
+        };
+        let from = &self.ix.files[g];
+        let closed = !from.exports.is_empty() && !from.open_exports;
+        let taken = from.exports.contains(name) || !(closed || name.as_str().starts_with('_'));
+        taken.then_some(g)
+    }
+
+    fn lookup_star(&self, f: usize, name: &Name) -> Option<Hit> {
         for rec in &self.ix.files[f].imports {
             let Spec::Star { relative, module } = &rec.spec else {
                 continue;
@@ -925,7 +936,7 @@ impl<'a> Engine<'a> {
             if !rec.scope.is_empty() {
                 continue;
             }
-            if let ModuleRes::File(g) = self.module(f, *relative, module) {
+            if let Some(g) = self.starred(f, *relative, module, name) {
                 let mut through = Vec::new();
                 let mut seen = Seen::new();
                 if let Some(entity) = self.member_of_module(g, name, 0, &mut through, &mut seen) {
@@ -1065,19 +1076,16 @@ impl<'a> Engine<'a> {
                 return Some(entity);
             }
         }
-        if !name.as_str().starts_with('_') {
-            for rec in file.imports.iter().filter(|r| r.scope.is_empty()) {
-                let Spec::Star { relative, module } = &rec.spec else {
-                    continue;
-                };
-                if let ModuleRes::File(h) = self.module(g, *relative, module) {
-                    let mut hops = Vec::new();
-                    if let Some(entity) = self.member_of_module(h, name, depth + 1, &mut hops, seen)
-                    {
-                        through.push(g);
-                        through.extend(hops);
-                        return Some(entity);
-                    }
+        for rec in file.imports.iter().filter(|r| r.scope.is_empty()) {
+            let Spec::Star { relative, module } = &rec.spec else {
+                continue;
+            };
+            if let Some(h) = self.starred(g, *relative, module, name) {
+                let mut hops = Vec::new();
+                if let Some(entity) = self.member_of_module(h, name, depth + 1, &mut hops, seen) {
+                    through.push(g);
+                    through.extend(hops);
+                    return Some(entity);
                 }
             }
         }
@@ -1138,6 +1146,7 @@ impl<'a> Engine<'a> {
         f: usize,
         scope: &[Name],
         head: &Name,
+        at: Option<u32>,
         depth: usize,
     ) -> (Entity, EvidenceKind) {
         if self
@@ -1149,7 +1158,7 @@ impl<'a> Engine<'a> {
         if self.is_local(f, scope, head) {
             return self.local_entity(f, scope, head, depth);
         }
-        match self.lookup_name(f, scope, head) {
+        match self.lookup_name(f, scope, head, at) {
             Some(hit) => (hit.entity, hit.kind),
             None if is_builtin(head.as_str()) => (Entity::Builtin, EvidenceKind::SameScope),
             None => (Entity::Unknown, EvidenceKind::SameScope),
@@ -1182,7 +1191,8 @@ impl<'a> Engine<'a> {
             }
             _ => {}
         }
-        let (mut entity, kind) = self.head_entity(f, scope, &r.qualifier[0], depth);
+        let (mut entity, kind) =
+            self.head_entity(f, scope, &r.qualifier[0], Some(r.site.bytes.start), depth);
         for name in &r.qualifier[1..] {
             entity = self.step(f, &entity, name);
         }
@@ -1207,7 +1217,7 @@ impl<'a> Engine<'a> {
         let Some((head, rest)) = path.split_first() else {
             return Entity::Unknown;
         };
-        let (mut entity, _) = self.head_entity(f, scope, head, depth);
+        let (mut entity, _) = self.head_entity(f, scope, head, None, depth);
         for name in rest {
             entity = self.step(f, &entity, name);
         }
@@ -1239,7 +1249,7 @@ impl<'a> Engine<'a> {
             return Entity::Unknown;
         };
         let head = Name::new(head);
-        let mut entity = match self.lookup_name(f, scope, &head) {
+        let mut entity = match self.lookup_name(f, scope, &head, None) {
             Some(hit) => hit.entity,
             None if is_builtin(head.as_str()) => Entity::Builtin,
             None => Entity::Unknown,

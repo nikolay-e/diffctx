@@ -225,9 +225,9 @@ def main():
     warm_cache(multi_file)
 
     for seed in seeds:
-        print(f"\n{'#'*60}")
+        print(f"\n{'#' * 60}")
         print(f"SEED {seed}")
-        print(f"{'#'*60}")
+        print(f"{'#' * 60}")
 
         instances = list(multi_file)
         rng = random.Random(seed)  # NOSONAR — deterministic PRNG for reproducible benchmarks

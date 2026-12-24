@@ -99,9 +99,8 @@ impl RunProvenance {
         diff_range: Option<&str>,
         effective_config: EffectiveConfigV1,
     ) -> diffctx_snapshot::snapshot::Result<Self> {
-        let (base_rev, head_rev) = diff_range
-            .map(diffctx_snapshot::snapshot::split_diff_range)
-            .unwrap_or((None, None));
+        let (base_rev, head_rev) =
+            diff_range.map_or((None, None), diffctx_snapshot::snapshot::split_diff_range);
         let oid = |rev: &str| match diffctx_snapshot::snapshot::rev_oid(root_dir, rev) {
             Err(e) if e.is_interruption() => {
                 run.note(diffctx_snapshot::resource::reason_for(&e));

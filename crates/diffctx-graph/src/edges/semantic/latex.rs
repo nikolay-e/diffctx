@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,18 +14,19 @@ fn is_latex_file(path: &Path) -> bool {
     base::has_ext(path, &[".tex", ".sty", ".cls", ".bib"])
 }
 
-static INPUT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\\(?:input|include)\{([^}]+)\}").unwrap());
-static USEPACKAGE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\\usepackage(?:\[.*?\])?\{([^}]+)\}").unwrap());
-static BIB_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\\(?:bibliography|addbibresource)\{([^}]+)\}").unwrap());
-static SUBFILE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\\(?:subfile|subimport\{[^}]*\})\{([^}]+)\}").unwrap());
+static INPUT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\(?:input|include)\{([^}]+)\}").unwrap());
+static USEPACKAGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\usepackage(?:\[.*?\])?\{([^}]+)\}").unwrap());
+static BIB_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\(?:bibliography|addbibresource)\{([^}]+)\}").unwrap());
+static SUBFILE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\(?:subfile|subimport\{[^}]*\})\{([^}]+)\}").unwrap());
 
 fn extract_refs(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
     for re in [&*INPUT_RE, &*SUBFILE_RE] {
-        refs.extend(base::captures1(&re, content));
+        refs.extend(base::captures1(re, content));
     }
     for cap in USEPACKAGE_RE.captures_iter(content) {
         for pkg in cap[1].split(',') {

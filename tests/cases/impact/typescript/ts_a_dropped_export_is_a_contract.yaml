@@ -21,14 +21,10 @@ repo:
         return 1;
       }
   commit_message: "cart: keep the total to itself"
-# Only the word `export` goes. The new side states no visibility, so the side
-# that had it says the module's surface moved. The importer's call now lands on
-# nothing, and the answer has to say so rather than report no caller.
+# Only the word `export` goes: the module's surface moved, and the importer's call,
+# which lands on nothing now, is the caller the change breaks.
 expect:
-  exact: false
   changed: [cart.ts::total]
   contracts: [cart.ts]
-  unknowns:
-    total: unresolved_reads
-  partial:
-    cart.ts::total: {calls: unlanded}
+  relations:
+    - {from: report.ts::summary, to: cart.ts::total, kind: calls, resolution: resolved}

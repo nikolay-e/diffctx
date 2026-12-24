@@ -162,6 +162,10 @@ fn definitions_past_the_bound_are_named_or_counted_and_never_said_to_have_no_cal
         "callers not determined for {left_out} changed definition(s): one run searches at most {SEARCHED} definitions"
     );
     assert!(text.contains(&said), "{text}");
+    assert!(
+        text.contains("contracts they cross are not listed either"),
+        "{text}"
+    );
     assert!(text.contains("pkg/zz.py::zz_0"), "{text}");
     assert!(!text.contains("::helper_"), "{text}");
 

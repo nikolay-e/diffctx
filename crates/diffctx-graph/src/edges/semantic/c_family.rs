@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::languages::file_ext;
 use diffctx_base::types::{Fragment, FragmentId};
@@ -19,40 +19,41 @@ fn is_c_family(path: &Path) -> bool {
     C_FAMILY_EXTENSIONS.contains(ext.as_str())
 }
 
-static HEADER_EXTENSIONS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static HEADER_EXTENSIONS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     [".h", ".hpp", ".hh", ".hxx", ".h++"]
         .iter()
         .copied()
         .collect()
 });
 
-static IMPL_EXTENSIONS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static IMPL_EXTENSIONS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     [".c", ".cpp", ".cc", ".cxx", ".c++", ".m", ".mm"]
         .iter()
         .copied()
         .collect()
 });
 
-static INCLUDE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*#\s*(?:include|import)\s*[<"]([^>"]+)[>"]"#).unwrap());
-static FUNC_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(\w+)\s*\(").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
-static FUNC_DEF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:[\w*&]+\s+)+(\w+)\s*\(").unwrap());
-static TYPE_DEF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:class|struct|enum|union|typedef)\s+([A-Z]\w*)").unwrap());
-static INHERITANCE_RE: Lazy<Regex> = Lazy::new(|| {
+static INCLUDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*#\s*(?:include|import)\s*[<"]([^>"]+)[>"]"#).unwrap());
+static FUNC_CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\w+)\s*\(").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
+static FUNC_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:[\w*&]+\s+)+(\w+)\s*\(").unwrap());
+static TYPE_DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^\s*(?:class|struct|enum|union|typedef)\s+([A-Z]\w*)").unwrap()
+});
+static INHERITANCE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:class|struct)\s+(\w+)\s*:\s*(?:public|protected|private)?\s*(\w+)").unwrap()
 });
 
-static C_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static C_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "if for while switch case return sizeof typeof alignof static_assert do else goto break ",
         "continue default register volatile extern typedef auto inline restrict noexcept decltype ",
         "nullptr throw try catch delete new template namespace using operator ",
     ))
 });
-static C_COMMON_MACROS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static C_COMMON_MACROS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "NULL TRUE FALSE BOOL DWORD HANDLE VOID HRESULT LPCTSTR LPCSTR LPWSTR INT UINT LONG ULONG ",
         "WORD BYTE CHAR SHORT EOF SIZE_MAX INT_MAX INT_MIN ",
@@ -190,9 +191,8 @@ impl EdgeBuilder for CFamilyEdgeBuilder {
         }
 
         let max_files = C_FAMILY_SEMANTIC.max_files_per_name;
-        let unambiguous = |files: Option<&FxHashSet<Arc<str>>>| {
-            files.map(|s| s.len() <= max_files).unwrap_or(true)
-        };
+        let unambiguous =
+            |files: Option<&FxHashSet<Arc<str>>>| files.is_none_or(|s| s.len() <= max_files);
 
         let mut edges: EdgeDict = FxHashMap::default();
 
@@ -324,7 +324,7 @@ impl EdgeBuilder for CFamilyEdgeBuilder {
         // not buckets; a per-bucket poll never fired inside the case it was
         // added for (#210).
         let mut pairs = 0usize;
-        'buckets: for (_key, (files, _)) in by_stem.iter() {
+        'buckets: for (files, _) in by_stem.values() {
             if files.len() < 2 {
                 continue;
             }
@@ -391,8 +391,8 @@ impl EdgeBuilder for CFamilyEdgeBuilder {
                 }
                 if let Some(stem) = f.file_stem() {
                     let s = stem.to_string_lossy().to_string();
-                    changed_names.insert(format!("{}.h", s));
-                    changed_names.insert(format!("{}.hpp", s));
+                    changed_names.insert(format!("{s}.h"));
+                    changed_names.insert(format!("{s}.hpp"));
                 }
             }
 

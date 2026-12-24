@@ -1,4 +1,4 @@
-//! A Dockerfile as instructions with spans: the text the BuildKit frontend reads,
+//! A Dockerfile as instructions with spans: the text the `BuildKit` frontend reads,
 //! without reading what the shell of a `RUN` will.
 //!
 //! An instruction runs over its physical lines while each ends in the escape

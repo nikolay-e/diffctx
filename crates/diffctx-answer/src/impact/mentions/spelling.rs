@@ -15,9 +15,9 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::paths::normalize_lexical;
 
@@ -36,7 +36,7 @@ const PAGE_EXTENSIONS: &[&str] = &[
 /// The command substitutions that print a script's own directory:
 /// `$(dirname "$0")`, `$(dirname "${BASH_SOURCE[0]}")`, through `realpath` or
 /// `readlink -f` too.
-static SCRIPT_DIR: Lazy<Regex> = Lazy::new(|| {
+static SCRIPT_DIR: LazyLock<Regex> = LazyLock::new(|| {
     let me = r"(?:\$0|\$\{0\}|\$\{?BASH_SOURCE(?:\[0\])?\}?)";
     Regex::new(&format!(
         r#"\$\(\s*dirname\s+"?(?:{me}|\$\(\s*(?:realpath|readlink\s+-f)\s+"?{me}"?\s*\))"?\s*\)|\$\{{(?:0|BASH_SOURCE(?:\[0\])?)%/\*\}}"#
@@ -45,28 +45,28 @@ static SCRIPT_DIR: Lazy<Regex> = Lazy::new(|| {
 });
 
 /// `$(cd DIR && pwd)`: the directory, absolute.
-static CD_PWD: Lazy<Regex> = Lazy::new(|| {
+static CD_PWD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"\$\(\s*cd\s+"?([^"&;|)]*)"?\s*(?:&&|;)\s*pwd(?:\s+-P)?\s*\)"#)
         .expect("cd pwd regex")
 });
 
-static VARIABLE: Lazy<Regex> = Lazy::new(|| {
+static VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
         .expect("variable regex")
 });
 
-static ASSIGNMENT: Lazy<Regex> = Lazy::new(|| {
+static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\s*(?:export\s+|local\s+|readonly\s+|declare\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
         .expect("assignment regex")
 });
 
 /// `[[b]]`, `[[notes/b|label]]`, `[[b#heading]]`: the note's path or name.
-static WIKI_LINK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\[\[([^\[\]|#]+)(?:[|#][^\]]*)?\]\]").expect("wiki link regex"));
+static WIKI_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[([^\[\]|#]+)(?:[|#][^\]]*)?\]\]").expect("wiki link regex"));
 
 /// A playbook line that lists a role by its short name: `- web`, `- role: web`,
 /// `- { role: web, tags: x }`, `name: web` of an `include_role`.
-static ROLE_LINE: Lazy<Regex> = Lazy::new(|| {
+static ROLE_LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"^\s*(?:-\s+)?(?:\{\s*)?(?:(?:role|name):\s*)?["']?([A-Za-z0-9_][A-Za-z0-9_.-]*)["']?\s*(?:,.*|\})?\s*$"#,
     )
@@ -192,6 +192,25 @@ impl Spellings {
             }
         }
         endings
+    }
+
+    /// The words a token that names `target` holds at least one of, whatever
+    /// spells the rest of it. A stale reader asks [`Self::naming`] only then:
+    /// a range that deletes a common name (`result.md`) greps a million lines.
+    pub(super) fn words(&self, target: &str) -> Vec<String> {
+        std::iter::once(target.to_string())
+            .chain(self.through_links(target))
+            .chain(route_of(target))
+            .flat_map(|path| {
+                // A package or an index is also named by its directory.
+                let stands_for_directory = stem(&path) == "__init__" || index_of(&path).is_some();
+                let directory = path
+                    .rsplit_once('/')
+                    .filter(|_| stands_for_directory)
+                    .map(|(dir, _)| super::basename_of(dir));
+                std::iter::once(stem(&path).to_string()).chain(directory)
+            })
+            .collect()
     }
 
     /// `text`, a line of `referrer`, with the directories its variables hold
@@ -328,7 +347,7 @@ fn index_of(target: &str) -> Option<(&str, &'static str)> {
 
 /// A file a command line starts: a script by its extension, or a file with
 /// none (a shebang script, which `is_data` tells from a data file).
-fn is_runnable(path: &str) -> bool {
+pub(in crate::impact) fn is_runnable(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.rsplit_once('.')
         .is_none_or(|(_, ext)| SCRIPT_EXTENSIONS.contains(&ext))

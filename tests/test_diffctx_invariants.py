@@ -76,9 +76,9 @@ def test_diffctx_output_is_byte_identical_across_runs(tmp_path):
     args = [".", "--diff", diff_range, "--budget", "1024", "-f", "txt"]
     runs = [_run(repo.path, args)[0] for _ in range(5)]
     distinct = set(runs)
-    assert (
-        len(distinct) == 1
-    ), f"Non-deterministic output: {len(distinct)} distinct outputs across 5 runs. First diff: {next(iter(distinct))[:300]}"
+    assert len(distinct) == 1, (
+        f"Non-deterministic output: {len(distinct)} distinct outputs across 5 runs. First diff: {next(iter(distinct))[:300]}"
+    )
 
 
 @pytest.mark.parametrize("threads", ["1", "2", "4", "14"])
@@ -129,9 +129,9 @@ def test_fraction_param_rejects_negative_falls_back_to_default(tmp_path, env_var
     baseline_out, _ = _run(repo.path, args)
     negative_out, _ = _run(repo.path, args, {env_var: "-1.0"})
 
-    assert (
-        baseline_out == negative_out
-    ), f"{env_var}=-1.0 should be rejected and fall back to default, but stdout differs (clamp/reject path inconsistent)."
+    assert baseline_out == negative_out, (
+        f"{env_var}=-1.0 should be rejected and fall back to default, but stdout differs (clamp/reject path inconsistent)."
+    )
 
 
 def _run_failing(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -160,9 +160,9 @@ def test_max_fragments_zero_falls_back_to_default(tmp_path):
     args = [".", "--diff", diff_range, "--budget", "1024", "-f", "txt"]
     out, err = _run(repo.path, args, {"DIFFCTX_MAX_FRAGMENTS": "0"})
     tokens = _extract_tokens(out + err)
-    assert (
-        tokens > 0
-    ), f"DIFFCTX_MAX_FRAGMENTS=0 produced empty output; should be rejected and fall back to default. tokens={tokens}"
+    assert tokens > 0, (
+        f"DIFFCTX_MAX_FRAGMENTS=0 produced empty output; should be rejected and fall back to default. tokens={tokens}"
+    )
 
 
 def test_ppr_alpha_one_does_not_degenerate(tmp_path):
@@ -268,9 +268,9 @@ def test_diff_context_output_has_orientation_header_and_roles(tmp_path):
     assert changed_count >= 1, "the changed code must be marked role=changed"
 
     changed_positions = [i for i, r in enumerate(roles) if r == "changed"]
-    assert changed_positions == list(
-        range(changed_count)
-    ), f"changed fragments must come first; got positions {changed_positions}"
+    assert changed_positions == list(range(changed_count)), (
+        f"changed fragments must come first; got positions {changed_positions}"
+    )
 
     changed_paths = {f["path"] for f in fragments if f.get("role") == "changed"}
     assert "src/calc.py" in changed_paths
@@ -322,19 +322,19 @@ def test_diff_context_no_contained_or_unmerged_fragments(tmp_path):
         start, end = (int(x) for x in f["lines"].split("-"))
         by_key[(f["path"], f.get("role"))].append((start, end))
 
-    assert any(
-        len(ranges) >= 2 for ranges in by_key.values()
-    ), "fixture must yield a multi-fragment group to exercise the merge pass"
+    assert any(len(ranges) >= 2 for ranges in by_key.values()), (
+        "fixture must yield a multi-fragment group to exercise the merge pass"
+    )
 
     for (path, role), ranges in by_key.items():
         ordered = sorted(ranges)
         for (a_start, a_end), (b_start, b_end) in itertools.pairwise(ordered):
-            assert not (
-                b_start >= a_start and b_end <= a_end
-            ), f"contained fragment {(b_start, b_end)} inside {(a_start, a_end)} for {path} role={role}"
-            assert (
-                b_start != a_end + 1
-            ), f"unmerged contiguous fragments {(a_start, a_end)} and {(b_start, b_end)} for {path} role={role}"
+            assert not (b_start >= a_start and b_end <= a_end), (
+                f"contained fragment {(b_start, b_end)} inside {(a_start, a_end)} for {path} role={role}"
+            )
+            assert b_start != a_end + 1, (
+                f"unmerged contiguous fragments {(a_start, a_end)} and {(b_start, b_end)} for {path} role={role}"
+            )
 
 
 def test_diff_context_scopes_markdown_preamble_change_not_whole_file(tmp_path):
@@ -418,9 +418,9 @@ def test_eof_append_to_flat_data_file_keeps_the_change_signal(tmp_path):
 
     changed = [f for f in fragments if f.get("role") == "changed" and f["path"] == "muted.yml"]
     assert changed, "the appended lines must surface as a role=changed fragment"
-    assert any(
-        "module999.FlakyIT" in f["content"] for f in changed
-    ), f"no changed fragment carries the appended entry: {[f['lines'] for f in changed]}"
+    assert any("module999.FlakyIT" in f["content"] for f in changed), (
+        f"no changed fragment carries the appended entry: {[f['lines'] for f in changed]}"
+    )
     for f in changed:
         start, end = (int(x) for x in f["lines"].split("-"))
         assert end - start < 60, f"change signal should stay narrow, got lines {f['lines']}"
@@ -512,6 +512,6 @@ def test_rename_only_diff_emits_labelled_from_to_pairs(tmp_path):
             cwd=repo.path,
         )
         doc = load(result.stdout)
-        assert doc["inventory"]["renamed"]["items"] == [
-            {"from": "old_name.py", "to": "new_name.py"}
-        ], f"{fmt} output lost the labelled rename: {doc.get('inventory')!r}"
+        assert doc["inventory"]["renamed"]["items"] == [{"from": "old_name.py", "to": "new_name.py"}], (
+            f"{fmt} output lost the labelled rename: {doc.get('inventory')!r}"
+        )

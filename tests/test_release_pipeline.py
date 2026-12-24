@@ -7,10 +7,14 @@ string fails here and not on release day.
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -238,7 +242,7 @@ class TestAFailedListingIsNotAnEmptyOne:
             (stubs / command).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
             (stubs / command).chmod(0o755)
         env = _environment(
-            VERSION="9.0.0",
+            VERSIONS="9.0.0",
             REPO="example/example",
             REPORT=str(tmp_path / "parity.md"),
             GITHUB_OUTPUT=os.devnull,
@@ -256,6 +260,89 @@ class TestAFailedListingIsNotAnEmptyOne:
         )
 
         assert verdict in result.stdout.splitlines(), result.stdout + result.stderr
+
+
+ASSETS = [
+    f"diffctx-9.0.0-rc.1-{target}"
+    for target in (
+        "aarch64-apple-darwin.tar.gz",
+        "aarch64-pc-windows-msvc.zip",
+        "aarch64-unknown-linux-gnu.tar.gz",
+        "x86_64-apple-darwin.tar.gz",
+        "x86_64-pc-windows-msvc.zip",
+        "x86_64-unknown-linux-gnu.tar.gz",
+    )
+]
+FAKE_CURL = """#!/bin/sh
+for url; do :; done
+case "$url" in
+  *registry.npmjs.org*) cat "$SERVED/npm.tgz";;
+  *manifests*) cat "$SERVED/index.json";;
+  *token*) echo '{"token": "t"}';;
+  *) exit 22;;
+esac
+"""
+FAKE_GH = """#!/bin/sh
+case "$1 $2" in
+  "release view") echo false;;
+  "api "*) cat "$SERVED/digests";;
+esac
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="channel-parity is bash and runs on a Linux runner")
+class TestACandidateIsHeldToWhatItsChannelsServe:
+    def _parity(self, tmp_path, changed="", platforms=("amd64", "arm64")):
+        served, stubs = tmp_path / "served", tmp_path / "bin"
+        served.mkdir()
+        stubs.mkdir()
+        digests = {asset: hashlib.sha256(asset.encode()).hexdigest() for asset in ASSETS}
+        (served / "digests").write_text("".join(f"{a}={d}\n" for a, d in digests.items()), encoding="utf-8")
+        checksums = json.dumps(digests | ({changed: "0" * 64} if changed else {})).encode()
+        with tarfile.open(served / "npm.tgz", "w:gz") as package:
+            entry = tarfile.TarInfo("package/checksums.json")
+            entry.size = len(checksums)
+            package.addfile(entry, io.BytesIO(checksums))
+        index = [{"platform": {"os": "linux", "architecture": a}} for a in platforms]
+        unknown = {"platform": {"os": "unknown", "architecture": "unknown"}}
+        (served / "index.json").write_text(json.dumps({"manifests": [*index, unknown]}), encoding="utf-8")
+        for command, body in (
+            ("curl", FAKE_CURL),
+            ("gh", FAKE_GH),
+            ("npm", '#!/bin/sh\n[ "$2" = diffctx@next ] && echo 9.0.0-rc.1\n'),
+        ):
+            (stubs / command).write_text(body, encoding="utf-8")
+            (stubs / command).chmod(0o755)
+        env = _environment(
+            VERSIONS="9.0.0-rc.1",
+            REPO="example/example",
+            REPORT=str(tmp_path / "parity.md"),
+            GITHUB_OUTPUT=os.devnull,
+            GITHUB_STEP_SUMMARY=os.devnull,
+            SERVED=str(served),
+        )
+        env["PATH"] = os.pathsep.join([str(stubs), env["PATH"]])
+        run = subprocess.run(
+            ["bash", ".github/scripts/channel-parity.sh"],
+            cwd=PROJECT_ROOT,
+            env=env,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        )
+        return [line.split(":")[0] for line in run.stdout.splitlines()]
+
+    def test_what_agrees_is_ok_under_the_candidate_s_own_names(self, tmp_path):
+        said = self._parity(tmp_path)
+        for held in ("npm checksums.json of 9.0.0-rc.1 = release asset digests", "npm next", "ghcr.io/example/example"):
+            assert f"ok   {held}" in said, said
+        assert not [line for line in said if "latest" in line or "Scoop" in line], said
+
+    def test_a_changed_digest_and_a_missing_platform_are_red(self, tmp_path):
+        said = self._parity(tmp_path, changed=ASSETS[2], platforms=("amd64",))
+        assert "FAIL npm checksums.json of 9.0.0-rc.1 = release asset digests" in said, said
+        assert "FAIL ghcr.io/example/example" in said, said
+        assert "FAIL docker.io/nikolajer/diffctx" in said, said
 
 
 CHANGELOG = """# Changelog

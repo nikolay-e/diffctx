@@ -340,7 +340,7 @@ fn commits_of(root: &Path, range: &str) -> Result<Vec<String>, Silence> {
 
 /// A review of what a call committed is complete: each commit of its range is
 /// marked, so a later push of them is not reviewed a second time (#640).
-pub(super) fn note_reviewed(landed: &Option<(PathBuf, String)>, trace: &Trace) {
+pub(super) fn note_reviewed(landed: Option<&(PathBuf, String)>, trace: &Trace) {
     let (Some((root, range)), false) = (landed, file_safe(trace.session.as_deref()).is_empty())
     else {
         return;

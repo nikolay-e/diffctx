@@ -6,7 +6,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use tree_sitter::{Node, Tree};
 
 use super::ContentCache;
@@ -27,7 +27,7 @@ pub(crate) struct PyDeclaration {
     pub(crate) scope: Option<(u32, u32)>,
 }
 
-static CACHE: Lazy<ContentCache<Arc<[PyDeclaration]>>> = Lazy::new(ContentCache::new);
+static CACHE: LazyLock<ContentCache<Arc<[PyDeclaration]>>> = LazyLock::new(ContentCache::new);
 
 pub(crate) fn record(tree: &Tree, content: &str) {
     if CACHE.get(content).is_none() {

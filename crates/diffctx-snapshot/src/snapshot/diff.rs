@@ -5,8 +5,8 @@
 
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use crate::snapshot::error::{Result, SnapshotError};
 use crate::snapshot::git::Exec;
@@ -39,7 +39,7 @@ const SAFE_DIFF_FLAGS: &[&str] = &[
 // `#`, `+`, `%`, `,` and `=` are legal in a ref name (`v1.2.3+build.7`,
 // `release,2026`); the gate is the leading dash and the separators, not the
 // alphabet.
-static SAFE_RANGE_RE: Lazy<Regex> = Lazy::new(|| {
+static SAFE_RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^[a-zA-Z0-9_.^~/@{}#+%,=][a-zA-Z0-9_.^~/@{}#+%,=\-]*(\.\.\.?([a-zA-Z0-9_.^~/@{}#+%,=][a-zA-Z0-9_.^~/@{}#+%,=\-]*)?)?$",
     )

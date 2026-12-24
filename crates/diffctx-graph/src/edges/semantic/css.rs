@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,8 +14,8 @@ fn is_css_file(path: &Path) -> bool {
     base::has_ext(path, &[".css", ".scss", ".less", ".sass"])
 }
 
-static IMPORT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*@(?:import|use|forward)\s+['"]([^'"]+)['"]"#).unwrap());
+static IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*@(?:import|use|forward)\s+['"]([^'"]+)['"]"#).unwrap());
 
 fn extract_imports(content: &str) -> FxHashSet<String> {
     base::captures1(&IMPORT_RE, content).collect()

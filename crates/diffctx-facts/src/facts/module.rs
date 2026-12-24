@@ -15,24 +15,24 @@ pub(super) fn locate(
     let root = project.map_or("", |id| workspace.project(id).root.as_str());
     let module = match language {
         Language::Python => python_module(workspace, project, root, path),
-        Language::Rust => workspace
-            .rust_module(path)
-            .map(|(krate, module)| {
+        Language::Rust => workspace.rust_module(path).map_or_else(
+            || stem(inside(root, path)).to_string(),
+            |(krate, module)| {
                 if module.path.is_empty() {
                     krate.name.clone()
                 } else {
                     format!("{}::{}", krate.name, module.path)
                 }
-            })
-            .unwrap_or_else(|| stem(inside(root, path)).to_string()),
+            },
+        ),
         // A module is the SwiftPM target a file sits in; a file outside the
         // `Sources/<target>/` and `Tests/<target>/` layout is in the one unnamed
         // module.
         Language::Swift => swift_target(path).map_or_else(String::new, str::to_string),
-        Language::Kotlin | Language::Java | Language::Go => workspace
-            .package_of(path)
-            .map(|package| package.name)
-            .unwrap_or_else(|| stem(inside(root, path)).to_string()),
+        Language::Kotlin | Language::Java | Language::Go => workspace.package_of(path).map_or_else(
+            || stem(inside(root, path)).to_string(),
+            |package| package.name,
+        ),
         Language::JavaScript
         | Language::TypeScript
         | Language::Php

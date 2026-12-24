@@ -8,13 +8,13 @@
 //! and `Unknown` is treated like `Content`, because a wrong "mechanical"
 //! verdict on a real one-line fix would cost the reader the fix.
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use diffctx_base::changed_lines::{HunkText, reverted};
 use diffctx_base::types::DiffHunk;
@@ -38,14 +38,14 @@ pub enum ChangeClass {
 }
 
 /// A single-line change that names a version, a tag, a digest or a hash.
-static MECHANICAL_LINE_RE: Lazy<Regex> = Lazy::new(|| {
+static MECHANICAL_LINE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?ix)
+        r"(?ix)
         (^\s*(tag|version|rev|ref|sha|digest|image|newTag|newName|commit|checksum|integrity)\s*[:=])
         | (sha256:[0-9a-f]{12,})
         | (\bv?\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.]+)?\b)
         | (\b[0-9a-f]{7,64}\b)
-        "#,
+        ",
     )
     .expect("mechanical line regex")
 });

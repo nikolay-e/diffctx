@@ -40,7 +40,10 @@ fn scan_names(language: Language, text: &str, names: &[&str]) -> Vec<Range<u32>>
     let file = file_with(language, Vec::new());
     let found = scan(&file, text.as_bytes(), names, Case::of(language));
     assert!(!found.lost);
-    assert!(found.mentions.is_empty());
+    assert_eq!(
+        found.mentions,
+        [] as [diffctx_occurrence::tokens::occurrence::Occurrence; 0]
+    );
     found.code.into_iter().map(|hit| hit.bytes).collect()
 }
 
@@ -151,7 +154,10 @@ fn every_spelling_in_a_comment_is_counted_and_none_is_an_occurrence() {
     let found = scan(&file, text.as_bytes(), &["helper"], Case::Sensitive);
     assert_eq!(found.comments, 2);
     assert_eq!(found.code.len(), 1);
-    assert!(found.mentions.is_empty());
+    assert_eq!(
+        found.mentions,
+        [] as [diffctx_occurrence::tokens::occurrence::Occurrence; 0]
+    );
 }
 
 #[test]
@@ -174,7 +180,10 @@ fn a_file_with_a_loss_reads_every_spelling_as_code() {
         ],
         "the comment and the literal count too"
     );
-    assert!(found.mentions.is_empty());
+    assert_eq!(
+        found.mentions,
+        [] as [diffctx_occurrence::tokens::occurrence::Occurrence; 0]
+    );
 }
 
 #[test]
@@ -192,7 +201,10 @@ fn a_language_without_ranges_has_only_code() {
             (3, Class::Code)
         ]
     );
-    assert!(found.mentions.is_empty());
+    assert_eq!(
+        found.mentions,
+        [] as [diffctx_occurrence::tokens::occurrence::Occurrence; 0]
+    );
 }
 
 #[test]

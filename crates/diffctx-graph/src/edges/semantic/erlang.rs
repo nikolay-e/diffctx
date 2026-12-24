@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,13 +14,16 @@ fn is_erlang_file(path: &Path) -> bool {
     base::has_ext(path, &[".erl", ".hrl"])
 }
 
-static MODULE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^-module\((\w+)\)").unwrap());
-static INCLUDE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^-include(?:_lib)?\(\s*"([^"]+)""#).unwrap());
-static BEHAVIOUR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^-behaviou?r\((\w+)\)").unwrap());
-static IMPORT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^-import\((\w+),").unwrap());
-static FUNC_DEF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^([a-z]\w*)\s*\(").unwrap());
-static REMOTE_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([a-z]\w*):(\w+)\s*\(").unwrap());
+static MODULE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^-module\((\w+)\)").unwrap());
+static INCLUDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^-include(?:_lib)?\(\s*"([^"]+)""#).unwrap());
+static BEHAVIOUR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^-behaviou?r\((\w+)\)").unwrap());
+static IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^-import\((\w+),").unwrap());
+static FUNC_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^([a-z]\w*)\s*\(").unwrap());
+static REMOTE_CALL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b([a-z]\w*):(\w+)\s*\(").unwrap());
 
 fn extract_refs(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();

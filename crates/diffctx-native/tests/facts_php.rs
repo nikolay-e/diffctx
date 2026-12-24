@@ -93,7 +93,7 @@ fn uses(facts: &BlobFacts, name: &str) -> Vec<String> {
         .collect()
 }
 
-const USERS: &str = r#"<?php
+const USERS: &str = r"<?php
 namespace App\Service;
 
 use App\Repo\UserRepo;
@@ -120,7 +120,7 @@ final class Users extends Base implements Countable
         return $this->repo->get($id);
     }
 }
-"#;
+";
 
 #[test]
 fn a_namespace_and_the_uses_are_imports() {
@@ -268,7 +268,7 @@ fn parameters_are_locals() {
 
 #[test]
 fn receivers_are_what_the_code_states() {
-    let facts = php(r#"<?php
+    let facts = php(r"<?php
 function run(Svc $s, ?Other $o, A|B $u, int $n)
 {
     $x = new Repo();
@@ -288,7 +288,7 @@ function run(Svc $s, ?Other $o, A|B $u, int $n)
     $y = build();
     $y->done();
 }
-"#);
+");
     assert_eq!(uses(&facts, "save"), ["Call new Repo [] in run"]);
     assert_eq!(uses(&facts, "go"), ["Call typed Svc [] in run"]);
     assert_eq!(uses(&facts, "stop"), ["Call typed Other [] in run"]);
@@ -313,7 +313,7 @@ fn a_variable_assigned_two_ways_is_untyped() {
 
 #[test]
 fn tests_overrides_and_anonymous_classes() {
-    let facts = php(r#"<?php
+    let facts = php(r"<?php
 class UsersTest extends TestCase
 {
     public function testFind() {}
@@ -323,7 +323,7 @@ class UsersTest extends TestCase
 interface Shape { public function area(): float; }
 class Sq implements Shape { public function area(): float { return 1.0; } }
 $o = new class extends Base { public function run() {} };
-"#);
+");
     let tests: Vec<String> = facts
         .facts
         .iter()

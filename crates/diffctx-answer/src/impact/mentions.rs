@@ -17,7 +17,7 @@
 //! holds from the file's own directory (`Cell::pointers_to`), and its answer
 //! overrules the text's: a line the family resolved elsewhere names nothing here.
 
-mod spelling;
+pub(super) mod spelling;
 mod twin;
 
 use std::path::Path;
@@ -397,28 +397,20 @@ pub(super) fn path_search(
 /// top-level directory is no target: its bare name is a common word.
 fn gone_directories(targets: &[(String, String)], tree: &[String]) -> Vec<(String, String)> {
     let mut gone: Vec<(String, String)> = Vec::new();
+    let held =
+        |dir: &str| (tree.iter()).any(|p| p.strip_prefix(dir).is_some_and(|r| r.starts_with('/')));
     for (old, kind) in targets {
-        let Some(dir) = old
-            .match_indices('/')
-            .map(|(at, _)| &old[..at])
-            .filter(|dir| dir.contains('/'))
-            .find(|dir| {
-                !tree
-                    .iter()
-                    .any(|p| p.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
-            })
-        else {
-            continue;
-        };
-        if gone.iter().any(|(d, _)| d == dir) {
-            continue;
+        for (at, _) in old.match_indices('/') {
+            let (dir, tail) = old.split_at(at);
+            if !dir.contains('/') || gone.iter().any(|(d, _)| d == dir) || held(dir) {
+                continue;
+            }
+            let kind = kind
+                .strip_prefix("renamed to ")
+                .and_then(|new| new.strip_suffix(tail))
+                .map_or_else(|| kind.clone(), |new_dir| format!("renamed to {new_dir}"));
+            gone.push((dir.to_string(), kind));
         }
-        let tail = &old[dir.len()..];
-        let kind = kind
-            .strip_prefix("renamed to ")
-            .and_then(|new| new.strip_suffix(tail))
-            .map_or_else(|| kind.clone(), |new_dir| format!("renamed to {new_dir}"));
-        gone.push((dir.to_string(), kind));
     }
     gone
 }
@@ -494,6 +486,7 @@ pub(super) fn stale_references(
     let mut spellings = Spellings::of(&state.root_dir, state.run.source());
     let paths: Vec<String> = targets.iter().map(|(t, _)| t.clone()).collect();
     needles.extend(spellings.needles(&paths, Reader::Stale));
+    let words: Vec<Vec<String>> = paths.iter().map(|t| spellings.words(t)).collect();
     needles.sort();
     needles.dedup();
     let grepped = spelled_lines(state, diff_range, &needles);
@@ -531,6 +524,7 @@ pub(super) fn stale_references(
         let surviving = &surviving;
         let tree_set = &tree_set;
         let targets = &targets;
+        let words = &words;
         let sharing = &sharing;
         let landed = &landed;
         let directory_names = &directory_names;
@@ -544,8 +538,11 @@ pub(super) fn stale_references(
             .flat_map(|token| {
                 targets
                     .iter()
-                    .filter(|(t, _)| t != path)
-                    .filter_map(move |(t, kind)| {
+                    .zip(words)
+                    .filter(|((t, _), words)| {
+                        t != path && words.iter().any(|word| token.contains(word.as_str()))
+                    })
+                    .filter_map(move |((t, kind), _)| {
                         let basename = t.rsplit('/').next().unwrap_or(t);
                         // A directory is spelled with its slash too (`COPY apps/pricing/
                         // /dst`, `paths: apps/pricing/**`).
@@ -794,7 +791,7 @@ fn generated_from(
     root_dir: &Path,
     path: &str,
 ) -> Vec<String> {
-    static MARKER: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static MARKER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"(?i)\bgenerated\s+from\s+([A-Za-z0-9_./@+-]+)").expect("marker regex")
     });
     let Some(text) = source.read_to_string(&root_dir.join(path)) else {
@@ -1084,11 +1081,10 @@ fn states_directory(
 }
 
 /// A run of characters a path or a module name is spelled with.
-pub(super) static PATH_TOKEN: once_cell::sync::Lazy<regex::Regex> =
-    once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r"[A-Za-z0-9_./@~$+-]*[A-Za-z0-9_$][A-Za-z0-9_./@~$+-]*")
-            .expect("path token regex")
-    });
+pub(super) static PATH_TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"[A-Za-z0-9_./@~$+-]*[A-Za-z0-9_$][A-Za-z0-9_./@~$+-]*")
+        .expect("path token regex")
+});
 
 /// `(file, line, target)` for each changed file a glob of another file selects
 /// (`include snippets/*.conf;`, ruff's `src = ["*/*/*"]`, #309, #522). A root

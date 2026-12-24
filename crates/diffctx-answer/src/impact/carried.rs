@@ -4,8 +4,8 @@
 
 use std::rc::Rc;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use super::ScoredState;
 use super::keys::{called, word_char};
@@ -15,7 +15,7 @@ use diffctx_base::types::names_word;
 
 /// The lines that hand code to an interpreter: the flag as an argument of its own
 /// (`"-c"`), or `python -c` spelled inside a shell string.
-static CARRIER_LINES: Lazy<Regex> = Lazy::new(|| {
+static CARRIER_LINES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"["'](-c|-e|-r|-p|--eval|--command)["']|(python[0-9.]*|nodejs|node|ruby|perl|php)[[:space:]]+(-[cer]|--eval)[[:space:]]"#,
     )
@@ -23,7 +23,7 @@ static CARRIER_LINES: Lazy<Regex> = Lazy::new(|| {
 });
 
 /// `python -c ` in a string: what follows is the code.
-static SPELLED: Lazy<Regex> = Lazy::new(|| {
+static SPELLED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:^|[^\w./-])(?:python[0-9.]*|nodejs|node|ruby|perl|php)\s+(?:-[cer]|--eval)\s")
         .expect("a constant pattern is valid")
 });

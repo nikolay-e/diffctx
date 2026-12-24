@@ -236,7 +236,7 @@ fn declarations(
         .child_by_field_name("body")
         .or_else(|| child(*node, "class_body"));
     let header_end = body.map_or_else(|| node.end_byte(), |b| b.start_byte());
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a declaration without modifiers states no annotations"
     )]
@@ -299,22 +299,22 @@ fn record_component(node: &Node, owners: &Owners, bytes: &[u8]) -> Option<Declar
 
 fn visibility_of(modifiers: Node, bytes: &[u8]) -> Option<Visibility> {
     let mut cursor = modifiers.walk();
-    let found = modifiers.children(&mut cursor).find_map(|c| {
+
+    modifiers.children(&mut cursor).find_map(|c| {
         Some(match text(c, bytes)? {
             "public" => Visibility::Public,
             "protected" => Visibility::Protected,
             "private" => Visibility::Private,
             _ => return None,
         })
-    });
-    found
+    })
 }
 
 fn has_modifier(modifiers: Option<Node>, word: &str) -> bool {
     modifiers.is_some_and(|m| {
         let mut cursor = m.walk();
-        let found = m.children(&mut cursor).any(|c| c.kind() == word);
-        found
+
+        m.children(&mut cursor).any(|c| c.kind() == word)
     })
 }
 
@@ -650,9 +650,9 @@ fn is_type_use(node: &Node) -> bool {
     };
     match parent.kind() {
         "object_creation_expression" => false,
-        "generic_type" => !parent
+        "generic_type" => parent
             .parent()
-            .is_some_and(|g| g.kind() == "object_creation_expression"),
+            .is_none_or(|g| g.kind() != "object_creation_expression"),
         "scoped_type_identifier" => parent
             .named_child(parent.named_child_count().saturating_sub(1))
             .is_some_and(|last| last.id() == node.id()),

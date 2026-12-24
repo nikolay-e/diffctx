@@ -220,7 +220,7 @@ pub fn name_working_tree_changes(root: &Path, names: Vec<String>) -> Result<Name
 /// names given, as anchored patterns. `Err` when the declared policy could not be read in
 /// full: "no policy" is the one answer that publishes what was declared
 /// private.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "reads the ignore files of the working tree, which git itself would read from the disk"
 )]
@@ -248,7 +248,7 @@ fn working_tree_patterns(exec: &Exec, root: &Path, untracked: &[Vec<u8>]) -> Res
     Ok(patterns)
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "opens the query list it just wrote, as git's standard input"
 )]

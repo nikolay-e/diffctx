@@ -333,6 +333,8 @@ struct Cand {
     fallback: bool,
     statement: Option<usize>,
     variable: bool,
+    /// `name = other`, always run: the name stands for `other` from here on.
+    renames: bool,
     vis: Visibility,
     decorators: Vec<String>,
     receiver: Option<String>,
@@ -351,6 +353,7 @@ impl Cand {
             fallback: ix.fallback_for.as_ref().is_some_and(|f| f.contains(&name)),
             statement: Some(statement),
             variable: true,
+            renames: false,
             vis: visibility(&name, ix.in_class, false),
             decorators: Vec::new(),
             receiver: None,
@@ -935,9 +938,9 @@ impl<'t> Walker<'t> {
                     self.leaf_targets(*target, &mut leaves);
                     for leaf in leaves {
                         let into = if leaf.kind() == "identifier" {
-                            Some(self.text(leaf)).filter(|n| local(*n))
+                            Some(self.text(leaf)).filter(|n| local(n))
                         } else {
-                            self.target_root(leaf).filter(|root| local(*root))
+                            self.target_root(leaf).filter(|root| local(root))
                         };
                         match into {
                             Some(root) => stored
@@ -1184,6 +1187,7 @@ impl<'t> Walker<'t> {
             fallback: ix.fallback_for.as_ref().is_some_and(|f| f.contains(&name)),
             statement: None,
             variable: false,
+            renames: false,
             vis: visibility(&name, ix.in_class, ix.in_fn),
             decorators,
             receiver: receiver.clone(),
@@ -1255,6 +1259,7 @@ impl<'t> Walker<'t> {
                         fallback: false,
                         statement: None,
                         variable: true,
+                        renames: false,
                         vis: visibility(&name, true, false),
                         decorators: Vec::new(),
                         receiver: None,
@@ -1306,6 +1311,14 @@ impl<'t> Walker<'t> {
     ) {
         if let Some(left) = assignment.child_by_field_name("left") {
             self.collect_names(left, statement, ix, out);
+            let renames = left.kind() == "identifier"
+                && !ix.conditional
+                && (assignment.child_by_field_name("right")).is_some_and(|right| {
+                    right.kind() == "identifier" && self.text(right) != self.text(left)
+                });
+            if let Some(cand) = out.last_mut().filter(|_| renames) {
+                cand.renames = true;
+            }
         }
         if let Some(right) = assignment
             .child_by_field_name("right")
@@ -1358,10 +1371,12 @@ impl<'t> Walker<'t> {
     /// Gives every candidate its key: a variable assigned twice is one
     /// definition, and the twins of a function or class are told apart.
     fn settle(&mut self, cands: Vec<Cand>) {
-        let mut taken = HashSet::new();
+        let mut taken: HashMap<String, bool> = HashMap::new();
         let mut kept: Vec<Cand> = Vec::new();
         for cand in cands {
-            if !taken.insert(cand.group()) && cand.variable {
+            let before = taken.insert(cand.group(), cand.variable);
+            if cand.variable && before.is_some_and(|variable| variable || !cand.renames) {
+                taken.insert(cand.group(), before == Some(true));
                 continue;
             }
             kept.push(cand);
@@ -1401,10 +1416,11 @@ impl<'t> Walker<'t> {
                 }
                 continue;
             }
+            // The last definition is the one the name keeps.
             let primary = rest
                 .iter()
                 .copied()
-                .find(|&i| kept[i].shape == Shape::Plain)
+                .rfind(|&i| kept[i].shape == Shape::Plain)
                 .or_else(|| rest.first().copied());
             let mut n = 0u16;
             for i in rest {
@@ -2023,7 +2039,13 @@ impl<'t> Walker<'t> {
                     let mut cursor = node.walk();
                     stack.extend(node.named_children(&mut cursor));
                 }
-                _ => {}
+                "comment" => {}
+                // `a.__all__`, a generator: names the list takes and does not spell.
+                _ => self.facts.push(Fact::Export(Export::Star {
+                    site: span(node),
+                    from: ModulePath::new(self.text(node)),
+                    alias: None,
+                })),
             }
         }
     }
@@ -2576,7 +2598,7 @@ impl<'t> Walker<'t> {
             }
             "subscript" => {
                 let value = node.child_by_field_name("value")?;
-                #[allow(
+                #[expect(
                     clippy::disallowed_methods,
                     reason = "a subscript that is not an integer is not `parents[n]`, so the expression is no parent path"
                 )]

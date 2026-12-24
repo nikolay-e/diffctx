@@ -460,14 +460,14 @@ fn a_panic_is_a_loss_of_that_file_and_is_not_kept() {
     let bad = facts_of(&ctx, SideTag::Head, &cache, &path("bad.py"))
         .expect("the run goes on")
         .expect("some");
-    assert!(bad.blob.facts.is_empty());
+    assert_eq!(bad.blob.facts, [] as [diffctx_facts::facts::Fact; 0]);
     assert_eq!(
         bad.losses(),
         vec![Loss::ExtractorFailed {
             path: path("bad.py")
         }]
     );
-    assert!(entries(dir.path()).is_empty());
+    assert_eq!(entries(dir.path()), [] as [std::path::PathBuf; 0]);
     let good = facts_of(&ctx, SideTag::Head, &cache, &path("m.py")).expect("facts");
     assert!(good.is_some());
 }

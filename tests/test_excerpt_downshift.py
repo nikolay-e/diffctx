@@ -92,21 +92,21 @@ class TestDownshiftEmitsAWindowNotTheWholeFragment:
         changed = _changed(_fragments(flat_shell_repo.path))
         assert changed, "the change disappeared from the output"
         assert sum(_span(f) for f in changed) < 40, (
-            "a one-line change still ships most of a 122-line script: " f"{[(f['lines'], f['kind']) for f in changed]}"
+            f"a one-line change still ships most of a 122-line script: {[(f['lines'], f['kind']) for f in changed]}"
         )
 
     def test_file_without_a_grammar_emits_a_window(self, generic_config_repo):
         changed = _changed(_fragments(generic_config_repo.path))
         assert changed, "the change disappeared from the output"
         assert sum(_span(f) for f in changed) < 40, (
-            "a one-line change still ships most of a 402-line file: " f"{[(f['lines'], f['kind']) for f in changed]}"
+            f"a one-line change still ships most of a 402-line file: {[(f['lines'], f['kind']) for f in changed]}"
         )
 
     def test_large_function_emits_a_window(self, large_function_repo):
         changed = _changed(_fragments(large_function_repo.path))
         assert changed, "the change disappeared from the output"
         assert sum(_span(f) for f in changed) < 40, (
-            "two changed lines still ship a 240-line function: " f"{[(f['lines'], f['kind']) for f in changed]}"
+            f"two changed lines still ship a 240-line function: {[(f['lines'], f['kind']) for f in changed]}"
         )
 
     def test_the_window_actually_contains_the_changed_lines(self, flat_shell_repo):
@@ -123,8 +123,7 @@ class TestDownshiftEmitsAWindowNotTheWholeFragment:
         role and the reader could not tell what the diff touched."""
         fragments = _fragments(generic_config_repo.path)
         assert _changed(fragments), (
-            "no fragment carries role=changed after the downshift: "
-            f"{[(f['lines'], f['kind'], f.get('role')) for f in fragments]}"
+            f"no fragment carries role=changed after the downshift: {[(f['lines'], f['kind'], f.get('role')) for f in fragments]}"
         )
 
     def test_granularity_no_longer_depends_on_leftover_budget(self, generic_config_repo):
@@ -151,7 +150,7 @@ class TestDownshiftLeavesGenuinelyChangedFragmentsAlone:
         changed = _changed(_fragments(repo.path))
         assert changed, "the rewrite disappeared from the output"
         assert max(_span(f) for f in changed) >= 20, (
-            "a fully rewritten fragment was trimmed to a window: " f"{[(f['lines'], f['kind']) for f in changed]}"
+            f"a fully rewritten fragment was trimmed to a window: {[(f['lines'], f['kind']) for f in changed]}"
         )
 
     def test_a_small_fragment_is_never_downshifted(self, tmp_path):
@@ -165,9 +164,9 @@ class TestDownshiftLeavesGenuinelyChangedFragmentsAlone:
 
         changed = _changed(_fragments(repo.path))
         assert changed
-        assert all(
-            f["kind"] != "excerpt" for f in changed
-        ), f"a tiny fragment was needlessly excerpted: {[(f['lines'], f['kind']) for f in changed]}"
+        assert all(f["kind"] != "excerpt" for f in changed), (
+            f"a tiny fragment was needlessly excerpted: {[(f['lines'], f['kind']) for f in changed]}"
+        )
 
 
 class TestInlineHtmlBlocksAreSectioned:

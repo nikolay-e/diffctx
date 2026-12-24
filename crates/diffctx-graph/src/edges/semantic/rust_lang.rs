@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 /// Same ambiguity bar as `CFamilySemanticWeights::max_files_per_name`.
 const MAX_FILES_PER_NAME: usize = 8;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::SEMANTIC_DISCOVERY;
@@ -19,28 +19,29 @@ fn is_rust_file(path: &Path) -> bool {
     RUST_EXTENSIONS.contains(diffctx_base::languages::file_ext(path).as_str())
 }
 
-static USE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*use\s+([\w:]+(?:::\{[^}]+\})?)").unwrap());
-static MOD_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:pub\s+)?mod\s+(\w+)\s*[;{]").unwrap());
-static TYPE_DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static USE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*use\s+([\w:]+(?:::\{[^}]+\})?)").unwrap());
+static MOD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:pub\s+)?mod\s+(\w+)\s*[;{]").unwrap());
+static TYPE_DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|type|union)\s+([A-Z]\w*)")
         .unwrap()
 });
-static FN_DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static FN_DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_]\w*)").unwrap()
 });
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
-static FN_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([a-z_]\w+)\s*[(<]").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
+static FN_CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([a-z_]\w+)\s*[(<]").unwrap());
 /// Whole `a::b::c` paths; every adjacent pair is a (module, symbol) call so
 /// `crate::pricing::total(..)` names `pricing::total` and not only
 /// `crate::pricing`, which a pairwise regex stopped at.
-static PATH_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b\w+(?:::\w+)+").unwrap());
-static IMPL_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*impl(?:<[^>]*>)?\s+(\w+)\s+for\s+(\w+)").unwrap());
-static PUB_USE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*pub\s+use\s+([\w:]+)").unwrap());
+static PATH_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\w+(?:::\w+)+").unwrap());
+static IMPL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*impl(?:<[^>]*>)?\s+(\w+)\s+for\s+(\w+)").unwrap());
+static PUB_USE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*pub\s+use\s+([\w:]+)").unwrap());
 
-static RUST_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static RUST_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "if else for while loop match return break continue let mut ref fn pub mod use struct enum ",
         "trait impl type where as in self super crate extern async await move unsafe const static ",
@@ -239,10 +240,10 @@ impl EdgeBuilder for RustEdgeBuilder {
                 }
                 let has_target = type_defs
                     .get(&leaf_lower)
-                    .map_or(false, |v| v.iter().any(|fid| fid != &f.id))
+                    .is_some_and(|v| v.iter().any(|fid| fid != &f.id))
                     || fn_defs
                         .get(&leaf_lower)
-                        .map_or(false, |v| v.iter().any(|fid| fid != &f.id));
+                        .is_some_and(|v| v.iter().any(|fid| fid != &f.id));
                 if has_target {
                     pub_use_regs.push((leaf_lower, f.id.clone()));
                 }
@@ -282,7 +283,7 @@ impl EdgeBuilder for RustEdgeBuilder {
                     .iter()
                     .flatten()
                 {
-                    add_edges_from_ids(&mut edges, &f.id, *target_list, use_weight, reverse_factor);
+                    add_edges_from_ids(&mut edges, &f.id, target_list, use_weight, reverse_factor);
                 }
             }
         }

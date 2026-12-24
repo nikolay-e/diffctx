@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct AnalyticsConfig {
     pub hotspot_degree_weight: f64,
@@ -12,4 +12,4 @@ impl Default for AnalyticsConfig {
     }
 }
 
-pub static ANALYTICS: Lazy<AnalyticsConfig> = Lazy::new(AnalyticsConfig::default);
+pub static ANALYTICS: LazyLock<AnalyticsConfig> = LazyLock::new(AnalyticsConfig::default);

@@ -361,9 +361,9 @@ export function Page({ items }: Props) {
 #[test]
 fn template_literals_read_their_substitutions() {
     let facts = ts(
-        r#"export function greet(user: User) { return `hi ${user.name} ${fmt(user.id)}`; }
+        r"export function greet(user: User) { return `hi ${user.name} ${fmt(user.id)}`; }
 export const tag = html`<b>${label}</b>`;
-"#,
+",
     );
     assert_eq!(
         refs(&facts),
@@ -382,7 +382,7 @@ export const tag = html`<b>${label}</b>`;
 
 #[test]
 fn a_class_property_arrow_is_a_method_and_its_locals_are_not_definitions() {
-    let facts = ts(r#"export class Manager {
+    let facts = ts(r"export class Manager {
   private level = 0;
 
   private readonly passes = (): boolean => this.level < 4;
@@ -396,7 +396,7 @@ fn a_class_property_arrow_is_a_method_and_its_locals_are_not_definitions() {
     return this.level;
   };
 }
-"#);
+");
     assert_eq!(
         defs(&facts),
         vec![
@@ -540,13 +540,13 @@ fn an_anonymous_default_export_is_a_definition_named_default() {
 
 #[test]
 fn overloads_and_declaration_merging_are_told_apart_by_ordinal_never_by_signature() {
-    let facts = ts(r#"export function parse(input: string): string;
+    let facts = ts(r"export function parse(input: string): string;
 export function parse(input: number): number;
 export function parse(input: any) { return input; }
 interface Box { a: number }
 interface Box { b: number }
 class Box {}
-"#);
+");
     assert_eq!(
         defs(&facts),
         vec![
@@ -571,13 +571,13 @@ class Box {}
 
 #[test]
 fn enums_namespaces_and_type_aliases_are_definitions_with_their_members() {
-    let facts = ts(r#"export enum Color { Red, Green = 2 }
+    let facts = ts(r"export enum Color { Red, Green = 2 }
 export type Id = string | number;
 namespace Util {
   export const VERSION = 1;
   export function help() {}
 }
-"#);
+");
     assert_eq!(
         defs(&facts),
         vec![
@@ -599,14 +599,14 @@ namespace Util {
 #[test]
 fn locals_and_parameters_are_bindings_never_definitions() {
     let facts = ts(
-        r#"export function outer(a: number, { b }: Opts, ...rest: number[]) {
+        r"export function outer(a: number, { b }: Opts, ...rest: number[]) {
   const inner = (x: number) => x + a;
   function helper(y: number) { return y; }
   for (const item of rest) { use(item); }
   try { run(); } catch (err) { log(err); }
   return inner(b);
 }
-"#,
+",
     );
     assert_eq!(defs(&facts), vec!["outer Function"]);
     assert_eq!(
@@ -676,7 +676,7 @@ export const useStore = create()((set) => {
         "useStore.alpha Function",
         "useStore.play Method",
     ];
-    expected.sort();
+    expected.sort_unstable();
     assert_eq!(named, expected);
     let seen = refs(&facts);
     for wanted in [
@@ -714,12 +714,12 @@ export const useStore = create()((set) => {
 
 #[test]
 fn a_parameter_named_like_a_nested_function_is_not_that_function() {
-    let facts = ts(r#"export function make() {
+    let facts = ts(r"export function make() {
   function alpha() { return 1; }
   function delta(alpha: number) { return alpha; }
   return { delta };
 }
-"#);
+");
     let mut named = defs(&facts);
     named.sort();
     assert_eq!(named, vec!["make Function", "make.delta Function"]);
@@ -833,7 +833,7 @@ export function useThing(onDone: () => void) {
 /// keeps the type the value had.
 #[test]
 fn a_type_assertion_on_a_receiver_types_it_as_the_asserted_type() {
-    let facts = ts(r#"export function f(options: Norm) {
+    let facts = ts(r"export function f(options: Norm) {
   (options as Opts).pagination = 1;
   const a = (<Other>options).pagination;
   const b = (options as any).pagination;
@@ -841,7 +841,7 @@ fn a_type_assertion_on_a_receiver_types_it_as_the_asserted_type() {
   const d = (options as const).pagination;
   return [a, b, c, d];
 }
-"#);
+");
     let seen: Vec<String> = ref_named(&facts, "pagination")
         .iter()
         .map(|r| format!("{:?} {}", r.use_kind, receiver(&r.receiver)))
@@ -1046,8 +1046,14 @@ fn a_parse_error_is_a_loss_beside_what_was_read() {
 
 #[test]
 fn a_clean_parse_has_no_loss() {
-    assert!(ts("export const a = 1;\n").losses.is_empty());
-    assert!(js("export const a = 1;\n").losses.is_empty());
+    assert_eq!(
+        ts("export const a = 1;\n").losses,
+        [] as [diffctx_snapshot::snapshot::Loss; 0]
+    );
+    assert_eq!(
+        js("export const a = 1;\n").losses,
+        [] as [diffctx_snapshot::snapshot::Loss; 0]
+    );
 }
 
 #[test]
@@ -1065,7 +1071,7 @@ fn a_spent_budget_ends_the_walk_with_a_deadline_loss() {
         "{:?}",
         facts.losses
     );
-    assert!(facts.facts.is_empty());
+    assert_eq!(facts.facts, [] as [diffctx_facts::facts::Fact; 0]);
 }
 
 #[test]
@@ -1084,12 +1090,12 @@ fn facts_come_in_source_order_and_the_same_bytes_give_the_same_facts() {
 
 #[test]
 fn javascript_classes_and_calls() {
-    let facts = js(r#"import fs from 'fs';
+    let facts = js(r"import fs from 'fs';
 export class Repo extends Base {
   load() { return fs.readFileSync(this.path); }
   static create() { return new Repo(); }
 }
-"#);
+");
     assert_eq!(
         defs(&facts),
         vec!["Repo Class", "Repo.load Method", "Repo.create Method"]
@@ -1110,11 +1116,11 @@ export class Repo extends Base {
 
 #[test]
 fn commonjs_exports() {
-    let facts = js(r#"function a() {}
+    let facts = js(r"function a() {}
 function b() {}
 module.exports = { a, renamed: b };
 exports.c = function () { return a(); };
-"#);
+");
     assert_eq!(
         exports(&facts),
         vec!["Named a", "Named b as renamed", "Named c"]
@@ -1163,7 +1169,7 @@ fn a_function_value_that_leaves_its_function_is_a_definition_like_a_declaration(
         "create.got.extend Method",
         "create.got.hold Method",
     ];
-    expected.sort();
+    expected.sort_unstable();
     assert_eq!(named, expected);
     let bound = locals(&facts);
     assert!(
@@ -1367,14 +1373,12 @@ fn a_change_inside_a_member_changes_the_member_alone() {
 
 #[test]
 fn the_members_of_an_object_type_and_of_a_callbacks_object_are_definitions() {
-    let facts = ts(
-        r#"export type Prefs = { softPrefs: string[]; save(): void };
+    let facts = ts(r"export type Prefs = { softPrefs: string[]; save(): void };
 export const usePlayer = create()((set) => ({
   updateLyrics: (lyrics: string) => { set({ lyrics }); },
   count: 0,
 }));
-"#,
-    );
+");
     assert_eq!(
         defs(&facts),
         vec![
@@ -1451,18 +1455,21 @@ function local() { self.inside = 2; }
             "SideEffect ../x.js rel=2 names=[] star=- default=- in module",
         ]
     );
-    assert!(ref_named(&facts, "serveShell").is_empty());
+    assert_eq!(
+        ref_named(&facts, "serveShell"),
+        [] as [&diffctx_facts::facts::Ref; 0]
+    );
     assert_eq!(ref_named(&facts, "inside").len(), 1);
 }
 
 #[test]
 fn a_glob_and_a_require_context_state_the_paths_they_load() {
     let facts = ts(
-        r#"const a = import.meta.glob(['../lib/**/*.ts', '!../lib/skip/**']);
+        r"const a = import.meta.glob(['../lib/**/*.ts', '!../lib/skip/**']);
 const b = import.meta.glob('./pages/*.ts', { eager: true });
 const c = require.context('../lib/live', false, /\.ts$/);
 const d = require.context('./all', true);
-"#,
+",
     );
     let mentions: Vec<String> = facts
         .facts
@@ -1529,7 +1536,7 @@ fn the_members_of_an_interface_or_object_type_are_part_of_the_type() {
 
 #[test]
 fn a_function_assigned_to_a_member_defines_a_method_and_holds_its_own_functions() {
-    let facts = js(r#"var proto = module.exports = function () {};
+    let facts = js(r"var proto = module.exports = function () {};
 proto.handle = function handle(req) {
   function next(err) { return trim(err); }
   function trim(x) { return x; }
@@ -1538,7 +1545,7 @@ proto.handle = function handle(req) {
 Foo.prototype.bar = function () { return 1; };
 res.send = (x) => x;
 exports.keep = function () {};
-"#);
+");
     let named = defs(&facts);
     for expected in [
         "proto.handle Method",
@@ -1566,13 +1573,13 @@ exports.keep = function () {};
 
 #[test]
 fn an_accessor_pair_is_two_properties_and_a_method_named_get_is_a_method() {
-    let facts = ts(r#"export class Box {
+    let facts = ts(r"export class Box {
   get size(): number { return 1; }
   set size(n: number) {}
   get(key: string) { return key; }
   set(key: string, value: number) {}
 }
-"#);
+");
     let pair: Vec<&Def> = definitions(&facts)
         .into_iter()
         .filter(|def| def.local.name.as_str() == "size")

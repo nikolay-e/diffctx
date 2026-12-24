@@ -17,7 +17,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
 
-#[allow(dead_code)]
 mod common;
 mod key_cases;
 mod support;

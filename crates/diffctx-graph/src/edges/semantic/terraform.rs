@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::TERRAFORM_SEMANTIC;
@@ -14,32 +14,35 @@ fn is_terraform_file(path: &Path) -> bool {
     base::has_ext(path, &[".tf", ".tfvars", ".hcl"])
 }
 
-static VARIABLE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?m)^variable\s+"([^"]+)""#).unwrap());
-static RESOURCE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^resource\s+"([^"]+)"\s+"([^"]+)""#).unwrap());
-static DATA_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^data\s+"([^"]+)"\s+"([^"]+)""#).unwrap());
-static MODULE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?m)^module\s+"([^"]+)""#).unwrap());
-static LOCALS_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^locals\s*\{").unwrap());
-static LOCAL_KEY_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s+(\w+)\s*=").unwrap());
+static VARIABLE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^variable\s+"([^"]+)""#).unwrap());
+static RESOURCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^resource\s+"([^"]+)"\s+"([^"]+)""#).unwrap());
+static DATA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^data\s+"([^"]+)"\s+"([^"]+)""#).unwrap());
+static MODULE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^module\s+"([^"]+)""#).unwrap());
+static LOCALS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^locals\s*\{").unwrap());
+static LOCAL_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s+(\w+)\s*=").unwrap());
 
-static VAR_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"var\.(\w+)").unwrap());
-static LOCAL_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"local\.(\w+)").unwrap());
-static DATA_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"data\.(\w+)\.(\w+)").unwrap());
-static RESOURCE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)(\w+)\.(\w+)\.(\w+)").unwrap());
-static MODULE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"module\.(\w+)").unwrap());
+static VAR_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"var\.(\w+)").unwrap());
+static LOCAL_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"local\.(\w+)").unwrap());
+static DATA_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"data\.(\w+)\.(\w+)").unwrap());
+static RESOURCE_REF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)(\w+)\.(\w+)\.(\w+)").unwrap());
+static MODULE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"module\.(\w+)").unwrap());
 
-static SOURCE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*source\s*=\s*"([^"]+)""#).unwrap());
+static SOURCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*source\s*=\s*"([^"]+)""#).unwrap());
 
-static GENERIC_NAMES: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static GENERIC_NAMES: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "name region tags environment env description enabled type value default count id arn ",
         "vpc_id subnet_id key project owner stage ",
     ))
 });
-static RESOURCE_SKIP_TYPES: Lazy<FxHashSet<&str>> =
-    Lazy::new(|| base::kw("var local data module path terraform each self count"));
+static RESOURCE_SKIP_TYPES: LazyLock<FxHashSet<&str>> =
+    LazyLock::new(|| base::kw("var local data module path terraform each self count"));
 fn extract_locals(content: &str) -> FxHashSet<String> {
     let mut locals_keys = FxHashSet::default();
     let mut in_locals = false;
@@ -123,7 +126,7 @@ fn has_data_module_resource_ref(content: &str, changed_defs: &FxHashSet<String>)
             continue;
         }
         let res_name = &cap[2];
-        let full = format!("{}.{}", res_type, res_name);
+        let full = format!("{res_type}.{res_name}");
         if changed_defs.contains(&full) || changed_defs.contains(&res_name.to_string()) {
             return true;
         }

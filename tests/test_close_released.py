@@ -39,6 +39,7 @@ class FakeTrackers(ThreadingHTTPServer):
         self.issues = {"github": {}, "forgejo": {}}
         self.comments = {"github": {}, "forgejo": {}}
         self.requests = []
+        self.drop = {}
         self.lock = threading.Lock()
 
     def add(self, kind, issue, comments=()):
@@ -52,6 +53,16 @@ class FakeTrackers(ThreadingHTTPServer):
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
+
+    def parse_request(self):
+        """A request whose connection is dropped, after it arrived and before any answer."""
+        parsed = super().parse_request()
+        if parsed and self.server.drop.get(self.command, 0) > 0:
+            self.server.drop[self.command] -= 1
+            self.server.requests.append((self.command, "dropped"))
+            self.close_connection = True
+            return False
+        return parsed
 
     def _route(self):
         parsed = urlparse(self.path)
@@ -138,6 +149,24 @@ def _states(trackers, kind):
     return {number: issue["state"] for number, issue in trackers.issues[kind].items()}
 
 
+class TestALostConnection:
+    def test_a_read_is_asked_again(self, trackers):
+        trackers.add("github", _issue(1))
+        trackers.drop["GET"] = 1
+        result = _run("close-released.py", trackers, "--tracker", "github", "--tag", "v2.0.0")
+        assert result.returncode == 0, result.stderr
+        assert _states(trackers, "github") == {1: "closed"}
+
+    def test_a_write_is_sent_once_and_the_error_names_the_tracker(self, trackers):
+        trackers.add("github", _issue(1))
+        trackers.drop["POST"] = 1
+        result = _run("close-released.py", trackers, "--tracker", "github", "--tag", "v2.0.0")
+        assert result.returncode == 75, result.stderr
+        assert "github: POST issues/1/comments got no answer" in result.stderr
+        assert [r for r in trackers.requests if r[0] == "POST"] == [("POST", "dropped")]
+        assert _states(trackers, "github") == {1: "open"}
+
+
 class TestCloseReleased:
     def test_it_closes_exactly_the_labelled_open_issues_after_telling_them(self, trackers):
         trackers.add("github", _issue(1))
@@ -163,6 +192,21 @@ class TestCloseReleased:
         assert _states(trackers, "github") == {7: "open"}
         assert trackers.comments["github"][7] == []
         assert {r[0] for r in trackers.requests} == {"GET"}
+
+    def test_a_comment_after_the_fix_stops_the_run_until_a_newer_fix_answers_it(self, trackers):
+        fixed = "Fixed on main in abc1234; gate: tests/cases/x.yaml"
+        trackers.add("github", _issue(1), comments=[fixed])
+        trackers.add("github", _issue(2), comments=[fixed, "Seen again on the candidate"])
+        args = ("close-released.py", trackers, "--tracker", "github", "--tag", "v2.0.0")
+        assert "unread github#2: Seen again on the candidate" in _run(*args, "--dry-run").stdout
+        refused = _run(*args)
+        assert refused.returncode == 1
+        assert "nothing is closed" in refused.stderr
+        assert _states(trackers, "github") == {1: "open", 2: "open"}
+        assert {r[0] for r in trackers.requests} == {"GET"}
+        trackers.comments["github"][2].append({"body": fixed})
+        assert _run(*args).returncode == 0
+        assert _states(trackers, "github") == {1: "closed", 2: "closed"}
 
     def test_a_rerun_finishes_what_a_failed_run_left_without_telling_twice(self, trackers):
         # The first run commented on #5 and died before closing it.

@@ -1,9 +1,9 @@
 //! Python imports: `import a.b as c`, `from .m import x`, read off the text as a map of
 //! the names a file binds. The selection graph's Python builder is the only reader.
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashMap;
+use std::sync::LazyLock;
 
 /// What a local name is bound to by an import: a whole module, or one name
 /// a module exports.
@@ -18,9 +18,9 @@ pub(crate) struct FileBindings {
     pub names: FxHashMap<String, Target>,
 }
 
-static PY_IMPORT: Lazy<Regex> = Lazy::new(|| Regex::new(r"^import\s+(.+)$").unwrap());
-static PY_FROM: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^from\s+([.\w]+)\s+import\s+(.+)$").unwrap());
+static PY_IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^import\s+(.+)$").unwrap());
+static PY_FROM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^from\s+([.\w]+)\s+import\s+(.+)$").unwrap());
 
 /// Import statements as single logical lines: parenthesised and
 /// backslash-continued imports joined, comments dropped.

@@ -137,7 +137,7 @@ enum Children {
     Names(Vec<String>),
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "lists one directory of the checkout to bound the walk; any failure is an Err, never an empty directory"
 )]

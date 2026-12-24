@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -12,20 +12,21 @@ use super::super::base::{
     self, EdgeBuilder, FragmentIndex, add_edge, discover_files_by_refs, link_by_path_match,
 };
 
-static BAZEL_NAMES: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static BAZEL_NAMES: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     ["BUILD", "BUILD.bazel", "WORKSPACE", "WORKSPACE.bazel"]
         .iter()
         .copied()
         .collect()
 });
 
-static DEPS_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"["']([/@][^"']{1,300})["']"#).unwrap());
-static LOAD_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"load\(\s*["']([^"']{1,300})["']\s*,"#).unwrap());
-static SRCS_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"["']([^"']{1,300}\.\w{1,10})["']"#).unwrap());
-static LABEL_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"//([^:"']{1,200}):([^"'\s,\]]{1,200})"#).unwrap());
+static DEPS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"["']([/@][^"']{1,300})["']"#).unwrap());
+static LOAD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"load\(\s*["']([^"']{1,300})["']\s*,"#).unwrap());
+static SRCS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"["']([^"']{1,300}\.\w{1,10})["']"#).unwrap());
+static LABEL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"//([^:"']{1,200}):([^"'\s,\]]{1,200})"#).unwrap());
 
 fn is_bazel_file(path: &Path) -> bool {
     let name = path
@@ -116,7 +117,7 @@ impl EdgeBuilder for BazelEdgeBuilder {
                     for build_name in ["BUILD", "BUILD.bazel"] {
                         link_by_path_match(
                             &bf.id,
-                            &format!("{}/{}", path, build_name),
+                            &format!("{path}/{build_name}"),
                             &idx,
                             &mut edges,
                             deps_w,
@@ -205,8 +206,8 @@ impl EdgeBuilder for BazelEdgeBuilder {
             };
             for label in extract_labels(&content) {
                 if let Some(path) = label_to_path(&label) {
-                    refs.insert(format!("{}/BUILD", path));
-                    refs.insert(format!("{}/BUILD.bazel", path));
+                    refs.insert(format!("{path}/BUILD"));
+                    refs.insert(format!("{path}/BUILD.bazel"));
                     refs.insert(path);
                 }
             }

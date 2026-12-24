@@ -1,6 +1,6 @@
 //! Label selectors and the labels they select by.
 //!
-//! A Service, a PodDisruptionBudget, a NetworkPolicy or a workload's own
+//! A Service, a `PodDisruptionBudget`, a `NetworkPolicy` or a workload's own
 //! `matchLabels` names no object: it names the labels of the pods (or objects)
 //! it selects. Its reach is every object in scope whose labels hold all of its
 //! pairs, which is a candidate by nature: the selector may also carry

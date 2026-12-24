@@ -113,8 +113,10 @@ pub fn normalize_lexical(path: &str) -> Option<String> {
 pub fn index_key_of(path: &str, repo_root: Option<&Path>) -> String {
     repo_root
         .and_then(|root| Path::new(path).strip_prefix(root).ok())
-        .map(|rel| to_posix_display(rel.to_string_lossy()))
-        .unwrap_or_else(|| to_posix_display(path.into()))
+        .map_or_else(
+            || to_posix_display(path.into()),
+            |rel| to_posix_display(rel.to_string_lossy()),
+        )
 }
 
 /// Lock files: every `*.lock` (mise, Podfile, a package manager's own) and the

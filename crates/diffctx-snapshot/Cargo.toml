@@ -20,7 +20,6 @@ diffctx-base.workspace = true
 diffctx-config.workspace = true
 dunce.workspace = true
 libc.workspace = true
-once_cell.workspace = true
 rayon.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true

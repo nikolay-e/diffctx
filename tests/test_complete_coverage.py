@@ -22,23 +22,6 @@ class TestPythonAPIEdgeCases:
 
 
 class TestIgnorePatternEdgeCases:
-    def test_negation_with_no_default_ignores(self, tmp_path):
-        project = tmp_path / "project"
-        project.mkdir()
-
-        (project / "__pycache__").mkdir()
-        (project / "__pycache__" / "module.pyc").write_text("bytecode", encoding="utf-8")
-        (project / "important.pyc").write_text("important", encoding="utf-8")
-        (project / ".gitignore").write_text("*.pyc\n!important.pyc\n", encoding="utf-8")
-        (project / "main.py").write_text("print('hello')", encoding="utf-8")
-
-        tree = map_directory(project, no_default_ignores=True)
-        names = get_all_files_in_tree(tree)
-
-        assert "__pycache__" in names
-        assert "important.pyc" in names
-        assert "main.py" in names
-
     def test_trailing_slash_directory_pattern(self, tmp_path):
         project = tmp_path / "project"
         project.mkdir()

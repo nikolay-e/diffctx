@@ -259,7 +259,7 @@ def evaluate_instance(
     gf = gold_files(gold)
     pf = patch_files(inst["patch"])
     nontrivial_gold = gf - pf
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"Instance: {iid}")
     print(f"Language: {inst['language']} | Repo: {inst['repo']}")
     print(f"Gold files: {len(gf)} | Patch files: {len(pf)} | Nontrivial gold: {len(nontrivial_gold)}")
@@ -375,9 +375,9 @@ def aggregate(results: list[dict]) -> None:
         print("\nNo successful evaluations.")
         return
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"AGGREGATE ({len(ok)} instances)")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
 
     all_metrics = sorted(
         {
@@ -451,9 +451,9 @@ def _run_one(args: tuple[int, dict, int, str, str, float]) -> dict | None:
 def _print_cross_seed_summary(all_seed_results: dict[int, list[dict]]) -> None:
     metrics = ["file_recall", "nontrivial_file_recall", "line_recall", "line_recall_nontrivial"]
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"CROSS-SEED SUMMARY ({len(all_seed_results)} seeds: {sorted(all_seed_results)})")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
 
     seed_avgs: dict[str, list[float]] = defaultdict(list)
     for _seed, results in sorted(all_seed_results.items()):
@@ -515,9 +515,9 @@ def main():
     all_seed_results: dict[int, list[dict]] = {}
 
     for seed in seeds:
-        print(f"\n{'#'*60}")
+        print(f"\n{'#' * 60}")
         print(f"SEED {seed}")
-        print(f"{'#'*60}")
+        print(f"{'#' * 60}")
 
         instances = list(all_instances)
         if not args.no_shuffle:

@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 /// skipped outright rather than truncated.
 const MAX_FILES_PER_NAME: usize = 8;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::JAVASCRIPT_SEMANTIC;
@@ -30,24 +30,24 @@ fn is_ts_file(path: &Path) -> bool {
     TYPESCRIPT_EXTENSIONS.contains(diffctx_base::languages::file_ext(path).as_str())
 }
 
-static IMPORT_SOURCE_RE: Lazy<Regex> = Lazy::new(|| {
+static IMPORT_SOURCE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?m)(?:import\s+.*?\s+from\s+['"]([^'"]+)['"]|require\s*\(\s*['"]([^'"]+)['"]\s*\)|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\))"#,
     )
     .unwrap()
 });
-static EXPORT_RE: Lazy<Regex> = Lazy::new(|| {
+static EXPORT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function(?:\s*\*\s*|\s+)|(?:class|const|let|var|interface|type|enum|abstract\s+class)\s+)([A-Za-z_$]\w*)").unwrap()
 });
-static NAMED_IMPORT_NAMES_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)import\s*\{([^}]+)\}\s*from").unwrap());
-static CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Za-z_$]\w*)\s*\(").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
-static DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static NAMED_IMPORT_NAMES_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)import\s*\{([^}]+)\}\s*from").unwrap());
+static CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Za-z_$]\w*)\s*\(").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
+static DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function(?:\s*\*\s*|\s+)|(?:class|const|let|var|interface|type|enum)\s+)([A-Za-z_$]\w*)").unwrap()
 });
 
-static JS_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static JS_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "if for while return function class const let var new delete typeof instanceof void switch ",
         "case break continue throw try catch finally yield async await import export default from ",

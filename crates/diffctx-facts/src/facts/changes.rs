@@ -15,7 +15,7 @@ use crate::facts::extractor::expired;
 use crate::facts::file::{facts_of, facts_of_each};
 use crate::facts::ids::Name;
 use crate::facts::language::Language;
-use crate::facts::model::{Def, DefKey, DefKind, FileFacts, LocalKey};
+use crate::facts::model::{Def, DefKey, DefKind, Disambig, FileFacts, LocalKey};
 use diffctx_snapshot::snapshot::{
     AnalysisContext, Change, ChangeKind, Decision, Loss, RepoPath, Result, SideTag, SnapshotError,
     Stage,
@@ -82,6 +82,9 @@ pub struct SemanticDef {
 pub struct SemanticChangeSet {
     /// Sorted by key.
     pub defs: Vec<SemanticDef>,
+    /// Head key to base key of each overload that another one's removal or addition
+    /// renumbered, changed itself or not.
+    pub renumbered: HashMap<DefKey, DefKey>,
     /// What the answer is partial for.
     pub losses: Vec<Loss>,
 }
@@ -258,7 +261,15 @@ impl Walk {
 
     fn finish(self) -> SemanticChangeSet {
         let mut found: Vec<SemanticDef> = Vec::new();
-        let (removed, added) = self.pair_by_key(&mut found);
+        let overloads = self.pair_overloads();
+        let renumbered = (overloads.iter())
+            .filter_map(|(before, after)| {
+                Some((&self.head[(*after)?].key, &self.base[*before].key))
+            })
+            .filter(|(head, base)| head != base)
+            .map(|(head, base)| (head.clone(), base.clone()))
+            .collect();
+        let (removed, added) = self.pair_by_key(&mut found, &overloads);
         let (removed, added) = self.pair_by_body(&mut found, removed, added);
         for index in removed {
             let item = &self.base[index];
@@ -277,6 +288,7 @@ impl Walk {
         });
         SemanticChangeSet {
             defs: found,
+            renumbered,
             losses: self.losses,
         }
     }
@@ -294,23 +306,34 @@ impl Walk {
     /// the one in the same file first: a package is one module, so a key may
     /// stand in two files, and a pair across them is a move.
     /// Returns what is left of the base and of the head, as indexes.
-    fn pair_by_key(&self, found: &mut Vec<SemanticDef>) -> (Vec<usize>, Vec<usize>) {
+    fn pair_by_key(
+        &self,
+        found: &mut Vec<SemanticDef>,
+        overloads: &HashMap<usize, Option<usize>>,
+    ) -> (Vec<usize>, Vec<usize>) {
         let same_file = |before: &Item, after: &Item| {
             after.path == before.path || after.renamed_from.as_ref() == Some(&before.path)
         };
+        let mut taken = vec![false; self.head.len()];
+        for at in overloads.values().flatten() {
+            taken[*at] = true;
+        }
         let mut waiting: HashMap<&DefKey, VecDeque<usize>> = HashMap::new();
-        for (index, item) in self.head.iter().enumerate() {
+        for (index, item) in self.head.iter().enumerate().filter(|(at, _)| !taken[*at]) {
             waiting.entry(&item.key).or_default().push_back(index);
         }
-        let mut taken = vec![false; self.head.len()];
         let mut removed = Vec::new();
         for (index, before) in self.base.iter().enumerate() {
-            let paired = waiting.get_mut(&before.key).and_then(|queue| {
-                let here = queue
-                    .iter()
-                    .position(|&at| same_file(before, &self.head[at]));
-                queue.remove(here.unwrap_or(0))
-            });
+            let known = overloads.get(&index);
+            // An overload its own file lost may stand in another one.
+            let elsewhere = || {
+                let queue = waiting.get_mut(&before.key)?;
+                let here = |at: &usize| same_file(before, &self.head[*at]);
+                let own = queue.iter().position(|at| known.is_none() && here(at));
+                let other = || queue.iter().position(|at| !here(at));
+                queue.remove(own.or_else(other)?)
+            };
+            let paired = known.copied().flatten().or_else(elsewhere);
             match paired {
                 Some(at) => {
                     taken[at] = true;
@@ -341,6 +364,53 @@ impl Walk {
             .filter(|index| !taken[*index])
             .collect();
         (removed, added)
+    }
+
+    /// The overloads of one name, base index to head index, where a file holds another
+    /// number of them on each side: their keys count them in source order, so the ones
+    /// after a removed or an added one shift by one, and equal keys are not one overload
+    /// (fj#562). What each declares pairs them, then their order where as many are left,
+    /// then the key.
+    fn pair_overloads(&self) -> HashMap<usize, Option<usize>> {
+        let mut families: HashMap<(&RepoPath, DefKey), [Vec<usize>; 2]> = HashMap::new();
+        for (side, items) in [&self.base, &self.head].into_iter().enumerate() {
+            for (index, item) in items.iter().enumerate() {
+                let mut key = item.key.clone();
+                if matches!(key.local.disambig, Some(Disambig::Overload(_))) {
+                    key.local.disambig = None;
+                }
+                let path = item.renamed_from.as_ref().unwrap_or(&item.path);
+                families.entry((path, key)).or_default()[side].push(index);
+            }
+        }
+        let mut pairs = HashMap::new();
+        for [mut before, mut after] in families.into_values() {
+            if before.len() == after.len() || before.is_empty() || after.is_empty() {
+                continue;
+            }
+            let mut pair_where = |same: &dyn Fn(&Item, &Item) -> bool| {
+                before.retain(|&b| {
+                    let fits = |a: &&usize| same(&self.base[b], &self.head[**a]);
+                    let own = |a: &&usize| self.base[b].key == self.head[**a].key;
+                    let found = (after.iter().filter(fits).find(own)).or(after.iter().find(fits));
+                    let Some(&a) = found else { return true };
+                    after.retain(|other| *other != a);
+                    pairs.insert(b, Some(a));
+                    false
+                });
+                before.len() == after.len()
+            };
+            let declares =
+                |b: &Item, a: &Item| b.def.kind == a.def.kind && b.def.signature == a.def.signature;
+            pair_where(&|b, a| declares(b, a) && b.def.text_hash == a.def.text_hash);
+            let mut even = pair_where(&|b, a| b.def.signature.is_some() && declares(b, a));
+            if !even {
+                even = pair_where(&|b, a| b.key == a.key);
+            }
+            let left = after.into_iter().filter(|_| even).map(Some);
+            pairs.extend(before.into_iter().zip(left.chain(std::iter::repeat(None))));
+        }
+        pairs
     }
 
     /// Whether a type's data members stand in another order at the head: the
@@ -394,6 +464,27 @@ impl Walk {
             }
         }
         let [mut left_removed, mut left_added] = left;
+        // One with no body to match by (a stored property, a field) moved with its file.
+        let mut stayed: HashMap<_, usize> = (left_removed.iter())
+            .map(|&b| ((&self.base[b].path, &self.base[b].key.local), b))
+            .collect();
+        left_added.retain(|&a| {
+            let new = &self.head[a];
+            let Some(b) =
+                (new.renamed_from.as_ref()).and_then(|from| stayed.remove(&(from, &new.key.local)))
+            else {
+                return true;
+            };
+            let old = &self.base[b];
+            left_removed.retain(|&left| left != b);
+            found.push(entry(
+                &new.key,
+                compare_moved(old, new),
+                Some(&old.path),
+                Some(&new.path),
+            ));
+            false
+        });
         for (_, [before, after]) in groups {
             let alone = before.len() == 1 && after.len() == 1;
             let (pairs, rest_before, rest_after) = self.narrow(&before, &after);

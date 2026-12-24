@@ -216,9 +216,9 @@ fn interpolated(tail: &str) -> bool {
     };
     match value.chars().next() {
         Some('{' | '<' | '$' | '@') => true,
-        Some(quote @ ('"' | '\'')) => !value[1..]
+        Some(quote @ ('"' | '\'')) => value[1..]
             .split_once(quote)
-            .is_some_and(|(inside, _)| !inside.contains(['{', '<', '$', '@'])),
+            .is_none_or(|(inside, _)| inside.contains(['{', '<', '$', '@'])),
         _ => false,
     }
 }

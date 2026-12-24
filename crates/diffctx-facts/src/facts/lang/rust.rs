@@ -247,7 +247,7 @@ impl<'t> Walker<'t> {
         }
         match node.kind() {
             "function_item" | "function_signature_item" => {
-                self.function(node, cx, attrs, docs, depth)
+                self.function(node, cx, attrs, docs, depth);
             }
             "impl_item" => self.implementation(node, cx, attrs, depth),
             "trait_item" => self.trait_item(node, cx, attrs, docs, depth),
@@ -966,7 +966,7 @@ impl<'t> Walker<'t> {
         };
         let exported = is_exported(node);
         let mut leaves: Vec<Leaf> = Vec::new();
-        self.use_leaves(argument, &mut Vec::new(), &mut leaves);
+        self.use_leaves(argument, &[], &mut leaves);
         self.bind_leaves(node, cx, exported, leaves);
     }
 
@@ -1039,7 +1039,7 @@ impl<'t> Walker<'t> {
         }
     }
 
-    fn use_leaves(&self, node: Node<'t>, prefix: &mut Vec<String>, out: &mut Vec<Leaf>) {
+    fn use_leaves(&self, node: Node<'t>, prefix: &[String], out: &mut Vec<Leaf>) {
         match node.kind() {
             "use_as_clause" => {
                 let (Some(path), Some(alias)) = (
@@ -1053,7 +1053,7 @@ impl<'t> Walker<'t> {
                 if alias == "_" {
                     return;
                 }
-                let mut full = prefix.clone();
+                let mut full = prefix.to_vec();
                 full.extend(path);
                 out.push(Leaf::Name {
                     path: full,
@@ -1064,7 +1064,7 @@ impl<'t> Walker<'t> {
                 let Some(path) = use_prefix(self.bytes, node.named_child(0)) else {
                     return;
                 };
-                let mut full = prefix.clone();
+                let mut full = prefix.to_vec();
                 full.extend(path);
                 out.push(Leaf::Glob(full));
             }
@@ -1072,13 +1072,13 @@ impl<'t> Walker<'t> {
                 let Some(path) = use_prefix(self.bytes, node.child_by_field_name("path")) else {
                     return;
                 };
-                let mut full = prefix.clone();
+                let mut full = prefix.to_vec();
                 full.extend(path);
                 if let Some(list) = node.child_by_field_name("list") {
                     let mut cursor = list.walk();
                     let items: Vec<Node<'t>> = list.named_children(&mut cursor).collect();
                     for item in items {
-                        self.use_leaves(item, &mut full.clone(), out);
+                        self.use_leaves(item, &full, out);
                     }
                 }
             }
@@ -1086,14 +1086,14 @@ impl<'t> Walker<'t> {
                 let mut cursor = node.walk();
                 let items: Vec<Node<'t>> = node.named_children(&mut cursor).collect();
                 for item in items {
-                    self.use_leaves(item, &mut prefix.clone(), out);
+                    self.use_leaves(item, prefix, out);
                 }
             }
             _ => {
                 let Some(path) = path_of(self.bytes, node) else {
                     return;
                 };
-                let mut full = prefix.clone();
+                let mut full = prefix.to_vec();
                 full.extend(path);
                 // `use a::{self}` binds `a`.
                 if full.last().is_some_and(|s| s == "self") && full.len() > 1 {
@@ -1297,7 +1297,7 @@ impl<'t> Walker<'t> {
             "scoped_identifier" => self.path_ref(node, cx, UseKind::Read, depth),
             "generic_function" => self.path_ref(node, cx, UseKind::Read, depth),
             "type_identifier" | "scoped_type_identifier" | "generic_type" => {
-                self.type_refs(node, cx, depth)
+                self.type_refs(node, cx, depth);
             }
             "call_expression" => self.call(node, cx, depth),
             "field_expression" => self.field(node, cx, UseKind::Read, depth),

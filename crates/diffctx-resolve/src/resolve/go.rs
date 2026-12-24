@@ -469,11 +469,10 @@ impl Engine<'_> {
             .imports
             .iter()
             .filter(|i| i.dot && !i.barred)
-            .filter_map(|i| match i.target {
+            .find_map(|i| match i.target {
                 Located::Package(p) => self.exported(p, name, want),
                 _ => None,
             })
-            .next()
             .map(|d| (d, EvidenceKind::StarImport))
     }
 

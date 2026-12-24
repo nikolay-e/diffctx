@@ -569,7 +569,13 @@ fn a_language_without_an_extractor_is_named_and_a_text_file_is_not() {
     repo.write("notes.txt", "two\n");
     let head = repo.commit("head");
     let set = run(&repo, &base, &head);
-    assert!(set.defs.is_empty());
+    assert_eq!(
+        set.defs,
+        [] as [(
+            diffctx_facts::facts::DefKey,
+            diffctx_facts::facts::DefChange
+        ); 0]
+    );
     assert_eq!(
         set.losses,
         vec![Loss::Unsupported {

@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct Bm25Config {
     pub k1: f64,
@@ -18,4 +18,4 @@ impl Default for Bm25Config {
     }
 }
 
-pub static BM25: Lazy<Bm25Config> = Lazy::new(Bm25Config::default);
+pub static BM25: LazyLock<Bm25Config> = LazyLock::new(Bm25Config::default);

@@ -130,7 +130,7 @@ pub fn grammar_digest(language: Language) -> u64 {
             hasher.token(&(grammar.parse_state_count() as u64).to_le_bytes());
             hasher.token(&(grammar.field_count() as u64).to_le_bytes());
             for id in 0..grammar.node_kind_count() {
-                #[allow(
+                #[expect(
                     clippy::disallowed_methods,
                     reason = "node kind ids are u16 in the grammar ABI, so the conversion cannot fail; an unnamed kind hashes as the empty name"
                 )]
@@ -145,11 +145,6 @@ pub fn grammar_digest(language: Language) -> u64 {
     })
 }
 
-#[allow(
-    unused_mut,
-    clippy::vec_init_then_push,
-    reason = "each grammar is behind its own feature"
-)]
 fn grammars(language: Language) -> Vec<tree_sitter::Language> {
     let mut found: Vec<tree_sitter::Language> = Vec::new();
     // The JavaScript and TypeScript extractors share their grammars (JSX in
@@ -386,7 +381,7 @@ impl std::ops::Deref for LineStarts {
     }
 }
 
-fn children<'t>(node: Node<'t>) -> Vec<Node<'t>> {
+fn children(node: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = node.walk();
     node.named_children(&mut cursor).collect()
 }

@@ -26,10 +26,10 @@ use diffctx_base::types::Fragment;
 
 use self::base::EdgeBuilder;
 
-/// Raw-weight floor above which a Semantic, Config or TestEdge edge counts as
+/// Raw-weight floor above which a Semantic, Config or `TestEdge` edge counts as
 /// a naming channel (imports/using, calls, type and member refs at >=0.35 and
-/// test_direct/test_naming at 0.60/0.50 clear it; tags fallback at 0.30,
-/// test_reverse at 0.30 and same-package/namespace markers at 0.05 stay
+/// `test_direct/test_naming` at 0.60/0.50 clear it; tags fallback at 0.30,
+/// `test_reverse` at 0.30 and same-package/namespace markers at 0.05 stay
 /// diffuse — `naming_reachable_files` walks undirected, so the reverse arc
 /// adds nothing the forward one lacks).
 const NAMING_WEIGHT_FLOOR: f64 = 0.30;
@@ -395,8 +395,7 @@ fn collect_capped_edges_from(
             for e in log {
                 let category = category_entries
                     .binary_search_by_key(&(e.src, e.dst), |c| (c.0, c.1))
-                    .map(|k| category_entries[k].2)
-                    .unwrap_or(builder_category);
+                    .map_or(builder_category, |k| category_entries[k].2);
                 let damped = factors.damp(e.weight * multiplier, category, e.src, e.dst);
                 // Naming classification uses the RAW builder weight: the
                 // channel constants are quantized (0.05 markers, 0.30 tags,
@@ -487,18 +486,18 @@ pub(crate) fn discover_all_related_files(
     file_cache: Option<&FxHashMap<PathBuf, String>>,
     run: &diffctx_snapshot::resource::RunContext,
 ) -> Vec<PathBuf> {
-    let mut discovered: FxHashMap<PathBuf, ()> = FxHashMap::default();
+    let mut discovered: FxHashSet<PathBuf> = FxHashSet::default();
     let mut asked = 0u64;
     for builder in run.bounded(get_all_builders()) {
         asked += 1;
         for f in
             builder.discover_related_files(changed_files, all_candidates, repo_root, file_cache)
         {
-            discovered.entry(f).or_insert(());
+            discovered.insert(f);
         }
     }
     diffctx_base::profile::count("discovery.builders", asked);
-    let mut result: Vec<PathBuf> = discovered.into_keys().collect();
+    let mut result: Vec<PathBuf> = discovered.into_iter().collect();
     result.sort();
     result
 }
@@ -516,7 +515,7 @@ pub(crate) fn naming_reachable_files(
 }
 
 /// Files reachable through DECLARED-relation edges — any Semantic, Config,
-/// KeyMatch, Document or TestEdge channel — within `max_depth` hops.
+/// `KeyMatch`, Document or `TestEdge` channel — within `max_depth` hops.
 /// Wider than `naming_reachable_files`: it admits the low-weight declared
 /// channels (config keys, tags at 0.30, latex/terraform references) while
 /// still refusing proximity, lexical similarity and co-change. This is the
@@ -525,7 +524,7 @@ pub(crate) fn naming_reachable_files(
 /// to starve (8 recall regressions: config→code, terraform data sources,
 /// latex packages).
 ///
-/// The `> 0.05` floor is on the DAMPED weight (what CompactEdge carries):
+/// The `> 0.05` floor is on the DAMPED weight (what `CompactEdge` carries):
 /// same-package/namespace markers emit at exactly 0.05 raw and damping only
 /// lowers, so they can never clear it — without the floor they made every
 /// same-package sibling "declared" and the gate admitted the same junk it

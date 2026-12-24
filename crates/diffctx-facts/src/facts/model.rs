@@ -528,6 +528,12 @@ impl BlobFacts {
         self.losses.push(Loss::Unsupported { path: unbound() });
     }
 
+    pub fn minified(language: Language) -> Self {
+        let mut unread = Self::new(language);
+        unread.losses.push(Loss::Minified { path: unbound() });
+        unread
+    }
+
     /// The extractor stopped short of the end of its walk.
     pub fn extractor_failed(&mut self) {
         self.losses.push(Loss::ExtractorFailed { path: unbound() });

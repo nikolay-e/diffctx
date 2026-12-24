@@ -730,10 +730,20 @@ fn a_change_nothing_depends_on_is_empty() {
     // A document no tier reads has no caller to count: no absence is said of it (fj#499).
     let text = impact_markdown(repo, "HEAD~1..HEAD");
     assert!(
-        text.contains("callers unresolved for `README.md`"),
+        text.contains("callers not traced: only documents changed"),
         "{text}"
     );
     assert!(!text.contains("No resolved static callers"), "{text}");
+    // Beside a file no tier reads, only that file's callers are open (fj#558).
+    write(repo, "README.md", "# shop\n\nTotals exclude VAT.\n");
+    write(repo, "conf/app.toml", "[shop]\nretries = 1\n");
+    commit_all(repo, "docs and settings");
+    let text = impact_markdown(repo, "HEAD~1..HEAD");
+    assert!(
+        text.contains("callers unresolved for `conf/app.toml`"),
+        "{text}"
+    );
+    assert!(!text.contains("unresolved for `README.md`"), "{text}");
 }
 
 #[test]
@@ -3303,9 +3313,33 @@ fn syntax_that_formatting_rules_would_erase_is_not_layout() {
     }
 }
 
+/// A key renamed over many files was listed once a file, in the room its callers needed.
+#[test]
+fn files_searched_for_the_same_words_are_one_entry() {
+    let (old, new) = ("retention_days: 5\n", "retention_days: 7\n");
+    let tmp = repo(
+        &[
+            ("a.yaml", old),
+            ("b.yaml", old),
+            ("c.yaml", old),
+            ("d.yaml", "colour: red\n"),
+        ],
+        &[
+            ("a.yaml", new),
+            ("b.yaml", new),
+            ("c.yaml", new),
+            ("d.yaml", "colour: blue\n"),
+        ],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(md.contains("a.yaml and 2 more file(s) ("), "{md}");
+    assert!(md.contains("; d.yaml ("), "{md}");
+    assert!(!md.contains("b.yaml ("), "{md}");
+}
+
 /// A function nested in another is a local name, and reading an attribute
 /// of an object nothing types is no call: neither collects possible
-/// callers from unrelated code.
+/// callers from unrelated code. The read is named as a read.
 #[test]
 fn local_functions_and_untyped_attribute_reads_are_not_callers() {
     let tmp = repo(
@@ -3333,7 +3367,11 @@ fn local_functions_and_untyped_attribute_reads_are_not_callers() {
         )],
     );
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
-    assert!(!md.contains("server.py"), "{md}");
+    assert!(!md.contains("server.py::respond"), "{md}");
+    assert!(
+        md.contains("1 read(s) of `.headers` that may be of another `headers` (server.py:3)"),
+        "a read is told apart from the calls (gh#1242): {md}"
+    );
     assert!(
         md.contains("client.py::fetch"),
         "an untyped call in a module that imports `log` stays possible: {md}"
@@ -3414,6 +3452,44 @@ fn a_code_change_without_a_parse_is_not_analysed_not_an_all_clear() {
         "{md}"
     );
     assert!(!md.contains("No resolved static callers"), "{md}");
+}
+
+/// gh#1120: a bundle nobody changed may use the changed name, and it is left unread
+/// because it is minified: its language has an extractor.
+#[test]
+fn a_minified_bundle_is_said_to_be_minified_not_without_an_extractor() {
+    let mut bundle: String = (0..60)
+        .map(|i| format!("function f{i}(e,t){{return e*{i}+t}}"))
+        .collect();
+    bundle.push_str("export{f3 as promise};\n");
+    let tmp = repo(
+        &[
+            (
+                "lib/a.mjs",
+                "export function promise(id) {\n  return id;\n}\n",
+            ),
+            (
+                "lib/b.mjs",
+                "import { promise } from \"./a.mjs\";\nconsole.log(promise(1));\n",
+            ),
+            ("site/bundle.C8K7.js", &bundle),
+            ("site/chunk.D9L8.js", &bundle),
+        ],
+        &[(
+            "lib/a.mjs",
+            "export function promise(id) {\n  return id + 1;\n}\n",
+        )],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        md.contains("- site/bundle.C8K7.js, site/chunk.D9L8.js (minified"),
+        "{md}"
+    );
+    assert!(md.contains("called from lib/b.mjs"), "{md}");
+    assert!(
+        !md.contains("no extractor") && !md.contains("no grammar"),
+        "{md}"
+    );
 }
 
 /// #454: "no definition found" reads as "the name does not exist". When the
@@ -4986,7 +5062,7 @@ fn an_answer_at_a_tight_budget_sheds_its_names_to_fit() {
 }
 
 /// #440: deleting a module of 30 000 definitions searches for every name
-/// at once; passed as arguments they overflowed ARG_MAX, the search failed
+/// at once; passed as arguments they overflowed `ARG_MAX`, the search failed
 /// and the one real caller was missed.
 #[test]
 fn a_module_of_thirty_thousand_definitions_keeps_its_caller() {
@@ -6370,7 +6446,7 @@ fn a_body_only_change_folds_the_reexports_of_the_function() {
 }
 
 /// R19: an export statement that names a definition of its own module is the
-/// module's export of it, in ESM and in CommonJS: a body-only change leaves it
+/// module's export of it, in ESM and in `CommonJS`: a body-only change leaves it
 /// as it was, `--unfold` lists it as a `reexports` row.
 #[test]
 fn a_body_only_change_folds_the_module_own_export_of_the_function() {

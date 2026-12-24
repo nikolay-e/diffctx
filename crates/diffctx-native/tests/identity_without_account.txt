@@ -138,3 +138,15 @@ impact/other/fj499_ruby_changed_method_stopped_at_the_deadline_claims_no_absence
 impact/other/ruby_removed_method_whose_only_call_was_past_the_line_cap_is_still_named proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/java/java_comment_inside_a_class_stays_layout_only proven only a comment changes: no definition does, so no account can hold one
 impact/python/py_comment_only_edit_does_not_claim_no_callers proven only a comment changes: no definition does, so no account can hold one
+impact/other/cs_a_class_moved_to_another_namespace_is_a_removal proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/cs_a_class_moved_within_its_namespace_is_no_removal proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/directory_the_change_empties_is_named_at_every_level proven only Markdown notes are deleted: Markdown is no Language, nothing to account
+impact/other/rb_a_class_moved_into_a_module_is_a_removal proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/rb_a_class_moved_to_another_required_file_is_no_removal proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/rb_a_method_removed_from_two_files_is_listed_for_both proven Ruby (.rb) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/scala_a_class_moved_to_another_package_is_a_removal proven Scala (.scala) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/other/scala_a_class_moved_within_its_package_is_no_removal proven Scala (.scala) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/swift/swift_byte_identical_rename_into_another_module_changes_no_definition proven the renamed file is byte-for-byte the same (R100) and the other change is an import line: no definition changed; the answer discloses the import line
+impact/typescript/ts_a_named_reexport_replaced_by_a_star_is_no_removal proven only a re-export line changes and the star still hands the name out: no definition changed; the answer discloses the line
+impact/python/py_a_dropped_reexport_whose_importer_moved_to_the_source_is_no_removal proven only import lines change and the one importer moved to the source: no definition changed; the answer discloses the line
+impact/python/py_a_reexport_still_handed_out_by_another_line_is_no_removal proven only the spelling of a re-export line changes: no definition changed; the answer discloses the line

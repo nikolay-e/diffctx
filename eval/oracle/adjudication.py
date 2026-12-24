@@ -155,7 +155,11 @@ def summary(verdicts: dict[Key, dict], languages: dict[str, str] | None = None) 
         outcome = (
             "refuted"
             if final == "none"
-            else "unresolved" if final == "unresolved" else "confirmed" if KIND_OF[final] == scip else "relabelled"
+            else "unresolved"
+            if final == "unresolved"
+            else "confirmed"
+            if KIND_OF[final] == scip
+            else "relabelled"
         )
         counts[language][outcome] += 1
         counts[language]["total"] += 1

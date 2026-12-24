@@ -349,8 +349,8 @@ fn only_an_edit_of_the_labels_moves_the_hash_of_their_definition() {
 #[test]
 fn a_file_with_no_object_has_no_definition_and_a_template_has_a_parse_error() {
     let plain = extract("on: push\njobs:\n  build:\n    runs-on: ubuntu\n");
-    assert!(defs(&plain).is_empty());
-    assert!(plain.losses.is_empty());
+    assert_eq!(defs(&plain), [] as [&diffctx_facts::facts::Def; 0]);
+    assert_eq!(plain.losses, [] as [diffctx_snapshot::snapshot::Loss; 0]);
     let template = extract(
         "metadata:\n  name: {{ .Release.Name }}-svc\n  {{- if .Values.x }}\n  a: b\n  {{- end }}\n",
     );

@@ -148,7 +148,7 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum HookEvent {
-    /// Claude Code PreToolUse: record the refs a git commit, merge,
+    /// Claude Code `PreToolUse`: record the refs a git commit, merge,
     /// cherry-pick, revert or push may move; before a PR is created, print
     /// its impact as additionalContext
     Pretooluse {
@@ -158,11 +158,11 @@ enum HookEvent {
         #[arg(long)]
         gate: bool,
     },
-    /// Claude Code PostToolUse: after a commit, merge, pick, revert or push,
+    /// Claude Code `PostToolUse`: after a commit, merge, pick, revert or push,
     /// the impact of what it recorded; after a git diff or git status, the
     /// pending change's; after a search for a name the change edits, its callers
     Posttooluse,
-    /// Claude Code PostToolUseFailure: the same, for a line whose last
+    /// Claude Code `PostToolUseFailure`: the same, for a line whose last
     /// command exited non-zero; what it recorded landed all the same
     Posttoolusefailure,
 }

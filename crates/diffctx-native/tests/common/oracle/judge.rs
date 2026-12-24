@@ -757,6 +757,12 @@ fn check_text(answer: &Answer, failures: &mut Vec<String>) {
     let Some(markdown) = answer.markdown.as_deref() else {
         return;
     };
+    if !answer.untold.is_empty() {
+        failures.push(format!(
+            "lines a coverage gap names and the text leaves out: {}",
+            answer.untold.join("; ")
+        ));
+    }
     let shed = answer.truncated > 0;
     let stated = match (&answer.unbudgeted_rows, shed) {
         (Some(unbudgeted), true) => unbudgeted,

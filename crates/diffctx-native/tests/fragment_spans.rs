@@ -78,7 +78,7 @@ fn a_long_gap_is_split_into_bounded_chunks_covering_every_line() {
     assert!(got.len() > 1, "a 300-line gap was left as one fragment");
     for &(start, end) in &got {
         assert!(
-            end - start + 1 <= PARSERS.sub_fragment_threshold_lines * 2,
+            end - start < PARSERS.sub_fragment_threshold_lines * 2,
             "chunk {start}-{end} is far past the target size"
         );
     }

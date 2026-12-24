@@ -373,7 +373,7 @@ def _run_hook(argv: list[str]) -> NoReturn:
             # mangles the answer's dashes and cannot encode some of it at all.
             sys.stdout.buffer.write((answer + "\n").encode("utf-8"))
             sys.stdout.buffer.flush()
-    except Exception:
+    except Exception:  # noqa: S110 -- a hook never fails the command it follows
         pass
     raise SystemExit(0)
 
@@ -980,7 +980,7 @@ def _build_tree_parsed_args(args: argparse.Namespace) -> ParsedArgs:
 def _canonical_spellings(argv: list[str]) -> list[str]:
     spelled: list[str] = []
     for index, token in enumerate(argv):
-        if token == "--":
+        if token == "--":  # noqa: S105
             return [*spelled, *argv[index:]]
         name, equals, value = token.partition("=")
         if name in _REMOVED_SPELLINGS:

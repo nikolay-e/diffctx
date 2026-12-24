@@ -242,13 +242,13 @@ pub(super) fn is_extension(def: &Def) -> bool {
 /// An engine's files, each with the definitions it holds: the engine's own, then the
 /// neighbour's, which `project` writes as the engine reads its own. A Swift file declares no
 /// package: its module is its target's.
-pub(super) fn read_files<'a>(
+pub(super) fn read_files(
     files: Vec<FileFacts>,
     foreign: Vec<FileFacts>,
-    workspace: &'a WorkspaceModel,
+    workspace: &WorkspaceModel,
     swift: bool,
     project: fn(&FileFacts) -> Vec<Projected>,
-) -> impl Iterator<Item = (FileRec, Vec<Projected>)> + 'a {
+) -> impl Iterator<Item = (FileRec, Vec<Projected>)> + '_ {
     let own = files.into_iter().map(|facts| (facts, false));
     let neighbours = foreign.into_iter().map(|facts| (facts, true));
     own.chain(neighbours).map(move |(facts, neighbour)| {

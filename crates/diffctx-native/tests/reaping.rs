@@ -83,7 +83,7 @@ fn orphans() -> Vec<String> {
     loop {
         let mut status = 0;
         // SAFETY: waitpid(2) writes the status into the local it is given.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         let pid = unsafe { libc::waitpid(-1, &raw mut status, 0) };
         if pid <= 0 {
             return found;
@@ -101,7 +101,7 @@ fn a_run_leaves_no_git_child_behind() {
     // whoever adopts orphans, so a subreaper set before the setup adopts git's
     // own daemons, which no diffctx run left.
     // SAFETY: prctl(2) with these arguments only changes this process's flag.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code)]
     let set = unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
     assert_eq!(set, 0, "this kernel has no child subreaper");
     let bin = tmp.path().join("bin");

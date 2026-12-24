@@ -8,7 +8,7 @@
 //! The module reaches no other module of the crate (`tests/snapshot_isolation.rs`
 //! holds it), and the three methods that turn a failed read into an empty value
 //! are denied here and nowhere else: a justified use carries
-//! `#[allow(clippy::disallowed_methods, reason = "...")]`.
+//! `#[expect(clippy::disallowed_methods, reason = "...")]`.
 
 #![deny(clippy::disallowed_methods)]
 #![allow(

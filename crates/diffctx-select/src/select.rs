@@ -151,7 +151,7 @@ fn compute_r_cap(
 ) -> f64 {
     let values: Vec<f64> = rel
         .iter()
-        .filter(|(fid, v)| **v > 0.0 && core_ids.map_or(true, |c| !c.contains(*fid)))
+        .filter(|(fid, v)| **v > 0.0 && core_ids.is_none_or(|c| !c.contains(*fid)))
         .map(|(_, v)| *v)
         .collect();
 
@@ -167,7 +167,7 @@ fn compute_r_cap(
     sorted.sort_by(|a, b| a.total_cmp(b));
     let mid = sorted.len() / 2;
     let med = if sorted.len() % 2 == 0 {
-        (sorted[mid - 1] + sorted[mid]) / 2.0
+        f64::midpoint(sorted[mid - 1], sorted[mid])
     } else {
         sorted[mid]
     };
@@ -305,7 +305,7 @@ fn clipped_witness(core: &Fragment, max_tokens: u32) -> Option<Fragment> {
 /// and then by path. Relevance and density only compete for what is left.
 /// A file whose witness does not fit gets a clipped one; a file that gets
 /// nothing at all is reported by the caller as unrepresented.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn place_evidence_floor(
     core_fragments: &[Fragment],
     rel: &FxHashMap<FragmentId, f64>,
@@ -388,7 +388,7 @@ fn place_evidence_floor(
     satisfied
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn select_core_fragments(
     core_fragments: &[Fragment],
     rel: &FxHashMap<FragmentId, f64>,
@@ -651,7 +651,7 @@ fn upgrade_stand_ins<'a>(
         let at = state
             .selected
             .iter()
-            .position(|f| inside(f))
+            .position(&inside)
             .unwrap_or(state.selected.len());
         let absorbed: Vec<Fragment> = state
             .selected
@@ -843,16 +843,20 @@ fn init_selection_state(
     budget_tokens: u32,
     file_importance: Option<&FxHashMap<Arc<str>, f64>>,
 ) -> SelectionState {
-    let mut utility_state = UtilityState::default();
-    utility_state.r_cap = compute_r_cap(rel, Some(core_ids));
-    utility_state.changed_dirs = core_ids
-        .iter()
-        .filter_map(|cid| {
-            std::path::Path::new(cid.path.as_ref())
-                .parent()
-                .map(|p| p.to_path_buf())
-        })
-        .collect();
+    let mut utility_state = UtilityState {
+        r_cap: compute_r_cap(rel, Some(core_ids)),
+        changed_dirs: core_ids
+            .iter()
+            .filter_map(|cid| {
+                Some(
+                    std::path::Path::new(cid.path.as_ref())
+                        .parent()?
+                        .to_path_buf(),
+                )
+            })
+            .collect(),
+        ..UtilityState::default()
+    };
     if let Some(fi) = file_importance {
         utility_state.file_importance.clone_from(fi);
     }
@@ -865,7 +869,7 @@ fn init_selection_state(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn run_greedy_loop_heap(
     heap: &mut BinaryHeap<HeapEntry>,
     id_to_frag: &FxHashMap<FragmentId, Fragment>,
@@ -873,7 +877,7 @@ fn run_greedy_loop_heap(
     rel: &FxHashMap<FragmentId, f64>,
     needs: &[InformationNeed],
     tau: f64,
-    _initial_budget: u32,
+    initial_budget: u32,
     admissible_files: Option<&FxHashSet<Arc<str>>>,
 ) -> (usize, f64, usize) {
     let mut current_version = 0u32;
@@ -891,7 +895,7 @@ fn run_greedy_loop_heap(
     // not dropped — once everyone else has had their chance the ceiling lifts
     // (phase 2), so leftovers still flow to the highest density and a
     // single-file run is unaffected.
-    let file_ceiling = (_initial_budget as f64 * selection().per_file_budget_fraction) as u32;
+    let file_ceiling = (initial_budget as f64 * selection().per_file_budget_fraction) as u32;
     let mut file_spent: FxHashMap<Arc<str>, u32> = FxHashMap::default();
     for f in &state.selected {
         *file_spent.entry(f.id.path.clone()).or_insert(0) += f.token_count;

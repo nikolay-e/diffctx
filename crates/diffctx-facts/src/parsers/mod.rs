@@ -12,8 +12,8 @@ mod tree_sitter_strategy;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use once_cell::sync::Lazy;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind, extract_identifiers};
 use diffctx_config::config::parsers::PARSERS;
@@ -59,7 +59,7 @@ trait FragmentationStrategy: Send + Sync {
     fn fragment(&self, path: Arc<str>, content: &str) -> Vec<Fragment>;
 }
 
-static STRATEGIES: Lazy<Vec<Box<dyn FragmentationStrategy>>> = Lazy::new(|| {
+static STRATEGIES: LazyLock<Vec<Box<dyn FragmentationStrategy>>> = LazyLock::new(|| {
     vec![
         Box::new(tree_sitter_strategy::TreeSitterStrategy::new()),
         Box::new(markdown::MarkdownStrategy),
@@ -111,6 +111,7 @@ pub fn unanalysed_reason(
 pub fn unanalysed_text(reason: &str) -> &'static str {
     match reason {
         "no_grammar" => "no grammar in this build",
+        "minified" => "minified, so not read",
         "parse_timeout" => "parse timed out",
         "parse_partial" => "parsed with errors",
         "too_large" => "over the size cap",
@@ -171,14 +172,14 @@ fn trim_blank_lines(lines: &[&str], mut start: u32, mut end: u32) -> (u32, u32) 
     while start <= end
         && lines
             .get((start - 1) as usize)
-            .map_or(true, |l| l.trim().is_empty())
+            .is_none_or(|l| l.trim().is_empty())
     {
         start += 1;
     }
     while end >= start
         && lines
             .get((end - 1) as usize)
-            .map_or(true, |l| l.trim().is_empty())
+            .is_none_or(|l| l.trim().is_empty())
     {
         end -= 1;
     }
@@ -201,7 +202,7 @@ fn trim_blank_lines(lines: &[&str], mut start: u32, mut end: u32) -> (u32, u32) 
 fn split_long_gap(lines: &[&str], start: u32, end: u32) -> Vec<(u32, u32)> {
     let threshold = PARSERS.sub_fragment_threshold_lines;
     let target = PARSERS.sub_fragment_target_lines.max(1);
-    if end < start || end - start + 1 <= threshold {
+    if end < start || end - start < threshold {
         return vec![(start, end)];
     }
 

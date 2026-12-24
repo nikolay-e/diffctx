@@ -78,8 +78,7 @@ impl PipelineConfig {
         // pipeline alone, one more way for the harness to measure a system
         // nobody runs (#149, #232).
         let objective = std::env::var("DIFFCTX_OBJECTIVE")
-            .map(|s| ObjectiveMode::from_str(&s))
-            .unwrap_or(ObjectiveMode::Submodular);
+            .map_or(ObjectiveMode::Submodular, |s| ObjectiveMode::from_str(&s));
         Self {
             scoring: mode,
             objective,

@@ -2,7 +2,7 @@
 //! artifact: defaults, the CLI/API arguments and the environment overrides,
 //! read once at the start of a run and hashed into provenance.
 //!
-//! Until this existed the parameter surface was spread over `Lazy` statics
+//! Until this existed the parameter surface was spread over `LazyLock` statics
 //! (read at first access), per-call accessors (`selection()`, `mode()`), and
 //! ad-hoc `std::env::var` toggles inside the phases, so two runs whose
 //! outputs differed could not say what differed between them. The values
@@ -223,7 +223,6 @@ pub const NON_SEMANTIC_ENV: &[&str] = &[
     "DIFFCTX_RANDOM_BASELINE_SEED",
     // Makes a missing native binary a failure of the tests that need it, not a skip.
     "DIFFCTX_REQUIRE_NATIVE",
-    "DIFFCTX_SCORING",
     "DIFFCTX_TEST_WATCHDOG_GRACE_SECS",
     "DIFFCTX_TOKEN_CACHE_DIR",
     "DIFFCTX_TOKEN_CACHE_MAX_BYTES",
@@ -315,7 +314,7 @@ impl EffectiveConfigV1 {
     /// 16 hex digits of FNV-1a over the canonical JSON of everything except
     /// `overrides`, then the builders `DIFFCTX_DISABLE_BUILDERS` switched off
     /// (the one semantic name no field resolves), by name, sorted. Stable across
-    /// processes and platforms — serde_json orders map keys and prints floats
+    /// processes and platforms — `serde_json` orders map keys and prints floats
     /// deterministically — so the same effective configuration hashes the same
     /// on every machine.
     pub fn hash(&self) -> String {
@@ -479,7 +478,7 @@ mod tests {
                 read.insert(cap[1].to_string());
             }
         }
-        let unknown = undeclared_names(read.into_iter());
+        let unknown = undeclared_names(read);
         assert!(
             unknown.is_empty(),
             "undeclared env names read by the crate: {unknown:?}"

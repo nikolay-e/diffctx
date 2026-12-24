@@ -2,7 +2,7 @@
 //! and handed to everything below it: both snapshots as readers, what changed
 //! between them, the admission policy, the repository's workspace.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::snapshot::admission::Admission;
 use crate::snapshot::changes::{self, ChangeSet};
@@ -33,7 +33,9 @@ pub struct AnalysisContext {
     pub base: SnapshotReader,
     pub head: SnapshotReader,
     pub changes: ChangeSet,
+    /// The head's: which project a path belongs to is one answer for both sides.
     pub workspace: WorkspaceModel,
+    base_workspace: OnceLock<WorkspaceModel>,
     pub admission: Arc<Admission>,
     pub toolchain: ToolchainId,
     pub run: RunBudget,
@@ -83,13 +85,7 @@ impl AnalysisContext {
         };
         head.set_role(SideTag::Head);
         base.set_role(SideTag::Base);
-        let workspace = WorkspaceModel::read(&head).map_err(|e| {
-            let text = e.to_string();
-            match e.cause.downcast::<SnapshotError>() {
-                Ok(cause) if cause.is_interruption() => *cause,
-                _ => SnapshotError::Workspace(text),
-            }
-        })?;
+        let workspace = workspace_of(&head)?;
         Ok(Self {
             root,
             range,
@@ -97,10 +93,25 @@ impl AnalysisContext {
             head,
             changes,
             workspace,
+            base_workspace: OnceLock::new(),
             admission,
             toolchain: ToolchainId::default(),
             run,
         })
+    }
+
+    /// The workspace as `side` has it. A module tree is read from its own side: the head's
+    /// holds no file the range deleted, so what used one would have resolved to nothing
+    /// at the base too (fj#560).
+    pub fn workspace_at(&self, side: SideTag) -> Result<&WorkspaceModel> {
+        if side == SideTag::Head || matches!(self.range, RangeSpec::At(_)) {
+            return Ok(&self.workspace);
+        }
+        if let Some(known) = self.base_workspace.get() {
+            return Ok(known);
+        }
+        let read = workspace_of(&self.base)?;
+        Ok(self.base_workspace.get_or_init(|| read))
     }
 
     /// What the question did not get to see, as far as it is known now: the
@@ -125,4 +136,14 @@ impl AnalysisContext {
             self.toolchain.0.as_bytes(),
         ]))
     }
+}
+
+fn workspace_of(reader: &SnapshotReader) -> Result<WorkspaceModel> {
+    WorkspaceModel::read(reader).map_err(|e| {
+        let text = e.to_string();
+        match e.cause.downcast::<SnapshotError>() {
+            Ok(cause) if cause.is_interruption() => *cause,
+            _ => SnapshotError::Workspace(text),
+        }
+    })
 }

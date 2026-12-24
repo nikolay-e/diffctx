@@ -5,9 +5,12 @@
 
 use diffctx_base::canon::canon_key;
 
-#[allow(
-    dead_code,
-    reason = "the documentation a reader and the table's test check; only env_prefix acts"
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the documentation a reader and the table's test check; only env_prefix acts"
+    )
 )]
 pub(crate) struct TechRow {
     pub technology: &'static str,

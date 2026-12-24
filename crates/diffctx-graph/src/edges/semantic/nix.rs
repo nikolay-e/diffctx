@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,10 +14,11 @@ fn is_nix_file(path: &Path) -> bool {
     base::has_ext(path, &[".nix"])
 }
 
-static IMPORT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"import\s+([\./][\w./-]+)").unwrap());
-static CALL_PACKAGE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"callPackage\s+([\./][\w./-]+)").unwrap());
-static FILE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"\./[\w./-]+"#).unwrap());
+static IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"import\s+([\./][\w./-]+)").unwrap());
+static CALL_PACKAGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"callPackage\s+([\./][\w./-]+)").unwrap());
+static FILE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\./[\w./-]+").unwrap());
 
 fn extract_refs(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();

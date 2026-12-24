@@ -1,8 +1,8 @@
 //! A table by its schema, a column by its table: the migration that adds, renames or drops
 //! `customers.display_name` and the entity field mapped onto it.
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use super::extract::{
     CodeLang, FileClass, Kind, Lines, RawRecord, Role, Strength, first_group, pattern, raw_record,
@@ -106,36 +106,38 @@ pub(super) fn table_record(
 
 pub(super) const TABLE_PATH: &str = r#"([`"\[]?\w+[`"\]]?\.[`"\[]?\w+[`"\]]?|[`"\[]?\w+)"#;
 
-static SQL_STATEMENT: Lazy<Regex> = Lazy::new(|| {
+static SQL_STATEMENT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r"(?i)\b(?:create|alter)\s+table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?{TABLE_PATH}([^;]*)"
     ))
 });
-static SQL_COLUMN: Lazy<Regex> = Lazy::new(|| {
+static SQL_COLUMN: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"(?im)(?:^|[(,]|\sto\s)\s*(?:(?:add|drop|alter|modify|change|rename)\s+(?:column\s+)?(?:if\s+(?:not\s+)?exists\s+)?)?["`\[]?([a-z_]\w*)"#,
     )
 });
 /// What stands where a column may and names none.
 const NOT_A_COLUMN: &str = " add alter change check column constraint drop exclude foreign index key modify primary rename unique ";
-static XML_TAG: Lazy<Regex> = Lazy::new(|| pattern(r"<\w+\s[^>]*>"));
-static XML_TABLE: Lazy<Regex> = Lazy::new(|| pattern(r#"\stableName\s*=\s*"(\w+)""#));
-static XML_COLUMN: Lazy<Regex> = Lazy::new(|| {
+static XML_TAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"<\w+\s[^>]*>"));
+static XML_TABLE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"\stableName\s*=\s*"(\w+)""#));
+static XML_COLUMN: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r#"^<column\s(?:[^>]*\s)?name\s*=\s*"(\w+)"|\s(?:c|oldC|newC)olumnName\s*=\s*"(\w+)""#)
 });
-static ENTITY: Lazy<Regex> = Lazy::new(|| pattern(r"@Entity\b(?s:.*?)\bclass\s+(\w+)"));
-static ENTITY_TABLE: Lazy<Regex> = Lazy::new(|| pattern(r#"@Table\([^)]*?\bname\s*=\s*"(\w+)""#));
+static ENTITY: LazyLock<Regex> = LazyLock::new(|| pattern(r"@Entity\b(?s:.*?)\bclass\s+(\w+)"));
+static ENTITY_TABLE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"@Table\([^)]*?\bname\s*=\s*"(\w+)""#));
 /// A field behind its annotations: Java's by its modifier, Kotlin's by `val`.
-static FIELD: Lazy<Regex> = Lazy::new(|| {
+static FIELD: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r"(?:@[\w:.]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)*(?:(?:private|protected)\s+(?:[\w.]+(?:<[^;=]*>)?(?:\[\])?\s+)+(\w+)\s*[;=]|(?:\w+\s+)*va[lr]\s+(\w+)\s*:)",
     )
 });
-static FIELD_COLUMN: Lazy<Regex> =
-    Lazy::new(|| pattern(r#"@(?:\w+:)?(?:Join)?Column\([^)]*?\bname\s*=\s*"(\w+)""#));
+static FIELD_COLUMN: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"@(?:\w+:)?(?:Join)?Column\([^)]*?\bname\s*=\s*"(\w+)""#));
 /// A field the default naming gives no column of its own name.
-static NO_COLUMN: Lazy<Regex> =
-    Lazy::new(|| pattern(r"@(?:\w+:)?(?:Transient|\w+To(?:One|Many)|Embedded|Element)|\sstatic\s"));
+static NO_COLUMN: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"@(?:\w+:)?(?:Transient|\w+To(?:One|Many)|Embedded|Element)|\sstatic\s")
+});
 
 /// One unit writes one table under one name: the schema, which an entity
 /// rarely spells, is left out of the key, and columns meet inside a unit.

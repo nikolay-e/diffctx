@@ -58,6 +58,31 @@ impl Fixture {
 /// the reason (held both ways by `resolve_corpus::run`).
 const RED: &[(&str, &str)] = &[
     (
+        "impact/typescript/js_a_name_dropped_from_module_exports_names_its_caller",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
+        "impact/typescript/ts_a_dropped_export_is_a_contract",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
+        "impact/typescript/ts_a_dropped_reexport_names_the_file_that_imports_it",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
+        "impact/typescript/ts_a_dropped_renamed_reexport_names_the_file_that_imports_the_new_name",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
+        "impact/typescript/ts_a_dropped_star_reexport_names_the_file_that_imports_a_name_of_it",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
         "symbol/typescript/ts_outer_function_and_its_nested_function_both_use_the_class",
         "a function nested in a function body is no definition of the TypeScript resolver: its uses are the outer function's, and decide() names the nested one by the lines it holds",
     ),
@@ -728,7 +753,7 @@ fn dynamic_imports_land_on_the_default_export_and_the_members_a_callback_takes()
     assert_eq!(evidence(awaited).0, EvidenceKind::ModuleAttribute);
 }
 
-/// CommonJS: `require` binds a name, a destructured member or the whole module,
+/// `CommonJS`: `require` binds a name, a destructured member or the whole module,
 /// and `module.exports` and `exports.x` offer names.
 #[test]
 fn commonjs_require_and_exports_bind_like_modules() {
@@ -1085,7 +1110,10 @@ fn members_are_reached_through_patterns_literals_and_calls_of_a_typed_value() {
         landings(&fx, "u.ts", "attempt", 3),
         [attempt.clone(), local.clone()]
     );
-    assert_eq!(landings(&fx, "u.ts", "call", 4), [call.clone()]);
+    assert_eq!(
+        landings(&fx, "u.ts", "call", 4),
+        std::slice::from_ref(&call)
+    );
     let called = fx
         .head
         .bindings()
@@ -1093,10 +1121,19 @@ fn members_are_reached_through_patterns_literals_and_calls_of_a_typed_value() {
         .find(|b| b.name.as_str() == "call" && b.site.lines.0 == 4)
         .expect("the call");
     assert_eq!(called.relation, Relation::Calls);
-    assert_eq!(landings(&fx, "u.ts", "attempt", 4), [attempt.clone()]);
+    assert_eq!(
+        landings(&fx, "u.ts", "attempt", 4),
+        std::slice::from_ref(&attempt)
+    );
     for line in [5, 6, 8] {
-        assert_eq!(landings(&fx, "u.ts", "attempt", line), [attempt.clone()]);
-        assert_eq!(landings(&fx, "u.ts", "call", line), [call.clone()]);
+        assert_eq!(
+            landings(&fx, "u.ts", "attempt", line),
+            std::slice::from_ref(&attempt)
+        );
+        assert_eq!(
+            landings(&fx, "u.ts", "call", line),
+            std::slice::from_ref(&call)
+        );
     }
     assert_eq!(
         landings(&fx, "u.ts", "attempt", 9),
@@ -1271,7 +1308,7 @@ fn export_lists_reexport_their_names_and_assigned_methods_are_called() {
 }
 
 /// R19: every form that offers a definition of the module as it is — ESM or
-/// CommonJS — is one `reexports` row on the statement, with no second read of
+/// `CommonJS` — is one `reexports` row on the statement, with no second read of
 /// the name inside it; a statement that declares what it exports is no row of
 /// it, and a name nothing binds is a dangling export.
 #[test]

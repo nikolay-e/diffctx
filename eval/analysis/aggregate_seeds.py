@@ -36,9 +36,9 @@ def main() -> int:
         print("No ok rows in any input; nothing to aggregate.")
         return 1
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"AGGREGATE ({len(paths)} seeds)")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     for m in METRICS:
         vals = seed_avgs[m]
         if not vals:

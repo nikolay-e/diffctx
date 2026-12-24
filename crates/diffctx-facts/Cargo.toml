@@ -60,7 +60,6 @@ lang-extra = [
 diffctx-base.workspace = true
 diffctx-config.workspace = true
 diffctx-snapshot.workspace = true
-once_cell.workspace = true
 rayon.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true

@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,15 +14,16 @@ fn is_lua_file(path: &Path) -> bool {
     base::has_ext(path, &[".lua"])
 }
 
-static REQUIRE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)require\s*[\(]?\s*['"]([^'"]+)['"]"#).unwrap());
-static DOFILE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)dofile\s*\(\s*['"]([^'"]+)['"]"#).unwrap());
-static FUNC_DEF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:local\s+)?function\s+([\w.:]+)").unwrap());
-static LOCAL_FUNC_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*local\s+(\w+)\s*=\s*function").unwrap());
-static METHOD_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(\w+)[:.]\w+\s*\(").unwrap());
+static REQUIRE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)require\s*[\(]?\s*['"]([^'"]+)['"]"#).unwrap());
+static DOFILE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)dofile\s*\(\s*['"]([^'"]+)['"]"#).unwrap());
+static FUNC_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:local\s+)?function\s+([\w.:]+)").unwrap());
+static LOCAL_FUNC_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*local\s+(\w+)\s*=\s*function").unwrap());
+static METHOD_CALL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(\w+)[:.]\w+\s*\(").unwrap());
 
 fn extract_requires(content: &str) -> FxHashSet<String> {
     let mut refs: FxHashSet<String> = base::captures1(&REQUIRE_RE, content).collect();
@@ -34,7 +35,7 @@ fn extract_defs(content: &str) -> FxHashSet<String> {
     let mut defs: FxHashSet<String> = FxHashSet::default();
     for cap in FUNC_DEF_RE.captures_iter(content) {
         let name = &cap[1];
-        let leaf = name.split(&['.', ':'][..]).last().unwrap_or(name);
+        let leaf = name.split(&['.', ':'][..]).next_back().unwrap_or(name);
         defs.insert(leaf.to_string());
     }
     defs.extend(base::captures1(&LOCAL_FUNC_RE, content));

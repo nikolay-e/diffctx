@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::languages::file_ext;
 use diffctx_base::types::{Fragment, FragmentId};
@@ -68,8 +68,8 @@ pub(crate) trait EdgeBuilder: Send + Sync {
     }
 }
 
-static INDEX_FILE_STEMS: Lazy<FxHashSet<&str>> =
-    Lazy::new(|| ["__init__", "index", "mod"].iter().copied().collect());
+static INDEX_FILE_STEMS: LazyLock<FxHashSet<&str>> =
+    LazyLock::new(|| ["__init__", "index", "mod"].iter().copied().collect());
 
 /// JVM source roots: `src/<source set>/<language>/` precedes the package
 /// path in Gradle and Maven layouts, so `src/test/kotlin/com/acme/FooTest`
@@ -174,8 +174,10 @@ impl FragmentIndex {
             };
             let matchable = repo_root
                 .and_then(|root| Path::new(f.path()).strip_prefix(root).ok())
-                .map(|rel| diffctx_base::paths::to_posix_display(rel.to_string_lossy()))
-                .unwrap_or_else(|| diffctx_base::paths::to_posix_display(f.path().into()));
+                .map_or_else(
+                    || diffctx_base::paths::to_posix_display(f.path().into()),
+                    |rel| diffctx_base::paths::to_posix_display(rel.to_string_lossy()),
+                );
             let idx = lower_paths.len() as u32;
             let lower = matchable.to_lowercase();
             for comp in lower.split('/').filter(|c| !c.is_empty()) {
@@ -577,8 +579,10 @@ impl FragmentIndex {
         self.root
             .as_deref()
             .and_then(|root| Path::new(path).strip_prefix(root).ok())
-            .map(|rel| diffctx_base::paths::to_posix_display(rel.to_string_lossy()))
-            .unwrap_or_else(|| diffctx_base::paths::to_posix_display(path.into()))
+            .map_or_else(
+                || diffctx_base::paths::to_posix_display(path.into()),
+                |rel| diffctx_base::paths::to_posix_display(rel.to_string_lossy()),
+            )
     }
 
     /// The representative of the file at the repo-relative `rel`, compared

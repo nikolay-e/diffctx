@@ -213,9 +213,9 @@ def test_no_default_ignores_flag(temp_project, run_mapper_yaml):
     assert ".diffctx" in all_files
     assert diffctx_ignore.name in all_files
     assert custom_ignore.name in all_files
-    assert (
-        output_path.name not in all_files
-    ), f"Output file {output_path.name} should still be ignored even with --no-default-ignores"
+    assert output_path.name not in all_files, (
+        f"Output file {output_path.name} should still be ignored even with --no-default-ignores"
+    )
 
 
 @pytest.mark.skipif(

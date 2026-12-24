@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct TokenizationConfig {
     pub fragment_min_identifier_length: usize,
@@ -16,4 +16,4 @@ impl Default for TokenizationConfig {
     }
 }
 
-pub static TOKENIZATION: Lazy<TokenizationConfig> = Lazy::new(TokenizationConfig::default);
+pub static TOKENIZATION: LazyLock<TokenizationConfig> = LazyLock::new(TokenizationConfig::default);

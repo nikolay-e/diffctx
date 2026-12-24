@@ -84,6 +84,8 @@ pub(super) struct FileRec {
     pub mentions: Vec<String>,
     /// Names the module lists in `__all__`.
     pub exports: HashSet<Name>,
+    /// `__all__` is built of more than the names it lists: what it leaves out is unknown.
+    pub open_exports: bool,
 }
 
 #[derive(Default)]
@@ -173,6 +175,7 @@ impl Index {
                 guards: Vec::new(),
                 mentions: Vec::new(),
                 exports: HashSet::new(),
+                open_exports: false,
             };
             index.files.push(file);
             index.read(at);
@@ -251,6 +254,12 @@ impl Index {
                 }
                 Fact::EntryPoint(entry) if entry.kind == EntryKind::ScriptGuard => {
                     self.files[at].guards.push(entry.site.bytes.clone());
+                }
+                Fact::Export(Export::Star { .. }) => self.files[at].open_exports = true,
+                Fact::Reference(r)
+                    if r.qualifier.first().is_some_and(|q| q.as_str() == "__all__") =>
+                {
+                    self.files[at].open_exports = true;
                 }
                 Fact::PathMention(mention) => {
                     self.files[at].mentions.push(mention.text.clone());
@@ -386,9 +395,19 @@ impl Index {
     /// the code means by the name. A `TYPE_CHECKING` twin and an `@overload`
     /// stub stand behind it.
     pub(super) fn primary(&self, ids: &[usize]) -> Option<usize> {
+        self.primary_at(ids, None)
+    }
+
+    /// The same, read at byte `at` of the scope that declares the name: a later
+    /// declaration rebinds it, so the last one before the use holds. A use in
+    /// another scope runs when all of them have.
+    pub(super) fn primary_at(&self, ids: &[usize], at: Option<u32>) -> Option<usize> {
+        let plain = |id: &usize| self.defs[*id].def.local.disambig.is_none();
+        let bound = |id: &usize| at.is_none_or(|at| self.defs[*id].def.span.bytes.start <= at);
         ids.iter()
             .copied()
-            .find(|id| self.defs[*id].def.local.disambig.is_none())
+            .rfind(|id| plain(id) && bound(id))
+            .or_else(|| ids.iter().copied().find(plain))
             .or_else(|| {
                 ids.iter()
                     .copied()
@@ -414,8 +433,9 @@ impl Index {
             return self.by_file.get(&join(root, "__init__.py")).copied();
         }
         [
-            format!("{base}.py"),
+            // Python looks for the package before the module of the same name.
             format!("{base}/__init__.py"),
+            format!("{base}.py"),
             format!("{base}.pyi"),
         ]
         .iter()

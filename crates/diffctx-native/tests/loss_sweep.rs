@@ -28,7 +28,7 @@ use support::families::{
 };
 
 // The number of variants of `Loss`; `ordinal` is the check that it is right.
-const VARIANTS: usize = 13;
+const VARIANTS: usize = 14;
 
 fn ordinal(loss: &Loss) -> usize {
     match loss {
@@ -45,6 +45,7 @@ fn ordinal(loss: &Loss) -> usize {
         Loss::ExtractorFailed { .. } => 10,
         Loss::AmbiguousMatch { .. } => 11,
         Loss::DirectoryUnread { .. } => 12,
+        Loss::Minified { .. } => 13,
     }
 }
 
@@ -84,6 +85,7 @@ fn samples() -> Vec<Loss> {
         Loss::ExtractorFailed { path: path() },
         Loss::AmbiguousMatch { path: path() },
         Loss::DirectoryUnread { path: path() },
+        Loss::Minified { path: path() },
     ]
 }
 

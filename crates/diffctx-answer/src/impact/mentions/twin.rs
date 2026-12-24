@@ -5,9 +5,9 @@
 //! the literal alone is noise, and a twin in the same family is an ordinary
 //! duplicate that family's resolver already speaks for.
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashSet;
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_resolve::vocabulary::family::Group;
@@ -20,7 +20,7 @@ use crate::impact::output::PathReference;
 use crate::impact::removed::MAX_NAMED_BY_PER_TARGET;
 use crate::impact::unanalysed::spelled_name;
 
-static STRING_LITERAL: Lazy<Regex> = Lazy::new(|| {
+static STRING_LITERAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#""((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'"#).expect("string literal regex")
 });
 

@@ -4,6 +4,7 @@
 //! of one list (gh#721).
 #![deny(clippy::disallowed_methods)]
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use super::envelope::DisplayPath;
@@ -11,7 +12,7 @@ use super::v2::unlisted::Unreached;
 use super::v2::{Basis, Bound, DefRef, Gap, GuardState, How, ImpactV2, Listing, Range, Standing};
 use super::{Answer, Page};
 use crate::decide::gap::{Site, Via, first_of};
-use crate::impact::dispatch::base_symbol;
+use crate::impact::callers::is_document;
 use crate::impact::output::{REDACTED, reason_names, stops_of};
 use crate::impact::symbol::{MAX_TEXTUAL_SHOWN, MAX_UNTESTED_NAMED, TEXTUAL_MATCH};
 use crate::impact::unanalysed::OUTSIDE_DEFINITIONS;
@@ -43,8 +44,8 @@ pub(crate) fn named(path: &str, symbol: Option<&str>) -> String {
     symbol.map_or_else(|| path.to_string(), |s| format!("{path}::{s}"))
 }
 
-fn named_or_path(symbol: &Option<String>, path: &str) -> String {
-    (symbol.clone()).unwrap_or_else(|| DisplayPath(path).to_string())
+fn named_or_path(symbol: Option<&str>, path: &str) -> String {
+    symbol.map_or_else(|| DisplayPath(path).to_string(), str::to_string)
 }
 
 pub fn label(def: &DefRef) -> String {
@@ -232,6 +233,14 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
     {
         return "callers not traced: only comments, formatting or position changed".to_string();
     }
+    // A document has no callers to leave unresolved: whoever reads it names its
+    // path, and such lines are rows of their own (fj#558).
+    let of_no_tier = a.unmodelled();
+    if let (files, 0, true) = &of_no_tier {
+        if !files.is_empty() && files.iter().all(|p| is_document(p)) && tally.listed == 0 {
+            return "callers not traced: only documents changed".to_string();
+        }
+    }
     let stops: Vec<LimitReason> = stops_of(&doc.coverage.limits);
     let mut unresolved: Vec<String> = doc
         .definitions
@@ -243,13 +252,13 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
                     _ => true,
                 })
         })
-        .map(|d| named_or_path(&d.symbol, &d.path))
+        .map(|d| named_or_path(d.symbol.as_deref(), &d.path))
         .chain(
             doc.omitted
                 .iter()
                 .flat_map(|o| &o.definitions.items)
                 .filter(|d| d.incomplete)
-                .map(|d| named_or_path(&d.def.symbol, &d.def.path)),
+                .map(|d| named_or_path(d.def.symbol.as_deref(), &d.def.path)),
         )
         .collect();
     // The cap names only the first shed definitions; the others whose search was
@@ -275,8 +284,9 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
         && (tally.possible > 0 || open + tally.undetermined >= tally.definitions);
     // No zero is said of a file no tier reads (fj#499).
     let (unmodelled, beside) = {
-        let (files, left_out, alone) = a.unmodelled();
+        let (files, left_out, alone) = of_no_tier;
         let files: Vec<_> = (files.iter())
+            .filter(|p| !is_document(p))
             .map(|p| format!("`{}`", DisplayPath(p)))
             .collect();
         let files = (!files.is_empty()).then(|| first_of(&files, 3, left_out));
@@ -486,14 +496,26 @@ pub fn header(out: &mut String, a: &Answer) {
     let possible = tally.possible;
     // Labelled, and only beside a caller: "0 without a static test link" next to
     // the definitions' count read as both 0 and N untested (#493).
-    let mut guard_summary = if doc.tests.known && callers > 0 {
-        format!(
-            ", {} caller(s) without a static test link",
-            tally.untested_callers
-        )
-    } else {
-        String::new()
-    };
+    let mut guard_summary = String::new();
+    if doc.tests.known && callers > 0 {
+        let open = (doc.definitions.iter().flat_map(|d| &d.rows))
+            .filter(|r| r.is_caller() && r.guard.state == GuardState::NotEstablished)
+            .count();
+        // "0 without a link" over a search that stayed open reads as covered (gh#720).
+        if tally.untested_callers > 0 || open == 0 {
+            let _ = write!(
+                guard_summary,
+                ", {} caller(s) without a static test link",
+                tally.untested_callers
+            );
+        }
+        if open > 0 {
+            let _ = write!(
+                guard_summary,
+                ", {open} caller(s) with tests not established"
+            );
+        }
+    }
     if possible > 0 {
         guard_summary.push_str(&format!(", {possible} possible"));
     }
@@ -661,14 +683,12 @@ pub fn untested_unlisted(out: &mut String, a: &Answer) {
 
 /// Word matches, listed as text and never counted as callers, and the files of a
 /// group listed with no line: never searched, so whether they spell the name is
-/// not known (gh#1017).
+/// not known (gh#1017): one row for the files of one reason (gh#1120).
 fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
-    let (mut rows, mut unread) = (Vec::new(), Vec::new());
+    let mut rows = Vec::new();
+    let mut unread: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for d in &doc.definitions {
-        let named = (d.symbol.as_deref()).map_or_else(
-            || DisplayPath(&d.path).to_string(),
-            |symbol| base_symbol(symbol).to_string(),
-        );
+        let named = DisplayPath(d.word()).to_string();
         // A reader of a renamed definition may spell the name it left: the hit does
         // not say which word it holds.
         let spelling = if d
@@ -691,13 +711,23 @@ fn textual_rows(doc: &ImpactV2) -> (Vec<String>, Vec<String>) {
                     "{}:{l} names {spelling} ({why})",
                     DisplayPath(&f.path)
                 )),
-                None => unread.push(format!("{} ({why})", DisplayPath(&f.path))),
+                None => {
+                    let files = unread.entry(why).or_default();
+                    files.insert(DisplayPath(&f.path).to_string());
+                }
             }
         }
     }
-    unread.sort_unstable();
-    unread.dedup();
-    (rows, unread)
+    let unread = unread.into_iter().map(|(why, files)| {
+        let files: Vec<String> = files.into_iter().collect();
+        let page = Page::of(&files, MAX_TEXTUAL_SHOWN, 0);
+        let rest = match page.rest() {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        format!("{}{rest} ({why})", page.shown.join(", "))
+    });
+    (rows, unread.collect())
 }
 
 /// The words of a search as its line names them: a placeholder once, and after a
@@ -804,12 +834,27 @@ pub fn tail(out: &mut String, a: &Answer) {
             )
         },
     );
-    let unnamed: Vec<String> = doc
-        .named
-        .key_searches
-        .iter()
-        .filter(|k| k.named == 0 && k.kept_apart.is_empty())
-        .map(|k| format!("{} ({})", DisplayPath(&k.path), searched_words(&k.keys)))
+    // Files searched for the same words are one entry: a rename over a hundred files
+    // took the room of the callers it reached.
+    let mut searched: Vec<(String, Vec<&str>)> = Vec::new();
+    for k in &doc.named.key_searches {
+        if k.named > 0 || !k.kept_apart.is_empty() {
+            continue;
+        }
+        let words = searched_words(&k.keys);
+        match searched.iter_mut().find(|(known, _)| *known == words) {
+            Some((_, paths)) => paths.push(&k.path),
+            None => searched.push((words, vec![&k.path])),
+        }
+    }
+    let unnamed: Vec<String> = (searched.iter())
+        .map(|(words, paths)| match paths.len() - 1 {
+            0 => format!("{} ({words})", DisplayPath(paths[0])),
+            more => format!(
+                "{} and {more} more file(s) ({words})",
+                DisplayPath(paths[0])
+            ),
+        })
         .collect();
     if !unnamed.is_empty() {
         let _ = writeln!(

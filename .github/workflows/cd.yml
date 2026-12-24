@@ -1437,7 +1437,7 @@ jobs:
         env:
           PUBLISHER_VERSION: v1.8.0
         run: |
-          PUBLISHER_SHA256=1370446bbe74d562608e8005a6ccce02d146a661fbd78674e11cc70b9618d6cf # pragma: allowlist secret
+          PUBLISHER_SHA256=1370446bbe74d562608e8005a6ccce02d146a661fbd78674e11cc70b9618d6cf
           BASE="https://github.com/modelcontextprotocol/registry/releases/download"
           curl --proto '=https' --tlsv1.2 -fsSL -o mcp-publisher.tar.gz \
             "${BASE}/${PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
@@ -1860,6 +1860,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      attestations: read
     env:
       VERSION: ${{ needs.prepare-version.outputs.version }}
       SEMVER: ${{ needs.prepare-version.outputs.semver }}
@@ -1876,7 +1877,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Set up uv
-        if: matrix.channel == 'plugin'
+        if: matrix.channel != 'pypi'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           version: '0.13.13'
@@ -1946,6 +1947,14 @@ jobs:
           [[ "$(npm view --prefer-online diffctx dist-tags.next)" == "$SEMVER" ]]
           [[ "$(npm view --prefer-online diffctx dist-tags.latest)" != "$SEMVER" ]]
           echo "OK: diffctx@next is ${SEMVER}, latest untouched"
+
+      - name: What the channels serve is attested, a changed byte is refused
+        if: matrix.channel == 'npm'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # renovate: datasource=pypi depName=pypi-attestations
+          PYPI_ATTESTATIONS_VERSION: "0.0.32"
+        run: bash .github/scripts/verify-attestations.sh "$VERSION" "$SEMVER" "$GITHUB_REPOSITORY"
 
       - name: Run the smoke cases against it
         working-directory: crates/diffctx-native

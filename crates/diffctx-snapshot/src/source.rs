@@ -379,6 +379,7 @@ impl Source {
     }
 
     /// The side the change started from.
+    #[must_use]
     pub fn base(&self) -> Self {
         match &self.view {
             Some((analysis, _)) => Self::over(analysis, End::Base),

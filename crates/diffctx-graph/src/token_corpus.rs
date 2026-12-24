@@ -251,8 +251,7 @@ impl TokenCacheStore {
         const EVICT_WINDOW: u64 = 16;
         let start = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos() as u64 % CACHE_SHARDS)
-            .unwrap_or(0);
+            .map_or(0, |d| d.subsec_nanos() as u64 % CACHE_SHARDS);
         for off in 0..EVICT_WINDOW {
             let shard = (start + off) % CACHE_SHARDS;
             evict_shard(
@@ -295,10 +294,7 @@ fn evict_shard(shard_dir: &Path, shard_max_bytes: u64) {
             // fs::write and fs::rename — deleting it makes that rename fail and
             // silently loses the entry. Old ones are crash leftovers: evictable.
             if e.path().extension().is_some_and(|x| x == "tmp")
-                && modified
-                    .elapsed()
-                    .map(|age| age.as_secs() < 60)
-                    .unwrap_or(true)
+                && modified.elapsed().map_or(true, |age| age.as_secs() < 60)
             {
                 return None;
             }

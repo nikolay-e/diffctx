@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 HF_PATH = "nebius/SWE-rebench-V2"
-DATASET_REVISION = "10483de0f50fe5da545942705a76c6150171af7f"  # pragma: allowlist secret
+DATASET_REVISION = "10483de0f50fe5da545942705a76c6150171af7f"
 PARQUET_PATH = "data/train-00000-of-00001.parquet"
 RULE_VERSION = 1
 MAX_SAMPLE = 200

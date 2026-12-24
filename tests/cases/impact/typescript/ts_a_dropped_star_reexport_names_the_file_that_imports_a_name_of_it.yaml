@@ -1,0 +1,28 @@
+name: ts_a_dropped_star_reexport_names_the_file_that_imports_a_name_of_it
+mode: impact
+source: fj#571
+tags: [typescript, reexport, withdrawn]
+repo:
+  initial_files:
+    src/a.ts: |
+      export function helper() {
+        return 1;
+      }
+    src/index.ts: |
+      export * from "./a";
+      export const version = 1;
+    src/u.ts: |
+      import { helper } from "./index";
+
+      export function go() {
+        return helper();
+      }
+  changed_files:
+    src/index.ts: |
+      export const version = 1;
+  commit_message: "index: hand out less"
+# helper stands where it was; the index no longer hands it out, so u.ts breaks.
+expect:
+  removed: [helper]
+  relations:
+    - {from: src/u.ts::go, to: src/index.ts::helper, kind: calls, resolution: resolved, site: 4}

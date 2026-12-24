@@ -1,5 +1,5 @@
-use once_cell::sync::Lazy;
 use rustc_hash::FxHashSet;
+use std::sync::LazyLock;
 
 use crate::config::extensions::{CODE_EXTENSIONS, DOC_EXTENSIONS};
 use diffctx_base::languages::file_ext;
@@ -13,11 +13,11 @@ fn set_from_list(list: &str) -> FxHashSet<String> {
 // lines here. They are unioned into a set, so their order and any duplicate
 // across the old three-way code split are unobservable — which is what makes
 // the move to a flat file bit-equivalent.
-pub static CODE_STOPWORDS: Lazy<FxHashSet<String>> =
-    Lazy::new(|| set_from_list(include_str!("stopwords/code.txt")));
+pub static CODE_STOPWORDS: LazyLock<FxHashSet<String>> =
+    LazyLock::new(|| set_from_list(include_str!("stopwords/code.txt")));
 
-static DOCS_STOPWORDS: Lazy<FxHashSet<String>> =
-    Lazy::new(|| set_from_list(include_str!("stopwords/docs.txt")));
+static DOCS_STOPWORDS: LazyLock<FxHashSet<String>> =
+    LazyLock::new(|| set_from_list(include_str!("stopwords/docs.txt")));
 
 const PROFILE_CODE: &str = "code";
 const PROFILE_DOCS: &str = "docs";
@@ -25,7 +25,7 @@ const PROFILE_LEGAL: &str = "legal";
 const PROFILE_DATA: &str = "data";
 const PROFILE_GENERIC: &str = "generic";
 
-static EMPTY_STOPWORDS: Lazy<FxHashSet<String>> = Lazy::new(FxHashSet::default);
+static EMPTY_STOPWORDS: LazyLock<FxHashSet<String>> = LazyLock::new(FxHashSet::default);
 
 fn get_stopwords(profile: &str) -> &FxHashSet<String> {
     match profile {

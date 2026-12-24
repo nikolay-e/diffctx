@@ -16,7 +16,7 @@ ROOT = Path(__file__).parent.parent
 BUDGET = ROOT / "budget.toml"
 CRATE_SRC = re.compile(r"crates/[^/]+/src/")
 BIG_FILE = 1500
-ALLOW = re.compile(r"#!?\[allow\(")
+ALLOW = re.compile(r"#!?\[(?:allow|expect)\(")
 PRODUCT_SUFFIXES = (".rs", ".py", ".scm", ".toml", ".yaml", ".yml", ".json")
 
 

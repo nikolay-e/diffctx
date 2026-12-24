@@ -49,9 +49,24 @@ const THROUGH_A_VARIABLE: &str = "the module file reads what its variable holds,
 
 const RED: &[(&str, &str)] = &[
     (
-        "impact/python/mut_py_field_moved_between_files_of_one_module_with_a_new_value_is_changed",
-        "fj#533: with both pkg.py and pkg/__init__.py, the resolver binds no read to the \
-         package Python imports; decide() still names the reader",
+        "impact/python/py_a_class_rebound_to_a_function_is_not_what_a_later_call_builds",
+        "fj#524: the answer names the variable whose value the read is; the resolver gives a read \
+         made at module level to the module",
+    ),
+    (
+        "impact/python/py_a_dropped_reexport_names_the_file_that_imports_it",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
+        "impact/python/py_a_dropped_star_reexport_names_the_file_that_imports_a_name_of_it",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
+        "impact/python/py_a_name_dropped_from_all_names_the_star_importer",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
     ),
     (
         "impact/python/py_removed_property_read_in_the_middle_of_an_untyped_chain_is_a_candidate",

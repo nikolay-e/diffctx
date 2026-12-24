@@ -237,7 +237,7 @@ fn a_cpp_header_is_read_as_cpp() {
     let facts = c("class A {\npublic:\n  int f();\n};\n");
     assert_eq!(def_named(&facts, "A@type").kind, DefKind::Class);
     assert_eq!(def_named(&facts, "A.f").kind, DefKind::Method);
-    assert!(facts.losses.is_empty());
+    assert_eq!(facts.losses, [] as [diffctx_snapshot::snapshot::Loss; 0]);
 }
 
 #[test]
@@ -246,7 +246,10 @@ fn macro_bodies_reference_what_they_name() {
     assert_eq!(uses(&facts, "log_impl"), ["Call none [] in LOG"]);
     assert_eq!(uses(&facts, "__LINE__"), ["Read none [] in LOG"]);
     assert!(references(&facts, "a").is_empty() && references(&facts, "b").is_empty());
-    assert!(references(&facts, "x").is_empty());
+    assert_eq!(
+        references(&facts, "x"),
+        [] as [&diffctx_facts::facts::Ref; 0]
+    );
 }
 
 #[test]

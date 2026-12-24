@@ -1,0 +1,38 @@
+name: rust_a_dropped_glob_reexport_names_the_file_that_uses_a_name_of_it
+mode: impact
+source: fj#571
+tags: [rust, reexport, withdrawn]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "k"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub mod a;
+      pub mod c;
+    src/a/mod.rs: |
+      mod b;
+      pub use b::*;
+      pub fn other() {}
+    src/a/b.rs: |
+      pub fn helper() -> i32 {
+          1
+      }
+    src/c.rs: |
+      use crate::a::helper;
+
+      pub fn go() -> i32 {
+          helper()
+      }
+  changed_files:
+    src/a/mod.rs: |
+      mod b;
+      pub fn other() {}
+  commit_message: "a: hand out less"
+# helper stands where it was; the module no longer hands it out, so c.rs does not build.
+expect:
+  removed: [helper]
+  relations:
+    - {from: src/c.rs::go, to: src/a/mod.rs::helper, kind: calls, resolution: resolved, site: 4}

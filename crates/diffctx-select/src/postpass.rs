@@ -23,7 +23,7 @@ fn find_dangling_semantic_names(
                 return;
             }
             let cat = graph.edge_category(&frag.id, nbr_id);
-            if cat.map(|c| !c.acts_as_reference()).unwrap_or(true) {
+            if cat.is_none_or(|c| !c.acts_as_reference()) {
                 return;
             }
             if let Some(nbr_frag) = frag_by_id.get(nbr_id) {
@@ -46,7 +46,7 @@ fn pick_best_fragment<'a>(
         .collect();
     let full = available.iter().find(|f| !f.kind.is_signature()).copied();
     let sig = available.iter().find(|f| f.kind.is_signature()).copied();
-    full.or(sig).map(|f| *f)
+    full.or(sig).copied()
 }
 
 fn change_coverage_rank(
@@ -307,7 +307,7 @@ pub fn ensure_changed_files_represented(
         .collect();
     let mut missing_paths: Vec<&PathBuf> = changed_files
         .iter()
-        .filter(|p| !selected_paths.contains(&p.to_string_lossy().as_ref().to_string()))
+        .filter(|p| !selected_paths.contains(&p.to_string_lossy().into_owned()))
         .collect();
     missing_paths.sort();
 
@@ -434,7 +434,7 @@ mod tests {
     /// Regression for #83: when a changed file has no selected fragment and
     /// the postpass fallback must pick one, a same-file signature stub that
     /// is merely *smaller* must not be preferred over a same-file fragment
-    /// that actually covers the diff hunk (core_ids), as long as the core
+    /// that actually covers the diff hunk (`core_ids`), as long as the core
     /// fragment also fits the remaining budget.
     #[test]
     fn ensure_changed_files_represented_prefers_core_fragment_when_it_fits() {

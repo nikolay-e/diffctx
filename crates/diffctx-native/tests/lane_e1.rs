@@ -177,7 +177,7 @@ fn a_larger_budget_never_hides_a_changed_hunk() {
     }
 }
 
-/// YAML that a 1.1 reader (PyYAML) reads as it was meant: a symbol named
+/// YAML that a 1.1 reader (`PyYAML`) reads as it was meant: a symbol named
 /// `off` or `y` is a string, not a boolean. The control, a plain name,
 /// stays plain.
 #[test]

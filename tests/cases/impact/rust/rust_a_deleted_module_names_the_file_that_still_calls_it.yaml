@@ -1,0 +1,35 @@
+name: rust_a_deleted_module_names_the_file_that_still_calls_it
+mode: impact
+source: fj#560
+tags: [rust, deleted, withdrawn]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "k"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub mod rate;
+      pub mod u;
+    src/rate.rs: |
+      pub fn fetch_rate() -> u8 {
+          1
+      }
+    src/u.rs: |
+      use crate::rate::fetch_rate;
+
+      pub fn h() -> u8 {
+          fetch_rate()
+      }
+  changed_files:
+    src/lib.rs: |
+      pub mod u;
+  deleted_files: [src/rate.rs]
+  commit_message: "rate: gone"
+# The file and its mod line go; u.rs still imports and calls it.
+expect:
+  exact: false
+  removed: [fetch_rate]
+  relations:
+    - {from: src/u.rs::h, to: src/rate.rs::fetch_rate, kind: calls, resolution: resolved, site: 4}

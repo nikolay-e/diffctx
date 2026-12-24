@@ -4,9 +4,9 @@
 
 use std::cell::LazyCell;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::sanitize::{Redactions, sanitize};
 use diffctx_facts::facts::config::{Dialect, Node, Options, Value, read};
@@ -25,7 +25,7 @@ use super::super::super::removed::{noted_or_default, read_or_note};
 const DECLARING: &[&str] = &["name", "id", "alert", "record", "job_name", "operationId"];
 
 /// A collection whose keys may be the secrets themselves.
-static KEYED_BY_SECRETS: Lazy<Regex> = Lazy::new(|| {
+static KEYED_BY_SECRETS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(token|password|secret|credential|(api|private|access|secret)[_.-]?key)s?$")
         .expect("a constant pattern is valid")
 });
@@ -35,11 +35,11 @@ const TYPED: &[&str] = &[
     "env", "image", "route", "table", "column", "proto", "metric",
 ];
 
-static BRACED: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\{[^{}/]*\}").expect("a constant pattern is valid"));
+static BRACED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{[^{}/]*\}").expect("a constant pattern is valid"));
 
 /// CDATA, a closing tag, an opening tag with its attributes and `/`, or text.
-static XML: Lazy<Regex> = Lazy::new(|| {
+static XML: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[?!][^>]*>|</([\w.:-]+)\s*>|",
         r#"<([\w.:-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(/?)>|([^<]+)"#,
@@ -47,7 +47,7 @@ static XML: Lazy<Regex> = Lazy::new(|| {
     .expect("a constant pattern is valid")
 });
 
-static ATTRIBUTE: Lazy<Regex> = Lazy::new(|| {
+static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).expect("a constant pattern is valid")
 });
 

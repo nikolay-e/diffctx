@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use crate::keytable::MAX_FILES_PER_KEY;
 use diffctx_base::canon::{KeyCache, canon_tokens, for_each_name_key};
@@ -13,13 +13,13 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 use super::super::EdgeDict;
 use super::super::base::{self, EdgeBuilder, add_edge};
 
-static CONFIG_EXTENSIONS_WITH_ENV: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
+static CONFIG_EXTENSIONS_WITH_ENV: LazyLock<FxHashSet<&'static str>> = LazyLock::new(|| {
     let mut s = CONFIG_EXTENSIONS.clone();
     s.insert(".env");
     s
 });
 
-static STOPWORDS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
+static STOPWORDS: LazyLock<FxHashSet<&'static str>> = LazyLock::new(|| {
     [
         "action",
         "actions",
@@ -82,22 +82,23 @@ static STOPWORDS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
     .collect()
 });
 
-static YAML_KEY_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*:").unwrap());
+static YAML_KEY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*:").unwrap());
 
-static JSON_KEY_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#""([a-zA-Z_][a-zA-Z0-9_-]*)"\s*:"#).unwrap());
+static JSON_KEY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#""([a-zA-Z_][a-zA-Z0-9_-]*)"\s*:"#).unwrap());
 
-static TOML_INI_KEY_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*=").unwrap());
+static TOML_INI_KEY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*=").unwrap());
 
-static ENV_KEY_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^([A-Za-z_]\w*)\s*=").unwrap());
+static ENV_KEY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^([A-Za-z_]\w*)\s*=").unwrap());
 
-static PROPERTIES_KEY_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*([a-zA-Z_][a-zA-Z0-9_./-]*)\s*[=:]").unwrap());
+static PROPERTIES_KEY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*([a-zA-Z_][a-zA-Z0-9_./-]*)\s*[=:]").unwrap());
 
-static XML_ELEMENT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"<([a-zA-Z_][\w.-]*)[>\s/]").unwrap());
+static XML_ELEMENT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<([a-zA-Z_][\w.-]*)[>\s/]").unwrap());
 
 fn is_config_file(path: &Path) -> bool {
     let ext = diffctx_base::languages::file_ext(path);

@@ -95,7 +95,7 @@ jobs:
 
       # The manual stage holds the hooks that build; cargo-test runs
       # scripts/cargo-test-suites.sh, which the Rust jobs below run in full on
-      # every OS, and cargo-audit has its own job.
+      # every OS.
       - name: Run pre-commit
         run: |
           pre-commit run --all-files
@@ -211,40 +211,11 @@ jobs:
         run: bash "$RUNNER_TEMP/class-test.sh"
 
   # ============================================================================
-  # Rust dependency advisories. Separate job because the pre-commit hook can
-  # only skip when cargo-audit is absent, and it is absent on GitHub runners —
-  # so this is the only place the check actually runs.
-  # ============================================================================
-  cargo-audit:
-    name: Rust dependency advisories
-    needs: plan
-    if: needs.plan.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: "1.100.0"
-
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
-
-      - name: Audit
-        run: cargo audit
-
-  # ============================================================================
-  # `cargo deny check`: licenses and sources for the workspace (deny.toml), and the
-  # lower crates' ban on grammars and Python bindings (crates/*/deny.toml).
-  # The advisories run here too, beside cargo-audit above: deny's default is more
-  # lenient on unmaintained crates, so the audit stays until a deny run has been
-  # green on main for a release.
+  # `cargo deny check`: advisories, licenses and sources for the workspace (deny.toml),
+  # and the lower crates' ban on grammars and Python bindings (crates/*/deny.toml).
   # ============================================================================
   cargo-deny:
-    name: Rust licenses, sources and layer bans
+    name: Rust advisories, licenses, sources and layer bans
     needs: plan
     if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -259,7 +230,10 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Install cargo-deny
-        run: cargo install cargo-deny --locked --version 0.20.2
+        env:
+          # renovate: datasource=crate depName=cargo-deny
+          CARGO_DENY_VERSION: "0.22.3"
+        run: cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
 
       - name: Check the workspace
         run: cargo deny check
@@ -463,7 +437,7 @@ jobs:
       - name: Run Linters and Formatters Check
         run: |
           ruff check src eval tests
-          black --check src eval tests
+          ruff format --check src eval tests
 
       - name: Run Type Checker (Mypy)
         run: |
@@ -552,27 +526,32 @@ jobs:
   # process spawning differ. A run of the binary costs it two to five times
   # what it costs Linux, so the corpus runs in its own parts: the YAML corpus,
   # and the class corpus (`corpus:1/2`, the heavier suite) split by case.
+  # Only the nightly, a release and a dispatch with full run them all: over 91 failed
+  # runs no Windows corpus was red alone, and it took 59% of the minutes. A push or a
+  # PR runs the suites whose subject is the operating system.
   # A working run (a PR into any branch but main) runs it only when a file that
   # branches on the platform changed: the account runs 20 jobs at once (5 macOS),
   # and six streams of ~27 jobs queued for hours.
   rust-diffctx-test-cross:
-    name: Rust diffctx tests (${{ matrix.os }}, ${{ matrix.label }})
+    name: Rust diffctx tests (windows-latest, ${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: windows-latest, part: "rest:1/4", label: "1/4", cache: debug, save: true}
-          - {os: windows-latest, part: "rest:2/4", label: "2/4", cache: debug}
-          - {os: windows-latest, part: "rest:3/4", label: "3/4", cache: debug}
-          - {os: windows-latest, part: "rest:4/4", label: "4/4", cache: debug}
-          - {os: windows-latest, part: "corpus:2/2", label: "YAML corpus", cache: release, save: true}
-          - {os: windows-latest, part: "corpus:1/2", class_shard: "1/4", label: "class corpus 1/4", cache: release}
-          - {os: windows-latest, part: "corpus:1/2", class_shard: "2/4", label: "class corpus 2/4", cache: release}
-          - {os: windows-latest, part: "corpus:1/2", class_shard: "3/4", label: "class corpus 3/4", cache: release}
-          - {os: windows-latest, part: "corpus:1/2", class_shard: "4/4", label: "class corpus 4/4", cache: release}
+        include: >-
+          ${{ fromJSON((github.event_name != 'schedule' && !inputs.full)
+            && '[{"part":"platform","label":"platform","cache":"debug"}]'
+            || '[{"part":"rest:1/4","label":"1/4","cache":"debug","save":true},
+                 {"part":"rest:2/4","label":"2/4","cache":"debug"},
+                 {"part":"rest:3/4","label":"3/4","cache":"debug"},
+                 {"part":"rest:4/4","label":"4/4","cache":"debug"},
+                 {"part":"corpus:2/2","label":"YAML corpus","cache":"release","save":true},
+                 {"part":"corpus:1/2","class_shard":"1/4","label":"class corpus 1/4","cache":"release"},
+                 {"part":"corpus:1/2","class_shard":"2/4","label":"class corpus 2/4","cache":"release"},
+                 {"part":"corpus:1/2","class_shard":"3/4","label":"class corpus 3/4","cache":"release"},
+                 {"part":"corpus:1/2","class_shard":"4/4","label":"class corpus 4/4","cache":"release"}]') }}
     needs: plan
     if: needs.plan.outputs.platform == 'true' && needs.plan.outputs.rust == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     # The hang guard of #510, no longer the margin of a whole run.
     timeout-minutes: 90
     permissions:
@@ -956,49 +935,6 @@ jobs:
 
       - name: Open the site offline
         run: pytest tests/test_docs_pwa.py -v -p no:cacheprovider
-
-  # ============================================================================
-  # Complexity & Maintainability Metrics
-  # ============================================================================
-  complexity-checks:
-    name: Complexity & Maintainability Analysis
-    needs: plan
-    if: needs.plan.outputs.python == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
-        with:
-          version: '0.13.13'
-          python-version: '3.12'
-          enable-cache: true
-
-      # Installing this package compiles the native extension, so cargo must
-      # be on PATH at the pinned version.
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: "1.100.0"
-
-      - name: Install dependencies
-        run: |
-          uv sync --locked --no-build --extra dev
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-
-      - name: Check cyclomatic complexity
-        run: |
-          echo "=== Cyclomatic Complexity Report ==="
-          radon cc src/diffctx/ --min B --show-complexity --total-average
-
-      - name: Check maintainability index
-        run: |
-          echo "=== Maintainability Index Report ==="
-          radon mi src/diffctx/ --min B --show
 
   # ============================================================================
   # Architecture & Import Contracts

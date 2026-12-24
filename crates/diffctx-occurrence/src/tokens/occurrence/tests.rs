@@ -317,7 +317,7 @@ fn a_name_a_function_declares_is_in_force_inside_that_function_and_nowhere_befor
         spelled.occurrence.bytes = at;
         let scope = AliasScope::Declared(Scope::Def(local_of("run")));
         alias_use(
-            &[file.clone()],
+            std::slice::from_ref(&file),
             &file,
             source.as_bytes(),
             &"g".into(),

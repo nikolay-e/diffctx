@@ -11,6 +11,7 @@ crates/diffctx-base/src/peak_rss.rs
 crates/diffctx-facts/src/facts/cache.rs
 crates/diffctx-graph/src/token_corpus.rs
 crates/diffctx-native/src/hook.rs
+crates/diffctx-native/src/hook/places.rs
 crates/diffctx-native/tests/deadline_answer.rs
 crates/diffctx-native/tests/drop_sweep.rs
 crates/diffctx-native/tests/edge_precision.rs
@@ -83,6 +84,7 @@ tests/test_release_gate.py
 tests/test_release_pipeline.py
 tests/test_release_tags.py
 tests/test_repo_shapes.py
+tests/test_scheduled_red.py
 tests/test_scoreboard_universe.py
 tests/test_stdout_output.py
 

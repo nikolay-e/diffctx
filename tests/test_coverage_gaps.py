@@ -26,58 +26,6 @@ def test_map_directory_with_ignore_file_param(tmp_path):
     assert "also_ignore.tmp" not in names
 
 
-def test_map_directory_with_no_default_ignores_param(tmp_path):
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / ".git").mkdir()
-    (project / ".git" / "config").write_text("git config")
-    (project / "__pycache__").mkdir()
-    (project / "__pycache__" / "module.pyc").write_text("bytecode")
-    (project / "regular.txt").write_text("content")
-    (project / ".gitignore").write_text("*.pyc\n")
-
-    tree_with_defaults = map_directory(project)
-    names_with_defaults = get_all_files_in_tree(tree_with_defaults)
-
-    assert ".git" not in names_with_defaults
-    assert "__pycache__" not in names_with_defaults
-
-    tree_no_defaults = map_directory(project, no_default_ignores=True)
-    names_no_defaults = get_all_files_in_tree(tree_no_defaults)
-
-    assert ".git" in names_no_defaults
-    assert "config" in names_no_defaults
-    assert "__pycache__" in names_no_defaults
-    assert "module.pyc" not in names_no_defaults, ".gitignore *.pyc should still apply"
-
-
-def test_no_default_ignores_still_respects_custom_ignore(tmp_path):
-    project = tmp_path / "project"
-    project.mkdir()
-
-    (project / ".git").mkdir()
-    (project / ".git" / "config").write_text("git config")
-    (project / "__pycache__").mkdir()
-    (project / "__pycache__" / "module.pyc").write_text("bytecode")
-    (project / "keep.txt").write_text("keep this")
-    (project / "ignore_me.log").write_text("should be ignored")
-    (project / ".gitignore").write_text("*.pyc\n")
-
-    custom_ignore = tmp_path / "custom.ignore"
-    custom_ignore.write_text("*.log\n")
-
-    tree = map_directory(project, no_default_ignores=True, ignore_file=custom_ignore)
-    names = get_all_files_in_tree(tree)
-
-    assert ".git" in names
-    assert "config" in names
-    assert "__pycache__" in names
-    assert "module.pyc" not in names, ".gitignore *.pyc should still apply"
-    assert "keep.txt" in names
-
-    assert "ignore_me.log" not in names
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="Symlinks require elevated privileges on Windows")
 def test_symlink_loop_handling(tmp_path):
     project = tmp_path / "project"

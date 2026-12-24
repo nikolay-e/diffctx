@@ -1,0 +1,40 @@
+name: py_an_all_in_another_order_withdraws_nothing
+mode: impact
+source: fj#551
+tags: [python, all, decoy, withdrawn]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+
+    pkg/cart.py: |
+      __all__ = ["total", "fee"]
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 2
+    pkg/report.py: |
+      from pkg.cart import *
+
+
+      def summary():
+          return total() + fee()
+  changed_files:
+    pkg/cart.py: |
+      __all__ = ["fee", "total"]
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 2
+  commit_message: "cart: sort the list"
+# The same names in another order.
+expect:
+  exact: false
+  not_contracts: [pkg/cart.py]

@@ -91,7 +91,7 @@ pub(crate) struct Stamp {
 fn stamp_of(meta: &std::fs::Metadata) -> Stamp {
     Stamp {
         len: meta.len(),
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a platform without mtimes makes the stamp length only: it cannot see a same-size rewrite, and says so by comparing None to None"
         )]
@@ -601,7 +601,7 @@ impl SnapshotReader {
     /// snapshot's only while the file still has the stamp the listing
     /// recorded: a file that vanished, was replaced or was rewritten since is
     /// a named loss (`Loss::SnapshotChanged`), never its new content.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the working-tree door: the one place that reads a tracked file from the disk"
     )]
@@ -869,7 +869,7 @@ fn apply_floor(rows: &mut [Row]) {
     }
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the working-tree door: the one place that stats a tracked file"
 )]
@@ -916,7 +916,7 @@ fn is_executable(_meta: &std::fs::Metadata) -> bool {
     false
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the working-tree door: the one place that reads a link from the disk"
 )]
@@ -954,7 +954,7 @@ fn join_inside(parent: &str, text: &str) -> Option<RepoPath> {
         }
     }
     // A joined name that is no path is a link out of the snapshot: absent.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a malformed link target resolves to nothing, it is not a failed read"
     )]
@@ -965,7 +965,7 @@ fn join_inside(parent: &str, text: &str) -> Option<RepoPath> {
 /// the repository's filters (line endings, LFS) applied, nothing written. A file
 /// git cannot read has no id (`None`) and the rest still have theirs: one locked
 /// file ended the whole read (fj#205).
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "feeds git the list of paths it hashes through a file it just wrote"
 )]

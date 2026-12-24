@@ -1,0 +1,42 @@
+name: scala_a_class_moved_to_another_package_is_a_removal
+mode: impact
+source: fj#561
+tags: [other, moved, withdrawn]
+repo:
+  initial_files:
+    A.scala: |
+      package n
+
+      class Foo {
+        def bar(): Int = 1
+      }
+    B.scala: |
+      package m
+
+      class Other {
+        def c(): Int = 1
+      }
+    U.scala: |
+      package n
+
+      object U {
+        def h(): Int = new Foo().bar()
+      }
+  changed_files:
+    A.scala: |
+      package n
+    B.scala: |
+      package m
+
+      class Other {
+        def c(): Int = 1
+      }
+
+      class Foo {
+        def bar(): Int = 1
+      }
+  commit_message: "move Foo"
+# n.Foo is gone; U.scala imports nothing.
+expect:
+  exact: false
+  removed: [Foo, bar]

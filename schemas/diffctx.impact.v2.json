@@ -764,6 +764,7 @@
             "not_read",
             "unparsed",
             "no_extractor",
+            "minified",
             "failed",
             "ambiguous",
             "manifest"

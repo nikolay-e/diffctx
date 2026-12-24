@@ -328,7 +328,7 @@ fn write_unfinished(out: &mut String, a: &Answer, stalled: &[&Definition]) {
             "a search limit of this run cut them".to_string()
         } else {
             format!(
-                "one run searches at most {MAX_DEFINITIONS_SEARCHED} definitions, and these are past that bound"
+                "one run searches at most {MAX_DEFINITIONS_SEARCHED} definitions, and these are past that bound; contracts they cross are not listed either"
             )
         };
         write_not_determined(out, &unsearched, unnamed, &why);
@@ -774,7 +774,7 @@ fn write_resolved_callers(out: &mut String, d: &Definition, tests_known: bool) {
         );
     }
     let mut folded: Vec<(&str, (usize, usize))> = folded_per_file.into_iter().collect();
-    folded.sort();
+    folded.sort_unstable();
     for (path, (more, untested)) in folded {
         let _ = writeln!(
             out,

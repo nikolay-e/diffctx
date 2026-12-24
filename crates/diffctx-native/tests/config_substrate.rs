@@ -315,7 +315,10 @@ fn a_file_that_is_not_utf8_is_named_and_nothing_is_read() {
         &RunBudget::default(),
     );
     assert_eq!(reading.flaws, [Flaw::NotUtf8]);
-    assert!(reading.documents.is_empty());
+    assert_eq!(
+        reading.documents,
+        [] as [diffctx_facts::facts::config::Node; 0]
+    );
 }
 
 // --- Go templates ---
@@ -411,7 +414,10 @@ fn an_action_holding_closing_braces_in_a_string_or_a_comment_is_one_action() {
 #[test]
 fn without_templating_the_text_is_read_as_it_stands() {
     let reading = yaml("a: 1\nb: \"{{ not.an.action }}\"\n");
-    assert!(reading.templates.is_empty());
+    assert_eq!(
+        reading.templates,
+        [] as [diffctx_facts::facts::config::Template; 0]
+    );
     assert!(reading.is_whole(), "{reading:?}");
     assert_eq!(str_at(root(&reading), "b"), Some("{{ not.an.action }}"));
 }

@@ -52,10 +52,10 @@ KEPT = {"id_rsa.pub": "PUBLIC_KEY_OK", ".env": "ENV_OK", "app.py": "APP_OK"}
 def _repo(tmp_path, secrets):
     repo = Pygit2Repo(tmp_path / "repo")
     for name, marker in {**secrets, **KEPT}.items():
-        repo.add_file(name, f"{marker}_INITIAL\n")  # pragma: allowlist secret
+        repo.add_file(name, f"{marker}_INITIAL\n")
     repo.commit("initial")
     for name, marker in {**secrets, **KEPT}.items():
-        repo.add_file(name, f"{marker}_CHANGED\n")  # pragma: allowlist secret
+        repo.add_file(name, f"{marker}_CHANGED\n")
     repo.commit("change everything")
     return repo
 

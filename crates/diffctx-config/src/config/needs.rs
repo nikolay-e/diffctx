@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 use super::env_overrides::read_env_fraction;
 
@@ -62,4 +62,4 @@ impl Default for NeedsConfig {
     }
 }
 
-pub static NEEDS: Lazy<NeedsConfig> = Lazy::new(NeedsConfig::default);
+pub static NEEDS: LazyLock<NeedsConfig> = LazyLock::new(NeedsConfig::default);

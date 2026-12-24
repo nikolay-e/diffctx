@@ -167,9 +167,9 @@ def test_impact_is_fitted_once_to_the_budget_asked(repo, native_bin, budget, fmt
     if fmt == "md":
         doors["mcp"] = _mcp(repo, diff_ref=BOTH, mode="impact", budget_tokens=budget).rstrip("\n") + "\n"
     for door, text in doors.items():
-        assert count_tokens(text) <= budget or _says_budget_too_small(
-            text, fmt
-        ), f"{door} impact -f {fmt} delivered {count_tokens(text)} tokens without saying the budget is too small"
+        assert count_tokens(text) <= budget or _says_budget_too_small(text, fmt), (
+            f"{door} impact -f {fmt} delivered {count_tokens(text)} tokens without saying the budget is too small"
+        )
     assert all(text == doors["native"] for text in doors.values()), doors
 
 
@@ -245,9 +245,9 @@ def test_the_mcp_ceiling_fits_a_locate_answer_and_keeps_it_json(repo):
     assert count_tokens(reply) <= ceiling
     items = {(i["path"], i["lines"]) for i in json.loads(reply)["items"]}
     assert items and items <= {(i["path"], i["lines"]) for i in json.loads(full)["items"]}
-    assert (
-        not json.loads(reply).get("overflow", {}).get("items")
-    ), "the MCP lists the candidates a budget left behind only when asked"
+    assert not json.loads(reply).get("overflow", {}).get("items"), (
+        "the MCP lists the candidates a budget left behind only when asked"
+    )
 
 
 def test_a_budget_above_the_ceiling_is_lowered_to_it_and_said(repo):

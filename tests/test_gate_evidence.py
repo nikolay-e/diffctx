@@ -28,8 +28,8 @@ import pytest
 ROOT = Path(__file__).parent.parent
 FIXTURES = Path(__file__).parent / "fixtures" / "gate_evidence"
 SHA = "c" * 40
-RC3 = "651264008f055a57721ec0fb5d0022bbcf5afbe6"  # pragma: allowlist secret
-BEFORE_RC3 = "7359ab1a95bf9a23a7f17e8e7bc84ab63ded8368"  # pragma: allowlist secret
+RC3 = "651264008f055a57721ec0fb5d0022bbcf5afbe6"
+BEFORE_RC3 = "7359ab1a95bf9a23a7f17e8e7bc84ab63ded8368"
 MACOS = "Rust diffctx tests (macos-latest, platform)"
 SHARD = "Rust diffctx tests (ubuntu-latest, {}/3)"
 PYTEST = "test (ubuntu-latest, 3.12)"

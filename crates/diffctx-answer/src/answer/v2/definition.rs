@@ -1,3 +1,4 @@
+use crate::decide::gap::{Gap::Candidates, Site};
 use crate::impact::output::{ChangedSymbol, Unknown};
 
 use super::{
@@ -52,11 +53,29 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool, symbol_query: boo
             uses: *lines,
             sites: Vec::new(),
         }),
-        Some(Unknown::Candidates { name, uses, sites }) => Some(Gap::Unlanded {
-            name: name.clone(),
-            uses: *uses,
-            sites: sites.clone(),
-        }),
+        // The reason counts the calls; the reads that hand the name on stand beside
+        // them, or the line that takes it is named nowhere (gh#1242).
+        Some(Unknown::Candidates { name, uses, sites }) => {
+            let (mut uses, mut sites) = (*uses, sites.clone());
+            for gap in c.coverage.reads().gaps() {
+                if let Candidates {
+                    uses: read,
+                    sites: at,
+                } = gap
+                {
+                    let told =
+                        |s: &&Site| !sites.iter().any(|t| (&t.path, t.line) == (&s.path, s.line));
+                    let beside: Vec<Site> = at.iter().filter(told).cloned().collect();
+                    uses += read - (at.len() - beside.len());
+                    sites.extend(beside);
+                }
+            }
+            Some(Gap::Unlanded {
+                name: name.clone(),
+                uses,
+                sites,
+            })
+        }
         Some(Unknown::Dispatched { trait_name }) => Some(Gap::Dispatched {
             via: trait_name.clone(),
         }),

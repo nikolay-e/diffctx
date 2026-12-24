@@ -1,5 +1,5 @@
 //! Swift: the Kotlin engine in its Swift dialect (`kotlin::solve_swift`) over
-//! the Swift files of a snapshot. A module is the SwiftPM target a file sits in,
+//! the Swift files of a snapshot. A module is the `SwiftPM` target a file sits in,
 //! so Swift has no neighbour language to read through the JVM table.
 
 use super::Solved;

@@ -98,10 +98,8 @@ fn split_tokens(text: &str) -> Vec<&str> {
                         attached += 1;
                     }
                 }
-                '}' | ']' | ')' => {
-                    if brackets.pop() == Some(true) {
-                        attached = attached.saturating_sub(1);
-                    }
+                '}' | ']' | ')' if brackets.pop() == Some(true) => {
+                    attached = attached.saturating_sub(1);
                 }
                 _ => {}
             },
@@ -735,7 +733,7 @@ fn labeled(before: &str) -> bool {
     rest.ends_with(['(', ','])
 }
 
-/// Whether `text`, a docblock line, names `name` as a PHPUnit data provider:
+/// Whether `text`, a docblock line, names `name` as a `PHPUnit` data provider:
 /// `@dataProvider provide`, `@dataProvider Calc::cases`.
 fn data_provider_named(text: &str, name: &str) -> bool {
     text.split_once("@dataProvider")
@@ -990,7 +988,7 @@ fn literal_pattern(names: &[&str]) -> String {
         format!(
             r#"["'`]([^"'`[:space:]=]+[[:space:]]*=[[:space:]]*)?([^"'`[:space:]]*[.:#/\\@])?({all})["'`(=:\\[}}]"#
         ),
-        format!(r#"@dataProvider[[:space:]]+([^[:space:]]*::)?({all})([[:space:]*]|$)"#),
+        format!(r"@dataProvider[[:space:]]+([^[:space:]]*::)?({all})([[:space:]*]|$)"),
         format!(r#"[:=][[:space:]]*([^[:space:]"']*[.:#/\\])?({all})([[:space:],;'"]|$)"#),
         format!(r#"(^|[[:space:]])--?[[:alnum:]-]+[ =]['"]?({all})(['"=[:space:]]|$)"#),
     ];

@@ -443,7 +443,7 @@ impl<'t> Walker<'t> {
             "using_declaration" => self.using(node, cx),
             "alias_declaration" => self.alias(node, cx, doc, depth),
             "class_specifier" | "struct_specifier" | "union_specifier" | "enum_specifier" => {
-                self.type_specifier(node, None, cx, doc, depth)
+                self.type_specifier(node, None, cx, doc, depth);
             }
             "namespace_alias_definition" => self.namespace_alias(node, cx),
             "friend_declaration" | "static_assert_declaration" => {}
@@ -850,7 +850,7 @@ impl<'t> Walker<'t> {
         join_tokens(&tokens, &HUGS)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn define(
         &mut self,
         node: Node<'t>,
@@ -1292,13 +1292,9 @@ impl<'t> Walker<'t> {
                 }
             }
             if let Some(d) = declared(declarator, self.bytes, &self.too_deep) {
-                let local = if d.function.is_some() && !d.pointer {
-                    None
-                } else if d.pointer {
-                    None
-                } else {
-                    named.clone()
-                };
+                let local = (d.function.is_none() && !d.pointer)
+                    .then(|| named.clone())
+                    .flatten();
                 // A class-typed object declared by value is built there.
                 let by_value = matches!(declarator.kind(), "identifier")
                     || (declarator.kind() == "init_declarator"
@@ -1488,7 +1484,7 @@ impl<'t> Walker<'t> {
                     }
                 }
                 "preproc_if" | "preproc_ifdef" => {
-                    self.enumerators(member, enum_name, named, cx, depth)
+                    self.enumerators(member, enum_name, named, cx, depth);
                 }
                 _ => {}
             }
@@ -1553,7 +1549,7 @@ impl<'t> Walker<'t> {
                     }
                 }
                 "preproc_if" | "preproc_ifdef" => {
-                    self.fields(member, container, owner, cx, depth + 1)
+                    self.fields(member, container, owner, cx, depth + 1);
                 }
                 _ => {}
             }
@@ -1569,13 +1565,10 @@ impl<'t> Walker<'t> {
         let value = node.child_by_field_name("value");
         let params: Vec<String> = node
             .child_by_field_name("parameters")
-            .map(|p| {
-                children(p)
-                    .into_iter()
-                    .map(|i| self.text(i).to_string())
-                    .collect()
-            })
-            .unwrap_or_else(Vec::new);
+            .into_iter()
+            .flat_map(children)
+            .map(|i| self.text(i).to_string())
+            .collect();
         let text = self
             .text(node)
             .replace("\\\n", " ")
@@ -1583,8 +1576,9 @@ impl<'t> Walker<'t> {
             .collect::<Vec<_>>()
             .join(" ");
         let words: Vec<&str> = value
-            .map(|v| self.text(v).split_whitespace().collect())
-            .unwrap_or_else(Vec::new);
+            .into_iter()
+            .flat_map(|v| self.text(v).split_whitespace())
+            .collect();
         let body_hash = hash_tokens_of(&words);
         let name = self.text(name_node);
         let key = self.key_for(cx, &[], name, Namespace::Value);
@@ -1767,7 +1761,7 @@ impl<'t> Walker<'t> {
             | "preproc_def"
             | "preproc_function_def" => {}
             "function_definition" | "type_definition" | "preproc_if" | "preproc_ifdef" => {
-                self.item(node, cx, None, depth)
+                self.item(node, cx, None, depth);
             }
             _ => {
                 for child in children(node) {

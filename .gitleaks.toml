@@ -2,17 +2,10 @@
 useDefault = true
 
 [allowlist]
-# Paths, not fingerprints, and a directory rather than a file list. Both
-# earlier forms rotted: a corpus reorganisation moved every case under
-# algorithm/ infrastructure/ languages/, which left 13 of 16 path regexes and
-# all 18 .gitleaksignore fingerprints matching nothing — the hook kept passing
-# only because pre-commit scans changed files, so touching one fixture would
-# have gone red with no working suppression. tests/cases/diff holds generated
-# corpus cases whose "secrets" are synthetic by construction; detect-secrets
-# scans the same tree with no exclusion and carries the real net.
+# Corpus cases whose "secrets" are synthetic by construction, by file name: a case
+# that moves to another directory keeps its row, and a new case is scanned.
 paths = [
     '''datasets/dcbench/v1/instances/''',
-    '''\.secrets\.baseline''',
-    '''tests/cases/diff/''',
+    '''tests/cases/diff/.*/(algorithm_004|fragments_018|fragments_019|fragments_020|helm_025|kubernetes_006|kubernetes_018|kubernetes_026|kubernetes_027|kubernetes_029|bal_cfgcode_017)_[^/]*\.yaml$''',
     '''tests/test_secret_ignores_diff\.py''',
 ]

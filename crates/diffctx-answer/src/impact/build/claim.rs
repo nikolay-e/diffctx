@@ -2,6 +2,7 @@
 //! finds or lacks, the files that spell its name, and the list the definition lands in.
 
 use crate::answer::v2::GuardState;
+use std::borrow::Cow;
 
 use crate::decide::{self};
 
@@ -128,10 +129,11 @@ pub(super) fn settle(
     let by_path_only = script && spelled_name(core).is_some_and(role_stem);
     let left = || py.into_iter().flat_map(left_words);
     let spelled = spelled_name(core)
+        .map(Cow::Borrowed)
         .into_iter()
         .chain(left())
         .filter(|_| !by_path_only)
-        .flat_map(|n| untraced.literal_files(n, member))
+        .flat_map(|n| untraced.literal_files(&n, member))
         .map(|file| (file, true));
     // The linker exports a non-static C function, and cgo a `//export`ed Go one:
     // another language that loads the library names it by its bare name.

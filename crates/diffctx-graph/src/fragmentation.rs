@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
+use std::sync::LazyLock;
 
 use diffctx_base::languages::file_ext;
 use diffctx_base::tokenizer::count_tokens;
@@ -16,7 +16,7 @@ use diffctx_snapshot::candidate_files::normalize_path;
 use diffctx_snapshot::resource::looks_binary;
 use diffctx_snapshot::source::Source;
 
-static GENERATED_FILENAME_PATTERNS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
+static GENERATED_FILENAME_PATTERNS: LazyLock<FxHashSet<&'static str>> = LazyLock::new(|| {
     [
         ".pb.go",
         "_pb2.py",
@@ -35,7 +35,7 @@ static GENERATED_FILENAME_PATTERNS: Lazy<FxHashSet<&'static str>> = Lazy::new(||
 
 const GENERATED_FILENAME_SUFFIXES: &[&str] = &["_generated.", "OuterClass.java"];
 
-static GENERATED_PATH_SEGMENTS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
+static GENERATED_PATH_SEGMENTS: LazyLock<FxHashSet<&'static str>> = LazyLock::new(|| {
     [
         "generated",
         "gen-java",
@@ -62,7 +62,7 @@ const GENERATED_CONTENT_MARKERS: &[&str] = &[
     "auto generated",
 ];
 
-static KNOWN_BINARY_EXTENSIONS: Lazy<FxHashSet<&'static str>> = Lazy::new(|| {
+static KNOWN_BINARY_EXTENSIONS: LazyLock<FxHashSet<&'static str>> = LazyLock::new(|| {
     [
         ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg", ".webp", ".mp3", ".mp4", ".wav",
         ".ogg", ".flac", ".avi", ".mkv", ".mov", ".zip", ".gz", ".tar", ".bz2", ".xz", ".7z",
@@ -501,7 +501,7 @@ fn cap_fragments(
     if !generated && kept.len() > cap {
         return None;
     }
-    rest.sort_by(|a, b| b.line_count().cmp(&a.line_count()));
+    rest.sort_by_key(|f| std::cmp::Reverse(f.line_count()));
     rest.truncate(cap);
     rest.extend(kept);
     rest.sort_by(|a, b| a.id.cmp(&b.id));

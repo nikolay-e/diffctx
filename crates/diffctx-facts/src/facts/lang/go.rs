@@ -155,7 +155,7 @@ fn top_level<'t>(root: Node<'t>) -> Vec<Node<'t>> {
 }
 
 /// The specs of an `import`, `var` or `const` declaration, its list's included.
-fn specs<'t>(node: Node<'t>) -> Vec<Node<'t>> {
+fn specs(node: Node<'_>) -> Vec<Node<'_>> {
     top_level(node)
         .into_iter()
         .flat_map(|child| match child.kind() {
@@ -375,7 +375,7 @@ impl<'t> Walker<'t> {
 
     /// Emits one definition. `span_node` is its lines, `root` what its hashes
     /// read, less `members`; `body` is the part that makes the body hash.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn define(
         &mut self,
         span_node: Node<'t>,

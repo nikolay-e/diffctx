@@ -1,0 +1,53 @@
+name: config_nested_chart_value_is_named_by_its_path_never_by_its_last_word
+mode: impact
+source: gh#1014
+issue_state: open
+tags: [config, helm, values, decoy]
+repo:
+  initial_files:
+    chart/Chart.yaml: |
+      apiVersion: v2
+      name: demo
+      version: 0.1.0
+    chart/values.yaml: |
+      nightJob:
+        enabled: true
+        schedule: "0 1 * * *"
+    chart/templates/cron.yaml: |
+      {{- if .Values.nightJob.enabled }}
+      kind: CronJob
+      {{- end }}
+    other/rules.yaml: |
+      rules:
+        - label: state
+          labelValue: enabled
+    other/tasks.yml: |
+      - name: agent
+        state: enabled
+    other/keys.py: |
+      KEYS = {"token": "standard.token.exchange.enabled"}
+    deploy/app.yaml: |
+      parameters:
+        - name: nightJob.enabled
+          value: "false"
+  changed_files:
+    chart/values.yaml: |
+      nightJob:
+        enabled: false
+        schedule: "0 1 * * *"
+  commit_message: Turn the night job off
+expect:
+  relations:
+  - from: chart/templates/cron.yaml
+    to: chart/values.yaml::nightJob.enabled
+    kind: reads
+    resolution: candidate
+    site: 1
+  decoys:
+    chart/values.yaml::nightJob.enabled:
+    - other/rules.yaml
+    - other/tasks.yml
+    - other/keys.py
+  partial:
+    chart/values.yaml::nightJob.enabled:
+      reads: unlanded

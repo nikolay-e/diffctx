@@ -164,11 +164,13 @@ fn defs<'a>(schema: &'a serde_json::Value, prefix: &str) -> &'a serde_json::Valu
     let all = schema["$defs"].as_object().expect("$defs");
     all.iter()
         .find(|(name, _)| name.as_str() == prefix || name.starts_with(&format!("{prefix}_for_")))
-        .map(|(_, v)| v)
-        .unwrap_or_else(|| panic!("no definition named {prefix}: {:?}", all.keys()))
+        .map_or_else(
+            || panic!("no definition named {prefix}: {:?}", all.keys()),
+            |(_, v)| v,
+        )
 }
 
-fn required<'a>(def: &'a serde_json::Value) -> Vec<&'a str> {
+fn required(def: &serde_json::Value) -> Vec<&str> {
     def["required"]
         .as_array()
         .map(|a| a.iter().filter_map(|v| v.as_str()).collect())

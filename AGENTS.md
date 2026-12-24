@@ -31,7 +31,8 @@ listed case that starts passing also fails) are in `CONTRIBUTING.md`.
 - One root is merged and measured at a time; agents work only inside a cell that
   already has a gate.
 - A fix on the integration branch labels its issue `fixed-unreleased` and
-  comments `Fixed on main in <sha>; gate: <case path or test name>`.
+  comments `Fixed on main in <sha>; gate: <case path or test name>`. A part left
+  open gets its own issue before the label is set.
 - Commits reference issues as `gh#N` or `fj#N`, never a bare `#N` and never a
   closing keyword; nothing closes an issue but a release.
 - A release closes every issue carrying the label, after the published artifacts

@@ -1,3 +1,5 @@
+#![allow(dead_code, reason = "each suite reads its own part of a case")]
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -10,10 +12,8 @@ use diffctx_answer::render::{DiffContextOutput, FragmentEntry};
 #[serde(deny_unknown_fields)]
 pub(crate) struct TestCase {
     #[serde(default)]
-    #[allow(dead_code, reason = "read by the key suites only")]
     pub name: String,
     #[serde(default)]
-    #[allow(dead_code, reason = "read by the key suites only")]
     pub tags: Vec<String>,
     #[serde(default)]
     pub repo: Repo,
@@ -81,7 +81,7 @@ pub(crate) struct Oracle {
     #[serde(default)]
     pub forbidden: Vec<String>,
     #[serde(default)]
-    #[allow(dead_code, reason = "informational only, see SCHEMA.md")]
+    #[expect(dead_code, reason = "informational only, see SCHEMA.md")]
     pub allowed: Vec<String>,
     /// A case that requires nothing scores 100 whatever the output holds, so
     /// it must say what it expects instead: no fragment at all (an empty diff).

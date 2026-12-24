@@ -32,7 +32,7 @@ pub(super) fn of(
     c: &Core<'_, '_>,
     callers: &[Caller],
     also_changed: &[String],
-    entered: &Option<Entered>,
+    entered: Option<&Entered>,
 ) -> Role {
     let state = cx.state;
     let tests = &cx.tests;
@@ -138,7 +138,7 @@ pub(super) fn of(
         .or_else(|| {
             // The rows a text search lists are no resolution: the gap stands
             // beside them, and an empty list is never read as no caller.
-            (py.is_none() && c.class_use.is_none() && is_code_file(core.path())).then(|| {
+            (py.is_none() && c.class_use.is_none() && is_code_file(core.path())).then_some({
                 Unknown::NotModelled {
                     language: if core_lang.is_empty() {
                         "this language"
@@ -161,7 +161,7 @@ pub(super) fn of(
     });
     // What the resolver could not land is said, never read as no caller.
     let shown = py.map_or_else(
-        || symbol.map(base_symbol).unwrap_or("").to_string(),
+        || symbol.map_or("", base_symbol).to_string(),
         |def| def.name.clone(),
     );
     // A route no model traces is named by the answer's own reason when it has one.

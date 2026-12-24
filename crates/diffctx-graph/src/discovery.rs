@@ -116,7 +116,7 @@ fn expand_by_rare_identifiers(ctx: &DiscoveryContext) -> Vec<PathBuf> {
 
     let mut result: Vec<PathBuf> = Vec::new();
     let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
-    for (_ident, files) in &ident_to_files {
+    for files in ident_to_files.values() {
         if files.len() <= rare_threshold {
             for f in files {
                 if seen.insert(f.clone()) {
@@ -614,7 +614,7 @@ mod tests {
     }
 
     /// Each naming convention pairs through a different entry in
-    /// TEST_PREFIXES/TEST_SUFFIXES, so removing one leaves the others working
+    /// `TEST_PREFIXES/TEST_SUFFIXES`, so removing one leaves the others working
     /// and only that ecosystem's coverage silently disappears.
     /// The bare stem of a changed file is also a target, which pairs
     /// `foo.c` with `include/foo.h`. Applied repo-wide it turns the most
@@ -745,7 +745,7 @@ mod tests {
             "rare term did not expand: {found:?}"
         );
         assert!(
-            !found.iter().any(|f| f.starts_with("c")),
+            !found.iter().any(|f| f.starts_with('c')),
             "a term appearing in more than {threshold} files still expanded: {found:?}"
         );
     }

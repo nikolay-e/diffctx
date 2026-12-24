@@ -8,9 +8,9 @@
 //! `keys.rs` applies to the routes of the file it names once every file is
 //! read.
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashMap;
+use std::sync::LazyLock;
 
 use super::extract::{
     CodeLang, Kind, Lines, Mount, RawRecord, Role, Strength, pattern, raw_record,
@@ -126,8 +126,8 @@ fn literal(arg: &str) -> Option<&str> {
     arg.strip_prefix(quote)?.strip_suffix(quote)
 }
 
-static PREFIX_KWARG: Lazy<Regex> =
-    Lazy::new(|| pattern(r#"\b(?:url_prefix|prefix)\s*=\s*[rf]?['"]([^'"]*)['"]"#));
+static PREFIX_KWARG: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"\b(?:url_prefix|prefix)\s*=\s*[rf]?['"]([^'"]*)['"]"#));
 
 fn prefix_kwarg(args: &str) -> String {
     PREFIX_KWARG
@@ -137,16 +137,18 @@ fn prefix_kwarg(args: &str) -> String {
 
 // ------------------------------------------------------------- constants
 
-static PY_CONST: Lazy<Regex> =
-    Lazy::new(|| pattern(r#"(?m)^\s*([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*f?['"]([^'"\n]*)['"]\s*$"#));
-static JS_CONST: Lazy<Regex> = Lazy::new(|| {
+static PY_CONST: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r#"(?m)^\s*([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*f?['"]([^'"\n]*)['"]\s*$"#)
+});
+static JS_CONST: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"(?m)^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*['"`]([^'"`\n$]*)['"`]\s*;?\s*$"#,
     )
 });
-static GO_CONST: Lazy<Regex> =
-    Lazy::new(|| pattern(r#"(?m)^\s*(?:const\s+|var\s+)?([A-Za-z_]\w*)\s*(?::=|=)\s*"([^"\n]*)""#));
-static JVM_CONST: Lazy<Regex> = Lazy::new(|| {
+static GO_CONST: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r#"(?m)^\s*(?:const\s+|var\s+)?([A-Za-z_]\w*)\s*(?::=|=)\s*"([^"\n]*)""#)
+});
+static JVM_CONST: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r#"(?m)\b(?:String|val|var)\s+([A-Za-z_]\w*)\s*(?::\s*String\s*)?=\s*"([^"\n$]*)""#)
 });
 
@@ -200,25 +202,25 @@ fn call_base(group: &str) -> String {
     format!(r"(?:(?P<{group}>[A-Za-z_][\w.]*)\s*\+\s*)?")
 }
 
-static PY_USE: Lazy<Regex> = Lazy::new(|| {
+static PY_USE: LazyLock<Regex> = LazyLock::new(|| {
     let base = call_base("base");
     pattern(&format!(
         r#"\b(?:requests|httpx|client|session|http|self\.client|api_client|test_client\(\))\.(?:get|post|put|delete|patch|head)\(\s*{base}f?['"](?P<path>[^'"\n]+)['"]"#
     ))
 });
-static JS_USE: Lazy<Regex> = Lazy::new(|| {
+static JS_USE: LazyLock<Regex> = LazyLock::new(|| {
     let base = call_base("base");
     pattern(&format!(
         r#"\b(?:fetch|axios(?:\.(?:get|post|put|delete|patch|head))?|\$http\.\w+|api(?:Client)?\.(?:get|post|put|delete|patch)|http\.(?:get|post|put|delete|patch)|request\([^)]*\)\s*\.(?:get|post|put|delete|patch))\(\s*{base}['"`](?P<path>[^'"`\n]+)['"`]"#
     ))
 });
-static GO_USE: Lazy<Regex> = Lazy::new(|| {
+static GO_USE: LazyLock<Regex> = LazyLock::new(|| {
     let (one, two) = (call_base("base"), call_base("base2"));
     pattern(&format!(
         r#"\bhttp\.(?:Get|Post|Head)\(\s*{one}"(?P<path>[^"\n]+)"|\bhttp(?:test)?\.NewRequest\(\s*[^,\n]+,\s*{two}"(?P<path2>[^"\n]+)""#
     ))
 });
-static JVM_USE: Lazy<Regex> = Lazy::new(|| {
+static JVM_USE: LazyLock<Regex> = LazyLock::new(|| {
     let (one, two, three) = (call_base("base"), call_base("base2"), call_base("base3"));
     pattern(&format!(
         r#"\bperform\(\s*(?:get|post|put|delete|patch)\(\s*{one}"(?P<path>[^"\n]+)"|\b(?:getForObject|getForEntity|postForObject|postForEntity|postForLocation)\(\s*{two}"(?P<path2>[^"\n]+)"|\.uri\(\s*{three}"(?P<path3>/[^"\n]*)""#
@@ -277,14 +279,14 @@ pub(super) fn module_stem(reference: &str) -> String {
 /// Name -> (module the name was imported from, the name it had there).
 type Imports = FxHashMap<String, (String, String)>;
 
-static PY_IMPORT: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)^\s*from\s+([\w.]+)\s+import\s+([^\n(]+)$"));
-static JS_IMPORT_DEFAULT: Lazy<Regex> = Lazy::new(|| {
+static PY_IMPORT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^\s*from\s+([\w.]+)\s+import\s+([^\n(]+)$"));
+static JS_IMPORT_DEFAULT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r#"(?m)^\s*import\s+(\w+)\s*(?:,\s*\{[^}]*\})?\s*from\s*['"]([^'"]+)['"]"#)
 });
-static JS_IMPORT_NAMED: Lazy<Regex> =
-    Lazy::new(|| pattern(r#"(?m)^\s*import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]"#));
-static JS_REQUIRE: Lazy<Regex> = Lazy::new(|| {
+static JS_IMPORT_NAMED: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?m)^\s*import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]"#));
+static JS_REQUIRE: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"(?m)^\s*(?:const|let|var)\s+(?:\{([^}]*)\}|(\w+))\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)"#,
     )
@@ -397,16 +399,16 @@ fn mount(prefix: &str, target: Mount, line: usize) -> RawRecord {
 
 // ------------------------------------------------------------- python
 
-static PY_ROUTER: Lazy<Regex> = Lazy::new(|| {
+static PY_ROUTER: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"(?m)^\s*(\w+)\s*(?::[^=\n]+)?=\s*(?:[\w.]+\.)?(?:APIRouter|Blueprint)\(")
 });
-static PY_DEF: Lazy<Regex> = Lazy::new(|| {
+static PY_DEF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"(?m)^\s*@(\w+(?:\.\w+)*)\.(?:get|post|put|delete|patch|head|options|route|api_route|websocket)\(\s*(?:path\s*=\s*)?[rbf]?['"]([^'"\n]*)['"]"#,
     )
 });
-static PY_MOUNT: Lazy<Regex> =
-    Lazy::new(|| pattern(r"\b\w+\.(?:include_router|register_blueprint)\("));
+static PY_MOUNT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\b\w+\.(?:include_router|register_blueprint)\("));
 
 fn python(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
     let mut routers: FxHashMap<String, String> = FxHashMap::default();
@@ -453,15 +455,15 @@ fn python(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
 
 // ------------------------------------------------------------- javascript
 
-static JS_ROUTER: Lazy<Regex> = Lazy::new(|| {
+static JS_ROUTER: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"(?m)^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:express\.)?Router\(")
 });
-static JS_DEF: Lazy<Regex> = Lazy::new(|| {
+static JS_DEF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r#"\b(\w+)\.(?:get|post|put|delete|patch|all|options|head)\(\s*['"`]([^'"`\n]*)['"`]"#)
 });
-static JS_MOUNT: Lazy<Regex> = Lazy::new(|| pattern(r"\b\w+\.use\("));
-static APP_LIKE: Lazy<Regex> =
-    Lazy::new(|| pattern(r"^(?:app|server|fastify|routes?|\w*[Rr]outer)$"));
+static JS_MOUNT: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b\w+\.use\("));
+static APP_LIKE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^(?:app|server|fastify|routes?|\w*[Rr]outer)$"));
 
 fn javascript(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
     let mut routers: FxHashMap<String, String> = FxHashMap::default();
@@ -511,20 +513,20 @@ fn javascript(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
 
 // ------------------------------------------------------------- jvm
 
-static JVM_CLASS_MAPPING: Lazy<Regex> = Lazy::new(|| {
+static JVM_CLASS_MAPPING: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r"@(?:RequestMapping|Path)\(([^)]*)\)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:(?:public|abstract|final|sealed|open|internal)\s+)*(?:class|interface|object)\b",
     )
 });
-static JVM_MAPPING_PATH: Lazy<Regex> =
-    Lazy::new(|| pattern(r#"^\s*(?:(?:value|path)\s*=\s*)?\{?\s*"([^"]*)""#));
-static JVM_DEF: Lazy<Regex> = Lazy::new(|| {
+static JVM_MAPPING_PATH: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"^\s*(?:(?:value|path)\s*=\s*)?\{?\s*"([^"]*)""#));
+static JVM_DEF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"@(?:(?:Get|Post|Put|Delete|Patch|Request)Mapping\(\s*(?:(?:value|path)\s*=\s*)?\{?\s*|Path\(\s*)"([^"\n]*)""#,
     )
 });
-static JVM_BARE: Lazy<Regex> =
-    Lazy::new(|| pattern(r"(?m)@(?:Get|Post|Put|Delete|Patch)Mapping(?:\(\s*\))?[ \t]*$"));
+static JVM_BARE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)@(?:Get|Post|Put|Delete|Patch)Mapping(?:\(\s*\))?[ \t]*$"));
 
 fn jvm(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
     if !text.contains('@') {
@@ -576,12 +578,12 @@ fn jvm(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
 
 // ------------------------------------------------------------- go
 
-static GO_GROUP: Lazy<Regex> = Lazy::new(|| {
+static GO_GROUP: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"(?m)^\s*(\w+)\s*:?=\s*(\w+)\.(?:PathPrefix\(\s*"([^"]*)"\s*\)\.Subrouter\(\)|Group\(\s*"([^"]*)")"#,
     )
 });
-static GO_DEF: Lazy<Regex> = Lazy::new(|| {
+static GO_DEF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"\b(\w+)\.(?:HandleFunc|Handle|Get|Post|Put|Delete|Patch|GET|POST|PUT|DELETE|PATCH|Any)\(\s*"([^"\n]+)""#,
     )

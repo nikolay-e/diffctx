@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 use crate::config::env_overrides::{read_env_f64, read_env_fraction, read_env_open_fraction};
 
@@ -45,9 +45,9 @@ pub const DEFAULT_SCORING: &str = "ego";
 pub const DEFAULT_PPR_ALPHA: f64 = 0.60;
 /// v5 re-calibration under per-file admission (4x3 grid, v1 calibration
 /// manifest, held-out validated): winner (tau, cbf) = (0.05, 0.4) at
-/// min(per_benchmark file_recall) = 0.6815 vs 0.6684 for the old point.
-/// Confirmed on the test splits (500x3): file_recall parity with the old
-/// default, contextbench file_precision +0.041 (CI excludes zero), and on
+/// `min(per_benchmark` `file_recall`) = 0.6815 vs 0.6684 for the old point.
+/// Confirmed on the test splits (500x3): `file_recall` parity with the old
+/// default, contextbench `file_precision` +0.041 (CI excludes zero), and on
 /// dcbench-372 paired nontrivial recall within noise at -4% tokens. The
 /// weak stop only ships together with the admission gate (#65): without it,
 /// tau=0.05 re-admits the diffuse tail the gate exists to block.
@@ -160,16 +160,16 @@ pub struct UtilityConfig {
     pub proximity_decay: f64,
 }
 
-pub static LIMITS: Lazy<AlgorithmLimits> = Lazy::new(AlgorithmLimits::default);
-pub static PPR: Lazy<PPRConfig> = Lazy::new(|| PPRConfig {
+pub static LIMITS: LazyLock<AlgorithmLimits> = LazyLock::new(AlgorithmLimits::default);
+pub static PPR: LazyLock<PPRConfig> = LazyLock::new(|| PPRConfig {
     alpha: read_env_open_fraction("DIFFCTX_OP_PPR_ALPHA", DEFAULT_PPR_ALPHA),
     forward_blend: read_env_fraction("DIFFCTX_OP_PPR_FORWARD_BLEND", 0.4),
     ..PPRConfig::default()
 });
-pub static LEXICAL: Lazy<LexicalConfig> = Lazy::new(LexicalConfig::default);
-pub static COCHANGE: Lazy<CochangeConfig> = Lazy::new(CochangeConfig::default);
-pub static SIBLING: Lazy<SiblingConfig> = Lazy::new(SiblingConfig::default);
-pub static UTILITY: Lazy<UtilityConfig> = Lazy::new(|| UtilityConfig {
+pub static LEXICAL: LazyLock<LexicalConfig> = LazyLock::new(LexicalConfig::default);
+pub static COCHANGE: LazyLock<CochangeConfig> = LazyLock::new(CochangeConfig::default);
+pub static SIBLING: LazyLock<SiblingConfig> = LazyLock::new(SiblingConfig::default);
+pub static UTILITY: LazyLock<UtilityConfig> = LazyLock::new(|| UtilityConfig {
     eta: read_env_f64("DIFFCTX_OP_UTILITY_ETA", 0.20),
     structural_bonus_weight: read_env_f64("DIFFCTX_OP_UTILITY_STRUCTURAL_BONUS_WEIGHT", 0.10),
     r_cap_sigma: read_env_f64("DIFFCTX_OP_UTILITY_R_CAP_SIGMA", 2.0),

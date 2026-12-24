@@ -72,6 +72,10 @@ pub enum Loss {
     Unsupported {
         path: RepoPath,
     },
+    /// A tool's bundle, which no one writes by hand: told by content, not read.
+    Minified {
+        path: RepoPath,
+    },
     Deadline {
         stage: Stage,
     },
@@ -108,6 +112,7 @@ impl Loss {
             Self::ExtractorFailed { .. } => "extractor_failed",
             Self::AmbiguousMatch { .. } => "ambiguous_match",
             Self::DirectoryUnread { .. } => "directory_unread",
+            Self::Minified { .. } => "minified",
         }
     }
 
@@ -122,6 +127,7 @@ impl Loss {
             | Self::ParseError { path, .. }
             | Self::GrammarOutdated { path, .. }
             | Self::Unsupported { path }
+            | Self::Minified { path }
             | Self::ExtractorFailed { path }
             | Self::AmbiguousMatch { path }
             | Self::DirectoryUnread { path } => Some(path),
@@ -143,6 +149,7 @@ impl Loss {
             Self::ParseError { lines, .. } => Self::ParseError { path, lines },
             Self::GrammarOutdated { lines, .. } => Self::GrammarOutdated { path, lines },
             Self::Unsupported { .. } => Self::Unsupported { path },
+            Self::Minified { .. } => Self::Minified { path },
             Self::ExtractorFailed { .. } => Self::ExtractorFailed { path },
             Self::AmbiguousMatch { .. } => Self::AmbiguousMatch { path },
             Self::DirectoryUnread { .. } => Self::DirectoryUnread { path },
@@ -193,6 +200,7 @@ impl Loss {
             Self::ExtractorFailed { path: at() },
             Self::AmbiguousMatch { path: at() },
             Self::DirectoryUnread { path: at() },
+            Self::Minified { path: at() },
         ];
         debug_assert!(
             samples
@@ -218,6 +226,7 @@ impl Loss {
             Self::ExtractorFailed { .. } => 10,
             Self::AmbiguousMatch { .. } => 11,
             Self::DirectoryUnread { .. } => 12,
+            Self::Minified { .. } => 13,
         }
     }
 }
@@ -262,6 +271,7 @@ impl fmt::Display for Loss {
                 spans(lines)
             ),
             Self::Unsupported { path } => write!(f, "{path}: no extractor for its language"),
+            Self::Minified { path } => write!(f, "{path}: minified, not read"),
             Self::Deadline { stage } => write!(f, "the run stopped in the {stage:?} stage"),
             Self::ExtractorFailed { path } => write!(f, "{path}: the extractor failed"),
             Self::AmbiguousMatch { path } => {

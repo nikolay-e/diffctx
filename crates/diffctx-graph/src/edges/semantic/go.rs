@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 const MAX_FILES_PER_NAME: usize = 8;
 const MAX_REFERENCING_FILES_UNCONFIRMED: usize = 64;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::{GO_SEMANTIC, SEMANTIC_DISCOVERY};
@@ -26,16 +26,20 @@ fn is_go_test_file(path: &Path) -> bool {
         .is_some_and(|name| name.ends_with("_test.go"))
 }
 
-static IMPORT_LINE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"^\s*(?:\w+\s+|\.\s+|_\s+)?"([^"]+)""#).unwrap());
-static PACKAGE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*package\s+(\w+)").unwrap());
-static TYPE_DEF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*type\s+([A-Z]\w*)").unwrap());
-static FUNC_DEF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*func\s+(?:\([^)]*\)\s+)?([A-Z]\w*)\s*\(").unwrap());
-static FUNC_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\s*\(").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
-static PKG_CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([a-z]\w+)\.([A-Z]\w*)").unwrap());
-static INIT_FUNC_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*func\s+init\s*\(").unwrap());
+static IMPORT_LINE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"^\s*(?:\w+\s+|\.\s+|_\s+)?"([^"]+)""#).unwrap());
+static PACKAGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*package\s+(\w+)").unwrap());
+static TYPE_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*type\s+([A-Z]\w*)").unwrap());
+static FUNC_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*func\s+(?:\([^)]*\)\s+)?([A-Z]\w*)\s*\(").unwrap());
+static FUNC_CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\s*\(").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
+static PKG_CALL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b([a-z]\w+)\.([A-Z]\w*)").unwrap());
+static INIT_FUNC_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*func\s+init\s*\(").unwrap());
 
 /// Only what the `import` statements say — `import "x"` and the lines of
 /// an `import (` block. The reader used to take every line that started
@@ -364,8 +368,8 @@ impl EdgeBuilder for GoEdgeBuilder {
                     };
                     for path_str in dirs {
                         if *imp == **path_str
-                            || imp.ends_with(&format!("/{}", path_str))
-                            || imp.contains(&format!("/{}/", path_str))
+                            || imp.ends_with(&format!("/{path_str}"))
+                            || imp.contains(&format!("/{path_str}/"))
                         {
                             if let Some(frag_ids) = path_to_frags.get(*path_str) {
                                 link_import(&mut edges, frag_ids);

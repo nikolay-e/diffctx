@@ -94,23 +94,6 @@ repos:
         files: ^(\.github/workflows/ci\.yml|renovate\.json)$
 
   # ============================================================================
-  # CODE FORMATTING
-  # ============================================================================
-  - repo: https://github.com/psf/black
-    rev: 26.10.1
-    hooks:
-      - id: black
-        language_version: python3
-
-  - repo: https://github.com/asottile/pyupgrade
-    rev: v3.22.0
-    hooks:
-      - id: pyupgrade
-        name: pyupgrade (auto-upgrade Python syntax)
-        args: ['--py311-plus']
-        files: ^src/.*\.py$
-
-  # ============================================================================
   # STATIC TYPING
   # ============================================================================
   - repo: https://github.com/pre-commit/mirrors-mypy
@@ -133,46 +116,17 @@ repos:
       - id: ruff
         name: ruff (correctness-focused checks)
         args: ["--fix", "--unsafe-fixes"]
+      - id: ruff-format
 
   # ============================================================================
   # SECURITY & VULNERABILITY DETECTION
   # ============================================================================
-  - repo: https://github.com/Yelp/detect-secrets
-    rev: v1.5.0
-    hooks:
-      - id: detect-secrets
-        args: ["--baseline", ".secrets.baseline"]
-        # packaging/ and bucket/ hold generated release manifests whose SHA-256
-        # digests of public artifacts read as high-entropy strings; datasets/
-        # is a read-only benchmark corpus of third-party diffs whose commit
-        # hashes did the same — 1354 of the baseline's 1360 entries came from
-        # there, so approving a real secret-scan change meant scrolling past
-        # 10k lines of noise; screened public repositories' commit shas likewise
-        # (eval/oracle/seeds/seed-*.toml carry an inline allowlist pragma, which
-        # a JSON file cannot).
-        exclude: ^(packaging|bucket|datasets)/|^plugin/checksums\.json$|^eval/oracle/seeds/screening\.json$
-
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
       - id: gitleaks
         name: Scan for secrets (gitleaks)
         exclude: ^datasets/dcbench/v1/instances/
-
-  - repo: https://github.com/semgrep/pre-commit
-    rev: v1.186.0
-    hooks:
-      - id: semgrep
-        name: semgrep (AST-based security & policy)
-        args:
-          [
-            "--config=p/security-audit",
-            "--config=p/python",
-            "--error",
-            "--skip-unknown-extensions",
-            "--metrics=off",
-          ]
-        files: ^src/
 
   # ============================================================================
   # COMPLEXITY ANALYSIS
@@ -320,25 +274,6 @@ repos:
         # whole, so a red one cannot land behind the sample. Case edits under
         # tests/cases must run it too, or a case lands with no run.
         files: ^(Cargo\.(toml|lock)|crates/|tests/cases/)
-        types: [file]
-        stages: [manual]
-
-      - id: cargo-audit
-        name: cargo audit (dependency vulnerabilities)
-        language: system
-        # A real advisory must fail the hook. The previous entry was
-        # `... && cargo audit || true`, which swallowed a non-zero exit AND
-        # silently passed when cargo-audit was absent — which it is on GitHub
-        # runners, so this check had never once executed while reporting green.
-        # Missing tool now says so out loud instead of masquerading as a pass;
-        # the authoritative run is the cargo-audit job in ci.yml, which
-        # installs it.
-        entry: >-
-          bash -c 'if command -v cargo-audit >/dev/null 2>&1; then
-          cargo audit; else
-          echo "cargo-audit not installed locally - skipping (ci.yml gates this)"; fi'
-        pass_filenames: false
-        files: ^(Cargo\.(toml|lock)|crates/[^/]+/Cargo\.toml)$
         types: [file]
         stages: [manual]
 

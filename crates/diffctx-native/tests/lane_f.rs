@@ -207,7 +207,7 @@ const NOT_OVER_THE_REPOSITORY: &[(&str, &str, &str)] = &[
     ),
     (
         "../diffctx-graph/src/discovery.rs",
-        "for (_ident, files) in &ident_to_files",
+        "for files in ident_to_files.values()",
         "the diff's identifiers",
     ),
     (

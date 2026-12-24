@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashMap;
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentKind, names_word};
 use diffctx_facts::facts::DefKind;
@@ -115,7 +115,7 @@ pub(super) fn note_public_api(
 
 /// A type a Java generator annotates as its output; Lombok's bare `@Generated` on a
 /// member marks hand-written code a coverage tool skips.
-static ANNOTATED: Lazy<Regex> = Lazy::new(|| {
+static ANNOTATED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^@(?:(?:javax|jakarta)\.annotation\.(?:processing\.)?)?Generated\(")
         .expect("a constant pattern is valid")
 });

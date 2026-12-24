@@ -53,7 +53,7 @@ fn release_root<'a>(chart: &'a str, chart_dirs: &HashSet<&'a str>) -> &'a str {
     let parent = directory_of(chart);
     if parent.rsplit('/').next() == Some("charts") {
         if let Some(outer) = chart_dirs.get(directory_of(parent)) {
-            return release_root(*outer, chart_dirs);
+            return release_root(outer, chart_dirs);
         }
     }
     chart
@@ -149,15 +149,15 @@ pub(super) fn bind(files: &[FileFacts], paths: &HashSet<&str>) -> Bound {
                 }
                 by_file_path.insert((path, values_path(key)), key);
             }
-            Language::HelmTemplate => {
-                if *kind == DefKind::Function && key.local.container.is_empty() {
-                    let root = chart_of(path, &chart_dirs)
-                        .map_or_else(|| directory_of(path), |c| release_root(c, &chart_dirs));
-                    defines
-                        .entry((root, key.local.name.as_str()))
-                        .or_default()
-                        .push(key);
-                }
+            Language::HelmTemplate
+                if *kind == DefKind::Function && key.local.container.is_empty() =>
+            {
+                let root = chart_of(path, &chart_dirs)
+                    .map_or_else(|| directory_of(path), |c| release_root(c, &chart_dirs));
+                defines
+                    .entry((root, key.local.name.as_str()))
+                    .or_default()
+                    .push(key);
             }
             _ => {}
         }

@@ -22,7 +22,7 @@ use diffctx_snapshot::snapshot::{
 const SHEBANG_FILE_BYTES: u64 = 1 << 20;
 
 /// An extractor recurses along the syntax, so a worker gets the main thread's stack.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a process that cannot start a pool reads on its own thread"
 )]
@@ -125,9 +125,7 @@ pub fn facts_of(
             };
             let seen = text_of_facts(&read);
             let mut extracted = if is_minified(path.as_str(), &seen) {
-                let mut unread = BlobFacts::new(language);
-                unread.unsupported();
-                unread
+                BlobFacts::minified(language)
             } else {
                 catch_unwind(AssertUnwindSafe(|| extractor.extract(&seen, &ctx.run)))
                     .unwrap_or_else(|_| BlobFacts::failed(language))

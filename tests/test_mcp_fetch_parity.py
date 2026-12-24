@@ -26,7 +26,7 @@ def _repo(tmp_path):
     repo.add_file("app.py", "def a():\n    return 2\n")
     repo.add_file("src/übung ü.py", "def uebung():\n    return UNICODE_OK\n")
     repo.add_file("docs dir/with space.py", "def spaced():\n    return SPACE_OK\n")
-    repo.add_file(".netrc", "machine example.com login bob password LEAK_NETRC\n")  # pragma: allowlist secret
+    repo.add_file(".netrc", "machine example.com login bob password LEAK_NETRC\n")
     repo.add_file("build/gen.py", "GEN_OK = 1\n")
     repo.add_file(".diffctx/ignore", "hidden.py\n")
     repo.add_file("hidden.py", "LEAK_HIDDEN = 1\n")

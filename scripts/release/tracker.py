@@ -8,8 +8,11 @@ running the script.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,6 +24,9 @@ DEFAULT_REPO = "nikolay-e/diffctx"
 PAGE = {"github": ("per_page", 100), "forgejo": ("limit", 50)}
 API_URL_ENV = {"github": "GITHUB_API_URL", "forgejo": "FORGEJO_API_URL"}
 TOKEN_ENV = {"github": ("GH_TOKEN", "GITHUB_TOKEN"), "forgejo": ("FORGEJO_TOKEN",)}
+# The connection was lost, which says nothing of the issues: `EX_TEMPFAIL`, apart from a refusal's 1.
+UNREACHABLE = 75
+READ_ATTEMPTS = 4
 
 
 class Tracker:
@@ -57,11 +63,19 @@ class Tracker:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                return json.loads(response.read() or b"null")
-        except urllib.error.HTTPError as error:
-            raise SystemExit(f"{self.kind}: {method} {path} answered {error.code}: {error.read()[:200]!r}") from error
+        # A write whose answer was lost may have been made: it is never sent twice.
+        attempts = READ_ATTEMPTS if method == "GET" else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    return json.loads(response.read() or b"null")
+            except urllib.error.HTTPError as error:
+                raise SystemExit(f"{self.kind}: {method} {path} answered {error.code}: {error.read()[:200]!r}") from error
+            except (OSError, http.client.HTTPException) as error:
+                if attempt == attempts:
+                    print(f"{self.kind}: {method} {path} got no answer in {attempts} attempt(s): {error}", file=sys.stderr)
+                    raise SystemExit(UNREACHABLE) from error
+                time.sleep(attempt)
 
     def _paged(self, path: str, query: dict[str, Any]) -> list[dict[str, Any]]:
         size_name, size = PAGE[self.kind]

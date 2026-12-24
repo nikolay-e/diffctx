@@ -47,7 +47,7 @@ pub fn named_container_of<'a>(
 /// Of fragments nested in one another (a method and its impl, a function
 /// and its enclosing class), the innermost is the one that says where. One
 /// pass, not a pair test: 60 000 changed definitions made 3.6e9 (gh#619).
-pub fn innermost<'a>(mut frags: Vec<&'a Fragment>) -> Vec<&'a Fragment> {
+pub fn innermost(mut frags: Vec<&Fragment>) -> Vec<&Fragment> {
     frags.sort_by(|a, b| a.id.cmp(&b.id));
     // Sorted by path, start, end: what a fragment holds starts later in its
     // file (`after`, their least end), or at its start and first there.

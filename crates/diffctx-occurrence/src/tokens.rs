@@ -352,7 +352,7 @@ impl Store {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the token store is the tool's own cache under the user cache directory, not repository bytes; an entry that does not decode is a miss"
     )]
@@ -364,10 +364,6 @@ impl Store {
         (tokens.len() == count && body.ends_with('\n') == (count > 0)).then_some(tokens)
     }
 
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "the token store is the tool's own cache under the user cache directory; a set that cannot be written costs a re-read"
-    )]
     fn save(&self, oid: &Oid, tokens: &[Box<str>]) {
         let mut text = format!("{}\n", tokens.len());
         for token in tokens {
@@ -392,7 +388,7 @@ impl Store {
 
     /// Notes `added` bytes written and, past the cap, drops the least recently
     /// written sets down to nine tenths of it.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the token store is the tool's own cache directory; an entry whose metadata cannot be read is left out of the count"
     )]

@@ -269,7 +269,6 @@ dependencies = [
  "serde_json",
  "similar",
  "tempfile",
- "tiktoken-rs",
  "toml",
  "tracing",
  "tracing-subscriber",
@@ -330,7 +329,6 @@ dependencies = [
  "diffctx-snapshot",
  "dunce",
  "memchr",
- "once_cell",
  "regex",
  "rustc-hash",
  "schemars",
@@ -345,7 +343,6 @@ name = "diffctx-base"
 version = "2.0.0-rc.5"
 dependencies = [
  "libc",
- "once_cell",
  "regex",
  "rustc-hash",
  "saphyr",
@@ -363,7 +360,6 @@ name = "diffctx-config"
 version = "2.0.0-rc.5"
 dependencies = [
  "diffctx-base",
- "once_cell",
  "regex",
  "rustc-hash",
 ]
@@ -376,7 +372,6 @@ dependencies = [
  "diffctx-base",
  "diffctx-config",
  "diffctx-snapshot",
- "once_cell",
  "rayon",
  "regex",
  "rustc-hash",
@@ -434,7 +429,6 @@ dependencies = [
  "diffctx-facts",
  "diffctx-snapshot",
  "dunce",
- "once_cell",
  "rayon",
  "regex",
  "rustc-hash",
@@ -478,7 +472,6 @@ dependencies = [
  "diffctx-config",
  "diffctx-graph",
  "diffctx-snapshot",
- "once_cell",
  "regex",
  "rustc-hash",
 ]
@@ -492,7 +485,6 @@ dependencies = [
  "diffctx-config",
  "dunce",
  "libc",
- "once_cell",
  "rayon",
  "regex",
  "rustc-hash",

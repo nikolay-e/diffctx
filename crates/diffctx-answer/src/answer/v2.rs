@@ -4,10 +4,8 @@
 //! their difference, never stored), every count of uses a [`Count`] (exact only
 //! under a complete search), every unknown a closed [`Gap`], every test fact one
 //! [`Guard`], every shed row a [`ShedRows`] ledger entry. No field holds prose
-//! other than the repository's own text (paths, symbols, commit-less). The shape
-//! is the design's; nothing here is wired into the
-//! doors yet: [`ImpactV2::from_v1`] builds it from the v1 answer, field by field,
-//! until the builders produce it natively.
+//! other than the repository's own text (paths, symbols, commit-less).
+//! [`ImpactV2::from_v1`] builds it from the v1 answer, field by field.
 
 pub mod unlisted;
 
@@ -808,12 +806,12 @@ impl ShedRows {
     }
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[expect(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[expect(clippy::trivially_copy_pass_by_ref)]
 fn is_zero_u32(n: &u32) -> bool {
     *n == 0
 }
@@ -916,11 +914,18 @@ pub struct Definition {
 }
 
 impl Definition {
-    /// The name a word match is said to name: the definition's own, or its file.
+    /// The word a textual match spells: the definition's own name, without the owner a
+    /// field is shown under, or its file.
     pub fn word(&self) -> &str {
-        self.symbol
-            .as_deref()
-            .map_or(self.path.as_str(), crate::impact::dispatch::base_symbol)
+        let Some(symbol) = &self.symbol else {
+            return &self.path;
+        };
+        let name = crate::impact::dispatch::base_symbol(symbol);
+        // A Terraform address (`var.port`) is spelled whole.
+        match name.rsplit_once('.') {
+            Some((_, member)) if crate::impact::callers::is_code_file(&self.path) => member,
+            _ => name,
+        }
     }
 
     /// Both groups of its uses were searched whole: no row listed means no such use.
@@ -1332,7 +1337,7 @@ impl ImpactV2 {
             spelled: v1.symbol_named.as_ref().map(|named| Spelled {
                 files: named.files,
                 rows: named.rows.clone(),
-                gap: (!named.unread.is_empty()).then(|| Gap::Unaccounted {
+                gap: (!named.unread.is_empty()).then_some(Gap::Unaccounted {
                     reason: decide::gap::Reason::NotRead,
                     files: named.unread.len(),
                     detail: None,

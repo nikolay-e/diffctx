@@ -27,8 +27,7 @@ fn get_lang_weights(path: &Path) -> &LangWeights {
         let aliased = LANG_ALIAS
             .iter()
             .find(|(k, _)| *k == lang)
-            .map(|(_, v)| *v)
-            .unwrap_or(lang);
+            .map_or(lang, |(_, v)| *v);
         LANG_WEIGHTS.get(aliased).unwrap_or(&DEFAULT_LANG_WEIGHTS)
     } else {
         &DEFAULT_LANG_WEIGHTS
@@ -103,8 +102,7 @@ impl EdgeBuilder for LexicalEdgeBuilder {
         let max_df = (n_docs as f64 * LEXICAL.max_df_ratio).max(1.0) as usize;
 
         // Pass 1: tokenize each fragment in parallel; flatten to per-fragment Vec<String>.
-        let per_frag_tokens: Vec<Vec<String>> =
-            fragments.par_iter().map(|f| Self::tokens(f)).collect();
+        let per_frag_tokens: Vec<Vec<String>> = fragments.par_iter().map(Self::tokens).collect();
 
         // Pass 2: build the term interner serially, computing document frequency in one go.
         let mut interner = TermInterner::new();
@@ -195,7 +193,7 @@ impl EdgeBuilder for LexicalEdgeBuilder {
         // plus a transient copy of the whole table on every doubling rehash, so
         // peak drops several-fold and loses the rehash spikes entirely.
         let mut contributions: Vec<(u32, u32, f32)> = Vec::new();
-        for posting_list in postings.iter_mut() {
+        for posting_list in &mut postings {
             if posting_list.len() > LEXICAL.max_postings || posting_list.len() < 2 {
                 posting_list.clear();
                 posting_list.shrink_to_fit();

@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashSet;
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::edge_weights::BUILD_SYSTEM;
@@ -10,16 +10,16 @@ use diffctx_config::config::edge_weights::BUILD_SYSTEM;
 use super::super::EdgeDict;
 use super::super::base::{self, EdgeBuilder, FragmentIndex, discover_by_refs, link_by_name};
 
-static MAKE_INCLUDE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^(?:-)?include\s+(.+)$").unwrap());
-static MAKE_RECIPE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\t(.+)$").unwrap());
+static MAKE_INCLUDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(?:-)?include\s+(.+)$").unwrap());
+static MAKE_RECIPE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\t(.+)$").unwrap());
 
-static CMAKE_INCLUDE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"include\s*\(\s*([^)]+)\)").unwrap());
-static CMAKE_ADD_SUBDIR_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"add_subdirectory\s*\(\s*([^\)\s]+)").unwrap());
+static CMAKE_INCLUDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"include\s*\(\s*([^)]+)\)").unwrap());
+static CMAKE_ADD_SUBDIR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"add_subdirectory\s*\(\s*([^\)\s]+)").unwrap());
 
-static SOURCE_FILE_RE: Lazy<Regex> = Lazy::new(|| {
+static SOURCE_FILE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b([a-zA-Z_]\w*\.(?:c|cpp|cc|cxx|h|hpp|hxx|py|sh|go|rs|java))\b").unwrap()
 });
 
@@ -141,9 +141,5 @@ impl EdgeBuilder for BuildSystemEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(
-        discover_by_extracted_path_refs,
-        |p| is_build_file(p),
-        |p, c| extract_refs(p, c)
-    );
+    discover_by_refs!(discover_by_extracted_path_refs, is_build_file, extract_refs);
 }

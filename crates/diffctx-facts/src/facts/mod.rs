@@ -9,7 +9,7 @@
 //! An empty value is never how a failed read or a lost fact looks here: the
 //! methods that make one (`Result::ok`, `unwrap_or_default`) and a direct read of
 //! the disk or of a child process are denied in this module. A justified use
-//! carries `#[allow(clippy::disallowed_methods, reason = "...")]`.
+//! carries `#[expect(clippy::disallowed_methods, reason = "...")]`.
 
 #![deny(clippy::disallowed_methods)]
 

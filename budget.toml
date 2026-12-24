@@ -3,8 +3,8 @@
 # together with the `plus` each `grows` file adds over its `base`; everything else obeys the plain ratchet. `due_when`
 # and each `deletes` entry are `path` or `path::text` (gone = file absent, or text not in it). Once `due_when` is
 # gone the row must be removed and every `deletes` entry gone, in the same commit.
-product_lines = 165493
-allow_count = 125
+product_lines = 166234
+allow_count = 118
 root_modules = 63
 # Module-graph caps (crates/diffctx-native/tests/module_graph.rs): the biggest knot of modules that reach each
 # other, and the edges pointing up its layers.
@@ -12,7 +12,7 @@ largest_scc = 3
 against_order_edges = 0
 # Public API caps (crates/diffctx-native/tests/public_api.rs): the pub items of each internal crate.
 public_items.diffctx-base = 221
-public_items.diffctx-answer = 934
+public_items.diffctx-answer = 935
 public_items.diffctx-select = 32
 public_items.diffctx-graph = 126
 public_items.diffctx-occurrence = 164
@@ -22,18 +22,20 @@ public_items.diffctx-snapshot = 290
 public_items.diffctx-config = 366
 
 [big_files]
-"crates/diffctx-facts/src/facts/lang/c.rs" = 2038
+"crates/diffctx-answer/src/decide/cell/changes.rs" = 1561
+"crates/diffctx-facts/src/facts/lang/c.rs" = 2032
 "crates/diffctx-facts/src/facts/lang/php.rs" = 1910
-"crates/diffctx-facts/src/facts/lang/python.rs" = 2636
+"crates/diffctx-facts/src/facts/lang/python.rs" = 2658
 "crates/diffctx-facts/src/facts/lang/rust.rs" = 1830
 "crates/diffctx-facts/src/facts/lang/typescript.rs" = 4397
-"crates/diffctx-native/src/hook.rs" = 3912
-"crates/diffctx-graph/src/keytable/extract.rs" = 2325
-"crates/diffctx-facts/src/parsers/tree_sitter_strategy.rs" = 2050
-"crates/diffctx-native/src/pipeline.rs" = 3142
+"crates/diffctx-native/src/hook.rs" = 3972
+"crates/diffctx-native/src/hook/intent.rs" = 1525
+"crates/diffctx-graph/src/keytable/extract.rs" = 2332
+"crates/diffctx-facts/src/parsers/tree_sitter_strategy.rs" = 2055
+"crates/diffctx-native/src/pipeline.rs" = 3134
 "crates/diffctx-resolve/src/resolve/c.rs" = 2026
 "crates/diffctx-resolve/src/resolve/php.rs" = 1731
-"crates/diffctx-resolve/src/resolve/python.rs" = 1889
-"crates/diffctx-resolve/src/resolve/rust.rs" = 1984
-"crates/diffctx-resolve/src/resolve/typescript.rs" = 3967
-"crates/diffctx-select/src/select.rs" = 1732
+"crates/diffctx-resolve/src/resolve/python.rs" = 1899
+"crates/diffctx-resolve/src/resolve/rust.rs" = 1985
+"crates/diffctx-resolve/src/resolve/typescript.rs" = 3963
+"crates/diffctx-select/src/select.rs" = 1736

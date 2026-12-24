@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct GraphFilteringConfig {
     pub hub_out_degree_threshold: usize,
@@ -16,4 +16,5 @@ impl Default for GraphFilteringConfig {
     }
 }
 
-pub static GRAPH_FILTERING: Lazy<GraphFilteringConfig> = Lazy::new(GraphFilteringConfig::default);
+pub static GRAPH_FILTERING: LazyLock<GraphFilteringConfig> =
+    LazyLock::new(GraphFilteringConfig::default);

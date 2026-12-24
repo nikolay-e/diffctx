@@ -115,7 +115,7 @@ pub struct Selection {
 }
 
 // The reference is serde's contract for `skip_serializing_if`, not a choice.
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[expect(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
@@ -309,7 +309,7 @@ fn group_of(path: &str, kind: diffctx_base::types::FragmentKind) -> Option<&'sta
     ) {
         return Some("type");
     }
-    let ext = path.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
     if CONFIG_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
         return Some("config");
     }
@@ -535,10 +535,7 @@ fn build_overflow(
         .map(|frag| OverflowItem {
             path: rel_path(state, frag.id.path.as_ref()),
             lines: format!("{}-{}", frag.id.start_line, frag.id.end_line),
-            score: rel
-                .get(&frag.id)
-                .map(|s| (s * 1e4).round() / 1e4)
-                .unwrap_or(0.0),
+            score: rel.get(&frag.id).map_or(0.0, |s| (s * 1e4).round() / 1e4),
             tokens: frag.token_count,
             why: overflow_why(
                 state,
@@ -588,10 +585,7 @@ pub fn build_locate(state: &ScoredState, outcome: &SelectionOutcome) -> LocateOu
                 symbol: frag.symbol_name.clone(),
                 role: if is_changed { Some("changed") } else { None },
                 group,
-                score: rel
-                    .get(&frag.id)
-                    .map(|s| (s * 1e4).round() / 1e4)
-                    .unwrap_or(0.0),
+                score: rel.get(&frag.id).map_or(0.0, |s| (s * 1e4).round() / 1e4),
                 tokens: frag.token_count,
                 reasons: reasons_for(
                     state,
@@ -623,11 +617,10 @@ pub fn build_locate(state: &ScoredState, outcome: &SelectionOutcome) -> LocateOu
 
     LocateOutput {
         schema: LOCATE_SCHEMA,
-        name: state
-            .root_dir
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| state.root_dir.to_string_lossy().to_string()),
+        name: state.root_dir.file_name().map_or_else(
+            || state.root_dir.to_string_lossy().to_string(),
+            |n| n.to_string_lossy().to_string(),
+        ),
         range: envelope::range_of(
             state.provenance.range.as_deref(),
             state.index_tree.as_deref(),

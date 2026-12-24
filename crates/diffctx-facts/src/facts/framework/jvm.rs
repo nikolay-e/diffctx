@@ -7,8 +7,8 @@
 //! carries a reference, `{@demo.Routes#ITEMS}`, which a reader that holds the
 //! repository settles with [`resolve_constants`].
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use crate::facts::model::{BlobFacts, Def, Fact};
 
@@ -251,15 +251,17 @@ fn reference(item: &str) -> bool {
 
 /// The type and constant patterns hold no name: one is compared after a
 /// match, so no pattern is built from a file's text and none can fail.
-static TYPE_KEYWORD: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\b(?:class|interface|object|enum)\s+").expect("a constant pattern"));
-static WORD_CHAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\A\w\z").expect("a constant pattern"));
-static CONSTANT_HEAD: Lazy<Regex> = Lazy::new(|| {
+static TYPE_KEYWORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(?:class|interface|object|enum)\s+").expect("a constant pattern")
+});
+static WORD_CHAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A\w\z").expect("a constant pattern"));
+static CONSTANT_HEAD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:\bstatic\s+final|\bfinal\s+static)\s+String\s+|(\bconst\s+val\s+)")
         .expect("a constant pattern")
 });
 /// What follows the name: Java's `= "…";`, Kotlin's with an optional `: String`.
-static CONSTANT_VALUE: Lazy<[Regex; 2]> = Lazy::new(|| {
+static CONSTANT_VALUE: LazyLock<[Regex; 2]> = LazyLock::new(|| {
     [
         r#"(?m)\A\s*=\s*"([^"\\\n]*)"[ \t]*(?:;|$)"#,
         r#"(?m)\A\s*(?::\s*String\s*)?=\s*"([^"\\\n]*)"[ \t]*(?:;|$)"#,

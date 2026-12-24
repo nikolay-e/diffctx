@@ -83,7 +83,7 @@ fn a_script_for_another_shell_is_of_another_language_by_extension_and_by_shebang
         Some(Language::ShellUnread)
     );
     let blob = UnreadShellExtractor.extract(b"f() { :; }\n", &RunBudget::default());
-    assert!(blob.facts.is_empty());
+    assert_eq!(blob.facts, [] as [diffctx_facts::facts::Fact; 0]);
     assert!(matches!(blob.losses.as_slice(), [Loss::Unsupported { .. }]));
 }
 
@@ -208,7 +208,7 @@ fn a_script_for_another_shell_is_unread_and_says_so() {
         );
     }
     let sh = extract("#!/bin/sh\nfoo() { :; }\n");
-    assert!(sh.losses.is_empty());
+    assert_eq!(sh.losses, [] as [diffctx_snapshot::snapshot::Loss; 0]);
     assert_eq!(defs(&sh).len(), 2);
 }
 

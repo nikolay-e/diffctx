@@ -28,7 +28,7 @@ use diffctx_snapshot::snapshot::{ContentId, Listing, Oid, RepoPath, Result, Snap
 /// The stored layout, named in the key and in the file name. This file is under
 /// `src/`, so a change to the layout moves [`FINGERPRINT`] whether or not this is
 /// bumped.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 /// The digest of this crate's sources, of the workspace crates it depends on and
 /// of the lock file it was built with (`build.rs`): what an extractor emits is a function of them, so an
@@ -150,7 +150,7 @@ impl Store {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the facts cache is the tool's own store under the user cache directory, not repository bytes; an entry whose metadata cannot be read is left out of the size count"
     )]
@@ -178,7 +178,7 @@ impl Store {
 
     /// The body of the entry `name`, its checksum verified; a hit marks it as
     /// recently used for the eviction that follows.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the facts cache is the tool's own store under the user cache directory, not repository bytes; an entry that does not read whole is a miss, counted as discarded"
     )]
@@ -447,7 +447,7 @@ impl FactsCache {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "an entry that does not decode is a miss, counted as discarded"
     )]

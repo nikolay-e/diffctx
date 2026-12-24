@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -19,7 +19,7 @@ fn is_swift_file(path: &Path) -> bool {
     base::has_ext(path, &[".swift"])
 }
 
-static IMPORT_RE: Lazy<Regex> = Lazy::new(|| {
+static IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*import\s+(?:class|struct|enum|protocol|func\s+)?(\w+)").unwrap()
 });
 

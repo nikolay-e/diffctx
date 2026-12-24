@@ -781,7 +781,7 @@ def _run_pool(worker_fn, run_args: list, workers: int, collect: str) -> list:
                         )
         except BrokenProcessPool as e:
             dropped += len(batch)
-            print(f"  POOL CRASH batch {batch_start}-{batch_start+len(batch)}: {e}", flush=True)
+            print(f"  POOL CRASH batch {batch_start}-{batch_start + len(batch)}: {e}", flush=True)
     if dropped:
         # Dropped items produce NO result row — they vanish from every
         # denominator downstream. Make the shrinkage impossible to miss.

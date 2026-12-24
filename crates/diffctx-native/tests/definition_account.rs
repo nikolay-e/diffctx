@@ -767,15 +767,13 @@ fn lifted_allowed(path: &str, option_init: bool, argument_init: bool) -> Vec<Wan
         want(path, "Argument", "class Argument(Parameter):", 0),
         want(path, "Option", "class Option(Parameter):", 0),
     ];
-    let mut nth = 0;
-    for _ in [argument_init, option_init].into_iter().filter(|on| *on) {
+    for nth in 0..usize::from(argument_init) + usize::from(option_init) {
         allowed.push(want(
             path,
             "__init__",
             "    def __init__(self, help=None):",
             nth,
         ));
-        nth += 1;
     }
     allowed
 }
@@ -1333,8 +1331,8 @@ fn a_correct_account_passes() {
         &[],
         &account(
             &[a.clone(), b.clone(), c.clone()],
-            &[a.clone()],
-            &[b.clone()],
+            std::slice::from_ref(&a),
+            std::slice::from_ref(&b),
             1,
         ),
     );
@@ -1352,7 +1350,12 @@ fn a_correct_account_passes() {
 fn folded_into_a_class() -> (Ident, Ident, Account) {
     let class = Ident::new("p.py", "Parameter", 1);
     let field = Ident::new("p.py", "help", 3);
-    let mut account = account(&[class.clone()], &[class.clone()], &[], 0);
+    let mut account = account(
+        std::slice::from_ref(&class),
+        std::slice::from_ref(&class),
+        &[],
+        0,
+    );
     account.extents.insert(
         class.clone(),
         Extent {
@@ -1397,7 +1400,12 @@ fn a_definition_only_a_class_row_spans_is_refused_unless_it_may_fold() {
 fn a_removed_member_folds_into_the_present_definition_of_its_name() {
     let lifted = Ident::new("p.py", "help", 3);
     let gone = Ident::removed("q.py", "Option.help", 7);
-    let mut account = account(&[lifted.clone()], &[lifted.clone()], &[], 0);
+    let mut account = account(
+        std::slice::from_ref(&lifted),
+        std::slice::from_ref(&lifted),
+        &[],
+        0,
+    );
     account.extents.insert(
         lifted.clone(),
         Extent {

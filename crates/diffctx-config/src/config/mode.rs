@@ -21,7 +21,7 @@ impl Default for ModeConfig {
 // Returns a fresh `ModeConfig` snapshot, reading every env override on
 // each call. Symmetric with `selection()`/`rescue()` in `config/selection.rs`
 // — needed because in-process reuse loops (e.g. `pool_eval_all_cells` for
-// a depth or budget sweep) mutate the env per cell, and a `Lazy` static
+// a depth or budget sweep) mutate the env per cell, and a `LazyLock` static
 // would freeze the values at first access.
 //
 // `DIFFCTX_OP_GRAPH_DEPTH` overrides the graph traversal radius used by

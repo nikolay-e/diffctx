@@ -10,7 +10,7 @@
 //! The mechanism exists as the declared calibration surface of paper Section
 //! 4.3 — do not read it as a live, tuned feature.
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 use diffctx_base::types::EdgeCategory;
 
@@ -63,7 +63,7 @@ impl CategoryWeights {
     }
 }
 
-pub static CATEGORY_WEIGHTS: Lazy<CategoryWeights> = Lazy::new(CategoryWeights::default);
+pub static CATEGORY_WEIGHTS: LazyLock<CategoryWeights> = LazyLock::new(CategoryWeights::default);
 
 #[cfg(test)]
 mod tests {

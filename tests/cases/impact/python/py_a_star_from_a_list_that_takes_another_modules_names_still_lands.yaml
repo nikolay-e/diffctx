@@ -1,0 +1,46 @@
+name: py_a_star_from_a_list_that_takes_another_modules_names_still_lands
+mode: impact
+source: fj#551
+tags: [python, all, decoy, withdrawn]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+
+    pkg/base.py: |
+      __all__ = ["fee"]
+    pkg/cart.py: |
+      from pkg import base
+
+      __all__ = base.__all__ + ["total"]
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 2
+    pkg/report.py: |
+      from pkg.cart import *
+
+
+      def summary():
+          return total() + fee()
+  changed_files:
+    pkg/cart.py: |
+      from pkg import base
+
+      __all__ = base.__all__ + ["total"]
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 3
+  commit_message: "cart: another fee"
+# The list is not all spelled here, so a name it does not spell is not known to be left out.
+expect:
+  relations:
+    - {from: pkg/report.py::summary, to: pkg/cart.py::fee, kind: calls, resolution: resolved, site: 5}

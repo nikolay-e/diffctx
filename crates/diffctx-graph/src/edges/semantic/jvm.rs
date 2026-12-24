@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::SEMANTIC_DISCOVERY;
@@ -39,55 +39,56 @@ fn is_scala(path: &Path) -> bool {
     SCALA_EXTENSIONS.contains(ext.as_str())
 }
 
-static KOTLIN_IMPORT_RE: Lazy<Regex> = Lazy::new(|| {
+static KOTLIN_IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*import\s+([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*(?:\.[A-Z]\w*|\.\*)?)")
         .unwrap()
 });
-static KOTLIN_CLASS_RE: Lazy<Regex> = Lazy::new(|| {
+static KOTLIN_CLASS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:\w+\s+)*(?:class|interface|object|enum)\s+([A-Z]\w*)").unwrap()
 });
-static JAVA_IMPORT_RE: Lazy<Regex> = Lazy::new(|| {
+static JAVA_IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*import\s+(?:static\s+)?([a-z][a-z0-9_.]*(?:\.\*)?)\s*;").unwrap()
 });
-static JAVA_PACKAGE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*package\s+([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)").unwrap());
-static JAVA_CLASS_RE: Lazy<Regex> = Lazy::new(|| {
+static JAVA_PACKAGE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^\s*package\s+([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)").unwrap()
+});
+static JAVA_CLASS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:\w+\s+)*(?:class|interface|enum|@interface)\s+([A-Z]\w*)").unwrap()
 });
-static SCALA_IMPORT_LINE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*import\s+(.+)$").unwrap());
+static SCALA_IMPORT_LINE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+(.+)$").unwrap());
 /// Scala 3 rename: `C as D`. Any whitespace, not the literal single space —
 /// `C  as  D` and a tab-separated form are legal and used to keep the whole
 /// text as the "original name".
-static SCALA_AS_RENAME_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s+as\s+").unwrap());
+static SCALA_AS_RENAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+as\s+").unwrap());
 
 fn strip_scala_rename(sel: &str) -> &str {
     let original = sel.split("=>").next().unwrap_or("");
     SCALA_AS_RENAME_RE.splitn(original, 2).next().unwrap_or("")
 }
-static SCALA_PACKAGE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*package\s+([A-Za-z_][\w.]*)").unwrap());
-static SCALA_CLASS_RE: Lazy<Regex> = Lazy::new(|| {
+static SCALA_PACKAGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*package\s+([A-Za-z_][\w.]*)").unwrap());
+static SCALA_CLASS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:\w+\s+)*(?:class|trait|object|enum)\s+([A-Z]\w*)").unwrap()
 });
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
-static ANNOTATION_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"@([A-Z]\w*)").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
+static ANNOTATION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([A-Z]\w*)").unwrap());
 /// A call with no receiver: `map(x)`, never `.map(x)` or `obj.map(x)`.
-static UNQUALIFIED_CALL_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?:^|[^.\w$])([a-zA-Z_]\w{2,})\s*\(").unwrap());
+static UNQUALIFIED_CALL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|[^.\w$])([a-zA-Z_]\w{2,})\s*\(").unwrap());
 /// `UI.DP`: a member too short for the bare channel, spelled with its owner.
-static QUALIFIED_SHORT_USE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\s*\.\s*([A-Za-z_]\w?)\b").unwrap());
-static KOTLIN_EXTENDS_RE: Lazy<Regex> = Lazy::new(|| {
+static QUALIFIED_SHORT_USE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\s*\.\s*([A-Za-z_]\w?)\b").unwrap());
+static KOTLIN_EXTENDS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:class|interface|object)\s+\w+(?:<[^>]*>)?(?:\([^)]*\))?\s*:\s*([^{]+)").unwrap()
 });
-static JAVA_EXTENDS_RE: Lazy<Regex> = Lazy::new(|| {
+static JAVA_EXTENDS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)\b(?:extends|implements)\s+([A-Z]\w*(?:\s*,\s*[A-Z]\w*)*)").unwrap()
 });
-static SCALA_EXTENDS_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)\b(?:extends|with)\s+([A-Z]\w*)").unwrap());
+static SCALA_EXTENDS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)\b(?:extends|with)\s+([A-Z]\w*)").unwrap());
 
-static JVM_STDLIB_TYPES: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static JVM_STDLIB_TYPES: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "String Integer Long Double Float Boolean Byte Short Character Object Class System Math ",
         "Collections Arrays Optional HashMap ArrayList LinkedList Iterator Iterable Comparable ",
@@ -415,7 +416,7 @@ struct FileRelations<'a> {
     inh_pairs: FxHashSet<(&'a str, &'a str)>,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn link_class<'a>(
     edges: &mut EdgeDict,
     rel: &mut FileRelations<'a>,
@@ -451,13 +452,13 @@ fn link_class<'a>(
     }
 }
 
-impl<'a> FileRelations<'a> {
+impl FileRelations<'_> {
     /// A member-name match alone is tags-grade evidence; it only becomes an
     /// edge when the using file already relates to the defining file through
     /// something it wrote down: an import, a named type, or inheritance.
     /// Same-package proximity is deliberately not enough — it links call
     /// sites to every sibling implementation body (measured on
-    /// bal_hard_008: `sink.consume` endorsing ConsoleSink's body).
+    /// `bal_hard_008`: `sink.consume` endorsing `ConsoleSink`'s body).
     fn confirmed(&self, user: &str, definer: &str) -> bool {
         self.import_files
             .get(user)
@@ -524,7 +525,7 @@ impl EdgeBuilder for JVMEdgeBuilder {
                 class_to_frags.entry(lower).or_default().push(f.id.clone());
                 if let Some(pkg) = file_pkg.get(f.path()) {
                     fqn_to_frags
-                        .entry(format!("{}.{}", pkg, cls).to_lowercase())
+                        .entry(format!("{pkg}.{cls}").to_lowercase())
                         .or_default()
                         .push(f.id.clone());
                 }
@@ -771,10 +772,10 @@ impl EdgeBuilder for JVMEdgeBuilder {
         if let Some(root) = repo_root.filter(|_| !kotlin_defs.is_empty()) {
             let resolver = super::legacy::kotlin_bindings::KotlinResolver::new(root, &source);
             let rel = |p: &str| {
-                Path::new(p)
-                    .strip_prefix(root)
-                    .map(|r| r.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_else(|_| p.to_string())
+                Path::new(p).strip_prefix(root).map_or_else(
+                    |_| p.to_string(),
+                    |r| r.to_string_lossy().replace('\\', "/"),
+                )
             };
             let mut defs_of: FxHashMap<&FragmentId, Option<super::legacy::kotlin_bindings::KDef>> =
                 FxHashMap::default();

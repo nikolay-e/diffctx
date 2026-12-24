@@ -20,7 +20,6 @@ __pycache__
 # Config files (not code)
 .gitignore
 .pre-commit-config.yaml
-.secrets.baseline
 .dockerignore
 renovate.json
 

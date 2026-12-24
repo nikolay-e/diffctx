@@ -45,7 +45,7 @@ fn a_blob_the_tree_lists_but_the_repository_lost_is_an_error_not_an_absent_file(
     let mut perms = std::fs::metadata(&lost)
         .expect("a loose object")
         .permissions();
-    #[allow(
+    #[expect(
         clippy::permissions_set_readonly_false,
         reason = "git writes objects read-only"
     )]
@@ -272,7 +272,7 @@ fn no_repository_is_told_from_a_repository_git_refuses() {
 fn empty_tree_id_is_an_error_when_git_cannot_name_the_format() {
     let repo = two_commits();
     let id = diffctx_snapshot::snapshot::empty_tree_id(repo.path()).expect("read");
-    assert_eq!(id, "4b825dc642cb6eb9a060e54bf8d69288fbee4904"); // pragma: allowlist secret
+    assert_eq!(id, "4b825dc642cb6eb9a060e54bf8d69288fbee4904");
     break_git(&repo);
     assert!(fatal(
         diffctx_snapshot::snapshot::empty_tree_id(repo.path()).expect_err("no sha1 stands in")
@@ -304,10 +304,10 @@ fn the_commit_lookups_tell_no_commits_from_a_failed_read() {
             .expect("a tree holds no commits"),
         0
     );
-    assert!(
+    assert_eq!(
         diffctx_snapshot::snapshot::commit_messages(root, &empty, "HEAD", 10, 1000, &[])
-            .expect("a tree holds no commits")
-            .is_empty()
+            .expect("a tree holds no commits"),
+        [] as [std::string::String; 0]
     );
     assert_eq!(
         diffctx_snapshot::snapshot::commit_message(root, &empty).expect("a tree has no message"),
@@ -335,7 +335,7 @@ fn duration_base_tells_an_unborn_branch_from_a_failed_read() {
     let fresh = Repo::init();
     assert_eq!(
         diffctx_snapshot::snapshot::duration_base(fresh.path(), "24h").expect("an unborn branch"),
-        Some("4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string()) // pragma: allowlist secret
+        Some("4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string())
     );
     let repo = two_commits();
     break_git(&repo);

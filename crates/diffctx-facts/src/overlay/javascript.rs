@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
+use std::sync::LazyLock;
 
 use super::{DeclKind, Declaration};
 use crate::facts::lang::html;
@@ -72,8 +72,8 @@ const GLOBAL_OBJECTS: &[&str] = &["self", "globalThis", "window", "global"];
 
 const FACTS_LIMIT: usize = 8192;
 
-static FACTS: Lazy<std::sync::Mutex<FxHashMap<u64, Arc<JsFacts>>>> =
-    Lazy::new(|| std::sync::Mutex::new(FxHashMap::default()));
+static FACTS: LazyLock<std::sync::Mutex<FxHashMap<u64, Arc<JsFacts>>>> =
+    LazyLock::new(|| std::sync::Mutex::new(FxHashMap::default()));
 
 /// The facts of one blob, parsed once per run whoever asks first. `None` when the
 /// grammar is not compiled in or the parse timed out.

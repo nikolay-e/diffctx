@@ -81,11 +81,11 @@ fn build() -> Vec<Row> {
             });
         };
         for (field, target, key) in POD_FIELDS {
-            add(format!("{root}.{field}"), *target, *key);
+            add(format!("{root}.{field}"), target, *key);
         }
         for list in CONTAINER_LISTS {
             for (field, target, key) in CONTAINER_FIELDS {
-                add(format!("{root}.{list}[].{field}"), *target, *key);
+                add(format!("{root}.{list}[].{field}"), target, *key);
             }
         }
     }

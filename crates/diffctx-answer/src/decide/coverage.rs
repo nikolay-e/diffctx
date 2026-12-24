@@ -206,6 +206,7 @@ impl Coverage {
 
     /// Both coverages at once: complete only when each is, and then the witness
     /// of the first. It makes no witness.
+    #[must_use]
     pub fn both(self, other: Self) -> Self {
         match (self, other) {
             (Self::Complete(witness), Self::Complete(_)) => Self::Complete(witness),
@@ -223,6 +224,7 @@ impl Coverage {
 
     /// The same coverage with one more gap, when there is one. A complete
     /// coverage with none stays the witness it was; this never makes one.
+    #[must_use]
     pub fn with(self, gap: Option<Gap>) -> Self {
         match (self, gap) {
             (coverage, None) => coverage,
@@ -345,7 +347,9 @@ impl Coverages {
         let mut shed = false;
         for coverage in [&mut self.calls, &mut self.reads] {
             if let Coverage::Partial(gaps) = coverage {
-                gaps.iter_mut().for_each(|gap| shed |= gap.shed_sites());
+                for gap in gaps {
+                    shed |= gap.shed_sites();
+                }
             }
         }
         shed

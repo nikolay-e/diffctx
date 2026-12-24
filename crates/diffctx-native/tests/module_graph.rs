@@ -380,7 +380,7 @@ fn read_graph(crates: &[Crate]) -> Graph {
         }
     }
     for (module, src) in graph.modules.clone() {
-        graph.walk_declared(&src, &module, &[module.clone()]);
+        graph.walk_declared(&src, &module, std::slice::from_ref(&module));
     }
     graph
 }

@@ -1,6 +1,6 @@
 //! Implementation crate for the `diffctx` CLI and Python extension. The `pub`
 //! modules below are the ones the in-repo eval harness and the integration
-//! tests import by path; everything else is `pub(crate)` so rustc's dead_code
+//! tests import by path; everything else is `pub(crate)` so rustc's `dead_code`
 //! lint stays meaningful. None of it is a stable library API — internals may
 //! change or disappear between releases without a semver signal.
 

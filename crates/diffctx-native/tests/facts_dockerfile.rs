@@ -195,7 +195,7 @@ fn a_variable_and_a_stage_read_are_sited_at_their_names_alone() {
 #[test]
 fn an_escaped_dollar_reads_nothing_and_a_default_form_reads_its_name() {
     let facts = docker("FROM a\nENV X=\\$A Y=${V:-d} Z=${P}:$Q-c\n");
-    assert!(uses(&facts, "A").is_empty());
+    assert_eq!(uses(&facts, "A"), [] as [std::string::String; 0]);
     for name in ["V", "P", "Q"] {
         assert_eq!(uses(&facts, name), ["Read [] in 0@type"], "{name}");
     }

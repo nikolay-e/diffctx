@@ -11,9 +11,9 @@ const MAX_FILES_PER_NAME: usize = 8;
 /// contributions and 168 names over 512 files carried 71 % (#196).
 const MAX_REFERENCING_FILES_UNCONFIRMED: usize = 64;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::PYTHON_SEMANTIC;
@@ -27,13 +27,14 @@ fn is_python_file(path: &Path) -> bool {
     PYTHON_EXTENSIONS.contains(diffctx_base::languages::file_ext(path).as_str())
 }
 
-static IMPORT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*import\s+([\w.]+)").unwrap());
-static FROM_IMPORT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*from\s+([\w.]+)\s+import\s+(.+)").unwrap());
-static CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Za-z_]\w*)\s*\(").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
-static DEF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(?:def|class|async\s+def)\s+([A-Za-z_]\w*)").unwrap());
+static IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+([\w.]+)").unwrap());
+static FROM_IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*from\s+([\w.]+)\s+import\s+(.+)").unwrap());
+static CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Za-z_]\w*)\s*\(").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
+static DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:def|class|async\s+def)\s+([A-Za-z_]\w*)").unwrap());
 
 /// What a file imports: every module it names (and each package on the
 /// way, for `import a.b.c`) plus, for `from m import x, y`, the names it
@@ -118,7 +119,7 @@ fn extract_type_refs(content: &str) -> FxHashSet<String> {
         .collect()
 }
 
-static PY_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static PY_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "if for while return def class import from as with try except finally raise pass break ",
         "continue yield lambda assert del elif else global nonlocal and or not is in async await ",
@@ -365,8 +366,7 @@ impl EdgeBuilder for PythonEdgeBuilder {
                             if dst_id == &f.id {
                                 continue;
                             }
-                            let dst_module =
-                                frag_to_module.get(dst_id).map(|s| s.as_str()).unwrap_or("");
+                            let dst_module = frag_to_module.get(dst_id).map_or("", |s| s.as_str());
                             let confirmed = !dst_module.is_empty()
                                 && file_modules
                                     .get(f.path())

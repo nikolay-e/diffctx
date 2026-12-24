@@ -13,11 +13,11 @@ use crate::fold::{self, Basis};
 use diffctx_facts::facts::{
     Def, DefChange, DefKey, DefKind, Delta, EntryKind, EntryPoint, Export, Fact, FileFacts,
     Framework, HeldAs, HeldString, Import, Language, Lexical, ModulePath, Name, Origin, ProjectId,
-    Scope, SemanticDef, Visibility, facts_of, facts_of_each, holds_data, members_of,
+    Scope, SemanticDef, Star, Visibility, facts_of, facts_of_each, holds_data, members_of,
     semantic_changes,
 };
 
-use diffctx_resolve::resolve::{Binding, Definition, Relation};
+use diffctx_resolve::resolve::{Binding, Definition, Relation, Resolution};
 
 use diffctx_resolve::vocabulary::family::{Family, Resolver};
 
@@ -29,7 +29,7 @@ use super::super::changed::{Changed, How, Whole, is_label_definition, own_span, 
 
 use diffctx_occurrence::tokens::Names;
 
-use super::super::cells::merge;
+use super::super::cells::{merge, strands};
 
 use super::Cell;
 use super::within_scope;
@@ -42,6 +42,9 @@ fn subject(def: &diffctx_resolve::resolve::Definition, reach: Reach) -> Subject 
         passing: None,
     }
 }
+
+/// What a file hands out: a name, or the module a star takes, and the lines that say so.
+type HandedOut = Vec<(Option<Name>, Option<ModulePath>, (u32, u32))>;
 
 fn held_strings(file: &FileFacts) -> Rc<Vec<HeldString>> {
     let held = file.blob.facts.iter().filter_map(|fact| match fact {
@@ -125,6 +128,7 @@ impl Cell {
     pub(super) fn read_changes(&mut self) -> Result<()> {
         let set = semantic_changes(&self.ctx, &self.cache)?;
         self.losses.extend(set.losses.iter().cloned());
+        self.renumbered = set.renumbered;
         let (reshaped, away) = self.reshaped_defaults(&set.defs)?;
         let python: Vec<_> = set
             .defs
@@ -404,7 +408,7 @@ impl Cell {
                     let was_public = match (change, &d.base) {
                         (DefChange::Changed { origin, delta }, Some(file)) if delta.visibility => {
                             let old = match origin {
-                                Origin::Same => &d.key,
+                                Origin::Same => self.base_key(&d.key),
                                 Origin::Moved { from } | Origin::Renamed { from } => from,
                             };
                             self.base_definition(file, old)?
@@ -435,6 +439,7 @@ impl Cell {
             }
         }
         self.changed = by_key.into_values().chain(removed).collect();
+        self.withdraw()?;
         self.changed.sort_by(|a, b| {
             (a.file.as_str(), a.lines, a.name.as_str()).cmp(&(
                 b.file.as_str(),
@@ -442,6 +447,141 @@ impl Cell {
                 b.name.as_str(),
             ))
         });
+        Ok(())
+    }
+
+    /// The names `file` hands out on one side, with the lines that say so: what it imports at
+    /// its top level or exports. A star is known by the module it takes. `None`: the file could
+    /// not be read, and the range's own reading of it has said so.
+    fn handed_out(&self, side: SideTag, file: &RepoPath) -> Result<Option<HandedOut>> {
+        let mut out = HandedOut::default();
+        let facts = match facts_of(&self.ctx, side, &self.cache, file) {
+            Err(e) if !e.is_interruption() => return Ok(None),
+            read => read?,
+        };
+        let Some(facts) = facts else {
+            return Ok(Some(out));
+        };
+        for fact in &facts.blob.facts {
+            match fact {
+                Fact::Import(i) if i.enclosing == Scope::Module => {
+                    for (name, alias) in &i.names {
+                        let name = alias.as_ref().unwrap_or(name).clone();
+                        out.push((Some(name), None, i.site.lines));
+                    }
+                    if i.star == Star::Glob {
+                        out.push((None, Some(i.module.clone()), i.site.lines));
+                    }
+                }
+                Fact::Export(Export::Named {
+                    site, name, alias, ..
+                }) => {
+                    let name = alias.as_ref().unwrap_or(name).clone();
+                    out.push((Some(name), None, site.lines));
+                }
+                Fact::Export(Export::Star { site, from, .. }) => {
+                    out.push((None, Some(from.clone()), site.lines));
+                }
+                _ => {}
+            }
+        }
+        Ok(Some(out))
+    }
+
+    /// Adds the names an edited file no longer hands out though what they name still
+    /// stands: a dropped re-export, an export list that lost an entry. Only a definition is
+    /// a subject of a change, so a use that reached one through that file would be named
+    /// nowhere (fj#571). One is found by the use it broke: resolved at the base, unknown now.
+    fn withdraw(&mut self) -> Result<()> {
+        let mut lost: Vec<(&RepoPath, HandedOut)> = Vec::new();
+        for c in (self.ctx.changes.changes.iter()).filter(|c| c.kind == ChangeKind::Modified) {
+            let (Some(head), Some(mut gone)) = (
+                self.handed_out(SideTag::Head, &c.path)?,
+                self.handed_out(SideTag::Base, &c.path)?,
+            ) else {
+                continue;
+            };
+            gone.retain(|(name, star, _)| !head.iter().any(|(n, s, _)| n == name && s == star));
+            if !gone.is_empty() {
+                lost.push((&c.path, gone));
+            }
+        }
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let broken: FxHashMap<(&RepoPath, &Scope, &Name), &Binding> = (self
+            .ground()
+            .unresolved
+            .values()
+            .flatten())
+        .map(|at| &self.head.bindings()[*at])
+        .filter(
+            |b| matches!(b.resolution, Resolution::Unresolved { reason } if reason.is_unknown()),
+        )
+        .map(|b| ((&b.file, &b.from, &b.name), b))
+        .collect();
+        let surface = |b: &Binding| {
+            lost.iter().find_map(|(file, names)| {
+                let (.., lines) = (names.iter())
+                    .find(|(name, ..)| name.as_ref().is_none_or(|name| *name == b.name))?;
+                let reaches = || {
+                    let workspace = &self.ctx.workspace;
+                    workspace.may_reference(b.file.as_str(), file.as_str())
+                };
+                (**file != b.file && reaches()).then_some((*file, *lines))
+            })
+        };
+        if !broken.values().any(|b| surface(b).is_some()) {
+            return Ok(());
+        }
+        let base = self.base().map_err(|gap| anyhow::anyhow!("{gap}"))?;
+        let mut found: BTreeMap<(&DefKey, &RepoPath), Vec<Changed>> = BTreeMap::new();
+        for b in base.bindings() {
+            let Resolution::Resolved { target, .. } = &b.resolution else {
+                continue;
+            };
+            if !strands(self.family, b.relation)
+                || !broken.contains_key(&(&b.file, &b.from, &b.name))
+            {
+                continue;
+            }
+            let (Some((file, lines)), Some(def)) = (surface(b), self.definition(target)) else {
+                continue;
+            };
+            found.entry((target, file)).or_insert_with(|| {
+                let stale = vec![target.clone()];
+                if def.file == *file {
+                    let how = How::Edited { layout_only: false };
+                    let mut own = self.report_as(def, how, stale, false, true);
+                    for changed in &mut own {
+                        changed.api = true;
+                    }
+                    return own;
+                }
+                vec![Changed {
+                    name: b.name.as_str().to_string(),
+                    kind: def.kind,
+                    file: file.as_str().to_string(),
+                    lines,
+                    stale,
+                    public: true,
+                    ..Changed::default()
+                }]
+            });
+        }
+        let found: Vec<Changed> = found.into_values().flatten().collect();
+        for mut changed in found {
+            let known = self.changed.iter_mut().find(|c| {
+                c.how != How::Removed && c.file == changed.file && c.key() == changed.key()
+            });
+            match known {
+                Some(known) => {
+                    known.api = true;
+                    known.stale.append(&mut changed.stale);
+                }
+                None => self.changed.push(changed),
+            }
+        }
         Ok(())
     }
 
@@ -912,7 +1052,7 @@ impl Cell {
             .or_insert_with(|| match self.string_pieces(file.as_str()) {
                 Ok(Some((text, pieces))) => pieces.iter().any(|piece| {
                     text.get(piece.start as usize..piece.end as usize)
-                        .map_or(true, |string| string.contains(DOCTEST_PROMPT))
+                        .is_none_or(|string| string.contains(DOCTEST_PROMPT))
                 }),
                 _ => true,
             })
@@ -939,7 +1079,9 @@ impl Cell {
         let (head, base) = (d.head.as_ref()?, d.base.as_ref()?);
         let at_head = self.declared(SideTag::Head, head, &d.key).unwrap_or(None)?;
         let compatible = if delta.signature && !delta.decorators {
-            let at_base = self.declared(SideTag::Base, base, &d.key).unwrap_or(None)?;
+            let at_base = self
+                .declared(SideTag::Base, base, self.base_key(&d.key))
+                .unwrap_or(None)?;
             fold::compatible(
                 at_base.signature.as_deref()?,
                 at_head.signature.as_deref()?,
@@ -1277,6 +1419,11 @@ impl Cell {
         out
     }
 
+    /// The base key of what stands under `head` at the head.
+    fn base_key<'k>(&'k self, head: &'k DefKey) -> &'k DefKey {
+        self.renumbered.get(head).unwrap_or(head)
+    }
+
     /// The `Whole` of `d`, whose own tokens held, and of its members on the way.
     /// A member decorated at the head is never a layout edit.
     fn whole(
@@ -1293,10 +1440,16 @@ impl Cell {
             return Ok(Whole::Layout);
         };
         let whole = match (
-            self.members(SideTag::Base, base, &d.key)?,
+            self.members(SideTag::Base, base, self.base_key(&d.key))?,
             self.members(SideTag::Head, head, &d.key)?,
         ) {
-            (Some(before), Some(after)) => {
+            (Some(mut before), Some(after)) => {
+                for (key, _) in &mut before {
+                    let mut heads = after.iter().map(|(head, _)| head);
+                    if let Some(head) = heads.find(|head| self.renumbered.get(head) == Some(key)) {
+                        *key = head.clone();
+                    }
+                }
                 let mut copies: FxHashMap<&DefKey, [usize; 2]> = FxHashMap::default();
                 for (side, members) in [&before, &after].into_iter().enumerate() {
                     for (key, _) in members {

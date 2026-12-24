@@ -3,7 +3,7 @@
 This document is the contract between the diffctx implementation and the
 research paper (`paper/v2/src/main.tex`) on
 which parameters are calibrated, which are fixed from domain priors, and
-which are sensitivity-checked. It exists so reviewers can verify that
+which are set by reasoning. It exists so reviewers can verify that
 "calibrated against benchmark" claims are scoped to a small, defensible
 subset rather than every scalar in `crates/diffctx-config/src/config/`.
 
@@ -104,19 +104,17 @@ below the ~50-per-scalar floor, overfit by construction.
   `LIMITS.peripheral_cap`, etc.): structural prior on file roles
   (entrypoints, tests, generated). **Fixed.**
 
-### Tier 3 — Operational, sensitivity-checked
+### Tier 3 — Operational
 
 These have meaningful influence on output but are not low-dimensional
 enough nor isolated enough to justify per-corpus calibration. They are
 set from analytical reasoning (PPR damping conventions, ego-graph
-locality assumptions, density-greedy stopping heuristics) and verified
-by a **±25% / ±50% sensitivity sweep** (`scripts/sensitivity_check.py`,
-wrapped by `sensitivity_check.sh`) that quantifies how much output
-changes under perturbation.
+locality assumptions, density-greedy stopping heuristics); how much the
+output moves when one of them is perturbed has not been measured.
 
 Tier-3 parameters are runtime-overridable via environment variables
 (most under the `DIFFCTX_OP_*` prefix, a few historical ones without
-it) to enable the sweep without rebuild.
+it) to perturb them without a rebuild.
 
 > **Not a stable interface.** The `DIFFCTX_OP_*` overrides — along with the
 > other internal toggles (`DIFFCTX_OBJECTIVE`, `DIFFCTX_EGO_*`,
@@ -127,7 +125,7 @@ it) to enable the sweep without rebuild.
 > `DIFFCTX_EVAL_STRICT`, `DIFFCTX_PROVENANCE=full`, the resource caps `DIFFCTX_MAX_EDGE_CONTRIBUTIONS` /
 > `DIFFCTX_MAX_SOURCE_BYTES` / `DIFFCTX_MAX_CANDIDATE_FILES` / `DIFFCTX_MAX_NEEDS`, and the
 > `DIFFCTX_PROVENANCE_DUMP=<path>` per-candidate telemetry sink) — are experimental
-> calibration knobs for research and sensitivity analysis, not a supported
+> calibration knobs for research, not a supported
 > public API. They are undocumented in `--help` on purpose and may change or
 > disappear between releases. Production use should rely only on the
 > documented CLI flags (`--alpha`, `--tau`, `--budget`, `--scoring`).
@@ -160,7 +158,7 @@ it) to enable the sweep without rebuild.
 | `BOLTZMANN.bisect_iters`                         | `DIFFCTX_OP_BOLTZMANN_BISECT_ITERS`                      | 24      |
 
 The Tier-1 pair ($\tau$, $\beta_{core}$) is intentionally absent from
-this table: those two are calibrated, not merely sensitivity-checked.
+this table: those two are calibrated.
 
 Fewer than 1% of the scalars in `config/` are corpus-calibrated;
 anywhere the paper mentions "tuned" or "calibrated", the referent must
@@ -170,7 +168,7 @@ be $\tau$ or $\beta_{core}$.
 
 - New edge type / new language → Tier 2 update, no calibration impact.
 - New scoring mode / utility term → may add a Tier-3 parameter; document
-  it here and add it to the sensitivity sweep before merge.
+  it here before merge.
 - New benchmark dataset → re-run the $(\tau, \beta_{core})$ grid
   calibration. Tier-2 and Tier-3 do not change unless the new dataset
   reveals systematic bias attributable to a specific prior.

@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,17 +14,17 @@ fn is_r_file(path: &Path) -> bool {
     base::has_ext(path, &[".r", ".rmd"])
 }
 
-static SOURCE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)source\s*\(\s*['"]([^'"]+)['"]"##).unwrap());
-static FUNC_DEF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*(\w+)\s*<-\s*function\s*\(").unwrap());
-static S4_CLASS_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)setClass\s*\(\s*['"](\w+)['"]"##).unwrap());
-static S4_METHOD_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)setMethod\s*\(\s*['"](\w+)['"]"##).unwrap());
-static CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([a-zA-Z_.]\w*)\s*\(").unwrap());
+static SOURCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)source\s*\(\s*['"]([^'"]+)['"]"#).unwrap());
+static FUNC_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(\w+)\s*<-\s*function\s*\(").unwrap());
+static S4_CLASS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)setClass\s*\(\s*['"](\w+)['"]"#).unwrap());
+static S4_METHOD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)setMethod\s*\(\s*['"](\w+)['"]"#).unwrap());
+static CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([a-zA-Z_.]\w*)\s*\(").unwrap());
 
-static R_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static R_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "if else for while repeat function return next break in TRUE FALSE NULL NA Inf NaN library ",
         "require source print cat paste c list data.frame matrix length nrow ncol which apply ",

@@ -53,7 +53,7 @@ fn commit_range(root: &Path, base: &str, head: &str) -> Result<Option<String>> {
 /// Every commit message in `base..head`, subject and body, newest first, at
 /// most `limit` commits, each body cut at `max_chars`. A range used to be
 /// titled by the last commit's subject alone; the body is where a person says
-/// why, and on a GitOps branch the last commit is the image updater's. `X..X`
+/// why, and on a deploy branch the last commit is the image updater's. `X..X`
 /// holds no commit: a working-tree diff asks it of `HEAD..HEAD`.
 pub fn commit_messages(
     root: &Path,

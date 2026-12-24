@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -12,27 +12,26 @@ use super::super::base::{
     self, EdgeBuilder, FragmentIndex, add_edge, add_edges_from_ids, link_by_name,
 };
 
-static WORKSPACE_MEMBERS_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?s)\[workspace\][^\[]*?members\s*=\s*\[(.*?)\]").unwrap());
-static PATH_DEP_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r##"(?m)^\s*(\w[\w-]*)\s*=\s*\{[^}]*?path\s*=\s*["']([^"']{1,300})["']"##).unwrap()
+static WORKSPACE_MEMBERS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)\[workspace\][^\[]*?members\s*=\s*\[(.*?)\]").unwrap());
+static PATH_DEP_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^\s*(\w[\w-]*)\s*=\s*\{[^}]*?path\s*=\s*["']([^"']{1,300})["']"#).unwrap()
 });
-static FEATURES_SECTION_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?ms)^\[features\]\s*\n(.+?)(?:\n\[|\z)").unwrap());
-static FEATURE_DEP_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"["'](\w[\w-]*)(?:/[^"']*)?["']"##).unwrap());
-static STRING_ITEM_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"["']([^"']{1,300})["']"##).unwrap());
-static BIN_SECTION_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r##"(?s)\[\[bin\]\][^\[]*?path\s*=\s*["']([^"']{1,300})["']"##).unwrap()
+static FEATURES_SECTION_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?ms)^\[features\]\s*\n(.+?)(?:\n\[|\z)").unwrap());
+static FEATURE_DEP_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"["'](\w[\w-]*)(?:/[^"']*)?["']"#).unwrap());
+static STRING_ITEM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"["']([^"']{1,300})["']"#).unwrap());
+static BIN_SECTION_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)\[\[bin\]\][^\[]*?path\s*=\s*["']([^"']{1,300})["']"#).unwrap()
 });
-static LIB_SECTION_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?s)\[lib\][^\[]*?path\s*=\s*["']([^"']{1,300})["']"##).unwrap());
+static LIB_SECTION_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)\[lib\][^\[]*?path\s*=\s*["']([^"']{1,300})["']"#).unwrap());
 
 fn is_cargo_toml(path: &Path) -> bool {
     path.file_name()
-        .map(|n| n.to_string_lossy().to_lowercase() == "cargo.toml")
-        .unwrap_or(false)
+        .is_some_and(|n| n.to_string_lossy().to_lowercase() == "cargo.toml")
 }
 
 fn is_rust_source(path: &Path) -> bool {
@@ -133,18 +132,18 @@ impl EdgeBuilder for CargoEdgeBuilder {
             for (_, rel_path) in extract_path_deps(&cf.content) {
                 let dep_dir = diffctx_base::paths::join_native(parent, &rel_path);
                 if let Some(fids) = cargo_by_dir.get(&dep_dir) {
-                    add_edges_from_ids(&mut edges, &cf.id, &fids, dep_w, rev);
+                    add_edges_from_ids(&mut edges, &cf.id, fids, dep_w, rev);
                 }
             }
 
             for member in extract_workspace_members(&cf.content) {
                 let member_dir = diffctx_base::paths::join_native(parent, &member);
                 if let Some(fids) = cargo_by_dir.get(&member_dir) {
-                    add_edges_from_ids(&mut edges, &cf.id, &fids, ws_w, rev);
+                    add_edges_from_ids(&mut edges, &cf.id, fids, ws_w, rev);
                 }
                 link_by_name(
                     &cf.id,
-                    &format!("{}/Cargo.toml", member),
+                    &format!("{member}/Cargo.toml"),
                     &idx,
                     &mut edges,
                     ws_w,
@@ -161,7 +160,7 @@ impl EdgeBuilder for CargoEdgeBuilder {
                     }
                     let dep_dir = parent.join(rel_path).to_string_lossy().to_string();
                     if let Some(fids) = cargo_by_dir.get(&dep_dir) {
-                        add_edges_from_ids(&mut edges, &cf.id, &fids, dep_w, rev);
+                        add_edges_from_ids(&mut edges, &cf.id, fids, dep_w, rev);
                     }
                 }
             }

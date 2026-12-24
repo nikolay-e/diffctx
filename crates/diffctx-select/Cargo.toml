@@ -16,7 +16,6 @@ diffctx-base.workspace = true
 diffctx-config.workspace = true
 diffctx-graph.workspace = true
 diffctx-snapshot.workspace = true
-once_cell.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
 

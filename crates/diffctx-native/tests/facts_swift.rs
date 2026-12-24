@@ -109,7 +109,10 @@ fn an_extension_is_a_definition_that_extends_the_type_of_its_name() {
         extension.local.disambig,
         Some(Disambig::ImplOf(TypeName::new("Checkout")))
     );
-    assert!(extension.local.container.is_empty());
+    assert_eq!(
+        extension.local.container,
+        [] as [diffctx_facts::facts::Name; 0]
+    );
     assert!(
         extension
             .signature

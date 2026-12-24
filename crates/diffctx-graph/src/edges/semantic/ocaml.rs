@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,14 +14,17 @@ fn is_ocaml_file(path: &Path) -> bool {
     base::has_ext(path, &[".ml", ".mli"])
 }
 
-static OPEN_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*open\s+([A-Z]\w*)").unwrap());
-static INCLUDE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*include\s+([A-Z]\w*)").unwrap());
-static MODULE_DEF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*module\s+([A-Z]\w*)").unwrap());
-static LET_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*let\s+(\w+)").unwrap());
-static VAL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*val\s+(\w+)").unwrap());
-static TYPE_DEF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*type\s+(\w+)").unwrap());
-static MODULE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\.\w+").unwrap());
+static OPEN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*open\s+([A-Z]\w*)").unwrap());
+static INCLUDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*include\s+([A-Z]\w*)").unwrap());
+static MODULE_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*module\s+([A-Z]\w*)").unwrap());
+static LET_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*let\s+(\w+)").unwrap());
+static VAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*val\s+(\w+)").unwrap());
+static TYPE_DEF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*type\s+(\w+)").unwrap());
+static MODULE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\.\w+").unwrap());
 
 fn extract_opens(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
@@ -53,7 +56,6 @@ impl EdgeBuilder for OCamlEdgeBuilder {
         };
 
         let open_w = EDGE_WEIGHTS["ocaml_open"].forward;
-        let _type_w = EDGE_WEIGHTS["ocaml_type"].forward;
         let fn_w = EDGE_WEIGHTS["ocaml_fn"].forward;
         let mod_w = EDGE_WEIGHTS["ocaml_module_ref"].forward;
         let reverse_factor = EDGE_WEIGHTS["ocaml_open"].reverse_factor;
@@ -89,7 +91,7 @@ impl EdgeBuilder for OCamlEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(|p| is_ocaml_file(p), |c| extract_opens(c)
+    discover_by_refs!(is_ocaml_file, |c| extract_opens(c)
         .into_iter()
         .chain(extract_module_refs(c)));
 }

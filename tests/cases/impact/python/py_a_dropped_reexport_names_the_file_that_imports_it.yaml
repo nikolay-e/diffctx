@@ -1,0 +1,28 @@
+name: py_a_dropped_reexport_names_the_file_that_imports_it
+mode: impact
+source: fj#559
+tags: [python, reexport, withdrawn]
+repo:
+  initial_files:
+    app/__init__.py: |
+      from app.a import helper
+
+      VERSION = 1
+    app/a.py: |
+      def helper():
+          return 1
+    u.py: |
+      from app import helper
+
+
+      def go():
+          return helper()
+  changed_files:
+    app/__init__.py: |
+      VERSION = 1
+  commit_message: "app: hand out less"
+# helper stands where it was; the package no longer hands it out, so u.py breaks.
+expect:
+  removed: [helper]
+  relations:
+    - {from: u.py::go, to: app/__init__.py::helper, kind: calls, resolution: resolved, site: 5}

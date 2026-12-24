@@ -179,7 +179,7 @@ fn stratified_sample(cases: Vec<DiscoveredCase>, target: usize) -> Vec<Discovere
     let mut selected: Vec<DiscoveredCase> = Vec::new();
 
     // Round 0: one case from every stratum so no directory is ever dark.
-    for (key, group) in groups.iter() {
+    for (key, group) in &groups {
         if selected.len() >= target {
             break;
         }
@@ -206,7 +206,7 @@ fn stratified_sample(cases: Vec<DiscoveredCase>, target: usize) -> Vec<Discovere
             break;
         }
         let mut progressed = false;
-        for (key, group) in groups.iter() {
+        for (key, group) in &groups {
             if selected.len() >= target {
                 break;
             }
@@ -738,7 +738,7 @@ fn dump_thread_stacks() {
 /// Yama's default lets a process be traced by its ancestors only, and the
 /// dumper is a child.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[expect(unsafe_code)]
 fn allow_a_debugger_to_attach() {
     // SAFETY: PR_SET_PTRACER takes plain integers and touches no memory.
     unsafe {

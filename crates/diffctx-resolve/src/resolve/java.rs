@@ -448,7 +448,7 @@ impl<'w> Engine<'w> {
             .map_or_else(Vec::new, |(ids, _)| ids)
     }
 
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a declaration with no row of members has no members"
     )]

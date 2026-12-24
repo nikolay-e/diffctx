@@ -124,15 +124,13 @@ pub(super) fn read<'a, 't>(
     let qualified = query.is_some_and(|q| q.contains(':'));
     let ambiguous = !binding_model
         && !qualified
-        && symbol
-            .map(|s| {
-                definitions
-                    .get(&(core_lang, s.to_lowercase()))
-                    .copied()
-                    .unwrap_or(0)
-                    > MAX_DEFINITIONS
-            })
-            .unwrap_or(false);
+        && symbol.is_some_and(|s| {
+            definitions
+                .get(&(core_lang, s.to_lowercase()))
+                .copied()
+                .unwrap_or(0)
+                > MAX_DEFINITIONS
+        });
     Some(Core {
         core,
         py,

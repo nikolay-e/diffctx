@@ -2,7 +2,7 @@
 //!
 //! Used by `category_weights.rs` and the Group-C operational-parameter
 //! overrides documented in `docs/engineering/parameter-strategy.md`. The pattern is:
-//! `Lazy::new` reads the env var once at first access; tests verify the
+//! `LazyLock::new` reads the env var once at first access; tests verify the
 //! pure parser (`parse_*_or_default`) directly so they do not need to
 //! mutate process-global env state.
 
@@ -18,7 +18,7 @@ pub fn parse_fraction_or_default(raw: Option<String>, default: f64) -> f64 {
 
 /// Parse a fraction strictly inside the open interval (0, 1).
 /// Used for parameters where 0.0 or 1.0 produce algorithmic degeneracy
-/// (e.g. PPR_ALPHA=1.0 makes restart probability zero, yielding all-zero rankings).
+/// (e.g. `PPR_ALPHA=1.0` makes restart probability zero, yielding all-zero rankings).
 pub fn parse_open_fraction_or_default(raw: Option<String>, default: f64) -> f64 {
     const EPS: f64 = 1e-4;
     parse_f64_or_default(raw, default).clamp(EPS, 1.0 - EPS)
@@ -107,7 +107,7 @@ mod tests {
     fn f64_falls_back_on_missing_or_unparseable() {
         assert_eq!(parse_f64_or_default(None, 0.7), 0.7);
         assert_eq!(parse_f64_or_default(Some("hello".into()), 0.7), 0.7);
-        assert_eq!(parse_f64_or_default(Some("".into()), 0.7), 0.7);
+        assert_eq!(parse_f64_or_default(Some(String::new()), 0.7), 0.7);
     }
 
     #[test]

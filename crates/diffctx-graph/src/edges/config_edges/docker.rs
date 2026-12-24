@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::languages::get_language_for_file;
 use diffctx_base::types::{Fragment, FragmentId};
@@ -14,15 +14,15 @@ use super::super::base::{
     link_by_path_match,
 };
 
-static DOCKERFILE_COPY_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?mi)^(?:COPY|ADD)\s+(?:--[^\s]+\s+)*(.+)").unwrap());
+static DOCKERFILE_COPY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?mi)^(?:COPY|ADD)\s+(?:--[^\s]+\s+)*(.+)").unwrap());
 
-static COMPOSE_BUILD_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)^\s+build:\s*['"]?([^'"#\n]+)"##).unwrap());
-static COMPOSE_CONTEXT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r##"(?m)^\s+context:\s*['"]?([^'"#\n]+)"##).unwrap());
-static COMPOSE_VOLUME_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s+-\s*['"]?([./][^:'"\n]+):"#).unwrap());
+static COMPOSE_BUILD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r##"(?m)^\s+build:\s*['"]?([^'"#\n]+)"##).unwrap());
+static COMPOSE_CONTEXT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r##"(?m)^\s+context:\s*['"]?([^'"#\n]+)"##).unwrap());
+static COMPOSE_VOLUME_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s+-\s*['"]?([./][^:'"\n]+):"#).unwrap());
 
 fn is_dockerfile(path: &Path) -> bool {
     get_language_for_file(&base::lower_file_name(path)) == Some("dockerfile")
@@ -123,7 +123,6 @@ fn dir_of(rel: &str) -> &str {
 /// directory. Only when nothing lives there does the reference fall back to
 /// the bare-name channel: `./realm.json` in `services/api/` is that file, not
 /// every `realm.json` in the repository.
-#[allow(clippy::too_many_arguments)]
 fn link_declared(
     src: &FragmentId,
     declaring_rel: &str,

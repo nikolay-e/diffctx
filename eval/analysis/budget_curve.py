@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,10 +11,6 @@ from eval.harness.common import load_results
 
 BUDGETS = [8000, 16000, 32000, 64000, 999999]
 MODES = ["ego", "ppr"]
-
-
-def _clean_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k != "DIFFCTX_SCORING"}
 
 
 def run_at_budget(budget: int, mode: str, limit: int) -> None:
@@ -36,7 +31,6 @@ def run_at_budget(budget: int, mode: str, limit: int) -> None:
             "42",
         ],
         check=True,
-        env=_clean_env(),
     )
 
 

@@ -378,7 +378,7 @@ fn an_unmerged_index_is_an_error_not_the_working_tree() {
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("unmerged"), "{err}");
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout, [] as [u8; 0]);
 }
 
 #[test]

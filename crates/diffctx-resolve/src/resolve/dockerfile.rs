@@ -5,7 +5,7 @@
 //!   file spells it, or by its position (`--from=0`). Stage names are not stated
 //!   case-insensitive by the Dockerfile reference: a name found only with another
 //!   case is a `Candidate` (`CaseFold`), never a silent resolution or a silent
-//!   miss (hadolint 2.15.1 reads names case-sensitively, BuildKit lowercases them).
+//!   miss (hadolint 2.15.1 reads names case-sensitively, `BuildKit` lowercases them).
 //!   A name of a stage that comes later, or of the stage itself, is no stage there:
 //!   an unknown. A name no stage has is an image or a named context: the
 //!   registry's, `External`.
@@ -283,7 +283,7 @@ fn place(
     ];
     for (candidate, evidence) in candidates {
         if let Some(found) = files.get(candidate.as_str()) {
-            return match RepoPath::new(*found) {
+            return match RepoPath::new(found) {
                 Ok(file) => Resolution::Module {
                     file,
                     evidence: Evidence::new(evidence),

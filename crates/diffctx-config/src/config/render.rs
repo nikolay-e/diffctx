@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct RenderConfig {
     pub section_symbol_max_chars: usize,
@@ -12,4 +12,4 @@ impl Default for RenderConfig {
     }
 }
 
-pub static RENDER: Lazy<RenderConfig> = Lazy::new(RenderConfig::default);
+pub static RENDER: LazyLock<RenderConfig> = LazyLock::new(RenderConfig::default);

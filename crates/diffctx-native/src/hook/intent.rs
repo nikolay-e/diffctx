@@ -13,10 +13,14 @@ use rustc_hash::FxHashMap;
 /// What the line is about to do, in the call's own directory.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Intent {
-    /// `git commit`: `plain` is a line that stages nothing itself and names
-    /// no paths and no `-a`; anything else is asked to stage first, so the
-    /// gate never predicts what a command will stage.
-    Commit { amend: bool, plain: bool },
+    /// `git commit` or `git mux commit`: the paths it takes from the working
+    /// tree over `HEAD`, none for the index. `None` is a line that stages for
+    /// itself in another way (`git add` before it, `-a`): it is asked to stage
+    /// first, so the gate never predicts what a command will stage.
+    Commit {
+        amend: bool,
+        paths: Option<Vec<String>>,
+    },
     /// `gh pr create`.
     PullRequest {
         base: Option<String>,
@@ -683,11 +687,14 @@ fn statements(command: &str) -> Vec<Statement> {
             i = j;
             continue;
         }
+        // `git-mux commit` is `git mux commit` under the program's own name.
+        let mux = prog == "git-mux";
+        let prog = if mux { "git" } else { prog.as_str() };
         if prog == "git" || prog == "gh" {
             let mut j = i + 1;
             let mut dir = cwd.clone();
             let mut dir_lost = lost;
-            let mut verb = None;
+            let mut verb = mux.then(|| "mux".to_string());
             let mut named: Vec<Place> = Vec::new();
             if prog == "git" {
                 for name in ["GIT_DIR", "GIT_WORK_TREE"] {
@@ -1057,34 +1064,42 @@ fn flag_value(args: &[String], long: &str, short: &str) -> Option<String> {
 /// a diff beside it. A line that stages before it commits is not a plain
 /// commit: the gate asks for the staging to run first instead of predicting
 /// it.
-pub(super) fn of(after: bool, command: &str) -> Option<Intent> {
+pub(super) fn of(after: bool, command: &str, here: Option<&Path>) -> Option<Intent> {
     let mut stages = false;
     let mut summary = None;
     for st in statements(command) {
         if STAGING_VERBS.contains(&st.verb.as_str()) {
             stages = true;
         }
-        let Some(mut intent) = of_statement(after, &st) else {
+        let Some(mut intent) = of_statement(after, &st, here) else {
             continue;
         };
         if st.verb == "status" {
             summary.get_or_insert(intent);
             continue;
         }
-        if let Intent::Commit { plain, .. } = &mut intent {
-            *plain &= !stages;
+        if let Intent::Commit { paths, .. } = &mut intent {
+            paths.take_if(|_| stages);
         }
         return Some(intent);
     }
     summary
 }
 
-fn of_statement(after: bool, st: &Statement) -> Option<Intent> {
-    // A statement pointed at another place is not the call's own repository.
-    if !st.named.is_empty() {
+fn of_statement(after: bool, st: &Statement, here: Option<&Path>) -> Option<Intent> {
+    // A statement pointed at another place is not the call's own repository;
+    // `cd` to where the call already is names no other.
+    let stays = |place: &Place| match place {
+        Place::Dir(dir) => here.is_some_and(|h| super::resolve_dir(h, Some(dir)) == h),
+        Place::Unknown => false,
+    };
+    if !st.named.iter().all(stays) {
         return None;
     }
-    let (verb, args) = (st.verb.as_str(), &st.args);
+    let (verb, args) = match st.args.split_first() {
+        Some((wrapped, rest)) if st.verb == "mux" && wrapped == "commit" => ("commit", rest),
+        _ => (st.verb.as_str(), st.args.as_slice()),
+    };
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let short_flag = |c: char| short_flags(args).contains(c);
     Some(match (after, verb) {
@@ -1094,17 +1109,20 @@ fn of_statement(after: bool, st: &Statement) -> Option<Intent> {
             }
             // `-S` signs: its key id is attached, never the next word.
             let unsigned: Vec<String> = args.iter().filter(|a| *a != "-S").cloned().collect();
-            let plain = pathspecs(&unsigned).is_empty()
-                && !has("--all")
-                && !short_flag('a')
-                && !has("--include")
-                && !short_flag('i')
-                && !has("--only")
-                && !short_flag('o')
-                && !args.iter().any(|a| a.starts_with("--pathspec-from-file"));
+            let amend = has("--amend");
+            let paths = pathspecs(&unsigned);
+            let stages = has("--all")
+                || short_flag('a')
+                || has("--include")
+                || short_flag('i')
+                || has("--only")
+                || short_flag('o')
+                || args.iter().any(|a| a.starts_with("--pathspec-from-file"))
+                || paths.iter().any(|p| is_unresolvable(p))
+                || (amend && !paths.is_empty());
             Intent::Commit {
-                amend: has("--amend"),
-                plain,
+                amend,
+                paths: (!stages).then_some(paths),
             }
         }
         (false, "gh pr") => {
@@ -1176,9 +1194,12 @@ pub(super) fn search(command: &str) -> Option<Search> {
         ran_in: dir.clone(),
         dir: paths
             .first()
-            .map(|p| match p.contains(['*', '?', '[']) {
-                true => before_glob(Path::new(p)).to_string_lossy().into_owned(),
-                false => p.clone(),
+            .map(|p| {
+                if p.contains(['*', '?', '[']) {
+                    before_glob(Path::new(p)).to_string_lossy().into_owned()
+                } else {
+                    p.clone()
+                }
             })
             .or(dir),
         paths,
@@ -1224,11 +1245,11 @@ mod tests {
     use super::*;
 
     fn pre(command: &str) -> Option<Intent> {
-        of(false, command)
+        of(false, command, None)
     }
 
     fn post(command: &str) -> Option<Intent> {
-        of(true, command)
+        of(true, command, None)
     }
 
     fn inspection(staged: bool) -> Option<Intent> {
@@ -1245,10 +1266,18 @@ mod tests {
         }
     }
 
-    /// A commit the gate can review from the index (`plain`), or one that
-    /// stages on its own line, names paths or takes `-a`.
+    /// A commit the gate can review from the index, or one that stages on its
+    /// own line or takes `-a`.
     fn commit(plain: bool, amend: bool) -> Option<Intent> {
-        Some(Intent::Commit { amend, plain })
+        let paths = plain.then(Vec::new);
+        Some(Intent::Commit { amend, paths })
+    }
+
+    fn commit_of(path: &str) -> Option<Intent> {
+        Some(Intent::Commit {
+            amend: false,
+            paths: Some(vec![path.to_string()]),
+        })
     }
 
     #[test]
@@ -1261,7 +1290,7 @@ mod tests {
         ] {
             assert_eq!(pre(command), commit(true, false), "{command}");
         }
-        assert_eq!(pre("git commit -m x src/a.py 2>&1"), commit(false, false));
+        assert_eq!(pre("git commit -m x src/a.py 2>&1"), commit_of("src/a.py"));
     }
 
     #[test]
@@ -1269,7 +1298,18 @@ mod tests {
         assert_eq!(pre("git commit -m 'x'"), commit(true, false));
         assert_eq!(pre("git commit -am x"), commit(false, false));
         assert_eq!(pre("git commit --all -m x"), commit(false, false));
-        assert_eq!(pre("git commit -m x -- src/a.py"), commit(false, false));
+        for line in [
+            "git commit -m x -- src/a.py",
+            "git mux commit -m x -- src/a.py",
+            "git-mux commit -m x -- src/a.py",
+        ] {
+            assert_eq!(pre(line), commit_of("src/a.py"), "{line}");
+        }
+        assert_eq!(pre("git commit -m x -- $F"), commit(false, false));
+        assert_eq!(
+            pre("git commit --amend -m x -- src/a.py"),
+            commit(false, true)
+        );
         assert_eq!(
             pre("git commit --pathspec-from-file=list.txt -m x"),
             commit(false, false)

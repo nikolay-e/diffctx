@@ -240,7 +240,10 @@ fn a_variable_a_sourced_file_assigns_is_read_there_and_a_local_is_not() {
         [(2, "FOO in lib.sh".to_string())]
     );
     // `bar`'s FOO is its own.
-    assert!(fixture.lands("lib.sh", "FOO", Relation::Reads).is_empty());
+    assert_eq!(
+        fixture.lands("lib.sh", "FOO", Relation::Reads),
+        [] as [(u32, std::string::String); 0]
+    );
     // A second assignment in a script is a write of the one it defined.
     assert_eq!(
         fixture.lands("own.sh", "X", Relation::Writes),

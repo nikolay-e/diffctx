@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct BudgetConfig {
     pub unlimited: u32,
@@ -33,4 +33,4 @@ impl Default for BudgetConfig {
     }
 }
 
-pub static BUDGET: Lazy<BudgetConfig> = Lazy::new(BudgetConfig::default);
+pub static BUDGET: LazyLock<BudgetConfig> = LazyLock::new(BudgetConfig::default);

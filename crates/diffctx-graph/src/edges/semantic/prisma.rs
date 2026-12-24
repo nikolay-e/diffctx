@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -19,14 +19,14 @@ fn is_prisma_consumer(path: &Path) -> bool {
     matches!(ext.as_str(), ".ts" | ".js" | ".tsx" | ".jsx")
 }
 
-static MODEL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*model\s+(\w+)").unwrap());
-static ENUM_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*enum\s+(\w+)").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
-static CLIENT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?:prisma\.\w+|@prisma/client)").unwrap());
+static MODEL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*model\s+(\w+)").unwrap());
+static ENUM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*enum\s+(\w+)").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
+static CLIENT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:prisma\.\w+|@prisma/client)").unwrap());
 
-static PRISMA_BUILTINS: Lazy<FxHashSet<&str>> =
-    Lazy::new(|| base::kw("String Int Float Boolean DateTime Json Bytes BigInt Decimal"));
+static PRISMA_BUILTINS: LazyLock<FxHashSet<&str>> =
+    LazyLock::new(|| base::kw("String Int Float Boolean DateTime Json Bytes BigInt Decimal"));
 fn extract_defs(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
     defs.extend(base::captures1(&MODEL_RE, content));
@@ -80,7 +80,7 @@ impl EdgeBuilder for PrismaEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(|p| is_prisma_file(p), |c| {
+    discover_by_refs!(is_prisma_file, |c| {
         extract_type_refs(c)
             .into_iter()
             .chain(["prisma".to_string()])

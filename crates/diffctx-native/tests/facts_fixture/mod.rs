@@ -272,7 +272,7 @@ fn definition(
             Visibility::Public
         },
         body_hash: hash_tokens(tokens.iter().map(Vec::as_slice)).unwrap_or(0),
-        text_hash: hash_text(text[from..last.end].as_bytes()),
+        text_hash: hash_text(&text.as_bytes()[from..last.end]),
         doc_hash: doc,
         initializer: Default::default(),
     }

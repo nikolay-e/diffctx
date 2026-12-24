@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::ANSIBLE_SEMANTIC;
@@ -14,26 +14,26 @@ use super::super::base::{
     link_by_name, link_by_path_match,
 };
 
-static ANSIBLE_EXTS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static ANSIBLE_EXTS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     [".yml", ".yaml", ".j2", ".jinja2", ".jinja"]
         .iter()
         .copied()
         .collect()
 });
 
-static INCLUDE_VARS_RE: Lazy<Regex> = Lazy::new(|| {
+static INCLUDE_VARS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^\s*(?:include_vars|vars_files)\s*:\s*["']?([^\s"']{1,300})["']?"#).unwrap()
 });
-static INCLUDE_TASKS_RE: Lazy<Regex> = Lazy::new(|| {
+static INCLUDE_TASKS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^\s*(?:include_tasks|import_tasks|include_role|import_role|import_playbook)\s*:\s*["']?([^\s"']{1,300})["']?"#).unwrap()
 });
-static TEMPLATE_SRC_RE: Lazy<Regex> = Lazy::new(|| {
+static TEMPLATE_SRC_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^\s*src\s*:\s*["']?([^\s"']{1,300}\.j(?:2|inja2?))["']?"#).unwrap()
 });
-static ROLES_LIST_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*-\s+(?:role:\s*)?([a-zA-Z_][\w.\-]*)\s*$").unwrap());
-static VARS_FILES_LIST_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*-\s+["']([^"']{1,300}\.ya?ml)["']"#).unwrap());
+static ROLES_LIST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*-\s+(?:role:\s*)?([a-zA-Z_][\w.\-]*)\s*$").unwrap());
+static VARS_FILES_LIST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s+["']([^"']{1,300}\.ya?ml)["']"#).unwrap());
 
 fn is_ansible_file(path: &Path) -> bool {
     ANSIBLE_EXTS.contains(diffctx_base::languages::file_ext(path).as_str())
@@ -67,9 +67,9 @@ fn extract_refs(content: &str, file_path: &Path) -> FxHashSet<String> {
     if let Some(role) = get_role_name(file_path) {
         let path_str = file_path.to_string_lossy();
         if path_str.contains("/tasks/") {
-            refs.insert(format!("roles/{}/handlers/main.yml", role));
-            refs.insert(format!("roles/{}/templates/", role));
-            refs.insert(format!("roles/{}/files/", role));
+            refs.insert(format!("roles/{role}/handlers/main.yml"));
+            refs.insert(format!("roles/{role}/templates/"));
+            refs.insert(format!("roles/{role}/files/"));
         }
     }
     refs
@@ -125,7 +125,7 @@ impl EdgeBuilder for AnsibleEdgeBuilder {
 
             for role in extract_role_refs(&af.content) {
                 for subdir in ["tasks", "handlers", "templates"] {
-                    let path_hint = format!("roles/{}/{}", role, subdir);
+                    let path_hint = format!("roles/{role}/{subdir}");
                     link_by_path_match(&af.id, &path_hint, &idx, &mut edges, role_w, rev);
                 }
             }
@@ -190,9 +190,9 @@ impl EdgeBuilder for AnsibleEdgeBuilder {
         }
 
         for role in &role_names {
-            refs.insert(format!("roles/{}/tasks/main.yml", role));
-            refs.insert(format!("roles/{}/handlers/main.yml", role));
-            refs.insert(format!("roles/{}/templates/", role));
+            refs.insert(format!("roles/{role}/tasks/main.yml"));
+            refs.insert(format!("roles/{role}/handlers/main.yml"));
+            refs.insert(format!("roles/{role}/templates/"));
         }
 
         discover_files_by_refs(&refs, changed, candidates, repo_root)

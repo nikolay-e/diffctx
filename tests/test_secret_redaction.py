@@ -11,12 +11,13 @@ import pytest
 import diffctx
 from tests.conftest import run_diffctx_subprocess
 from tests.framework.pygit2_backend import Pygit2Repo
+from tests.utils import mcp_text
 
 # Assembled at runtime so the repository's own secret scanners do not trip on
 # the known-bad input this file exists to prove.
 AWS = "AKIA" + "IOSFODNN7EXAMPLE"
-GH = "ghp_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij1234"  # pragma: allowlist secret
-PEM_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC"  # pragma: allowlist secret
+GH = "ghp_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij1234"
+PEM_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC"
 _KEY = "PRIVATE KEY"
 PEM = f"-----BEGIN RSA {_KEY}-----\n{PEM_BODY}\n-----END RSA {_KEY}-----"
 LEAKS = [AWS, GH, PEM_BODY]
@@ -81,14 +82,13 @@ def test_tree_mode_redacts_and_warns(tmp_path):
 async def test_mcp_fetch_surface_redacts(tmp_path):
     pytest.importorskip("mcp")
     from diffctx.mcp.server import mcp
-    from tests.test_mcp import _get_text
 
     repo = _repo_with_planted_secrets(tmp_path)
     fetched = await mcp.call_tool(
         "diffctx_context",
         {"repo_path": str(repo.path), "diff_ref": "HEAD~1..HEAD", "fragment_ids": ["src/settings.py:1-7"]},
     )
-    text = _get_text(fetched)
+    text = mcp_text(fetched)
     _assert_clean(text, "mcp fetch")
     assert "credential-shaped string(s) redacted" in text
 

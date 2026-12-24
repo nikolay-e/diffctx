@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 use diffctx_config::config::extensions::DOTNET_EXTENSIONS;
@@ -18,7 +18,7 @@ use super::super::base::{
 /// skipped outright rather than truncated.
 const MAX_FILES_PER_NAME: usize = 8;
 
-static EXTENDED_DOTNET_EXTENSIONS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static EXTENDED_DOTNET_EXTENSIONS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     DOTNET_EXTENSIONS
         .iter()
         .copied()
@@ -38,29 +38,31 @@ fn is_fs_file(path: &Path) -> bool {
     base::has_ext(path, &[".fs", ".fsi", ".fsx"])
 }
 
-static CS_USING_RE: Lazy<Regex> = Lazy::new(|| {
+static CS_USING_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:global\s+)?using\s+(?:static\s+)?(?:\w+\s*=\s*)?([A-Z][\w.]+)").unwrap()
 });
-static FS_OPEN_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*open\s+([A-Z][\w.]+)").unwrap());
-static NAMESPACE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*namespace\s+([A-Z][\w.]+)").unwrap());
-static TYPE_DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static FS_OPEN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*open\s+([A-Z][\w.]+)").unwrap());
+static NAMESPACE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*namespace\s+([A-Z][\w.]+)").unwrap());
+static TYPE_DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?m)^\s*(?:public|internal|private|protected)?\s*(?:static|abstract|sealed|partial)?\s*(?:class|struct|interface|enum|record)\s+(\w+)",
     )
     .unwrap()
 });
-static INHERITANCE_RE: Lazy<Regex> = Lazy::new(|| {
+static INHERITANCE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:class|struct|interface|record)\s+\w+\s*(?:<[^>]*>)?\s*:\s*(.+)").unwrap()
 });
-static ATTRIBUTE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[(\w+)(?:\(|])").unwrap());
-static PARTIAL_RE: Lazy<Regex> = Lazy::new(|| {
+static ATTRIBUTE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[(\w+)(?:\(|])").unwrap());
+static PARTIAL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:public|internal|private|protected)?\s*partial\s+(?:class|struct|interface|record)\s+(\w+)").unwrap()
 });
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
-static MEMBER_USE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\.\s*([a-zA-Z_]\w{2,})").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
+static MEMBER_USE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\.\s*([a-zA-Z_]\w{2,})").unwrap());
 
-static DOTNET_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static DOTNET_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "String Int32 Boolean Object Void Task Action Func List Dictionary IEnumerable IList ",
         "ICollection Exception Console Math Convert Type Attribute Nullable if else for while do ",
@@ -100,7 +102,7 @@ fn extract_base_types(content: &str) -> FxHashSet<String> {
     for cap in INHERITANCE_RE.captures_iter(content) {
         for part in cap[1].split(',') {
             let trimmed = part.trim().split('<').next().unwrap_or("").trim();
-            if !trimmed.is_empty() && trimmed.chars().next().map_or(false, |c| c.is_uppercase()) {
+            if !trimmed.is_empty() && trimmed.chars().next().is_some_and(|c| c.is_uppercase()) {
                 bases.insert(trimmed.to_string());
             }
         }
@@ -138,7 +140,7 @@ struct FileRelations<'a> {
     inh_pairs: FxHashSet<(&'a str, &'a str)>,
 }
 
-impl<'a> FileRelations<'a> {
+impl FileRelations<'_> {
     /// A member-name match alone is tags-grade evidence; it only becomes an
     /// edge when the using file already relates to the defining file through
     /// something it wrote down: a `using` naming the definer's namespace
@@ -286,7 +288,7 @@ impl EdgeBuilder for DotNetEdgeBuilder {
             let usings = extract_usings(&f.content, Path::new(f.path()));
             for u in &usings {
                 if let Some(targets) = ns_to_frags.get(u) {
-                    add_edges_from_ids(&mut edges, &f.id, &targets, using_weight, reverse_factor);
+                    add_edges_from_ids(&mut edges, &f.id, targets, using_weight, reverse_factor);
                 }
                 link_by_name(&f.id, u, &idx, &mut edges, using_weight, reverse_factor);
             }
@@ -353,7 +355,7 @@ impl EdgeBuilder for DotNetEdgeBuilder {
 
             for ns in &self_ns {
                 if let Some(targets) = ns_to_frags.get(ns) {
-                    add_edges_from_ids(&mut edges, &f.id, &targets, same_ns_weight, reverse_factor);
+                    add_edges_from_ids(&mut edges, &f.id, targets, same_ns_weight, reverse_factor);
                 }
             }
         }
@@ -370,7 +372,7 @@ impl EdgeBuilder for DotNetEdgeBuilder {
             );
         }
 
-        for (_, frag_ids) in &partial_to_frags {
+        for frag_ids in partial_to_frags.values() {
             if frag_ids.len() < 2 {
                 continue;
             }
@@ -397,14 +399,10 @@ impl EdgeBuilder for DotNetEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(
-        discover_by_extracted_path_refs,
-        |p| is_dotnet_file(p),
-        |p, c| {
-            extract_usings(c, p)
-                .into_iter()
-                .chain(extract_namespaces(c))
-                .chain(extract_base_types(c))
-        }
-    );
+    discover_by_refs!(discover_by_extracted_path_refs, is_dotnet_file, |p, c| {
+        extract_usings(c, p)
+            .into_iter()
+            .chain(extract_namespaces(c))
+            .chain(extract_base_types(c))
+    });
 }

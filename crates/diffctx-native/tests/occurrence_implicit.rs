@@ -262,35 +262,59 @@ fn only_a_root_module_variable_and_output_are_set_from_outside() {
 
 #[test]
 fn a_definition_no_row_names_has_no_kind() {
-    assert!(kinds(&PythonExtractor, "def helper():\n    pass\n", "helper").is_empty());
-    assert!(kinds(&TypeScript, "function helper() {}\n", "helper").is_empty());
-    assert!(kinds(&RustExtractor, "fn helper() {}\n", "helper").is_empty());
-    assert!(kinds(&KotlinExtractor, "fun helper() {}\n", "helper").is_empty());
-    assert!(kinds(&GoExtractor, "package p\n\nfunc helper() {}\n", "helper").is_empty());
-    assert!(
+    assert_eq!(
+        kinds(&PythonExtractor, "def helper():\n    pass\n", "helper"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        kinds(&TypeScript, "function helper() {}\n", "helper"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        kinds(&RustExtractor, "fn helper() {}\n", "helper"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        kinds(&KotlinExtractor, "fun helper() {}\n", "helper"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        kinds(&GoExtractor, "package p\n\nfunc helper() {}\n", "helper"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
         kinds(
             &TerraformExtractor,
             "module \"net\" {\n  source = \"./net\"\n}\n",
             "module.net"
-        )
-        .is_empty()
+        ),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
     );
-    assert!(
+    assert_eq!(
         kinds(
             &SqlExtractor,
             "CREATE FUNCTION plain() RETURNS INTEGER LANGUAGE sql AS $$ SELECT 1 $$;\n",
             "plain"
-        )
-        .is_empty()
+        ),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
     );
-    assert!(kinds(&ShellExtractor, "#!/bin/bash\nbuild() {\n  :\n}\n", "build").is_empty());
+    assert_eq!(
+        kinds(&ShellExtractor, "#!/bin/bash\nbuild() {\n  :\n}\n", "build"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
 }
 
 #[test]
 fn a_python_constructor_is_traced_by_its_instantiations_not_hedged() {
     let source = "class V:\n    def __init__(self):\n        pass\n\n    def __new__(cls):\n        return object.__new__(cls)\n\n    def __iter__(self):\n        return self\n";
-    assert!(kinds(&PythonExtractor, source, "V.__init__").is_empty());
-    assert!(kinds(&PythonExtractor, source, "V.__new__").is_empty());
+    assert_eq!(
+        kinds(&PythonExtractor, source, "V.__init__"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        kinds(&PythonExtractor, source, "V.__new__"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
     assert_eq!(
         kinds(&PythonExtractor, source, "V.__iter__"),
         [Implicit::Protocol]
@@ -303,19 +327,34 @@ fn a_script_is_run_from_outside_only_when_it_names_itself_a_program() {
         kinds(&ShellExtractor, "#!/bin/sh\necho hi\n", "<script>"),
         [Implicit::Outside]
     );
-    assert!(kinds(&ShellExtractor, "echo hi\n", "<script>").is_empty());
+    assert_eq!(
+        kinds(&ShellExtractor, "echo hi\n", "<script>"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
 }
 
 #[test]
 fn a_name_is_a_row_of_its_own_family_only() {
-    assert!(kinds(&RustExtractor, "fn __add__() {}\n", "__add__").is_empty());
-    assert!(kinds(&RustExtractor, "fn toString() {}\n", "toString").is_empty());
-    assert!(kinds(&PythonExtractor, "def toString():\n    pass\n", "toString").is_empty());
+    assert_eq!(
+        kinds(&RustExtractor, "fn __add__() {}\n", "__add__"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        kinds(&RustExtractor, "fn toString() {}\n", "toString"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        kinds(&PythonExtractor, "def toString():\n    pass\n", "toString"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
 }
 
 #[test]
 fn a_trait_impl_marks_its_members_and_not_the_type() {
-    assert!(kinds(&RustExtractor, RUST_ADD, "P").is_empty());
+    assert_eq!(
+        kinds(&RustExtractor, RUST_ADD, "P"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
     assert_eq!(
         kinds(&RustExtractor, RUST_ADD, "P.add"),
         [Implicit::Operator, Implicit::Override]
@@ -372,8 +411,14 @@ fn a_test_of_a_test_file_is_entered_by_the_runner_the_answer_names() {
             Known::default(),
         )
     };
-    assert!(at("tests/test_app.py").is_empty());
-    assert!(at("app/test_app.py").is_empty());
+    assert_eq!(
+        at("tests/test_app.py"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
+    assert_eq!(
+        at("app/test_app.py"),
+        [] as [diffctx_occurrence::tokens::occurrence::Implicit; 0]
+    );
     let rust = kinds_in(
         "crates/x/tests/it.rs",
         &RustExtractor,

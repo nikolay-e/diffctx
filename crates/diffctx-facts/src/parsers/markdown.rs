@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentKind};
 
@@ -9,7 +9,7 @@ use super::{FragmentationStrategy, fragment_of};
 
 const MARKDOWN_EXTENSIONS: &[&str] = &[".md", ".markdown", ".mdx"];
 
-static HEADING_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^#{1,6}(?:\s.+)?$").unwrap());
+static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#{1,6}(?:\s.+)?$").unwrap());
 
 pub(super) struct MarkdownStrategy;
 

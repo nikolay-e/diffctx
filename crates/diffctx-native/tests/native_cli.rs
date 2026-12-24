@@ -1069,7 +1069,7 @@ fn locate_redacts_the_commit_message() {
             "commit",
             "-q",
             "-m",
-            "wire client; temp key AKIAIOSFODNN7EXAMPLE", // pragma: allowlist secret
+            "wire client; temp key AKIAIOSFODNN7EXAMPLE",
         ],
     );
     let out = run(
@@ -1077,7 +1077,7 @@ fn locate_redacts_the_commit_message() {
         &[".", "--diff", "HEAD~1..HEAD", "--mode", "locate", "-q"],
     );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(!text.contains("AKIAIOSFODNN7EXAMPLE"), "{text}"); // pragma: allowlist secret
+    assert!(!text.contains("AKIAIOSFODNN7EXAMPLE"), "{text}");
     let doc = json_doc(&out);
     assert!(
         doc["range"]["messages"][0]

@@ -132,6 +132,6 @@ def test_an_untracked_file_past_the_size_cap_is_listed_and_contributes_no_fragme
     result = build_diff_context(repo.path, "HEAD", budget_tokens=8000)
 
     assert "huge.log" in set(result.get("inventory", {}).get("changed", {}).get("items") or [])
-    assert not [
-        f for f in result["fragments"] if f["path"].endswith("huge.log")
-    ], "a file past max_changed_file_size contributed fragments"
+    assert not [f for f in result["fragments"] if f["path"].endswith("huge.log")], (
+        "a file past max_changed_file_size contributed fragments"
+    )

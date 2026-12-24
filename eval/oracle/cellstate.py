@@ -290,8 +290,7 @@ def render_section(cells: list[CellState], gates: dict[str, Threshold]) -> str:
         f"{name} {gates[f'precise.{name}'].limit}" for name in ("precision", "recall") if f"precise.{name}" in gates
     )
     minimum = (
-        f", at least {gates['precise.true_relations'].limit} true relations per run and "
-        f"{gates['precise.decoys'].limit} decoys"
+        f", at least {gates['precise.true_relations'].limit} true relations per run and {gates['precise.decoys'].limit} decoys"
         if "precise.true_relations" in gates and "precise.decoys" in gates
         else ""
     )

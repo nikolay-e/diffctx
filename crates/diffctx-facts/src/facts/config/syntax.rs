@@ -27,7 +27,7 @@ thread_local! {
 
 /// A parse that ends when the run's budget does: `None` for a grammar that does
 /// not load or a parse the budget stopped.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a grammar that does not load or a parse that ends is `None`, which the reader turns into a named flaw; past the end the read callback gives no bytes"
 )]
@@ -39,7 +39,13 @@ pub(crate) fn parse(grammar: &TsLanguage, text: &[u8], budget: &RunBudget) -> Op
         let mut progress = |_: &ParseState| expired(budget);
         let len = text.len();
         let tree = parser.parse_with_options(
-            &mut |i, _| (i < len).then(|| &text[i..]).unwrap_or_default(),
+            &mut |i, _| {
+                if i < len {
+                    &text[i..]
+                } else {
+                    Default::default()
+                }
+            },
             None,
             Some(ParseOptions::new().progress_callback(&mut progress)),
         );

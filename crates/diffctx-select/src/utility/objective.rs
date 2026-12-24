@@ -105,11 +105,11 @@ fn compute_gain_core(
     use_state_priorities: bool,
 ) -> GainResult {
     let effective: Vec<InformationNeed>;
-    let needs_slice = if !needs.is_empty() {
-        needs
-    } else {
+    let needs_slice = if needs.is_empty() {
         effective = needs_from_identifiers(frag);
         &effective
+    } else {
+        needs
     };
 
     let mut result = GainResult {
@@ -254,7 +254,7 @@ mod paper_claim_tests {
     //! Empirical validation of theoretical claims (paper §3, §4.6).
     //!
     //! Each test maps to a numbered claim:
-    //!  - Claim 1 (Theorem 1): U(C) = Σ_z φ(max_{f ∈ C} a_{f,z}) is submodular.
+    //!  - Claim 1 (Theorem 1): U(C) = `Σ_z` φ(max_{f ∈ C} a_{f,z}) is submodular.
 
     use super::*;
     use diffctx_base::types::{FragmentId, FragmentKind};
@@ -532,7 +532,7 @@ mod paper_claim_tests {
             scope: None,
             priority: 1.0,
         }];
-        let rels = vec![0.9, 0.7, 0.5, 0.3];
+        let rels = [0.9, 0.7, 0.5, 0.3];
 
         let mut file_importance = FxHashMap::default();
         file_importance.insert(Arc::from("syn/hub.rs"), 0.5);

@@ -15,8 +15,8 @@ use crate::snapshot::repo::{
 };
 use crate::snapshot::types::Oid;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RangeSpec {
@@ -256,8 +256,9 @@ fn shape(text: &str) -> bool {
     })
 }
 
-static RANGE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^\s*(\S+?)(\.\.\.?)(\S*?)\s*$").expect("the range pattern is valid"));
+static RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*(\S+?)(\.\.\.?)(\S*?)\s*$").expect("the range pattern is valid")
+});
 
 /// `(base, head)` of a two-sided range as the engine's text readers spell it;
 /// `(None, None)` for a single revision, which git compares with the working

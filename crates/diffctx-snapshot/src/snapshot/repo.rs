@@ -74,19 +74,21 @@ fn refused_without_repository(error: &SnapshotError, path: &Path) -> bool {
 }
 
 /// `path` is a directory with no `.git` at or above it and no bare repository
-/// at or above it. Anything the file system will not say counts as a possible
+/// at or above it. A `.git` directory with no part of a repository in it is
+/// one git walks past. Anything the file system will not say counts as a possible
 /// repository: the answer is then git's refusal, never "no repository".
 fn holds_no_repository(path: &Path) -> bool {
     let Ok(start) = dunce::canonicalize(path) else {
         return false;
     };
     let present = |entry: PathBuf| entry.try_exists().unwrap_or(true);
+    let parts = |dir: &Path| ["HEAD", "objects", "refs"].map(|part| present(dir.join(part)));
     start.is_dir()
         && !start.ancestors().any(|dir| {
-            present(dir.join(".git"))
-                || (present(dir.join("HEAD"))
-                    && present(dir.join("objects"))
-                    && present(dir.join("refs")))
+            let dot_git = dir.join(".git");
+            parts(dir) == [true; 3]
+                || (present(dot_git.clone())
+                    && (!dot_git.is_dir() || parts(&dot_git) != [false; 3]))
         })
 }
 
@@ -219,8 +221,8 @@ pub(crate) fn tree_of(exec: &Exec, work: &Path, object: &Oid) -> Result<Oid> {
     })
 }
 
-const SHA1_EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // pragma: allowlist secret
-const SHA256_EMPTY_TREE: &str = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"; // pragma: allowlist secret
+const SHA1_EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const SHA256_EMPTY_TREE: &str = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 
 /// The oid of the empty tree, derived from the repository's hash algorithm.
 pub(crate) fn empty_tree_oid(exec: &Exec, work: &Path) -> Result<Oid> {
@@ -375,7 +377,7 @@ pub fn is_git_repo(path: &Path) -> Result<bool> {
     }
 }
 
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "the snapshot contract takes ids by value"
 )]
@@ -469,7 +471,7 @@ pub(crate) fn index_tree_with(exec: &Exec, work: &Path) -> Result<Oid> {
 /// the evidence the hook weighs, which `rev-list` cannot give. A log shorter
 /// than the cursor was rewritten or expired: that is an error, not "nothing
 /// new".
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "reads the file git itself names, outside the tree: the reflog is not a repository blob"
 )]

@@ -63,13 +63,6 @@ fn code_literal_set() -> BTreeSet<String> {
     set
 }
 
-fn script_param_set() -> BTreeSet<String> {
-    let re = Regex::new(r#"\("(DIFFCTX_[A-Z0-9_]+)","#).unwrap();
-    let path = crate_root().join("../../scripts/sensitivity_check.py");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path:?}: {e}"));
-    extract(&text, &re)
-}
-
 // Names in the Tier-3 *table rows* only. Restricting to lines starting
 // with `|` excludes the prose blockquote earlier in the same section
 // (the "other internal toggles" callout), which names
@@ -84,8 +77,7 @@ fn documented_tier3_set() -> BTreeSet<String> {
         .expect("parameter-strategy.md must have a '### Tier 3' section header");
     let end = text[start..]
         .find("The Tier-1 pair")
-        .map(|i| start + i)
-        .unwrap_or(text.len());
+        .map_or(text.len(), |i| start + i);
     let table_rows: String = text[start..end]
         .lines()
         .filter(|line| line.trim_start().starts_with('|'))
@@ -96,29 +88,9 @@ fn documented_tier3_set() -> BTreeSet<String> {
 
 // Read via `read_env_*` but intentionally not in the Tier-3 table:
 // `DIFFCTX_OP_SELECTION_CORE_BUDGET_FRACTION` -- `core_budget_fraction`
-// is Tier-1 (calibrated), exposed only so `scripts/sensitivity_check.py`
-// can sweep it (documented in prose, not the table -- see
-// parameter-strategy.md's "env-overridable ... for sweeps" note).
+// is Tier-1 (calibrated), documented in prose, not the table -- see
+// parameter-strategy.md's "env-overridable ... for sweeps" note.
 const TIER1_EXTRAS_READ_BUT_NOT_TABLED: &[&str] = &["DIFFCTX_OP_SELECTION_CORE_BUDGET_FRACTION"];
-
-#[test]
-fn every_script_swept_name_is_actually_read_in_code() {
-    let code = code_literal_set();
-    let script = script_param_set();
-    assert!(
-        script.len() >= 10,
-        "sensitivity_check.py's OPERATIONAL_PARAMS parsed too small ({}) \
-         -- the extraction regex likely drifted from the source format",
-        script.len()
-    );
-    let phantom: Vec<&String> = script.iter().filter(|n| !code.contains(*n)).collect();
-    assert!(
-        phantom.is_empty(),
-        "scripts/sensitivity_check.py sweeps names never read by any \
-         config module (dead sweep points, measuring the default at \
-         every perturbation): {phantom:?}"
-    );
-}
 
 #[test]
 fn documented_tier3_names_match_the_code_reads_that_back_them() {

@@ -264,10 +264,10 @@ pub(super) fn parse_sig(kind: DefKind, text: &str) -> Sig {
                 }
             }
         }
-        DefKind::Field | DefKind::Constant | DefKind::Property | DefKind::Variable => {
-            if flat.next_char(tokens[first].1) != Some('[') {
-                sig.declared = written_path(&tokens[first].2);
-            }
+        DefKind::Field | DefKind::Constant | DefKind::Property | DefKind::Variable
+            if flat.next_char(tokens[first].1) != Some('[') =>
+        {
+            sig.declared = written_path(&tokens[first].2);
         }
         _ => {}
     }
@@ -343,7 +343,10 @@ mod tests {
             [("T".to_string(), vec!["Repo".to_string()])]
         );
         let plain = parse_sig(DefKind::Method, "List<String> names()");
-        assert!(plain.type_params.is_empty());
+        assert_eq!(
+            plain.type_params,
+            [] as [(std::string::String, std::vec::Vec<std::string::String>); 0]
+        );
     }
 
     #[test]

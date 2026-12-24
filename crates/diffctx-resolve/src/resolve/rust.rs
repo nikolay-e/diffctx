@@ -132,7 +132,8 @@ impl RustResolver {
             read,
             ..
         } = gather_of(ctx, side, cache, Language::Rust)?;
-        let index = Index::build(files, &ctx.workspace);
+        let workspace = ctx.workspace_at(side)?;
+        let index = Index::build(files, workspace);
         let public = index
             .files
             .iter()
@@ -142,7 +143,7 @@ impl RustResolver {
             })
             .map(|file| file.facts.path.as_str().to_string())
             .collect();
-        let engine = Engine::new(index, &ctx.workspace, reader, side);
+        let engine = Engine::new(index, workspace, reader, side);
         let (definitions, bindings, owned) = engine.run(ctx);
         losses.extend(engine.losses.take());
         // The table is built before the first lookup, so this is a bug of the
@@ -990,7 +991,7 @@ impl<'a> Engine<'a> {
 
     /// What an import binds, found once.
     fn import_target(&self, f: usize, import: &ImportRec, want: Want, depth: usize) -> Option<Ent> {
-        let at = import as *const ImportRec as usize;
+        let at = std::ptr::from_ref::<ImportRec>(import) as usize;
         let key = (f, at);
         if let Some(known) = self.imported.borrow().get(&key) {
             self.guards.read(lookup::IMPORT, f, at);
@@ -1266,7 +1267,7 @@ impl<'a> Engine<'a> {
 
     /// The traits a type has an `impl` for, in the repository. Empty while the
     /// table is not built, which `met_unfinished_table` records.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a type the built table has no row for has no `impl` of a trait in the repository"
     )]

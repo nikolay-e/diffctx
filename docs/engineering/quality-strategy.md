@@ -39,9 +39,8 @@ maintainers' `/qa` skill — nothing from there is duplicated here.
 - **Secret-fixture hooks:** private-key exclusion tests match by
   FILENAME only, so fixtures must not embed a literal PEM banner —
   `detect-private-key` has no pragma support and a file committed past
-  staged-files hooks turns `--all-files` red. Use inert content plus
-  `# pragma: allowlist secret`; keep distinctive leak markers. Only the
-  FULL local run (`pre-commit run --all-files`) catches this class.
+  staged-files hooks turns `--all-files` red. Use inert content with
+  distinctive leak markers. Only the FULL local run (`pre-commit run --all-files`) catches this class.
 - **Pre-commit false-fail:** `files were modified by this hook` can
   mean a concurrent background process touched the tree mid-run.
   Re-run when the tree is quiet before treating it as a finding.

@@ -48,6 +48,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use rayon::prelude::*;
 use serde_json::Value;
 use tempfile::TempDir;
 use walkdir::WalkDir;
@@ -64,8 +65,9 @@ use oracle::case::{Case, Mode, Repo, parse};
 use oracle::model::{Kind, Node};
 use support::classes::{
     Finding, Shape, Stripped, SubjectKind, TRANSFORMS, comment_of, complete_empty,
-    complete_empty_for, conclude, excerpt, extension, in_shard, lists, literal_call, mention,
-    proof_missing, regions, route_gone, strip_everything, subject_kind, unmoved_by_no_use,
+    complete_empty_for, conclude, excerpt, extension, hands_on_only, in_shard, lists, literal_call,
+    mention, proof_missing, regions, route_gone, strip_everything, strip_imports, subject_kind,
+    unmoved_by_no_use,
 };
 use support::{diffctx_unclocked, git, init_repo};
 
@@ -549,6 +551,61 @@ struct Tally {
     unanswered: usize,
 }
 
+type Tallies = BTreeMap<(&'static str, &'static str), Tally>;
+
+// What the variants of one case, or of a language's cases in order, came to.
+#[derive(Default)]
+struct Part {
+    findings: Vec<Finding>,
+    tallies: Tallies,
+    // The variants the subject's kind or a route that is gone excuses.
+    excused: Vec<String>,
+    checked: usize,
+}
+
+impl Part {
+    fn join(mut self, next: Self) -> Self {
+        self.findings.extend(next.findings);
+        self.excused.extend(next.excused);
+        self.checked += next.checked;
+        for (region, more) in next.tallies {
+            let Tally {
+                inserted,
+                named,
+                hedged,
+                unmoved,
+                absent,
+                excused,
+                errored,
+                unanswered,
+            } = more;
+            let sum = self.tallies.entry(region).or_default();
+            sum.inserted += inserted;
+            sum.named += named;
+            sum.hedged += hedged;
+            sum.unmoved += unmoved;
+            sum.absent += absent;
+            sum.excused += excused;
+            sum.errored += errored;
+            sum.unanswered += unanswered;
+        }
+        self
+    }
+}
+
+// Every case of a language at once: each has a repository and a process of its own.
+fn over(language: &str, each: impl Fn(&Loaded, &mut Part) + Sync) -> Part {
+    let parts: Vec<Part> = load(language)
+        .par_iter()
+        .map(|loaded| {
+            let mut part = Part::default();
+            each(loaded, &mut part);
+            part
+        })
+        .collect();
+    parts.into_iter().fold(Part::default(), Part::join)
+}
+
 fn append_account(lines: &[String]) {
     let Some(path) = knob("DIFFCTX_CLASS_ACCOUNT") else {
         return;
@@ -556,7 +613,7 @@ fn append_account(lines: &[String]) {
     support::append_lines(path, lines);
 }
 
-fn account(test: &str, tallies: &BTreeMap<(&'static str, &'static str), Tally>) {
+fn account(test: &str, tallies: &Tallies) {
     let rows: Vec<String> = tallies
         .iter()
         .map(|((site, label), t)| {
@@ -577,18 +634,14 @@ fn account(test: &str, tallies: &BTreeMap<(&'static str, &'static str), Tally>) 
 }
 
 fn enumeration(language: &str) {
-    let mut findings = Vec::new();
-    let mut tallies: BTreeMap<(&'static str, &'static str), Tally> = BTreeMap::new();
     let only_sites = knob("DIFFCTX_CLASS_SITE");
     let accounting = knob("DIFFCTX_CLASS_ACCOUNT").is_some();
-    let mut by_kind: Vec<String> = Vec::new();
-    let mut checked = 0;
-    for loaded in load(language) {
+    let part = over(language, |loaded, part| {
         let Some(subject) = subject(&loaded.case) else {
-            continue;
+            return;
         };
-        let variants = spellings(&loaded, &subject, &subject.name);
-        let neutral = spellings(&loaded, &subject, NEUTRAL);
+        let variants = spellings(loaded, &subject, &subject.name);
+        let neutral = spellings(loaded, &subject, NEUTRAL);
         for ((label, spelling, repo, path, site), (_, _, neutral_repo, _, _)) in
             variants.into_iter().zip(neutral)
         {
@@ -598,15 +651,15 @@ fn enumeration(language: &str) {
                 continue;
             }
             let planted = materialise(loaded.case.mode, &repo);
-            checked += 1;
-            let tally = site.map(|site| tallies.entry((site, label)).or_default());
+            part.checked += 1;
+            let tally = site.map(|site| part.tallies.entry((site, label)).or_default());
             let doc = match ask(&planted, &loaded.case) {
                 Err(why) => {
                     if let Some(tally) = tally {
                         tally.inserted += 1;
                         tally.errored += 1;
                     }
-                    findings.push(error('A', &loaded, label, &why));
+                    part.findings.push(error('A', loaded, label, &why));
                     continue;
                 }
                 Ok(None) => {
@@ -629,7 +682,11 @@ fn enumeration(language: &str) {
                 let excused = absent && subject.kind.excuses(shape);
                 let tally = match (tally, excused) {
                     (Some(tally), _) => Some(tally),
-                    (None, true) => Some(tallies.entry(("not a use, by kind", label)).or_default()),
+                    (None, true) => Some(
+                        part.tallies
+                            .entry(("not a use, by kind", label))
+                            .or_default(),
+                    ),
                     (None, false) => None,
                 };
                 if let Some(tally) = tally {
@@ -656,42 +713,60 @@ fn enumeration(language: &str) {
                     }
                 }
                 if excused {
-                    by_kind.push(format!(
+                    part.excused.push(format!(
                         "by kind\tcorpus A/{language}\t{}\t{label}\t{:?}\t{}",
                         loaded.name, subject.kind, subject.name
                     ));
                 } else if absent {
-                    findings.push(finding('A', &loaded, label, &doc));
+                    part.findings.push(finding('A', loaded, label, &doc));
                 }
                 continue;
             }
             let neutral = materialise(loaded.case.mode, &neutral_repo);
             match ask(&neutral, &loaded.case) {
                 Ok(Some(baseline)) if !unmoved_by_no_use(&doc, &baseline) => {
-                    findings.push(finding('H', &loaded, label, &doc));
+                    part.findings.push(finding('H', loaded, label, &doc));
                 }
-                Err(why) => findings.push(error('A', &loaded, label, &why)),
+                Err(why) => part.findings.push(error('A', loaded, label, &why)),
                 _ => {}
             }
         }
-    }
-    account(&format!("corpus A/{language}"), &tallies);
-    append_account(&by_kind);
-    conclude(&format!("corpus A/{language}"), checked, &findings);
+    });
+    account(&format!("corpus A/{language}"), &part.tallies);
+    append_account(&part.excused);
+    conclude(
+        &format!("corpus A/{language}"),
+        part.checked,
+        &part.findings,
+    );
 }
 
 // ---- B ----
 
+// The name the change took away was reached by an import and by nothing else, and the
+// stripped caller has none: it was no caller at the base either.
+fn only_imported(repo: &Repo, held: &Stripped) -> Option<&'static str> {
+    let definition = held.definition?;
+    let import = strip_imports(held.path, held.original)?;
+    let spelled = |text: &str| text.matches(held.name).count();
+    if !held.imports_removed || spelled(&import) == spelled(held.original) {
+        return None;
+    }
+    if repo.deleted_files.iter().any(|file| file == definition) {
+        return Some("the definition's module is deleted and the caller imports it no more");
+    }
+    let base = repo.initial_files.get(definition)?;
+    hands_on_only(base, held.name)
+        .then_some("the file only handed the name on and the caller imports it no more")
+}
+
 fn proof(language: &str) {
-    let mut findings = Vec::new();
-    let mut exempt: Vec<String> = Vec::new();
-    let mut checked = 0;
-    for loaded in load(language) {
+    let mut part = over(language, |loaded, part| {
         let Some(subject) = subject(&loaded.case) else {
-            continue;
+            return;
         };
         if subject.callers.is_empty() {
-            continue;
+            return;
         }
         let mut variants: Vec<(&str, fn(&str, &str) -> Option<String>)> = TRANSFORMS.to_vec();
         variants.push(("strip_everything", strip_everything));
@@ -735,7 +810,8 @@ fn proof(language: &str) {
                         declares: subject.declaring.contains(caller),
                         imports_removed,
                     };
-                    if let Some(why) = route_gone(&held, &read) {
+                    let why = route_gone(&held, &read);
+                    if let Some(why) = why.or_else(|| only_imported(&loaded.case.repo, &held)) {
                         gone.insert(caller, why);
                     }
                     files.insert(caller.clone(), stripped);
@@ -746,9 +822,9 @@ fn proof(language: &str) {
                 continue;
             }
             let planted = materialise(loaded.case.mode, &repo);
-            checked += 1;
+            part.checked += 1;
             match ask(&planted, &loaded.case) {
-                Err(why) => findings.push(error('B', &loaded, label, &why)),
+                Err(why) => part.findings.push(error('B', loaded, label, &why)),
                 Ok(None) => {}
                 Ok(Some(doc)) => {
                     let names_none = subject
@@ -761,7 +837,7 @@ fn proof(language: &str) {
                             .iter()
                             .all(|c| gone.contains_key(c.as_str()))
                     {
-                        exempt.push(format!(
+                        part.excused.push(format!(
                             "by kind\tcorpus B/{language}\t{}\t{label}\t{}",
                             loaded.name,
                             gone.values()
@@ -772,16 +848,20 @@ fn proof(language: &str) {
                                 .join("; ")
                         ));
                     } else if names_none {
-                        findings.push(finding('B', &loaded, label, &doc));
+                        part.findings.push(finding('B', loaded, label, &doc));
                     }
                 }
             }
         }
-    }
-    exempt.sort();
-    exempt.dedup();
-    append_account(&exempt);
-    conclude(&format!("corpus B/{language}"), checked, &findings);
+    });
+    part.excused.sort();
+    part.excused.dedup();
+    append_account(&part.excused);
+    conclude(
+        &format!("corpus B/{language}"),
+        part.checked,
+        &part.findings,
+    );
 }
 
 macro_rules! per_language {

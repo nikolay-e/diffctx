@@ -7,7 +7,7 @@ use diffctx_base::types::Fragment;
 
 use diffctx_facts::facts::{Import, ImportKind, ModulePath, Name, Scope, Span, Star, framework};
 
-use super::callers::calls_word;
+use super::callers::{calls_word, extension};
 use super::changes::declaration_head;
 use super::dispatch::{base_symbol, enclosing_class, supertypes};
 
@@ -339,7 +339,7 @@ pub(super) fn entered_by(f: &Fragment, name: &str) -> Option<Entered> {
     let first = f.content.lines().find(|l| !l.trim().is_empty())?.trim();
     let guard = first.starts_with("if __name__ ==")
         && (first.contains("\"__main__\"") || first.contains("'__main__'"));
-    if guard && (f.path().ends_with(".py") || f.path().ends_with(".pyi")) {
+    if guard && matches!(extension(f.path()).as_str(), "py" | "pyi" | "") {
         return f
             .content
             .lines()
@@ -405,7 +405,7 @@ pub(super) fn registering_decorator(f: &Fragment, file: &[&Fragment]) -> Option<
 
 /// A field or parameter line that brings its own default (`x: int = 0`,
 /// `x = 0`, TypeScript `x?: T`): adding one breaks no call site.
-static DEFAULTED_LINE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+static DEFAULTED_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(
         r"^\s*(readonly\s+)?[A-Za-z_$][\w$]*\s*(\?\s*:[^=]*|:[^=]*=\s*\S.*|=\s*[^=\s].*)$",
     )
@@ -482,7 +482,7 @@ fn adds_defaulted(line: &str) -> bool {
 /// A field or parameter declaration of any kind: what may not follow an
 /// inserted one, since everything after it would shift position.
 fn declares_member(line: &str) -> bool {
-    static MEMBER: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static MEMBER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^\s*(readonly\s+)?\*{0,2}[A-Za-z_$][\w$]*\s*(\??\s*:|=|,\s*$)")
             .expect("member regex")
     });

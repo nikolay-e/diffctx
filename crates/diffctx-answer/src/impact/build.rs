@@ -100,7 +100,7 @@ pub fn build_impact(
             _ => 0,
         };
         contract::note_public_api(&cx, &c, &callers, &mut found);
-        let role = role::of(&cx, &c, &callers, &also_changed, &entered);
+        let role = role::of(&cx, &c, &callers, &also_changed, entered.as_ref());
         claim::settle(
             &cx,
             &t,

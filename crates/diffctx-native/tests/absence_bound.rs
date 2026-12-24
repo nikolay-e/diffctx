@@ -294,7 +294,7 @@ fn a_definition_with_no_caller_under_a_model_bound_says_so() {
     assert_eq!(md.matches(marker).count(), 1, "{md}");
 }
 
-/// A module a CronWorkflow names by value (gh#328): the value is listed as text, never
+/// A module a `CronWorkflow` names by value (gh#328): the value is listed as text, never
 /// counted as a caller, instead of the answer ending at "0 caller(s)".
 #[test]
 fn a_module_named_by_a_yaml_value_lists_the_value_as_text() {

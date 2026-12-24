@@ -132,7 +132,7 @@ fn note_pair(note: Note) -> (&'static str, String) {
     with_raw_diff = false,
     overflow = false,
 ))]
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[expect(clippy::too_many_arguments, clippy::type_complexity)]
 fn deliver<'py>(
     py: Python<'py>,
     root_dir: &str,
@@ -214,7 +214,7 @@ fn deliver<'py>(
     paths = Vec::new(),
     include_overflow = false,
 ))]
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_locate(
     py: Python<'_>,
     root_dir: &str,
@@ -253,7 +253,7 @@ fn build_locate(
     budget = None,
     unfold = false,
 ))]
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_impact(
     py: Python<'_>,
     root_dir: &str,

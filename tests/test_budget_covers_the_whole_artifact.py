@@ -93,8 +93,6 @@ def _rewritten_list_repo(tmp_path):
 
 @pytest.mark.parametrize("fmt", ["md", "yaml", "json", "txt"])
 def test_a_larger_budget_never_shows_less_of_the_change(tmp_path, fmt):
-    import json
-
     repo = _rewritten_list_repo(tmp_path)
     shown = []
     for budget in (600, 900, 1200, 1500, 2000, 3000):

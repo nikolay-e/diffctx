@@ -17,7 +17,7 @@
 //! unresolved, never guessed.
 //!
 //! Swift reads through the same engine (`resolve::swift`, [`solve_swift`]): its facts
-//! take Kotlin's shape, a module is the SwiftPM target a file sits in (the
+//! take Kotlin's shape, a module is the `SwiftPM` target a file sits in (the
 //! "package": every file of a target sees the others' declarations, and an
 //! `import` of a target brings its names), an `extension` adds members to the
 //! type of its name from any file of the module, a `static` member is reached
@@ -589,7 +589,7 @@ impl<'w> Engine<'w> {
         kids
     }
 
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a declaration with no row of members has no members"
     )]
@@ -1304,7 +1304,7 @@ mod tests {
             "class Cart(private val repo: Repo, plain: Int) : Base(), Repo",
         );
         assert_eq!(sig.supers, ["Base", "Repo"]);
-        assert!(sig.words.is_empty());
+        assert_eq!(sig.words, [] as [std::string::String; 0]);
         let sig = parse_sig(DefKind::Enum, "enum class Color(val rgb: Int) : Paint");
         assert_eq!(sig.words, ["enum"]);
         assert_eq!(sig.supers, ["Paint"]);

@@ -176,7 +176,7 @@ fn ppr_push_csr(
 /// short by `max_pushes_cap`; the absolute relevance scores are
 /// biased toward seeds and not directly comparable across instances.
 /// We surface this to Python so calibration / final-eval rows can be
-/// filtered in post-analysis (PolyBench / Multi-SWE-bench instances
+/// filtered in post-analysis (`PolyBench` / Multi-SWE-bench instances
 /// with >20k fragments are the primary suspects).
 pub(crate) struct PprResult {
     pub scores: FxHashMap<FragmentId, f64>,
@@ -403,15 +403,15 @@ mod tests {
         );
     }
 
-    /// Claim 6B (paper §4.4): personalized PageRank converges to the closed-form
+    /// Claim 6B (paper §4.4): personalized `PageRank` converges to the closed-form
     /// stationary distribution π = (1-α)(I - αM)^(-1) p, normalized to sum to 1.
     ///
     /// For a symmetric star with center c and N leaves, all bidirectional weight 1:
-    ///     π_center = 1 / (1 + α)
-    ///     π_leaf   = α / (N · (1 + α))
+    ///     `π_center` = 1 / (1 + α)
+    ///     `π_leaf`   = α / (N · (1 + α))
     /// Derivation:
-    ///     π_c = (1-α) + α · Σ_leaf π_leaf,   π_leaf = α · (1/N) · π_c
-    ///     ⇒ π_c · (1 + α) = 1 after normalization (Σ π = 1).
+    ///     `π_c` = (1-α) + α · `Σ_leaf` `π_leaf`,   `π_leaf` = α · (1/N) · `π_c`
+    ///     ⇒ `π_c` · (1 + α) = 1 after normalization (Σ π = 1).
     #[test]
     fn ppr_matches_closed_form_on_symmetric_star() {
         for &(alpha, n_leaves) in &[(0.6, 5usize), (0.5, 4usize), (0.85, 7usize)] {

@@ -10,21 +10,21 @@
 //! `password = "..."` is not — so a clean pass proves nothing (see
 //! SECURITY.md).
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
+use std::sync::LazyLock;
 
 struct Shape {
     category: &'static str,
-    re: Lazy<Regex>,
+    re: LazyLock<Regex>,
 }
 
 macro_rules! shape {
     ($category:literal, $re:literal) => {
         Shape {
             category: $category,
-            re: Lazy::new(|| Regex::new($re).expect($category)),
+            re: LazyLock::new(|| Regex::new($re).expect($category)),
         }
     };
 }
@@ -110,7 +110,7 @@ mod tests {
     // scanners do not trip on the known-bad input they exist to prove.
     const PARTS: [(&str, &str); 8] = [
         ("key = 'AKIA{}'", "IOSFODNN7EXAMPLE"),
-        ("gh = 'ghp_{}'", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij1234"), // pragma: allowlist secret
+        ("gh = 'ghp_{}'", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij1234"),
         ("slack = 'xoxb-{}'", "1234567890-abcdefghij"),
         ("stripe = 'sk_live_{}'", "ABCDEFGHIJKLMNOPQRSTUV"),
         (
@@ -118,14 +118,14 @@ mod tests {
             "KEY",
         ),
         (
-            "jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.{}'", // pragma: allowlist secret
-            "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", // pragma: allowlist secret
+            "jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.{}'",
+            "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
         ),
-        ("g = 'AIza{}'", "SyA-1234567890abcdefghijklmnopqrstu"), // pragma: allowlist secret
+        ("g = 'AIza{}'", "SyA-1234567890abcdefghijklmnopqrstu"),
         (
             "oa = 'sk-proj-{}'",
             "abcdefghijklmnopqrstuvwxyz0123456789ABCD",
-        ), // pragma: allowlist secret
+        ),
     ];
 
     #[test]

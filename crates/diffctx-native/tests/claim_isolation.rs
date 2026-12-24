@@ -76,8 +76,14 @@ fn a_path_into_the_edges_is_a_violation() {
         1
     );
     assert_eq!(edge_paths("use super::edges::EdgeDict;").len(), 1);
-    assert!(edge_paths("// crate::edges::base\nlet edges = Vec::new(); edges.len();").is_empty());
-    assert!(edge_paths("use crate::keytable::counterparts_of_change;").is_empty());
+    assert_eq!(
+        edge_paths("// crate::edges::base\nlet edges = Vec::new(); edges.len();"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        edge_paths("use crate::keytable::counterparts_of_change;"),
+        [] as [std::string::String; 0]
+    );
     assert_eq!(
         edge_paths("graph.for_each_categorized_edge(|a, b, c| {});").len(),
         1
@@ -86,6 +92,12 @@ fn a_path_into_the_edges_is_a_violation() {
     assert_eq!(edge_paths("use diffctx_graph::edges;").len(), 1);
     assert_eq!(edge_paths("use diffctx_graph::graph::Graph;").len(), 1);
     assert_eq!(edge_paths("use diffctx_graph::{graph, keytable};").len(), 1);
-    assert!(edge_paths("use diffctx_graph::scoring::ScoringResult;").is_empty());
-    assert!(edge_paths("use diffctx_graph::{keytable, scoring};").is_empty());
+    assert_eq!(
+        edge_paths("use diffctx_graph::scoring::ScoringResult;"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        edge_paths("use diffctx_graph::{keytable, scoring};"),
+        [] as [std::string::String; 0]
+    );
 }

@@ -1,0 +1,28 @@
+name: ts_a_dropped_renamed_reexport_names_the_file_that_imports_the_new_name
+mode: impact
+source: fj#571
+tags: [typescript, reexport, withdrawn]
+repo:
+  initial_files:
+    src/a.ts: |
+      export function helper() {
+        return 1;
+      }
+    src/index.ts: |
+      export { helper as assist } from "./a";
+      export const version = 1;
+    src/u.ts: |
+      import { assist } from "./index";
+
+      export function go() {
+        return assist();
+      }
+  changed_files:
+    src/index.ts: |
+      export const version = 1;
+  commit_message: "index: hand out less"
+# helper stands where it was; the index no longer hands it out, so u.ts breaks.
+expect:
+  removed: [assist]
+  relations:
+    - {from: src/u.ts::go, to: src/index.ts::assist, kind: calls, resolution: resolved, site: 4}

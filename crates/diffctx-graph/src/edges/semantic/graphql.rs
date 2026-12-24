@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -14,18 +14,19 @@ fn is_graphql_file(path: &Path) -> bool {
     base::has_ext(path, &[".graphql", ".gql"])
 }
 
-static TYPE_DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static TYPE_DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:type|input|interface|enum|union|scalar)\s+(\w+)").unwrap()
 });
-static EXTEND_RE: Lazy<Regex> = Lazy::new(|| {
+static EXTEND_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*extend\s+(?:type|input|interface|enum|union)\s+(\w+)").unwrap()
 });
-static FIELD_TYPE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r":\s*\[?([A-Z]\w+)").unwrap());
-static IMPLEMENTS_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"implements\s+([\w\s&]+)").unwrap());
-static UNION_MEMBERS_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"union\s+\w+\s*=\s*([\w\s|]+)").unwrap());
+static FIELD_TYPE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":\s*\[?([A-Z]\w+)").unwrap());
+static IMPLEMENTS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"implements\s+([\w\s&]+)").unwrap());
+static UNION_MEMBERS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"union\s+\w+\s*=\s*([\w\s|]+)").unwrap());
 
-static GQL_BUILTINS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static GQL_BUILTINS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     ["String", "Int", "Float", "Boolean", "ID"]
         .iter()
         .copied()
@@ -89,7 +90,7 @@ impl EdgeBuilder for GraphqlEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(|p| is_graphql_file(p), |c| extract_type_refs(c)
+    discover_by_refs!(is_graphql_file, |c| extract_type_refs(c)
         .into_iter()
         .chain(extract_extends(c)));
 }

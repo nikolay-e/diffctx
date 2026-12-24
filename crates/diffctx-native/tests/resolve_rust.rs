@@ -37,6 +37,21 @@ fn snapshot(files: &[(&str, &str)]) -> Fixture {
 /// `resolve_corpus::run`).
 const RED: &[(&str, &str)] = &[
     (
+        "impact/rust/rust_a_primitive_s_method_is_not_a_removed_module_s",
+        "fj#566: a method of a primitive has no definition here, so the resolver binds it to \
+         nothing; that nothing is no doubt about the removed module is the answer's rule",
+    ),
+    (
+        "impact/rust/rust_a_dropped_reexport_names_the_file_that_uses_it",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
+        "impact/rust/rust_a_dropped_glob_reexport_names_the_file_that_uses_a_name_of_it",
+        "fj#559: the caller is the removal side's: the base binds it through the export the change \
+         withdrew, and the resolver reads the head, where the name reaches nothing",
+    ),
+    (
         "impact/rust/rust_removed_field_read_in_the_middle_of_a_chain_is_not_absent",
         "the candidate is the removal side's: a read through a receiver nothing types is `UntypedRead` for the resolver, and decide() names the surviving read of a removed member's name as a possible use; no binding states it",
     ),

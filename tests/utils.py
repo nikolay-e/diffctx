@@ -9,6 +9,10 @@ import pytest
 import yaml
 
 
+def mcp_text(call_result) -> str:
+    return call_result.content[0].text
+
+
 def load_yaml(path: Path) -> dict[str, Any]:
     try:
         with path.open("r", encoding="utf-8") as f:

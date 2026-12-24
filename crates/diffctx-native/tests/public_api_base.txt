@@ -30,7 +30,7 @@ changed_lines::hunk_texts fn (diff_text: &str) -> Vec<HunkText>
 changed_lines::reverted fn (new: &str, runs: &[HunkText]) -> Option<String>
 container mod
 container::by_path fn <'a>( all: impl IntoIterator<Item = &'a Fragment>, ) -> FxHashMap<&'a str, Vec<&'a Fragment>>
-container::innermost fn <'a>(mut frags: Vec<&'a Fragment>) -> Vec<&'a Fragment>
+container::innermost fn (mut frags: Vec<&Fragment>) -> Vec<&Fragment>
 container::named_container_of fn <'a>( core: &'a Fragment, files: &FxHashMap<&str, Vec<&'a Fragment>>, ) -> Option<&'a Fragment>
 container::within fn (id: &FragmentId, outer: &Fragment) -> bool
 excerpt mod
@@ -51,8 +51,8 @@ interval::IntervalIndex::new fn () -> Self
 interval::IntervalIndex::overlaps fn (&self, frag: &Fragment) -> bool
 interval::IntervalIndex::remove_id fn (&mut self, frag_id: &FragmentId)
 languages mod
-languages::EXTENSION_TO_LANGUAGE static Lazy<FxHashMap<&'static str, &'static str>>
-languages::FILENAME_TO_LANGUAGE static Lazy<FxHashMap<&'static str, &'static str>>
+languages::EXTENSION_TO_LANGUAGE static LazyLock<FxHashMap<&'static str, &'static str>>
+languages::FILENAME_TO_LANGUAGE static LazyLock<FxHashMap<&'static str, &'static str>>
 languages::file_ext fn (path: &Path) -> String
 languages::get_language_for_file fn (path: &str) -> Option<&'static str>
 languages::runtime_of fn (path: &str) -> String

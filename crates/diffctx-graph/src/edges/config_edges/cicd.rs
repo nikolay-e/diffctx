@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::CICD;
@@ -12,43 +12,43 @@ use super::super::base::{
     self, EdgeBuilder, FragmentIndex, add_edge, discover_by_refs, link_by_name,
 };
 
-static GHA_RUN_RE: Lazy<Regex> = Lazy::new(|| {
+static GHA_RUN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s{0,20}-?\s{0,5}run:\s{0,5}[|>]?\s{0,5}([^\n]{1,500})").unwrap()
 });
-static GHA_RUN_BLOCK_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)run:\s*[|>]-?\s*\n((?:\s{2,}[^\n]*\n?)+)").unwrap());
+static GHA_RUN_BLOCK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)run:\s*[|>]-?\s*\n((?:\s{2,}[^\n]*\n?)+)").unwrap());
 
-static GITLAB_SCRIPT_RE: Lazy<Regex> = Lazy::new(|| {
+static GITLAB_SCRIPT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s{0,20}(?:script|before_script|after_script):\s?\n((?:\s+-[^\n]*\n)+)")
         .unwrap()
 });
-static GITLAB_INCLUDE_RE: Lazy<Regex> = Lazy::new(|| {
+static GITLAB_INCLUDE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r##"(?m)^\s{0,20}-?\s{0,5}(?:local|project|remote|template):\s{0,5}['"]?([^'"#\n]{1,300})"##)
         .unwrap()
 });
 
-static JENKINS_SH_DOUBLE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)sh\s*\(?"([^"]*)""#).unwrap());
-static JENKINS_SH_SINGLE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)sh\s*\(?'([^']*)'").unwrap());
-static JENKINS_SCRIPT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?ms)script\s*\{([^}]+)\}").unwrap());
+static JENKINS_SH_DOUBLE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)sh\s*\(?"([^"]*)""#).unwrap());
+static JENKINS_SH_SINGLE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)sh\s*\(?'([^']*)'").unwrap());
+static JENKINS_SCRIPT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?ms)script\s*\{([^}]+)\}").unwrap());
 
-static SCRIPT_CALL_RE: Lazy<Regex> = Lazy::new(|| {
+static SCRIPT_CALL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"\b(?:python3|python|dotnet|gradle|pytest|cargo|pnpm|yarn|bash|make|mypy|node|ruff|npm|mvn|go|sh)\s+([^\s;&|]+)",
     )
     .unwrap()
 });
 
-static FILE_REF_RE: Lazy<Regex> = Lazy::new(|| {
+static FILE_REF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?:\./|scripts/|bin/|tools/|src/|tests/)([a-zA-Z0-9_.-]+(?:\.(?:sh|py|js|ts|rb))?)",
     )
     .unwrap()
 });
 
-static PKG_MANAGER_SUBCOMMANDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static PKG_MANAGER_SUBCOMMANDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "run test start build install ci init publish pack link unlink exec add remove upgrade info ",
         "list outdated audit fix cache config help version create set get why dedupe prune dlx ",
@@ -280,15 +280,11 @@ impl EdgeBuilder for CICDEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(
-        discover_by_extracted_path_refs,
-        |p| is_ci_file(p),
-        |p, c| {
-            extract_refs_for_content(p, c)
-                .into_iter()
-                .chain(package_json_ref(c))
-        }
-    );
+    discover_by_refs!(discover_by_extracted_path_refs, is_ci_file, |p, c| {
+        extract_refs_for_content(p, c)
+            .into_iter()
+            .chain(package_json_ref(c))
+    });
 }
 
 #[cfg(test)]

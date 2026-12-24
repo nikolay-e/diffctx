@@ -534,11 +534,9 @@ def main():
                     for k in norms[name]["unmapped"]:
                         unmapped[name][k] += 1
             case_rows.append(case_row(case, norms, ident, notes))
-            if norms.get(a.dst) is not None and not case.get("dispute"):
+            if norms.get(a.dst) is not None:
                 mine = judge.case_red(judge.Verdicts(case, norms[a.dst]))
                 calib[(ident in red_list, mine)].append(ident)
-            if case.get("dispute"):
-                judged["disputed"] += 1
             transitions += compare_case(case, lang, mode, stem, norms, a.src, a.dst, via, notes)
             judged["cases"] += 1
     rep = Path(a.report) if a.report else out
@@ -573,8 +571,7 @@ def write(out, a, transitions, case_rows, failures, unmapped, judged, calib):
     lines = [
         f"# Hedge transitions {a.src} -> {a.dst}" + (f" (via {a.via})" if a.via else ""),
         "",
-        f"cases compared: {judged['cases']} (disputed in the corpus: {judged['disputed']}); "
-        f"transitions: {len(transitions)}; binary failures: {len(failures)}",
+        f"cases compared: {judged['cases']}; transitions: {len(transitions)}; binary failures: {len(failures)}",
         "",
     ]
     by = Counter((t["direction"], t["label"]) for t in transitions)

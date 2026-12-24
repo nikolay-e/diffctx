@@ -15,7 +15,7 @@ use super::output::Caller;
 /// module-level code split into unnamed chunks (#349); distinct functions
 /// stay distinct, two same-named methods of one file among them (their spans
 /// are apart), and so do evidence levels and stated kinds.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "`Caller.lines` is `a-b`, written by this module: a field that is no number has no call site to add"
 )]

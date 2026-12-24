@@ -123,7 +123,7 @@ fn jvm_annotations_name_the_framework_the_import_names() {
         "package p;\n\nclass C {\n    @GetMapping(\"/x\") void list() {\n    }\n}\n".as_bytes(),
         &RunBudget::default(),
     );
-    assert!(entries(&unimported).is_empty());
+    assert_eq!(entries(&unimported), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn a_migration_is_entered_by_its_revision_id_and_a_lookalike_is_not() {
         ]
     );
     let no_chain = migration.replace("down_revision = None\n", "");
-    assert!(entries(&no_chain).is_empty());
+    assert_eq!(entries(&no_chain), [] as [std::string::String; 0]);
     let method = "revision = \"1\"\ndown_revision = None\n\n\nclass M:\n    def upgrade(self):\n        pass\n";
-    assert!(entries(method).is_empty());
+    assert_eq!(entries(method), [] as [std::string::String; 0]);
 }

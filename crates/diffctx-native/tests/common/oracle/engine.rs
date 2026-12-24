@@ -1,7 +1,7 @@
 //! Builds a case's repository, runs the shipped binary on it, and reads the
 //! JSON answer into the relations the judge compares.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -76,6 +76,9 @@ pub(crate) struct Answer {
     pub outside: Vec<(String, u32, u32)>,
     /// Every definition's incomplete coverage group, with the gaps it names.
     pub coverage: Vec<GroupCoverage>,
+    /// The lines a group's gap names and the definition's own reasons, which are
+    /// what the text prints, do not.
+    pub untold: Vec<String>,
     pub markdown: Option<String>,
 }
 
@@ -645,6 +648,31 @@ pub(crate) fn extract(doc: &Value) -> Result<Answer, String> {
                         });
                     }
                 }
+            }
+        }
+        let sites = |gaps: &Value| -> Option<BTreeSet<String>> {
+            let unlanded = items(gaps, "gaps")
+                .iter()
+                .filter(|gap| text(gap, "kind") == Some("unlanded"));
+            let mut told = BTreeSet::new();
+            for gap in unlanded {
+                let at = items(gap, "sites");
+                if at.is_empty() {
+                    return None;
+                }
+                told.extend(at.iter().map(|s| format!("{}:{}", s["path"], s["line"])));
+            }
+            Some(told)
+        };
+        // Sites given up for a count are the count's to tell.
+        if let Some(told) = sites(definition_doc) {
+            for group in ["calls", "reads"] {
+                let named = sites(&definition_doc["coverage"][group]).unwrap_or_default();
+                answer.untold.extend(
+                    named
+                        .difference(&told)
+                        .map(|at| format!("{definition}: {at}")),
+                );
             }
         }
         for group in ["calls", "reads"] {

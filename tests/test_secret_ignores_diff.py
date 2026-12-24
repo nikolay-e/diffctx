@@ -8,14 +8,14 @@ from tests.framework.pygit2_backend import Pygit2Repo
 def _build_repo_with_changed_private_keys(tmp_path):
     repo = Pygit2Repo(tmp_path / "repo")
     repo.add_file("app.py", "import os\nKEY = os.environ['K']\n")
-    repo.add_file("id_rsa", "private-key-material LEAK_RSA_INITIAL\n")  # pragma: allowlist secret
-    repo.add_file("tls.key", "private-key-material LEAK_KEY_INITIAL\n")  # pragma: allowlist secret
+    repo.add_file("id_rsa", "private-key-material LEAK_RSA_INITIAL\n")
+    repo.add_file("tls.key", "private-key-material LEAK_KEY_INITIAL\n")
     repo.add_file("server.pem", "-----BEGIN CERTIFICATE-----\nLEAK_PEM_INITIAL\n")
     repo.commit("initial")
 
     repo.add_file("app.py", "import os\nKEY = os.environ['K']\nTOKEN = os.environ['T']\n")
-    repo.add_file("id_rsa", "private-key-material LEAK_RSA_CHANGED\n")  # pragma: allowlist secret
-    repo.add_file("tls.key", "private-key-material LEAK_KEY_CHANGED\n")  # pragma: allowlist secret
+    repo.add_file("id_rsa", "private-key-material LEAK_RSA_CHANGED\n")
+    repo.add_file("tls.key", "private-key-material LEAK_KEY_CHANGED\n")
     repo.add_file("server.pem", "-----BEGIN CERTIFICATE-----\nLEAK_PEM_CHANGED\n")
     repo.commit("change app and private keys")
     return repo
@@ -50,10 +50,10 @@ def test_withheld_secret_files_are_disclosed_as_a_count(tmp_path):
 def test_secret_only_change_still_renders_the_withheld_notice(tmp_path):
     repo = Pygit2Repo(tmp_path / "repo")
     repo.add_file("app.py", "import os\nKEY = os.environ['K']\n")
-    repo.add_file("id_rsa", "private-key-material LEAK_RSA_INITIAL\n")  # pragma: allowlist secret
+    repo.add_file("id_rsa", "private-key-material LEAK_RSA_INITIAL\n")
     repo.commit("initial")
 
-    repo.add_file("id_rsa", "private-key-material LEAK_RSA_CHANGED\n")  # pragma: allowlist secret
+    repo.add_file("id_rsa", "private-key-material LEAK_RSA_CHANGED\n")
     repo.commit("touch only the secret file")
 
     result = diffctx.build_diff_context(root_dir=repo.path, diff_range="HEAD~1")

@@ -18,7 +18,6 @@ paper and `CLAUDE.md`.
 | External datasets on free hosted runners (CI) | `gh workflow run eval-sweep.yml --ref <branch> -f mode=external -f dataset=arb_edit2ripple,contextbench_nontrivial,swerebench_infra,cfgnet500 -f engine_ref=<sha>` — builds the engine from `engine_ref`, runs the shards, uploads `external-summary-<dataset>-<sha>`; `-f arb_baselines=true` also reruns the benchmark's own ARB baselines |
 | Compare engine wall time between two external runs | `python -m eval external-timing --base <run id\|dir> --head <run id\|dir>` |
 | Per-cell metrics / sweep aggregation | `python -m eval cell-metrics ...` / `python -m eval aggregate-sweep ...` |
-| Probe one-at-a-time parameter sensitivity | `bash scripts/sensitivity_check.sh` |
 
 Protocol notes: per-instance timeout for evaluation runs is **600s**;
 sweeps use **900s** to keep the near-dense #116 class measured rather
@@ -193,16 +192,6 @@ cell calls `python -m eval run-final` (multi-budget reuse via
 `eval.analysis.aggregate_sweep`. Run provenance for published sweeps lives in
 `results/sweep/README.md`.
 
-### `scripts/sensitivity_check.py` — parameter sensitivity
-
-One-at-a-time perturbation of the operational parameters
-(`OPERATIONAL_PARAMS` in the script — 17 as of 2026-09-06; read the list,
-not this sentence), factors `[0.50, 0.75, 1.25, 1.50]` → 69 runs
-(1 baseline + 17 × 4). Wrapped by `sensitivity_check.sh` and driven
-in CI by `.github/workflows/sensitivity-check.yml`. Output: stdout table
-`param | factor | value | tokens | Δ% | Jaccard`. Runs on a single diff —
-smoke test, not calibration ground truth.
-
 ## External mode
 
 `mode=external` of `eval-sweep.yml` runs datasets that are not in the sweep
@@ -373,8 +362,9 @@ any candidate that shares state with a held-out test instance.
 ```python
 class BenchmarkAdapter(ABC):
     name: str
+
     @abstractmethod
-    def dataset_revision(self) -> str: ...    # pinned for reproducibility
+    def dataset_revision(self) -> str: ...  # pinned for reproducibility
     @abstractmethod
     def _load_raw(self) -> Iterator[dict]: ...  # network I/O lives here
     @abstractmethod

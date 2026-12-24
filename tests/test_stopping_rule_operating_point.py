@@ -137,8 +137,7 @@ def test_the_stopping_certificate_only_exists_when_the_rule_fires(stopping_repo)
     disabled = _run(stopping_repo.path, 0.0)["latency"]
 
     assert shipped["stopping_certificate"] > 0.0, (
-        "the shipped tau produced no stopping certificate: the loop ran to "
-        "budget exhaustion, so the adaptive stop never engaged"
+        "the shipped tau produced no stopping certificate: the loop ran to budget exhaustion, so the adaptive stop never engaged"
     )
     assert disabled["stopping_certificate"] == 0.0
 
@@ -210,8 +209,7 @@ def test_the_measurement_harnesses_score_the_shipped_tau():
     for rel in ("eval/workflows/contextbench.py", "eval/harness/adapters/runner.py"):
         for literal in _tau_defaults_in(repo_root / rel):
             assert literal == pytest.approx(shipped), (
-                f"{rel} hardcodes tau={literal} against a shipped {shipped}; "
-                f"resolve it from the engine instead of restating it"
+                f"{rel} hardcodes tau={literal} against a shipped {shipped}; resolve it from the engine instead of restating it"
             )
 
     # The Rust harnesses have the same failure mode and no Python surface to
@@ -222,12 +220,12 @@ def test_the_measurement_harnesses_score_the_shipped_tau():
     # pins the ungated scorers to the gated operating point.
     for rel in ("crates/diffctx-native/tests/yaml_cases.rs",):
         harness = (repo_root / rel).read_text(encoding="utf-8")
-        assert (
-            "DEFAULT_STOPPING_THRESHOLD" not in harness
-        ), f"{rel} names the tau constant; pass None so the engine resolves the shipped point"
-        assert (
-            re.search(r"^\s+None,\s*$", harness, re.M) or "tau = std::env::var" in harness
-        ), f"{rel} no longer passes an unspecified tau"
+        assert "DEFAULT_STOPPING_THRESHOLD" not in harness, (
+            f"{rel} names the tau constant; pass None so the engine resolves the shipped point"
+        )
+        assert re.search(r"^\s+None,\s*$", harness, re.M) or "tau = std::env::var" in harness, (
+            f"{rel} no longer passes an unspecified tau"
+        )
 
 
 def test_contextbench_hands_an_unspecified_tau_to_the_engine():
@@ -251,9 +249,9 @@ def test_the_shipped_tau_keeps_the_changed_file(stopping_repo):
     fragments carrying the diff are the one thing the output cannot omit."""
     result = _run(stopping_repo.path, _shipped_tau())
     paths = {f["path"] for f in result["fragments"]}
-    assert any(
-        p.endswith("logger.py") for p in paths
-    ), f"the changed file is absent from the output at the shipped tau: {sorted(paths)}"
+    assert any(p.endswith("logger.py") for p in paths), (
+        f"the changed file is absent from the output at the shipped tau: {sorted(paths)}"
+    )
 
 
 def test_the_shipped_defaults_have_exactly_one_source():

@@ -226,6 +226,7 @@ pub enum Reason {
     NotRead,
     Unparsed,
     NoExtractor,
+    Minified,
     Failed,
     Ambiguous,
     Manifest,
@@ -250,6 +251,7 @@ impl Reason {
             Self::TooLarge => "too_large",
             Self::Unparsed | Self::Failed | Self::Ambiguous => "parse_failed",
             Self::NoExtractor => "no_grammar",
+            Self::Minified => "minified",
             Self::OtherLanguage => "not_traced",
         }
     }
@@ -264,6 +266,7 @@ impl std::fmt::Display for Reason {
             Self::NotRead => "listed, not read as source",
             Self::Unparsed => "parse errors",
             Self::NoExtractor => "no extractor for its language",
+            Self::Minified => "minified",
             Self::Failed => "the extractor failed",
             Self::Ambiguous => "a changed definition has more than one counterpart",
             Self::Manifest => "a manifest above it could not be read",

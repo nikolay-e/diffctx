@@ -70,12 +70,13 @@ pub(super) fn pattern_names(pattern: &str) -> Vec<String> {
 /// (`(namespace|ns)[:=] ?[a-z0-9-]+`): a shape of text, none of whose
 /// branches is a name. A BRE `\(a\|b\)` reads as the same group.
 fn is_group_in_shape(pattern: &str) -> bool {
-    let ere = match pattern.contains("\\|") {
-        true => pattern
+    let ere = if pattern.contains("\\|") {
+        pattern
             .replace("\\(", "(")
             .replace("\\)", ")")
-            .replace("\\|", "|"),
-        false => pattern.to_string(),
+            .replace("\\|", "|")
+    } else {
+        pattern.to_string()
     };
     let (mut depth, mut groups, mut escaped) = (0usize, 0, false);
     let (mut inside, mut outside) = (String::new(), String::new());

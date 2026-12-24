@@ -17,7 +17,7 @@ fn pending_key(session: Option<&str>) -> String {
     session_key("pending", session)
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a pending record this hook wrote and cannot parse is dropped: one background line goes unreviewed, no answer is wrong"
 )]

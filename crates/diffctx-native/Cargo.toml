@@ -42,7 +42,6 @@ diffctx-snapshot.workspace = true
 mimalloc = { version = "0.1", default-features = false }
 clap = { version = "4", features = ["derive"] }
 dunce.workspace = true
-tiktoken-rs.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

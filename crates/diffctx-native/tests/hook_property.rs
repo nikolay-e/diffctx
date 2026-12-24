@@ -31,7 +31,7 @@
 #![cfg(unix)]
 
 #[path = "support/fake_git.rs"]
-#[allow(
+#[expect(
     dead_code,
     reason = "this suite drives the shim and leaves the translated one to the others"
 )]

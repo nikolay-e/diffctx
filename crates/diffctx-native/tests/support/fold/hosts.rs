@@ -39,13 +39,13 @@ static PYTHON: Host = Host {
         ),
         (
             "shop/__init__.py",
-            r##"from .pricing import scaled as scaled
+            r"from .pricing import scaled as scaled
 from .pricing import total as total
-"##,
+",
         ),
         (
             "shop/pricing.py",
-            r##"def tagged(label, weight=1):
+            r#"def tagged(label, weight=1):
     def wrap(fn):
         return fn
 
@@ -97,11 +97,11 @@ def total(items, rate=1, *extra, scale: float = 1.5, **options):
         case _:
             count -= 1
     return count + pick + len(window) + len(parts) + check(1) + len(pairs) + sum(lazy) + scale
-"##,
+"#,
         ),
         (
             "shop/checkout.py",
-            r##"from shop.pricing import scaled, total
+            r"from shop.pricing import scaled, total
 
 
 def charge(cart):
@@ -111,7 +111,7 @@ def charge(cart):
 
 def rescale(cart):
     return scaled(cart)
-"##,
+",
         ),
     ],
     targets: &[
@@ -137,22 +137,22 @@ static TYPESCRIPT: Host = Host {
     files: &[
         (
             "package.json",
-            r##"{"name":"shop","version":"1.0.0"}
-"##,
+            r#"{"name":"shop","version":"1.0.0"}
+"#,
         ),
         (
             "tsconfig.json",
-            r##"{"compilerOptions":{"strict":true,"experimentalDecorators":true}}
-"##,
+            r#"{"compilerOptions":{"strict":true,"experimentalDecorators":true}}
+"#,
         ),
         (
             "src/index.ts",
-            r##"export { scaled, total } from "./pricing";
-"##,
+            r#"export { scaled, total } from "./pricing";
+"#,
         ),
         (
             "src/pricing.ts",
-            r##"export function Route(opts: { path: string }) {
+            r"export function Route(opts: { path: string }) {
   return (target: any, key: string) => {};
 }
 
@@ -218,11 +218,11 @@ export function total(items: number[], rate: number = 1, ...extra: number[]): nu
   }
   return count + pick + part.length + spread.length + check(1) + a + maybe + rest.b.length + guess.length + typeof shown;
 }
-"##,
+",
         ),
         (
             "src/use.ts",
-            r##"import { Ctl, scaled, total } from './pricing';
+            r"import { Ctl, scaled, total } from './pricing';
 
 export function charge(cart: number[]): number {
   const result = total(cart);
@@ -240,7 +240,7 @@ export function go(): number {
 export function called(c: Ctl): string {
   return c.name;
 }
-"##,
+",
         ),
     ],
     targets: &[
@@ -280,22 +280,22 @@ static RUST: Host = Host {
     files: &[
         (
             "Cargo.toml",
-            r##"[package]
+            r#"[package]
 name = "shop"
 version = "0.1.0"
 edition = "2021"
-"##,
+"#,
         ),
         (
             "src/lib.rs",
-            r##"pub mod pricing;
+            r"pub mod pricing;
 pub mod checkout;
 pub use pricing::{scaled, total};
-"##,
+",
         ),
         (
             "src/pricing.rs",
-            r##"pub struct Opts {
+            r#"pub struct Opts {
     #[serde(default)]
     pub exact: bool,
     pub limit: i64,
@@ -315,7 +315,7 @@ pub fn total(items: &[i64], rate: i64) -> i64 {
     let letter = 'x';
     let pair = (count, rate);
     let opts = Opts { exact: true, limit: 3 };
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     let spare = vec![1, 2];
     let shown = format!("{label}{}", count);
     let check = |value: i64, step: i64| value + step;
@@ -343,11 +343,11 @@ pub fn total(items: &[i64], rate: i64) -> i64 {
     }
     count + pick + (ratio as i64) + items.iter().sum::<i64>()
 }
-"##,
+"#,
         ),
         (
             "src/checkout.rs",
-            r##"use crate::pricing::{scaled, total, Opts};
+            r"use crate::pricing::{scaled, total, Opts};
 
 pub fn charge(cart: &[i64]) -> i64 {
     let result = total(cart, 1);
@@ -361,7 +361,7 @@ pub fn rescale(cart: &[i64]) -> Vec<i64> {
 pub fn exactly(opts: &Opts) -> bool {
     opts.exact
 }
-"##,
+",
         ),
     ],
     targets: &[
@@ -394,12 +394,12 @@ static KOTLIN: Host = Host {
     files: &[
         (
             "build.gradle.kts",
-            r##"plugins { kotlin("jvm") version "2.0.0" }
-"##,
+            r#"plugins { kotlin("jvm") version "2.0.0" }
+"#,
         ),
         (
             "src/main/kotlin/shop/Pricing.kt",
-            r##"package shop
+            r#"package shop
 
 @Suppress("unused")
 fun scaled(items: List<Int>, factor: Int = 2): List<Int> {
@@ -446,11 +446,11 @@ fun total(items: List<Int>, rate: Int = 1): Int {
     }
     return count + pick + safe + check(1, 2) + big.toInt() + ratio.toInt() + letter.code
 }
-"##,
+"#,
         ),
         (
             "src/main/kotlin/shop/Checkout.kt",
-            r##"package shop
+            r"package shop
 
 fun charge(cart: List<Int>): Int {
     val result = total(cart)
@@ -460,7 +460,7 @@ fun charge(cart: List<Int>): Int {
 fun rescale(cart: List<Int>): List<Int> {
     return scaled(cart)
 }
-"##,
+",
         ),
     ],
     targets: &[

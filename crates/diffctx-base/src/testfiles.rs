@@ -417,14 +417,13 @@ pub struct Bound {
 /// bind beside the `namespace` the examples run in (a module's own imports, read
 /// from its facts); the `>>>` lines are text, nothing parses them.
 pub fn imported_doctest_calls(text: &str, namespace: Vec<Bound>) -> Vec<(usize, String, String)> {
-    static FROM: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static FROM: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^from\s+([A-Za-z_][\w.]*)\s+import\s+\(?([^)#]+)")
             .expect("from import regex")
     });
-    static IMPORT: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r"^import\s+([^#]+)").expect("import regex")
-    });
-    static QUALIFIED: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    static IMPORT: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^import\s+([^#]+)").expect("import regex"));
+    static QUALIFIED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.([A-Za-z_]\w*)\s*\(")
             .expect("qualified call regex")
     });
@@ -471,14 +470,13 @@ pub fn imported_doctest_calls(text: &str, namespace: Vec<Bound>) -> Vec<(usize, 
             }
         }
         for caps in QUALIFIED.captures_iter(code) {
-            let module = bound
-                .iter()
-                .find(|b| b.local == caps[1])
-                .map(|b| match &b.name {
+            let module = bound.iter().find(|b| b.local == caps[1]).map_or_else(
+                || caps[1].to_string(),
+                |b| match &b.name {
                     Some(name) => format!("{}.{name}", b.module),
                     None => b.module.clone(),
-                })
-                .unwrap_or_else(|| caps[1].to_string());
+                },
+            );
             found.push((row, module, caps[2].to_string()));
         }
     }

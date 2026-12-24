@@ -1,33 +1,35 @@
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId, extract_identifiers};
 use diffctx_config::config::needs::NEEDS;
 use diffctx_config::stopwords::CODE_STOPWORDS;
 
-static CALL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(\w+)\s*\(").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?::|->)\s*([A-Z]\w+)").unwrap());
-static GENERIC_TYPE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"[\[<,]\s*([A-Z]\w*)").unwrap());
-static INVARIANT_RE: Lazy<Regex> = Lazy::new(|| {
+static CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\w+)\s*\(").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?::|->)\s*([A-Z]\w+)").unwrap());
+static GENERIC_TYPE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\[<,]\s*([A-Z]\w*)").unwrap());
+static INVARIANT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:assert|require|ensure|precondition|postcondition|invariant)\s*\(\s*(\w+)")
         .unwrap()
 });
-static JS_IMPORT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]"#).unwrap());
-static PY_IMPORT_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"from\s+(\S+)\s+import\s+(.+)").unwrap());
-static JS_LOCAL_IMPORT_RE: Lazy<Regex> = Lazy::new(|| {
+static JS_IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]"#).unwrap());
+static PY_IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"from\s+(\S+)\s+import\s+(.+)").unwrap());
+static JS_LOCAL_IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"import\s+(?:\{([^}]+)\}|([A-Z]\w+))\s+from\s+['"]([^'"]+)['"]"#).unwrap()
 });
-static TF_VAR_NEED_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"var\.(\w+)").unwrap());
-static TF_RES_REF_NEED_RE: Lazy<Regex> = Lazy::new(|| {
+static TF_VAR_NEED_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"var\.(\w+)").unwrap());
+static TF_RES_REF_NEED_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:^|[^.\w])([a-zA-Z]\w*)\.(\w+)(?:\[\*?\w*\])?\.[\w\[\]*]+").unwrap()
 });
 
-static LANGUAGE_BUILTINS: Lazy<FxHashSet<String>> = Lazy::new(|| {
+static LANGUAGE_BUILTINS: LazyLock<FxHashSet<String>> = LazyLock::new(|| {
     [
         "range",
         "enumerate",
@@ -590,7 +592,7 @@ fn collect_terraform_needs(
             if TF_SKIP_REF_TYPES.contains(&ref_type.as_str()) {
                 continue;
             }
-            let full_ref = format!("{}.{}", ref_type, ref_name);
+            let full_ref = format!("{ref_type}.{ref_name}");
             let key = ("definition".to_string(), full_ref.clone());
             needs.entry(key).or_insert_with(|| {
                 InformationNeed::new("definition", full_ref, None, NEEDS.definition_priority)

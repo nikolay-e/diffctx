@@ -13,7 +13,7 @@ use super::pending::PENDING_TTL;
 use super::transcript::successor;
 use super::{
     Fnv, Record, SEEN_TTL, Silence, Trace, commit_move, file_safe, git_checked, is_rebase_step,
-    mark_seen_with, marker, seen_headline, session_key,
+    mark_seen_with, marker, marker_text, seen_headline, session_key,
 };
 
 /// A commit a session's hook took as its line's is no other session's: the
@@ -88,7 +88,7 @@ pub(super) fn foreign(
 /// Whether an unanswered call says in its text that it commits in `tree`: one
 /// still running, or another session's background line, which yields to a line
 /// that names the commit itself.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the hook's own records: a directory that cannot be listed leaves the commit to this call, which reviews it"
 )]
@@ -106,9 +106,12 @@ fn left_to_another(tree: &Path, named: bool, late: bool, trace: &Trace) -> bool 
             key.starts_with("pending") && !named && !mine
         };
         // A record alone, or a background line's list of them.
-        let records = seen_headline(&key, PENDING_TTL)
-            .filter(|_| asked)
-            .map(|text| if running { format!("[{text}]") } else { text });
+        let kept = if asked {
+            marker_text(&call.path(), PENDING_TTL)
+        } else {
+            None
+        };
+        let records = kept.map(|text| if running { format!("[{text}]") } else { text });
         records.is_some_and(|text| {
             serde_json::from_str::<Vec<Record>>(&text)
                 .is_ok_and(|found| found.iter().any(|r| r.commits.iter().any(|t| t == tree)))

@@ -6,15 +6,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::FxHashSet;
+use std::sync::LazyLock;
 
 use crate::snapshot::{Result, diff_text, untracked};
 use diffctx_base::types::{DiffHunk, unquote_c_style};
 
-static HUNK_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").unwrap());
+static HUNK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").unwrap());
 
 /// The diff with the context lines that anchor a run and tell layout from
 /// content; a `diff.context` in the user's config must not move them.
@@ -62,20 +62,18 @@ pub fn resolve_in_repo(repo_root: &Path, rel_path: &str) -> Option<PathBuf> {
     // `..` already excluded, `joined` always starts with `repo_root`, so an
     // in-repo symlink pointing outside the tree would resolve outside and still
     // be accepted.
-    match dunce::canonicalize(&joined) {
-        Ok(resolved) => {
-            let resolved_root =
-                dunce::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-            if !resolved.starts_with(&resolved_root) {
-                return None;
-            }
+    //
+    // Unresolvable: the old side of a deletion, or a path that never existed.
+    // `..` and absolute components are rejected above, so the lexical join
+    // cannot leave the root and needs no further check — which is also why the
+    // canonical root's spelling (`/var` vs `/private/var`) cannot cause a false
+    // rejection here.
+    if let Ok(resolved) = dunce::canonicalize(&joined) {
+        let resolved_root =
+            dunce::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+        if !resolved.starts_with(&resolved_root) {
+            return None;
         }
-        // Unresolvable: the old side of a deletion, or a path that never
-        // existed. `..` and absolute components are rejected above, so the
-        // lexical join cannot leave the root and needs no further check —
-        // which is also why the canonical root's spelling (`/var` vs
-        // `/private/var`) cannot cause a false rejection here.
-        Err(_) => {}
     }
     Some(joined)
 }

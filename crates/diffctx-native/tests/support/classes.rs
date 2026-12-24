@@ -1092,6 +1092,14 @@ pub(crate) fn route_gone(
     crosses.then_some("the caller's project cannot name the definition's without the import")
 }
 
+// Whether the file at the base only hands `name` on: it spells it in no line but an
+// import or a re-export. Nothing but an import of that file reaches the name there.
+pub(crate) fn hands_on_only(base: &str, name: &str) -> bool {
+    let word = rx(&format!(r"\b{}\b", regex::escape(name)));
+    let passes = rx(r"^\s*(?:export\s*[*{]|(?:from|import|(?:pub(?:\([^)]*\))?\s+)?use)\b)");
+    (base.lines().filter(|line| word.is_match(line))).all(|line| passes.is_match(line))
+}
+
 // ---- transformations of a caller ----
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

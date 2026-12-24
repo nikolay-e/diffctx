@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::extensions::RUBY_EXTENSIONS;
@@ -17,16 +17,17 @@ fn is_ruby_file(path: &Path) -> bool {
 
 const RUBY_SUFFIXES: &[&str] = &[".rb", ""];
 
-static REQUIRE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*(?:require|require_relative)\s+['"]([^'"]+)['"]"#).unwrap());
-static DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static REQUIRE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^\s*(?:require|require_relative)\s+['"]([^'"]+)['"]"#).unwrap()
+});
+static DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:class|module|def)\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)").unwrap()
 });
-static MIXIN_RE: Lazy<Regex> = Lazy::new(|| {
+static MIXIN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:include|extend|prepend)\s+([A-Z]\w*(?:::[A-Z]\w*)*)").unwrap()
 });
-static CONST_REF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\b([A-Z][A-Za-z_]*(?:::[A-Z][A-Za-z_]*)*)\b").unwrap());
+static CONST_REF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b([A-Z][A-Za-z_]*(?:::[A-Z][A-Za-z_]*)*)\b").unwrap());
 
 fn extract_requires(content: &str) -> FxHashSet<String> {
     base::captures1(&REQUIRE_RE, content).collect()

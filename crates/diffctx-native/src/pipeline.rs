@@ -48,7 +48,7 @@ mod keyword_binding;
 fn validate_tau(tau: Option<f64>) -> Result<()> {
     match tau {
         Some(t) if !(t.is_finite() && t >= 0.0) => {
-            anyhow::bail!("tau must be a finite value >= 0, got {}", t)
+            anyhow::bail!("tau must be a finite value >= 0, got {t}")
         }
         _ => Ok(()),
     }
@@ -58,7 +58,7 @@ fn validate_tau(tau: Option<f64>) -> Result<()> {
 /// or absolute under the repository). With none, a `root_dir` below the
 /// repository root narrows to that subtree — `cd pkg && diffctx .` and
 /// `diffctx pkg` mean the same thing.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_diff_context_in(
     root_dir: &Path,
     diff_range: Option<&str>,
@@ -86,7 +86,7 @@ pub fn build_diff_context_in(
 /// `--mode locate` (#126): same heavy phase and the SAME selection as pack
 /// mode, rendered as a ranked navigation list with provenance reasons and no
 /// source bodies.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_diff_context_locate(
     root_dir: &Path,
     diff_range: Option<&str>,
@@ -622,9 +622,7 @@ fn resolve_change_set(
         })
         .collect();
 
-    let (base_rev, head_rev) = diff_range
-        .map(snapshot::split_diff_range)
-        .unwrap_or((None, None));
+    let (base_rev, head_rev) = diff_range.map_or((None, None), snapshot::split_diff_range);
     // A staged snapshot's head is a tree: it has content and no history. Its
     // commits are none, and the history channels anchor on the commit it
     // sits on.
@@ -1526,7 +1524,6 @@ fn resolve_anchor(
 /// change defines. Impact mode alone asks for it: the wider universe moves
 /// selection, and it is deliberately outside `PipelineConfig` so the
 /// effective-config hash every evaluation row carries stays what it was.
-#[allow(clippy::too_many_arguments)]
 pub fn compute_scored_state_anchored(
     root_dir: &Path,
     anchor: Anchor<'_>,
@@ -1546,7 +1543,7 @@ pub fn compute_scored_state_anchored(
     // `!(a > 0 && a < 1)` rather than `a <= 0 || a >= 1`: every comparison
     // against NaN is false, so the negated form is the one that rejects it.
     if !(alpha > 0.0 && alpha < 1.0) {
-        anyhow::bail!("alpha must be in (0, 1), got {}", alpha);
+        anyhow::bail!("alpha must be in (0, 1), got {alpha}");
     }
 
     let (resolved_range, staged, change_set) =
@@ -2009,7 +2006,7 @@ const INVENTORY_ENTRY_TOKENS: u32 = 8;
 
 /// Every subject stays; bodies are kept, newest first, while the whole list
 /// fits `cap_tokens`. A range's commit bodies are the reader's "why", but
-/// twenty GitOps commits of prose must not crowd the change out of a small
+/// twenty deploy commits of prose must not crowd the change out of a small
 /// budget.
 pub(crate) fn trim_commit_messages(messages: &[String], cap_tokens: u32) -> Vec<String> {
     let subjects: Vec<String> = messages
@@ -2068,7 +2065,7 @@ pub struct PostpassOutcome {
 /// the chain, shared by the product pipeline (`run_selection`) and the
 /// in-memory corpus harness so the harness scores the shipped system by
 /// construction (#149).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn select_and_postpass(
     scoring_result: &ScoringResult,
     all_fragments: &[Fragment],
@@ -2255,13 +2252,8 @@ pub fn run_selection(
     // tenth of the budget (subjects always, bodies while they fit). Both are
     // charged here, per outcome, since the bound follows the budget.
     let commit_messages = trim_commit_messages(&state.commit_messages, effective_budget / 10);
-    let messages_extra = count_tokens(&commit_messages.join("\n")).saturating_sub(
-        state
-            .commit_message
-            .as_deref()
-            .map(count_tokens)
-            .unwrap_or(0),
-    );
+    let messages_extra = count_tokens(&commit_messages.join("\n"))
+        .saturating_sub(state.commit_message.as_deref().map_or(0, count_tokens));
     let inventory = state.changed_files.len() as u32 * INVENTORY_ENTRY_TOKENS;
     let selection_budget =
         effective_budget.saturating_sub(state.envelope_tokens + messages_extra + inventory);
@@ -2936,16 +2928,16 @@ fn empty_scored_state(
 
 fn empty_output(root_dir: &Path) -> DiffContextOutput {
     let resolved = dunce::canonicalize(root_dir).unwrap_or_else(|_| root_dir.to_path_buf());
-    let name = resolved
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| resolved.to_string_lossy().to_string());
+    let name = resolved.file_name().map_or_else(
+        || resolved.to_string_lossy().to_string(),
+        |n| n.to_string_lossy().to_string(),
+    );
     DiffContextOutput::empty(&name)
 }
 
 /// A deletion/rename-only diff has no fragmentable content, but the file
 /// lists themselves ARE the change - emit them instead of a bare skeleton.
-/// pub(crate): the pybridge select_with_params empty branch must emit the
+/// pub(crate): the pybridge `select_with_params` empty branch must emit the
 /// same lists, or MCP/benchmark consumers lose them while the CLI keeps them.
 pub(crate) fn empty_output_from_state(state: &ScoredState) -> DiffContextOutput {
     let mut output = empty_output(&state.root_dir);

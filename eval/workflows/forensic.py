@@ -335,9 +335,9 @@ def _filter_nontrivial_instances(insts: list) -> list:
 
 
 def _print_ok_summary(ok: list[dict]) -> None:
-    print(f"\nAvg patch_coverage: {sum(r['patch_coverage'] for r in ok)/len(ok):.3f}")
-    print(f"Avg file_recall:    {sum(r['file_recall'] for r in ok)/len(ok):.3f}")
-    print(f"Avg nontrivial:     {sum(r['nt_recall'] for r in ok)/len(ok):.3f}")
+    print(f"\nAvg patch_coverage: {sum(r['patch_coverage'] for r in ok) / len(ok):.3f}")
+    print(f"Avg file_recall:    {sum(r['file_recall'] for r in ok) / len(ok):.3f}")
+    print(f"Avg nontrivial:     {sum(r['nt_recall'] for r in ok) / len(ok):.3f}")
     total_deleted = sum(r["n_deleted_in_patch"] for r in ok)
     print(f"Total deleted files across all instances: {total_deleted}")
 

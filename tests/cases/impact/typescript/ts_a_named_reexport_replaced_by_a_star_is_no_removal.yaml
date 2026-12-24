@@ -1,0 +1,28 @@
+name: ts_a_named_reexport_replaced_by_a_star_is_no_removal
+mode: impact
+source: fj#571
+tags: [typescript, reexport, decoy, withdrawn]
+repo:
+  initial_files:
+    src/a.ts: |
+      export function helper() {
+        return 1;
+      }
+    src/index.ts: |
+      export { helper } from "./a";
+      export const version = 1;
+    src/u.ts: |
+      import { helper } from "./index";
+
+      export function go() {
+        return helper();
+      }
+  changed_files:
+    src/index.ts: |
+      export * from "./a";
+      export const version = 1;
+  commit_message: "index: a star"
+# The star hands out what the list named.
+expect:
+  exact: false
+  not_contracts: [src/index.ts]

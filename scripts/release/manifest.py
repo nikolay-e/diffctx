@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from tracker import DEFAULT_REPO, LABEL, Tracker
+from tracker import DEFAULT_REPO, LABEL, UNREACHABLE, Tracker
 
 EVIDENCE_ROOT = Path("~/diffctx-evidence/evidence").expanduser()
 REF = re.compile(r"\b(fj|gh)#(\d+)\b")
@@ -42,7 +42,9 @@ class Reader(Tracker):
         """One issue or pull request as the tracker reports it; None when the tracker will not say."""
         try:
             return self._call("GET", f"issues/{number}")
-        except SystemExit:
+        except SystemExit as refusal:
+            if refusal.code == UNREACHABLE:
+                raise
             return None
 
 

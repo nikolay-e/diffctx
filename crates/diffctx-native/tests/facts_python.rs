@@ -590,7 +590,10 @@ fn a_binding_in_a_module_level_compound_statement_is_a_module_definition() {
             || lines.contains(&"PassAsValue x in module".to_string()),
         "the read of x is a use of the module variable: {lines:?}"
     );
-    assert!(locals(&extract(guarded)).is_empty());
+    assert_eq!(
+        locals(&extract(guarded)),
+        [] as [&diffctx_facts::facts::Local; 0]
+    );
 }
 
 /// What `importlib.import_module(name)` loads is not in the text: the import is a
@@ -777,12 +780,26 @@ fn a_type_checking_twin_is_told_apart_by_its_branch() {
 }
 
 #[test]
-fn a_plain_redefinition_is_a_numbered_twin() {
+fn a_plain_redefinition_takes_the_key_and_numbers_the_one_before_it() {
     let keys: Vec<String> = defs(&extract("def f(): return 1\ndef f(): return 2\n"))
         .iter()
         .map(|d| key(&d.local))
         .collect();
-    assert_eq!(keys, ["f", "f#1"]);
+    assert_eq!(keys, ["f#1", "f"]);
+}
+
+#[test]
+fn a_name_given_to_another_definition_is_the_variable_from_then_on() {
+    let keys = |text: &str| -> Vec<String> {
+        defs(&extract(text))
+            .iter()
+            .map(|d| format!("{:?} {}", d.kind, key(&d.local)))
+            .collect()
+    };
+    assert_eq!(keys("class g: pass\ng = f\n"), ["Class g#1", "Variable g"]);
+    // A wrapped definition, and one a branch may replace, are still that definition.
+    assert_eq!(keys("def g(): pass\ng = cache(g)\n"), ["Function g"]);
+    assert_eq!(keys("def g(): pass\nif x:\n    g = f\n"), ["Function g"]);
 }
 
 #[test]
@@ -1009,7 +1026,10 @@ fn a_parse_with_errors_gives_the_loss_and_what_was_read() {
         "{errors:?}"
     );
     assert!(defs(&blob).iter().any(|d| key(&d.local) == "ok"));
-    assert!(parse_errors(&extract("def ok():\n    return 1\n")).is_empty());
+    assert_eq!(
+        parse_errors(&extract("def ok():\n    return 1\n")),
+        [] as [&std::vec::Vec<(u32, u32)>; 0]
+    );
 }
 
 #[test]
@@ -1075,7 +1095,7 @@ fn an_expired_run_says_so_instead_of_returning_a_clean_file() {
         "{:?}",
         blob.losses
     );
-    assert!(parse_errors(&blob).is_empty());
+    assert_eq!(parse_errors(&blob), [] as [&std::vec::Vec<(u32, u32)>; 0]);
 }
 
 /// A module-level statement that mutates a module variable is part

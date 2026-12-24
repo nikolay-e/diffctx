@@ -402,7 +402,7 @@ fn compute_memory_hunks(
     let mut hunks = Vec::new();
 
     for (path, new_content) in changed {
-        let old_content = initial.get(path).map(|s| s.as_str()).unwrap_or("");
+        let old_content = initial.get(path).map_or("", |s| s.as_str());
         if old_content == new_content {
             continue;
         }
@@ -411,7 +411,7 @@ fn compute_memory_hunks(
         hunks.extend(file_hunks);
     }
 
-    for (path, _old_content) in initial {
+    for path in initial.keys() {
         if !changed.contains_key(path) {
             let path_arc: Arc<str> = Arc::from(path.as_str());
             let old_line_count = initial[path].lines().count() as u32;
@@ -514,7 +514,7 @@ fn compute_memory_diff_text(
 
     for path in paths {
         let new_content = &changed[path];
-        let old_content = initial.get(path).map(|s| s.as_str()).unwrap_or("");
+        let old_content = initial.get(path).map_or("", |s| s.as_str());
         if old_content == new_content {
             continue;
         }

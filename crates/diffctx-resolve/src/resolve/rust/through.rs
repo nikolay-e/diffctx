@@ -6,9 +6,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use diffctx_facts::facts::Span;
 
 use super::{
-    Binding, Engine, Ent, EvidenceKind, Import, ImportRec, Name, Namespace, Receiver, Ref,
-    Relation, Resolution, Scope, Site, UnresolvedReason, UseKind, Want, path_names, scope_path,
-    twins, unresolved,
+    Binding, Engine, Ent, EvidenceKind, Import, ImportRec, Name, Namespace, PRIMITIVES, Receiver,
+    Ref, Relation, Resolution, Scope, Site, UnresolvedReason, UseKind, Want, path_names,
+    scope_path, twins, unresolved,
 };
 
 /// What a segment of a path names: a definition, or the name it leads nowhere by.
@@ -46,7 +46,10 @@ impl Engine<'_> {
                     Some(Ent::Def(d)) if self.ix.defs[d].def.local.ns == Namespace::Type => Ok(d),
                     Some(Ent::Mod(m)) => Ok(*self.ix.mod_items.get(&m)?),
                     None if match at {
-                        0 => !self.declared_crate(site, name),
+                        // A primitive is what the segment names where no module took its name.
+                        0 => {
+                            !PRIMITIVES.contains(&name.as_str()) && !self.declared_crate(site, name)
+                        }
                         _ => matches!(
                             self.walk(site, &path[..at], Want::Type, 0),
                             Some(Ent::Mod(_))
@@ -146,7 +149,7 @@ impl Engine<'_> {
         let Some(import) = import else {
             return;
         };
-        let key = import as *const ImportRec as usize;
+        let key = std::ptr::from_ref::<ImportRec>(import) as usize;
         let modules = credited.paths.entry(key).or_insert_with(|| {
             let path = &import.segs[..import.segs.len() - usize::from(!import.glob)];
             let at = Site {

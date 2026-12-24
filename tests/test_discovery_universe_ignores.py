@@ -64,7 +64,7 @@ def test_diff_context_never_leaks_an_unchanged_secret_that_has_a_language(tmp_pa
     names would render as neighbour context. A name with no language (id_rsa)
     would be excluded by the language lookup alone and prove nothing."""
     repo = Pygit2Repo(tmp_path / "repo")
-    repo.add_file(".npmrc", "NPMRC_LEAK_MARKER\n")  # pragma: allowlist secret
+    repo.add_file(".npmrc", "NPMRC_LEAK_MARKER\n")
     repo.add_file("app.py", "import os\n\nRC_PATH = '.npmrc'\n")
     repo.commit("initial")
 

@@ -3,9 +3,9 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EdgeCategory {
@@ -280,7 +280,7 @@ impl fmt::Display for FragmentId {
 
 impl fmt::Debug for FragmentId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "FragmentId({})", self)
+        write!(f, "FragmentId({self})")
     }
 }
 
@@ -380,7 +380,7 @@ impl DiffHunk {
     }
 }
 
-static IDENT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"[A-Za-z_]\w*").unwrap());
+static IDENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_]\w*").unwrap());
 
 pub fn unquote_c_style(quoted: &str) -> String {
     if !(quoted.starts_with('"') && quoted.ends_with('"')) {
@@ -507,6 +507,26 @@ pub fn names_word(text: &str, name: &str, joins: &[char]) -> bool {
     whole_word_at(text, name, joins).next().is_some()
 }
 
+/// A fragment carries the change when it IS a changed core, an excerpt
+/// standing in for one, or a selected fragment the selection paired to a
+/// core as its substitute (`SelectionResult::stand_in_ids` — every pairing,
+/// which for a SELECTED fragment means it was placed in the core's stead). Both output surfaces — the pack render
+/// and `locate` — call THIS function: they used to spell the rule out
+/// separately and drifted, one labelling a substituted signature stub
+/// `context` while the other called it `changed` (#209). Membership is a
+/// recorded fact from the moment of substitution, not a guess from a shared
+/// start line, so a stand-in that one day gets its own location keeps its
+/// role.
+pub fn carries_change(
+    frag: &Fragment,
+    core_ids: &rustc_hash::FxHashSet<FragmentId>,
+    stand_in_ids: &rustc_hash::FxHashSet<FragmentId>,
+) -> bool {
+    core_ids.contains(&frag.id)
+        || frag.kind == FragmentKind::Excerpt
+        || stand_in_ids.contains(&frag.id)
+}
+
 #[cfg(test)]
 mod fragment_id_tests {
     use super::*;
@@ -534,24 +554,4 @@ mod fragment_id_tests {
     fn unquote_c_style_leaves_unquoted_input_untouched() {
         assert_eq!(unquote_c_style("a/plain.py"), "a/plain.py");
     }
-}
-
-/// A fragment carries the change when it IS a changed core, an excerpt
-/// standing in for one, or a selected fragment the selection paired to a
-/// core as its substitute (`SelectionResult::stand_in_ids` — every pairing,
-/// which for a SELECTED fragment means it was placed in the core's stead). Both output surfaces — the pack render
-/// and `locate` — call THIS function: they used to spell the rule out
-/// separately and drifted, one labelling a substituted signature stub
-/// `context` while the other called it `changed` (#209). Membership is a
-/// recorded fact from the moment of substitution, not a guess from a shared
-/// start line, so a stand-in that one day gets its own location keeps its
-/// role.
-pub fn carries_change(
-    frag: &Fragment,
-    core_ids: &rustc_hash::FxHashSet<FragmentId>,
-    stand_in_ids: &rustc_hash::FxHashSet<FragmentId>,
-) -> bool {
-    core_ids.contains(&frag.id)
-        || frag.kind == FragmentKind::Excerpt
-        || stand_in_ids.contains(&frag.id)
 }

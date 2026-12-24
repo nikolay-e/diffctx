@@ -172,10 +172,10 @@ pub fn symbol_named_output(root_dir: &Path, query: &str, named: SymbolNamed) -> 
 }
 
 pub(super) fn directory_name(root_dir: &Path) -> String {
-    root_dir
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| root_dir.to_string_lossy().to_string())
+    root_dir.file_name().map_or_else(
+        || root_dir.to_string_lossy().to_string(),
+        |n| n.to_string_lossy().to_string(),
+    )
 }
 
 /// One use of a local, inside the definition it is a local of.

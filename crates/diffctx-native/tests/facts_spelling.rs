@@ -119,7 +119,7 @@ func use(_ `case`: Box) -> Int {
 // `loop`, `async` and `await` are keywords that only a raw identifier names.
 const RUST: Seed = Seed {
     family: "rust",
-    source: r##"fn r#spelled() -> u32 { 1 }
+    source: r"fn r#spelled() -> u32 { 1 }
 fn r#match() -> u32 { 2 }
 
 struct Holder;
@@ -140,7 +140,7 @@ pub fn user(r#in: &Holder) -> u32 {
     let r#kept = spelled();
     r#loop + r#kept + r#match() + r#in.r#try() + r#left.r#try() + r#right
 }
-"##,
+",
     extract: rust,
     quoted: raw,
     defined: &["spelled", "match", "Holder", "try", "await", "user"],

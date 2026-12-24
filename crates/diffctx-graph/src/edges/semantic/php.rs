@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::extensions::PHP_EXTENSIONS;
@@ -15,29 +15,29 @@ fn is_php_file(path: &Path) -> bool {
     PHP_EXTENSIONS.contains(diffctx_base::languages::file_ext(path).as_str())
 }
 
-static USE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*use\s+([\w\\]+)").unwrap());
-static NAMESPACE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\s*namespace\s+([\w\\]+)").unwrap());
-static REQUIRE_RE: Lazy<Regex> = Lazy::new(|| {
+static USE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*use\s+([\w\\]+)").unwrap());
+static NAMESPACE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*namespace\s+([\w\\]+)").unwrap());
+static REQUIRE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^\s*(?:require_once|require|include_once|include)\s+['"]([^'"]+)['"]"#)
         .unwrap()
 });
-static DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:abstract\s+)?(?:class|interface|trait|enum)\s+([A-Z]\w*)").unwrap()
 });
-static FUNC_DEF_RE: Lazy<Regex> = Lazy::new(|| {
+static FUNC_DEF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:public|protected|private|static)?\s*function\s+([a-zA-Z_]\w*)").unwrap()
 });
-static EXTENDS_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?:extends|implements)\s+([\w\\,\s]+)").unwrap());
-static TYPE_REF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
+static EXTENDS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:extends|implements)\s+([\w\\,\s]+)").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w*)\b").unwrap());
 
 fn extract_uses(content: &str) -> FxHashSet<String> {
     USE_RE
         .captures_iter(content)
         .map(|c| {
             let full = &c[1];
-            full.split('\\').last().unwrap_or(full).to_string()
+            full.split('\\').next_back().unwrap_or(full).to_string()
         })
         .collect()
 }
@@ -60,7 +60,7 @@ fn extract_inheritance(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
     for cap in EXTENDS_RE.captures_iter(content) {
         for part in cap[1].split(',') {
-            let name = part.trim().split('\\').last().unwrap_or("").trim();
+            let name = part.trim().split('\\').next_back().unwrap_or("").trim();
             if !name.is_empty() {
                 refs.insert(name.to_string());
             }
@@ -112,7 +112,7 @@ impl EdgeBuilder for PhpEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(|p| is_php_file(p), |c| extract_requires(c)
+    discover_by_refs!(is_php_file, |c| extract_requires(c)
         .into_iter()
         .chain(extract_uses(c)));
 }

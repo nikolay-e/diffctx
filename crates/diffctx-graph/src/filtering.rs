@@ -13,10 +13,8 @@ use diffctx_config::config::filtering::FILTERING;
 fn fragment_hunk_gap(frag_start: u32, frag_end: u32, hunk_start: u32, hunk_end: u32) -> u32 {
     if frag_end < hunk_start {
         hunk_start - frag_end
-    } else if frag_start > hunk_end {
-        frag_start - hunk_end
     } else {
-        0
+        frag_start.saturating_sub(hunk_end)
     }
 }
 

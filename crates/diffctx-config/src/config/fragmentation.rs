@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct FragmentationConfig {
     pub binary_detection_buffer_size: usize,
@@ -14,4 +14,5 @@ impl Default for FragmentationConfig {
     }
 }
 
-pub static FRAGMENTATION: Lazy<FragmentationConfig> = Lazy::new(FragmentationConfig::default);
+pub static FRAGMENTATION: LazyLock<FragmentationConfig> =
+    LazyLock::new(FragmentationConfig::default);

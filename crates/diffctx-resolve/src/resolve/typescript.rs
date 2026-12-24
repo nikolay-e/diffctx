@@ -117,7 +117,7 @@ impl TypeScriptResolver {
 
 solved_by!(TypeScriptResolver);
 
-/// A CommonJS export statement names what it offers where it is read: the walker
+/// A `CommonJS` export statement names what it offers where it is read: the walker
 /// sees `x` of `exports.x = x` as a read of `x`, and that read is the export row
 /// of the statement, not a second use of it.
 fn reads_inside_exports_are_the_export(bindings: &mut Vec<Binding>) {
@@ -355,7 +355,7 @@ impl Index {
         self.files[at].classic = !module_syntax;
         // What a module declares and marks public is offered under its own name,
         // unless it is offered only under another.
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a file with no top-level children offers nothing"
         )]
@@ -413,7 +413,7 @@ impl Index {
     /// classic scripts.
     fn collect_offers(&mut self) {
         for at in 0..self.files.len() {
-            #[allow(
+            #[expect(
                 clippy::disallowed_methods,
                 reason = "a file with no top-level children has none to offer"
             )]
@@ -524,11 +524,7 @@ fn add_import(file: &mut FileRec, import: &Import) {
 fn add_export(file: &mut FileRec, export: &Export, aliased: &mut HashSet<Name>) {
     match export {
         Export::Named {
-            name,
-            alias,
-            from,
-            type_only: _,
-            ..
+            name, alias, from, ..
         } => {
             let exported = alias.clone().unwrap_or_else(|| name.clone());
             let offer = match from {
@@ -712,7 +708,7 @@ fn written_type(text: &[u8], start: usize) -> Option<String> {
         }
         i += 1;
     }
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a type annotation that is not UTF-8 is not read as written text; the caller takes `None` as no written type"
     )]
@@ -1086,7 +1082,7 @@ impl<'a> Engine<'a> {
             for offer in file.exports.values() {
                 match offer {
                     Offer::From { module, .. } | Offer::Namespace { module } => {
-                        modules.push(module)
+                        modules.push(module);
                     }
                     Offer::Local(_) => {}
                 }
@@ -1242,7 +1238,7 @@ impl<'a> Engine<'a> {
     /// then those whose directory holds it, nearest first.
     fn projects_around(&self, f: usize) -> Vec<&Project> {
         let file = &self.ix.files[f];
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a file under no project has no project of its own to read imports with"
         )]
@@ -1839,7 +1835,7 @@ impl<'a> Engine<'a> {
                     super::unresolved(UnresolvedReason::UntypedRead),
                 )),
                 Lookup::Absent(reason) if reason.is_ours() => {
-                    reads.push((first + at, name.clone(), Resolution::Unresolved { reason }))
+                    reads.push((first + at, name.clone(), Resolution::Unresolved { reason }));
                 }
                 Lookup::Found { .. } | Lookup::Absent(_) => {}
             }
@@ -1969,7 +1965,7 @@ impl<'a> Engine<'a> {
             if at == from {
                 return None;
             }
-            #[allow(
+            #[expect(
                 clippy::disallowed_methods,
                 reason = "a name that is not UTF-8 is not read as a chain; nothing is inferred from it"
             )]
@@ -2029,7 +2025,7 @@ impl<'a> Engine<'a> {
         if close <= name_at {
             return None;
         }
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a pattern that is not UTF-8 is not read; the name stays the variable it is"
         )]
@@ -2057,7 +2053,7 @@ impl<'a> Engine<'a> {
         if !expression_ends(&text, at) {
             return None;
         }
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a source that is not UTF-8 is not read; the name stays the variable it is"
         )]
@@ -2097,7 +2093,7 @@ impl<'a> Engine<'a> {
             return None;
         }
         let text = self.text(f)?;
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "the slice is read for an assignment shape; bytes that are not UTF-8 show none, so nothing is inferred from them"
         )]
@@ -2537,7 +2533,7 @@ impl<'a> Engine<'a> {
         let rec = &self.ix.defs[class];
         let scope = self.container_scope(rec);
         let interface = rec.def.kind == DefKind::Interface;
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a definition without a signature lists no heritage"
         )]
@@ -3661,7 +3657,7 @@ fn best_alias<'p>(specifier: &str, aliases: &'p [Alias]) -> Option<&'p Alias> {
     aliases
         .iter()
         .filter(|alias| !alias_targets(specifier, alias).is_empty())
-        .max_by_key(|alias| alias.pattern.find('*').map_or(usize::MAX, |star| star))
+        .max_by_key(|alias| alias.pattern.find('*').unwrap_or(usize::MAX))
 }
 
 /// The modules Node ships, which no manifest declares.

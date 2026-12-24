@@ -94,6 +94,8 @@ pub(crate) struct Cell {
     changed: Vec<Changed>,
     /// Every key the range changed outside layout, by its head key.
     changed_keys: FxHashSet<DefKey>,
+    /// Head key to base key of each overload the range renumbered.
+    renumbered: std::collections::HashMap<DefKey, DefKey>,
     hunks: Hunks,
     /// The lines each file gained or rewrote, by number, outside formatter-only
     /// hunks.
@@ -447,6 +449,7 @@ impl Cell {
             base_defs: OnceCell::new(),
             changed: Vec::new(),
             changed_keys: FxHashSet::default(),
+            renumbered: std::collections::HashMap::default(),
             hunks: FxHashMap::default(),
             added: FxHashMap::default(),
             homes: FxHashMap::default(),

@@ -25,13 +25,10 @@ fn read(text: &str) -> Option<ShellFacts> {
     while let Some(node) = stack.pop() {
         let mut cursor = node.walk();
         stack.extend(node.children(&mut cursor));
-        match node.kind() {
-            "function_definition" => {
-                if let Some(name) = node.child_by_field_name("name") {
-                    facts.functions.push(text_of(name).to_string());
-                }
+        if node.kind() == "function_definition" {
+            if let Some(name) = node.child_by_field_name("name") {
+                facts.functions.push(text_of(name).to_string());
             }
-            _ => {}
         }
     }
     Some(facts)

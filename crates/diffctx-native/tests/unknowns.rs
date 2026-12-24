@@ -180,7 +180,7 @@ fn a_read_through_an_untyped_receiver_is_counted_not_dropped() {
 
 /// A read and a call through the same untyped receiver (`if w.switch:
 /// w.switch()`) is a possible caller of a module that imports the class's: the
-/// call says more than the read.
+/// call is named first, and the read stands beside it (gh#1242).
 #[test]
 fn a_call_beside_a_read_through_one_receiver_stays_a_possible_caller() {
     let engine = |n: u32| format!("class Engine:\n    def switch(self):\n        return {n}\n");
@@ -196,7 +196,10 @@ fn a_call_beside_a_read_through_one_receiver_stays_a_possible_caller() {
     );
     let md = impact_markdown(tmp.path());
     assert!(md.contains("possibly called from client.py::run"), "{md}");
-    assert!(!md.contains("read(s) of `.switch`"), "{md}");
+    assert!(
+        md.contains("possibly called from client.py:6; 1 read(s) of `.switch`"),
+        "{md}"
+    );
 }
 
 /// #427: a CI script feeds Python to the interpreter through a heredoc and
@@ -498,7 +501,7 @@ fn a_changed_selector_names_the_config_that_reads_it() {
     assert!(!md.contains("not followed"), "{md}");
 }
 
-/// Forgejo #109: a changed route in an OpenAPI document names the handler
+/// Forgejo #109: a changed route in an `OpenAPI` document names the handler
 /// that serves it though the two spell the parameter differently; a handler
 /// of another path, a document of another prefix and a prose mention are no
 /// readers.
@@ -1747,7 +1750,7 @@ fn a_content_entry_lists_the_calls_reading_its_collection() {
     );
     let md = impact_markdown(tmp.path());
     for listed in [
-        "callers unresolved for `site/src/content/projects/a.md`, 4 read(s) by collection name",
+        "callers not traced: only documents changed, 4 read(s) by collection name",
         "site/src/pages/projects/[slug].astro:5 reads collection projects",
         "site/src/pages/index.astro:3 reads collection projects",
         "site/src/lib/featured.ts:5 reads collection projects",
@@ -1899,7 +1902,7 @@ fn a_test_helper_s_expression_body_types_the_receiver() {
     );
 }
 
-/// #505, #613: a zero needs a witness. A module a CronWorkflow runs by
+/// #505, #613: a zero needs a witness. A module a `CronWorkflow` runs by
 /// name, and a function only an `.astro` page calls, read as "0 callers"
 /// though impact never looked where they are named. Now the config line is
 /// named, and the page's template expression is read as code: the function
@@ -2149,7 +2152,7 @@ fn a_verdict_needs_a_model() {
         let doc = impact_json(tmp.path());
         assert_eq!(doc["empty"], false, "{path}: {doc:#}");
         let changed = doc["definitions"].as_array().cloned().unwrap_or_default();
-        assert!(changed.iter().any(|c| not_modelled(c)), "{path}: {doc:#}");
+        assert!(changed.iter().any(not_modelled), "{path}: {doc:#}");
     }
     let python = repo(
         &[(
@@ -2412,7 +2415,7 @@ fn a_helper_in_a_test_file_is_not_called_a_test() {
 
 /// #671, #401, #664: a test is run by its runner. `TestCase` methods and
 /// their helpers, pytest fixtures and parametrized tests, a Go `TestGreet`,
-/// a Kotlin JUnit `@Test`: none is hedged, none is a gap. A queried one names
+/// a Kotlin `JUnit` `@Test`: none is hedged, none is a gap. A queried one names
 /// its role.
 #[test]
 fn a_test_is_run_by_its_runner() {

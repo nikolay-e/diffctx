@@ -100,7 +100,7 @@ pub(super) fn trace<'t>(
         sym.callers = merge_by_symbol(rows.into_iter().map(in_fragment).collect());
         sym.callers.sort_by_key(|c| relation_rank(c.relation));
         untraced.name_literals(&mut sym, entry, &verdict);
-        untraced.name_text(&mut sym, &entry.name, verdict.names_quoted());
+        untraced.name_text(&mut sym, entry, verdict.names_quoted());
         let callerless = query.is_none()
             && sym.callers.is_empty()
             && sym.also_changed.is_empty()

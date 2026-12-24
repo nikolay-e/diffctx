@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::HELM;
@@ -11,14 +11,14 @@ use diffctx_snapshot::source::Source;
 use super::super::EdgeDict;
 use super::super::base::{self, EdgeBuilder, add_edge};
 
-static HELM_VALUES_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\{\{-?\s*\.Values\.([a-zA-Z0-9_.]+)").unwrap());
-static HELM_INCLUDE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"\{\{\s*(?:include|template)\s+"([^"]+)""#).unwrap());
-static HELM_DEFINE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"\{\{-?\s*define\s+"([^"]+)""#).unwrap());
-static YAML_KEY_PATH_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^(\s*)([a-zA-Z_][a-zA-Z0-9_-]*):").unwrap());
+static HELM_VALUES_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{\{-?\s*\.Values\.([a-zA-Z0-9_.]+)").unwrap());
+static HELM_INCLUDE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\{\{\s*(?:include|template)\s+"([^"]+)""#).unwrap());
+static HELM_DEFINE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\{\{-?\s*define\s+"([^"]+)""#).unwrap());
+static YAML_KEY_PATH_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(\s*)([a-zA-Z_][a-zA-Z0-9_-]*):").unwrap());
 
 fn is_helm_template(path: &Path) -> bool {
     let path_str = path.to_string_lossy();

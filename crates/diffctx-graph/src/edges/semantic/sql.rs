@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
@@ -16,12 +16,12 @@ fn is_sql_file(path: &Path) -> bool {
 
 // A name keeps the schema it is spelled behind: `stems.assets` and
 // `library.assets` are two tables.
-static CREATE_RE: Lazy<Regex> = Lazy::new(|| {
+static CREATE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?mi)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW|FUNCTION|PROCEDURE|TYPE|INDEX|TRIGGER|SEQUENCE|SCHEMA)\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:[\w"`]+\.)*[\w"`]+)"#).unwrap()
 });
-static REFERENCES_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?mi)REFERENCES\s+((?:[\w"`]+\.)*[\w"`]+)"#).unwrap());
-static TABLE_REF_RE: Lazy<Regex> = Lazy::new(|| {
+static REFERENCES_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?mi)REFERENCES\s+((?:[\w"`]+\.)*[\w"`]+)"#).unwrap());
+static TABLE_REF_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?mi)(?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+TABLE|TRUNCATE\s+TABLE|INSERT\s+INTO)\s+((?:[\w"`]+\.)*[\w"`]+)"#).unwrap()
 });
 
@@ -41,7 +41,7 @@ fn split_name(raw: &str) -> (Option<String>, String) {
     (schema, name)
 }
 
-static SQL_KEYWORDS: Lazy<FxHashSet<&str>> = Lazy::new(|| {
+static SQL_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     base::kw(concat!(
         "select from where and or not in exists null true false set values as on using left right ",
         "inner outer cross group order by having limit offset union all distinct case when then ",

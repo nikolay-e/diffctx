@@ -74,7 +74,7 @@ fn an_inline_script_is_read_at_its_lines_of_the_page() {
         .expect("render calls format");
     assert_eq!(call.site.lines, (9, 9));
     assert!(blob.defs().all(|d| d.kind == DefKind::Function));
-    assert!(blob.losses.is_empty());
+    assert_eq!(blob.losses, [] as [diffctx_snapshot::snapshot::Loss; 0]);
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn markup_text_and_comments_state_nothing() {
         "<!-- <script>function hidden() {}</script> -->\n<p>function shown() {}</p>\n<style>function css() {}</style>\n<script>function real() {}</script>\n",
     );
     assert_eq!(defs(&blob), vec![("real".to_string(), (4, 4))]);
-    assert!(blob.losses.is_empty());
+    assert_eq!(blob.losses, [] as [diffctx_snapshot::snapshot::Loss; 0]);
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn a_script_of_another_type_is_no_code() {
         "<script type=\"application/ld+json\">{\"a\": 1}</script>\n<script type=\"importmap\">{}</script>\n<script type=\"module\">export const x = 1;</script>\n",
     );
     assert_eq!(defs(&blob), vec![("x".to_string(), (3, 3))]);
-    assert!(blob.losses.is_empty());
+    assert_eq!(blob.losses, [] as [diffctx_snapshot::snapshot::Loss; 0]);
 }
 
 #[test]

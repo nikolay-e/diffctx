@@ -240,3 +240,22 @@ def test_no_ignores_still_applies_a_custom_ignore_file(temp_project):
     assert "src" not in names
     assert "main.py" not in names
     assert "app.log" in names
+
+
+@pytest.mark.parametrize(
+    ("custom", "gone"),
+    [("", {"module.pyc"}), ("*.log\n", {"module.pyc", "run.log"})],
+    ids=["gitignore", "gitignore-and-custom"],
+)
+def test_without_the_defaults_only_the_written_rules_hide(tmp_path, custom, gone):
+    project = tmp_path / "project"
+    for rel in (".git/config", "__pycache__/module.pyc", "kept.pyc", "run.log", "main.py"):
+        (project / rel).parent.mkdir(parents=True, exist_ok=True)
+        (project / rel).write_text("x\n", encoding="utf-8")
+    (project / ".gitignore").write_text("*.pyc\n!kept.pyc\n", encoding="utf-8")
+    (tmp_path / "custom.ignore").write_text(custom, encoding="utf-8")
+
+    names = get_all_files_in_tree(map_directory(project, no_default_ignores=True, ignore_file=tmp_path / "custom.ignore"))
+
+    every = {"project", ".git", "config", "__pycache__", "module.pyc", "kept.pyc", "run.log", "main.py", ".gitignore"}
+    assert names == every - gone

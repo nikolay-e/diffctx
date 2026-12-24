@@ -1,6 +1,6 @@
-use once_cell::sync::Lazy;
 use schemars::JsonSchema;
 use serde::Serialize;
+use std::sync::LazyLock;
 use tiktoken_rs::CoreBPE;
 
 #[derive(Debug, thiserror::Error)]
@@ -25,7 +25,7 @@ pub trait TokenCounter: Send + Sync {
 }
 
 /// `DIFFCTX_TOKEN_SAFETY_FACTOR`: a multiplier a consumer applies when the
-/// model it feeds tokenizes denser than o200k_base. 1.0 (the default) leaves
+/// model it feeds tokenizes denser than `o200k_base`. 1.0 (the default) leaves
 /// every count exact; anything else scales every count and therefore every
 /// budget decision, and is recorded in provenance. Never defaulted to a
 /// model-specific guess: the right margin is the consumer's measurement.
@@ -33,7 +33,7 @@ pub fn safety_factor() -> f64 {
     *SAFETY_FACTOR
 }
 
-static SAFETY_FACTOR: Lazy<f64> = Lazy::new(|| {
+static SAFETY_FACTOR: LazyLock<f64> = LazyLock::new(|| {
     std::env::var("DIFFCTX_TOKEN_SAFETY_FACTOR")
         .ok()
         .and_then(|s| s.parse::<f64>().ok())
@@ -41,7 +41,7 @@ static SAFETY_FACTOR: Lazy<f64> = Lazy::new(|| {
         .unwrap_or(1.0)
 });
 
-/// The process-wide accounting counter: o200k_base scaled by the safety
+/// The process-wide accounting counter: `o200k_base` scaled by the safety
 /// factor. Everything that charges a budget goes through it.
 pub struct AccountingCounter;
 
@@ -57,24 +57,24 @@ impl TokenCounter for AccountingCounter {
 
 pub static ACCOUNTING: AccountingCounter = AccountingCounter;
 
-// `Lazy<Result<...>>` keeps the static initialization fallible without
+// `LazyLock<Result<...>>` keeps the static initialization fallible without
 // crashing the host process (PyO3 surface) on sandboxed / proxy-blocked
 // environments where tiktoken-rs may fail to materialize the BPE tables.
 // `try_count_tokens` is the boundary-safe variant that returns the error;
 // `count_tokens` retains the infallible signature used by ~5 internal
 // hot-path call sites and degrades to a conservative byte-length estimate
 // rather than aborting the entire process.
-static ENCODER: Lazy<Result<CoreBPE, TokenizerError>> =
-    Lazy::new(|| tiktoken_rs::o200k_base().map_err(|e| TokenizerError::EncoderInit(e.to_string())));
+static ENCODER: LazyLock<Result<CoreBPE, TokenizerError>> = LazyLock::new(|| {
+    tiktoken_rs::o200k_base().map_err(|e| TokenizerError::EncoderInit(e.to_string()))
+});
 
 /// Loads the BPE tables on a thread of their own, so a run's git reads
 /// overlap the ~40 ms every fresh process otherwise spent in its first count.
 pub fn warm() {
-    if Lazy::get(&ENCODER).is_none() {
-        std::thread::spawn(|| {
-            Lazy::force(&ENCODER);
-        });
-    }
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| LazyLock::force(&ENCODER));
+    });
 }
 
 fn scale(raw: u32) -> u32 {

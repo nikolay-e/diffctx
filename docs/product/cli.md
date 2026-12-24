@@ -7,8 +7,8 @@ description: "Every diffctx command-line flag with its default and meaning: pack
 Every flag `diffctx` accepts, with its default and one line of meaning. This
 page is rendered from the parsers themselves by `scripts/update_cli_reference.py`
 (`tests/test_cli_reference.py` fails when it differs from what the parsers
-declare), so what you read here is what the installed version answers. Worked examples
-live in the [README](https://github.com/nikolay-e/diffctx/blob/main/README.md#usage) and
+declare). The site follows `main`: a flag can be here before its release, and
+`diffctx --help` lists what the installed version takes. Worked examples live in the [README](https://github.com/nikolay-e/diffctx/blob/main/README.md#usage) and
 [integrations](integrations.md); what `--budget` counts is in
 [Token counting](token-budget.md).
 

@@ -222,7 +222,7 @@ impl Composer {
             }
             for (prefix, dirs) in &rec.psr0 {
                 if under(fqn, prefix) {
-                    let class = fqn.replace('\\', "/").replace('_', "/");
+                    let class = fqn.replace(['\\', '_'], "/");
                     for dir in dirs {
                         out.push(format!("{}.php", join(dir, &class)));
                     }
@@ -1295,7 +1295,7 @@ impl<'w> Engine<'w> {
         self.apply(f, r, entity, how, plain, call, statics)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn apply(
         &self,
         f: usize,
@@ -1714,7 +1714,7 @@ mod tests {
         )];
         let mut losses = Vec::new();
         let composer = Composer::read(&manifests, &mut losses);
-        assert!(losses.is_empty());
+        assert_eq!(losses, [] as [diffctx_snapshot::snapshot::Loss; 0]);
         assert_eq!(
             composer.paths_for("App\\Models\\User"),
             ["svc/src/Models/User.php"]

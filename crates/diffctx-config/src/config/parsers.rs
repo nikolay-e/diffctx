@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct ParsersConfig {
     pub generic_max_lines: usize,
@@ -24,4 +24,4 @@ impl Default for ParsersConfig {
     }
 }
 
-pub static PARSERS: Lazy<ParsersConfig> = Lazy::new(ParsersConfig::default);
+pub static PARSERS: LazyLock<ParsersConfig> = LazyLock::new(ParsersConfig::default);

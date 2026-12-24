@@ -33,6 +33,7 @@ pub(crate) fn effect_of(loss: &Loss) -> Effect {
         }),
         Loss::ParseError { .. } | Loss::GrammarOutdated { .. } => Effect::File(Reason::Unparsed),
         Loss::Unsupported { .. } => Effect::File(Reason::NoExtractor),
+        Loss::Minified { .. } => Effect::File(Reason::Minified),
         Loss::ExtractorFailed { .. } => Effect::File(Reason::Failed),
         Loss::AmbiguousMatch { .. } => Effect::File(Reason::Ambiguous),
         Loss::ManifestUnread { path, .. } => {

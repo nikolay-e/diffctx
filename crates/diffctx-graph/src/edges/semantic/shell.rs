@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::{Fragment, FragmentKind};
 use diffctx_config::config::extensions::SHELL_EXTENSIONS;
@@ -19,11 +19,11 @@ fn is_shebang_shell(path: &Path, content: &str) -> bool {
     diffctx_base::languages::sniff_language(&path.to_string_lossy(), content) == Some("bash")
 }
 
-static SOURCE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*(?:source|\.)\s+["']?([^"'\s;]+)"#).unwrap());
-static SCRIPT_CALL_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?:bash|sh|python|python3|node|ruby|perl)\s+(\S+)").unwrap());
-static EXEC_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\./(\S+)").unwrap());
+static SOURCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*(?:source|\.)\s+["']?([^"'\s;]+)"#).unwrap());
+static SCRIPT_CALL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:bash|sh|python|python3|node|ruby|perl)\s+(\S+)").unwrap());
+static EXEC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\./(\S+)").unwrap());
 
 fn extract_refs(content: &str) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();

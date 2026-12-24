@@ -4,12 +4,12 @@
 use std::str::Utf8Error;
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use tree_sitter::{Node, Tree};
 
 use super::ContentCache;
 
-static CACHE: Lazy<ContentCache<Arc<[(u32, u32)]>>> = Lazy::new(ContentCache::new);
+static CACHE: LazyLock<ContentCache<Arc<[(u32, u32)]>>> = LazyLock::new(ContentCache::new);
 
 fn may_hold_tests(text: &str) -> bool {
     diffctx_base::testfiles::RUST_TEST_ATTRIBUTES

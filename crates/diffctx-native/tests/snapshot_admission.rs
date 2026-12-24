@@ -6,8 +6,8 @@ mod snapshot_fixture;
 use std::sync::Arc;
 
 use diffctx_snapshot::snapshot::{
-    Admission, AdmissionPolicy, Decision, Loss, NotAnalysedReason, Side, SnapshotError,
-    SnapshotReader, UntrackedPolicy, WithholdReason,
+    Admission, AdmissionPolicy, Decision, NotAnalysedReason, Side, SnapshotError, SnapshotReader,
+    UntrackedPolicy, WithholdReason,
 };
 use snapshot_fixture::{Repo, names};
 
@@ -151,7 +151,7 @@ fn a_symlink_is_its_target_name_and_is_followed_only_inside_the_snapshot() {
     assert_eq!(followed, ["alias.py", "chain"]);
     assert_eq!(
         listing.losses(),
-        [Loss::NotAnalysed {
+        [diffctx_snapshot::snapshot::Loss::NotAnalysed {
             path: path("up"),
             reason: NotAnalysedReason::Symlink,
         }]

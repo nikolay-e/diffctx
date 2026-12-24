@@ -10,7 +10,7 @@ use diffctx_facts::facts::{DefKind, Fact, LocalKind, Name, Receiver, Ref, Scope,
 /// sets: a namespace or a module built at run time may hold any function of ours.
 const NAMESPACE_MAKERS: [&str; 2] = ["SimpleNamespace", "module_from_spec"];
 
-impl<'a> Engine<'a> {
+impl Engine<'_> {
     /// What a call of a name may run beside what the name is bound to: the
     /// definition the variable holds (`quote = compute`), and those a function
     /// gives the module's name under `global`.
@@ -303,7 +303,7 @@ impl<'a> Engine<'a> {
         call: bool,
     ) -> Option<()> {
         let text = self.text(f)?;
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "the slice is read for an assignment shape; bytes that are not UTF-8 show none, so nothing is inferred from them"
         )]
@@ -596,7 +596,7 @@ impl<'a> Engine<'a> {
             return Entity::Unknown;
         };
         let from = rec.def.span.bytes.start as usize;
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a body that is not UTF-8 resolves as `Entity::Unknown`, which callers keep unresolved"
         )]

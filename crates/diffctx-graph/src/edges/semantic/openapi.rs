@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::edge_weights::OPENAPI_SEMANTIC;
@@ -23,10 +23,10 @@ fn is_openapi_file(content: &str) -> bool {
         .any(|l| l.contains("openapi:") || l.contains("swagger:"))
 }
 
-static INTERNAL_REF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"\$ref:\s*['"]?#/components/(\w+)/(\w+)"#).unwrap());
-static EXTERNAL_REF_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"\$ref:\s*['"]?([^#'"]+)#"#).unwrap());
+static INTERNAL_REF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\$ref:\s*['"]?#/components/(\w+)/(\w+)"#).unwrap());
+static EXTERNAL_REF_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\$ref:\s*['"]?([^#'"]+)#"#).unwrap());
 fn extract_internal_refs(content: &str) -> FxHashSet<String> {
     INTERNAL_REF_RE
         .captures_iter(content)
@@ -107,7 +107,7 @@ impl EdgeBuilder for OpenapiEdgeBuilder {
         edges
     }
 
-    discover_by_refs!(|p| is_openapi_candidate(p), |c| {
+    discover_by_refs!(is_openapi_candidate, |c| {
         is_openapi_file(c)
             .then(|| extract_external_refs(c))
             .into_iter()

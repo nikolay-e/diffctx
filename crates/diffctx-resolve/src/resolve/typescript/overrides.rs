@@ -4,7 +4,7 @@ use super::super::{Binding, Evidence, EvidenceKind, Relation, Resolution};
 use super::Engine;
 use diffctx_facts::facts::DefKind;
 
-impl<'a> Engine<'a> {
+impl Engine<'_> {
     /// A method, or a field a subclass redeclares, that replaces a member of a class it extends.
     pub(super) fn overrides(&self, out: &mut Vec<Binding>) {
         for (id, rec) in self.ix.defs.iter().enumerate() {

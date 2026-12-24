@@ -1,0 +1,41 @@
+name: rb_a_class_moved_into_a_module_is_a_removal
+mode: impact
+source: fj#561
+tags: [other, moved, withdrawn]
+repo:
+  initial_files:
+    A.rb: |
+      class Foo
+        def bar
+          1
+        end
+      end
+    B.rb: |
+      class Other
+      end
+    U.rb: |
+      require_relative "A"
+      require_relative "B"
+
+      def h
+        Foo.new.bar
+      end
+  changed_files:
+    A.rb: |
+      # moved to B
+    B.rb: |
+      class Other
+      end
+
+      module M
+        class Foo
+          def bar
+            1
+          end
+        end
+      end
+  commit_message: "move Foo"
+# It is M::Foo now; the caller names Foo.
+expect:
+  exact: false
+  removed: [Foo]

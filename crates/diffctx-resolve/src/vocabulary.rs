@@ -44,10 +44,6 @@ const TIERS: &[(Tier, &str, &[&str])] = &[
 /// The relations a capability cell is about: the `kind` of a case's
 /// `relations` (`tests/cases/impact/SCHEMA.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[allow(
-    dead_code,
-    reason = "read by the oracle harness once lib.rs re-exports the cells"
-)]
 pub enum RelationKind {
     Calls,
     Reads,
@@ -66,10 +62,6 @@ pub enum RelationKind {
     TestsReach,
 }
 
-#[allow(
-    dead_code,
-    reason = "read by the oracle harness once lib.rs re-exports the cells"
-)]
 impl RelationKind {
     pub const ALL: [Self; 13] = [
         Self::Calls,

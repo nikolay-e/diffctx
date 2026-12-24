@@ -1,5 +1,6 @@
 //! The files a change touched that no reader traced, and the names nothing accounted for.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -11,6 +12,7 @@ use crate::decide::{self};
 use crate::run_provenance::state::ScoredState;
 
 use diffctx_base::types::Fragment;
+use diffctx_facts::facts::Language;
 use diffctx_snapshot::snapshot::RepoPath;
 
 use diffctx_occurrence::tokens::occurrence::{Hedge, Reason};
@@ -282,7 +284,7 @@ pub(super) fn unanalysed_files(state: &ScoredState, changed: &[String]) -> Vec<U
 
 /// Where a name is spelled outside the code impact traces: config, data,
 /// templates, markup, and, for a module's name, another runtime's scripts
-/// (`python -m controls.foo_check` in a CronWorkflow). A changed definition
+/// (`python -m controls.foo_check` in a `CronWorkflow`). A changed definition
 /// no traced caller reaches, but such a file names, is no "nothing calls
 /// it": a zero needs a witness that the name is read nowhere it went
 /// unsearched (#505).
@@ -505,7 +507,7 @@ pub(super) fn callable_by_name(path: &str) -> bool {
 /// Code no cell reads (Objective-C, Scala and Groovy too, in the groups of the
 /// languages they call), or Swift, which no cell binds to C: a foreign-function
 /// binding there (`extern fn`, `ccall`, `ffi.cdef`, a bridging call, a
-/// JavaScriptCore string) names a definition of another language by its bare name.
+/// `JavaScriptCore` string) names a definition of another language by its bare name.
 /// A shell script runs a program of any language by its bare name, and its cell
 /// binds none.
 fn unread_code(path: &str) -> bool {
@@ -530,35 +532,51 @@ fn unaccounted_reader(path: &str, own: Option<diffctx_resolve::vocabulary::famil
 }
 
 /// The name a reader spells: `var.region` is written `region`, a C++ member
-/// `Engine::open` is written `open`, a Helm define `app.labels` whole.
+/// `Engine::open` is written `open`, a Helm define `app.labels` or value `job.enabled` whole.
 pub(super) fn literal_base<'a>(path: &str, symbol: &'a str) -> &'a str {
     let name = base_symbol(symbol);
     if !name.contains(['.', ':']) {
         return name;
     }
-    let posix = diffctx_base::paths::to_posix_display(path.into());
-    let chart = diffctx_facts::facts::Language::from_path(&RepoPath::unchecked(posix))
-        == Some(diffctx_facts::facts::Language::HelmTemplate);
-    if chart {
+    if matches!(
+        chart_language(path),
+        Some(Language::HelmTemplate | Language::HelmValues)
+    ) {
         return name;
     }
     name.rsplit(['.', ':']).next().unwrap_or(name)
 }
 
+fn chart_language(path: &str) -> Option<Language> {
+    let posix = diffctx_base::paths::to_posix_display(path.into());
+    Language::from_path(&RepoPath::unchecked(posix))
+}
+
+/// `name` as a reader of `file` spells it: a nested chart value under its parent
+/// (`job.enabled`), for its last part alone is every config's word (gh#1014).
+fn read_as<'a>(file: &str, holder: Option<&str>, name: &'a str) -> Cow<'a, str> {
+    match holder {
+        Some(holder) if chart_language(file) == Some(Language::HelmValues) => {
+            Cow::Owned(format!("{holder}.{name}"))
+        }
+        _ => Cow::Borrowed(literal_base(file, name)),
+    }
+}
+
 /// The words a reader may still spell for the names `def` was renamed from.
-pub(super) fn left_words(def: &decide::changed::Changed) -> impl Iterator<Item = &str> {
+pub(super) fn left_words(def: &decide::changed::Changed) -> impl Iterator<Item = Cow<'_, str>> {
     def.left_names()
         .filter(|_| !def.named_by_its_path())
-        .map(|name| literal_base(&def.file, name))
+        .map(|(holder, name)| read_as(&def.file, holder, name))
 }
 
 /// The word a reader spells for `def`: none for a script named by its path, whose
 /// last dotted part is its extension (`sh`), the word that runs every script, nor for a
 /// module's default export, which its importers name by the module's path.
-pub(super) fn spelled_word(def: &decide::changed::Changed) -> Option<&str> {
+pub(super) fn spelled_word(def: &decide::changed::Changed) -> Option<Cow<'_, str>> {
     let default = def.name == "default"
         && diffctx_resolve::vocabulary::family::Family::TypeScript.has_path(&def.file);
-    (!def.named_by_its_path() && !default).then(|| literal_base(&def.file, &def.name))
+    (!def.named_by_its_path() && !default).then(|| read_as(&def.file, def.holder(), &def.name))
 }
 
 /// The word a reader spells for `core`.
@@ -610,15 +628,14 @@ fn module_stem(path: &str) -> Option<&str> {
 /// are spelled by, their modules and the names they were renamed from.
 fn untraced_needles(
     cores: &[&Fragment],
-    removed: &[&str],
-    left: &[&str],
+    removed: &[Cow<'_, str>],
+    left: &[Cow<'_, str>],
     own: &[super::keys::OwnSpan],
 ) -> Vec<String> {
     let mut needles: Vec<String> = cores
         .iter()
         .filter_map(|c| spelled_name(c))
-        .chain(removed.iter().copied())
-        .chain(left.iter().copied())
+        .chain(removed.iter().chain(left).map(AsRef::as_ref))
         .chain(
             own.iter()
                 .filter(|o| extension(&o.0) == "tf")
@@ -675,16 +692,15 @@ impl UntracedNamers {
         state: &ScoredState,
         cells: &Cells,
         cores: &[&Fragment],
-        removed: &[&str],
-        left: &[&str],
+        removed: &[Cow<'_, str>],
+        left: &[Cow<'_, str>],
         own: &[super::keys::OwnSpan],
         diff_range: Option<&str>,
     ) -> Self {
         let literal_names: Vec<&str> = cores
             .iter()
             .filter_map(|c| spelled_name(c))
-            .chain(removed.iter().copied())
-            .chain(left.iter().copied())
+            .chain(removed.iter().chain(left).map(AsRef::as_ref))
             .collect();
         let spans = own_spans(own);
         let literal =
@@ -781,10 +797,10 @@ impl UntracedNamers {
             Self::disclose(sym, spelled);
             return;
         };
-        if searched_as_text(word) {
+        if searched_as_text(&word) {
             let named = |p: &str| spelled.iter().chain(&sym.missed_in).any(|f| f.path == p);
             let fresh: Vec<UnanalysedFile> = self
-                .named_in(word, |p| unaccounted_reader(p, own))
+                .named_in(&word, |p| unaccounted_reader(p, own))
                 .into_iter()
                 .filter(|(p, _)| !named(p))
                 .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]))
@@ -817,10 +833,14 @@ impl UntracedNamers {
         );
         for name in spelled_word(def).into_iter().chain(left_words(def)) {
             let assigned = self
-                .naming(name, |p| sets_variable && extension(p) == "hcl")
+                .naming(&name, |p| sets_variable && extension(p) == "hcl")
                 .into_iter()
                 .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]));
-            for file in self.literal_files(name, member).into_iter().chain(assigned) {
+            for file in self
+                .literal_files(&name, member)
+                .into_iter()
+                .chain(assigned)
+            {
                 let named = file
                     .lines
                     .iter()
@@ -856,7 +876,12 @@ impl UntracedNamers {
     /// `sym`, a definition nothing reaches, with the files outside its language that
     /// spell its name, or the gap that says the name was not searched there: a file no
     /// cell read could spell it, or a string of a parsed file does (`quoted`).
-    pub(super) fn name_text(&self, sym: &mut ChangedSymbol, name: &str, quoted: bool) {
+    pub(super) fn name_text(
+        &self,
+        sym: &mut ChangedSymbol,
+        def: &decide::changed::Changed,
+        quoted: bool,
+    ) {
         // A file as a whole has no name to spell: it is reached by its path.
         let nothing_known = sym.symbol.is_some()
             && sym.callers.is_empty()
@@ -869,15 +894,15 @@ impl UntracedNamers {
             return;
         }
         let own = diffctx_resolve::vocabulary::family::Group::of_name(&sym.path);
-        let name = literal_base(&sym.path, name);
+        let name = read_as(&sym.path, def.holder(), &def.name);
         let named: Vec<UnanalysedFile> = self
-            .naming(name, |p| unaccounted_reader(p, own))
+            .naming(&name, |p| unaccounted_reader(p, own))
             .into_iter()
             .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]))
             .collect();
         if !named.is_empty() {
             Self::disclose(sym, named);
-        } else if !searched_as_text(name) && (quoted || self.unread.could_spell(own)) {
+        } else if !searched_as_text(&name) && (quoted || self.unread.could_spell(own)) {
             sym.coverage = (sym.coverage.clone()).with(Some(decide::gap::Gap::NameUnsearched));
         }
     }
@@ -919,13 +944,17 @@ impl UntracedNamers {
         &self,
         state: &ScoredState,
         core: &'a Fragment,
-        left: impl Iterator<Item = &'a str>,
+        left: impl Iterator<Item = Cow<'a, str>>,
         linked: bool,
     ) -> Vec<UnanalysedFile> {
         let own = diffctx_resolve::vocabulary::family::Group::of_name(&rel(state, core.path()));
         let mut files: Vec<UnanalysedFile> = Vec::new();
-        for name in spelled_name(core).into_iter().chain(left) {
-            let named = self.named_in(name, |p| {
+        for name in spelled_name(core)
+            .map(Cow::Borrowed)
+            .into_iter()
+            .chain(left)
+        {
+            let named = self.named_in(&name, |p| {
                 !is_code_file(p)
                     || ((linked || unread_code(p) || self.foreign.contains(p))
                         && diffctx_resolve::vocabulary::family::Group::of_name(p) != own)

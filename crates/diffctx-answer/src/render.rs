@@ -1,11 +1,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 use crate::answer::envelope::{self, Inventory};
 use crate::answer::v2::{Fit, Range};
@@ -240,7 +240,7 @@ pub struct LatencyBreakdown {
     pub max_out_edges_per_node: usize,
     /// PPR push iteration was truncated by `max_pushes_cap` before
     /// convergence. When true, `rel_scores` are biased toward seeds
-    /// and absolute file_recall on this instance should be flagged
+    /// and absolute `file_recall` on this instance should be flagged
     /// in post-analysis. Always false for non-PPR scoring modes.
     pub ppr_truncated: bool,
     pub ppr_forward_pushes: usize,
@@ -289,7 +289,7 @@ struct SymbolPatterns {
     section: Vec<Regex>,
 }
 
-static SYMBOL_PATTERNS: Lazy<SymbolPatterns> = Lazy::new(|| {
+static SYMBOL_PATTERNS: LazyLock<SymbolPatterns> = LazyLock::new(|| {
     SymbolPatterns {
     function: vec![
         Regex::new(r"(?m)^\s*(?:async\s+)?def\s+(\w+)\s*\(").unwrap(),
@@ -423,6 +423,7 @@ impl DiffContextOutput {
 ///   duplication, not additional information.
 /// - a same-role fragment that is line-contiguous with the running range
 ///   (`next.start == end + 1`) is merged into it.
+///
 /// Both are lossless on line coverage and remove the per-fragment scaffolding
 /// tax that dominates output on one-line/near-duplicate snippets.
 fn merge_file_fragments(
@@ -570,10 +571,10 @@ pub fn build_diff_context_output(
     );
 
     let resolved = dunce::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let name = resolved
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| resolved.to_string_lossy().to_string());
+    let name = resolved.file_name().map_or_else(
+        || resolved.to_string_lossy().to_string(),
+        |n| n.to_string_lossy().to_string(),
+    );
 
     let changes: Vec<ChangeEntry> = change
         .changes
@@ -665,7 +666,7 @@ mod merge_kind_tests {
     /// contract.
     #[test]
     fn a_merged_run_of_mixed_kinds_does_not_claim_the_first_kind() {
-        let frags = vec![
+        let frags = [
             frag(1, 1, FragmentKind::FunctionSignature, "def big(a):"),
             frag(2, 3, FragmentKind::Chunk, "    x = 1\n    y = 2"),
         ];
@@ -702,7 +703,7 @@ mod merge_kind_tests {
     /// label becoming false, not about merging itself.
     #[test]
     fn a_merged_run_of_one_kind_keeps_it() {
-        let frags = vec![
+        let frags = [
             frag(1, 2, FragmentKind::Chunk, "a\nb"),
             frag(3, 4, FragmentKind::Chunk, "c\nd"),
         ];
@@ -716,7 +717,7 @@ mod merge_kind_tests {
     /// An unmerged fragment is untouched: nothing about it became untrue.
     #[test]
     fn a_lone_fragment_keeps_its_kind() {
-        let frags = vec![frag(1, 1, FragmentKind::FunctionSignature, "def big(a):")];
+        let frags = [frag(1, 1, FragmentKind::FunctionSignature, "def big(a):")];
         let refs: Vec<&Fragment> = frags.iter().collect();
         let out = merge_file_fragments("a.py", &refs, &FxHashSet::default(), &FxHashSet::default());
 

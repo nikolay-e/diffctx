@@ -480,7 +480,7 @@ pub(crate) fn join(recs: &[Rec]) -> Vec<Pair> {
                 }
             }
             for j in members {
-                if wanted.iter().any(|w| std::ptr::eq(*w, &recs[*j])) {
+                if wanted.iter().any(|w| std::ptr::eq(*w, &raw const recs[*j])) {
                     kept.insert((i, *j));
                 }
             }

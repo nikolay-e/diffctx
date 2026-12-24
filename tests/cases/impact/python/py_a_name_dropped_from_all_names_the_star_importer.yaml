@@ -1,0 +1,41 @@
+name: py_a_name_dropped_from_all_names_the_star_importer
+mode: impact
+source: fj#551
+tags: [python, all, withdrawn]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+
+    pkg/cart.py: |
+      __all__ = ["total", "fee"]
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 2
+    pkg/report.py: |
+      from pkg.cart import *
+
+
+      def summary():
+          return total() + fee()
+  changed_files:
+    pkg/cart.py: |
+      __all__ = ["total"]
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 2
+  commit_message: "cart: keep the fee to itself"
+# fee is untouched; only the star importer loses it.
+expect:
+  contracts: [pkg/cart.py]
+  relations:
+    - {from: pkg/report.py::summary, to: pkg/cart.py::fee, kind: calls, resolution: resolved, site: 5}

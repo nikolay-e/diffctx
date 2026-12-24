@@ -234,6 +234,14 @@ class TestTraceability:
         trace = json.loads((tmp_path / "out" / "traceability.json").read_text("utf-8"))
         assert trace["unreadable"] == ["github#1"] and "unlabelled" not in trace and trace["unlisted"] == 1
 
+    def test_a_tracker_that_does_not_answer_is_not_an_unreadable_issue(self, history, tmp_path, monkeypatch):
+        gone = FakeTrackers()
+        gone.server_close()
+        monkeypatch.setattr("time.sleep", lambda _: None)
+        with pytest.raises(SystemExit) as stopped:
+            run(history, gone, tmp_path / "out", monkeypatch, "--gate")
+        assert stopped.value.code == 75
+
     def test_an_unreadable_issue_no_fix_names_does_not_hide_unlabelled(self, history, trackers, tmp_path, monkeypatch):
         seed(trackers)
         del trackers.issues["github"][5]

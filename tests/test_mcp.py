@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from tests.framework.pygit2_backend import Pygit2Repo  # noqa: E402
 from tests.garbage_data import GARBAGE_FILES  # noqa: E402
+from tests.utils import mcp_text  # noqa: E402
 
 
 @pytest.fixture
@@ -46,10 +47,6 @@ def server():
     from diffctx.mcp.server import mcp
 
     return mcp
-
-
-def _get_text(call_result) -> str:
-    return call_result.content[0].text
 
 
 def _run_with_argv(main, argv):
@@ -208,7 +205,7 @@ class TestGetDiffContext:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"},
         )
-        text = _get_text(result)
+        text = mcp_text(result)
         assert "```" in text
         assert "calc.py" in text
 
@@ -217,9 +214,9 @@ class TestGetDiffContext:
         from diffctx._diffctx import count_tokens
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"}
-        full = _get_text(await server.call_tool("diffctx_context", {**args, "budget_tokens": 8000}))
+        full = mcp_text(await server.call_tool("diffctx_context", {**args, "budget_tokens": 8000}))
         budget = count_tokens(full) - 1
-        fitted = _get_text(await server.call_tool("diffctx_context", {**args, "budget_tokens": budget}))
+        fitted = mcp_text(await server.call_tool("diffctx_context", {**args, "budget_tokens": budget}))
         assert count_tokens(fitted) <= budget, fitted
         assert fitted != full
 
@@ -229,7 +226,7 @@ class TestGetDiffContext:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack", "include_raw_diff": True},
         )
-        text = _get_text(result)
+        text = mcp_text(result)
         assert "## Raw diff" in text
         assert "+def subtract(a, b):" in text
         assert text.index("## Raw diff") < text.index("## `")
@@ -237,8 +234,8 @@ class TestGetDiffContext:
     @pytest.mark.asyncio
     async def test_raw_diff_is_additive_selection_unchanged(self, server, mcp_repo):
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"}
-        without = _get_text(await server.call_tool("diffctx_context", args))
-        with_raw = _get_text(await server.call_tool("diffctx_context", {**args, "include_raw_diff": True}))
+        without = mcp_text(await server.call_tool("diffctx_context", args))
+        with_raw = mcp_text(await server.call_tool("diffctx_context", {**args, "include_raw_diff": True}))
         assert "## Raw diff" not in without
         raw_start = with_raw.index("## Raw diff")
         fragments_after_raw = with_raw[with_raw.index("\n## ", raw_start + 1) :]
@@ -252,7 +249,7 @@ class TestGetDiffContext:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate"},
         )
-        doc = json.loads(_get_text(result))
+        doc = json.loads(mcp_text(result))
         assert doc["schema"] == "diffctx.locate.v2"
         assert doc["items"]
         assert all(i["reasons"] for i in doc["items"])
@@ -262,11 +259,11 @@ class TestGetDiffContext:
         import json
 
         args = {"repo_path": str(mcp_repo.path), "mode": "locate"}
-        clean = json.loads(_get_text(await server.call_tool("diffctx_context", args)))
+        clean = json.loads(mcp_text(await server.call_tool("diffctx_context", args)))
         assert clean["range"]["messages"][0] == "add subtract function"
 
         (mcp_repo.path / "src" / "extra.py").write_text("from calc import add\n\nX = add(2, 2)\n", encoding="utf-8")
-        dirty = json.loads(_get_text(await server.call_tool("diffctx_context", args)))
+        dirty = json.loads(mcp_text(await server.call_tool("diffctx_context", args)))
         assert dirty["inventory"]["changed"]["items"] == ["src/extra.py"]
 
     @pytest.mark.asyncio
@@ -275,10 +272,10 @@ class TestGetDiffContext:
         nothing", while the commit itself changed 40 files. HEAD is the working
         tree everywhere (CLI, hook, skill); the answer and the surface say how to
         ask for the last commit instead."""
-        clean = _get_text(await server.call_tool("diffctx_context", {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD"}))
+        clean = mcp_text(await server.call_tool("diffctx_context", {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD"}))
         assert "uncommitted changes: 0 changed file(s)" in clean
         assert "HEAD~1..HEAD" in clean
-        last = _get_text(await server.call_tool("diffctx_context", {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD"}))
+        last = mcp_text(await server.call_tool("diffctx_context", {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD"}))
         assert "HEAD~1..HEAD: 2 changed file(s)" in last
         tool = next(t for t in await server.list_tools() if t.name == "diffctx_context")
         assert "HEAD~1..HEAD" in (tool.description or "")
@@ -289,7 +286,7 @@ class TestGetDiffContext:
         """The CLI refuses an empty diff (exit 4, a warning on stderr); the reply has no
         status, so the same warning leads it instead of an empty pack passing for an answer."""
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD", "mode": mode}
-        text = _get_text(await server.call_tool("diffctx_context", args))
+        text = mcp_text(await server.call_tool("diffctx_context", args))
         assert text.startswith("diffctx: diff produced no semantic context")
         assert "the working tree matches HEAD" in text.split("\n", 1)[0]
 
@@ -303,7 +300,7 @@ class TestGetDiffContext:
         repo = Pygit2Repo(tmp_path / "first")
         repo.add_file("one.py", "x = 1\n")
         repo.commit("first")
-        doc = json.loads(_get_text(await server.call_tool("diffctx_context", {"repo_path": str(repo.path), "mode": "locate"})))
+        doc = json.loads(mcp_text(await server.call_tool("diffctx_context", {"repo_path": str(repo.path), "mode": "locate"})))
         assert doc["schema"] == "diffctx.locate.v2"
         assert doc.get("inventory", {}).get("changed", {}).get("items", []) == []
 
@@ -317,11 +314,11 @@ class TestGetDiffContext:
         assert engine["overflow"]["total"], "the fixture must overflow for this test to mean anything"
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate", "budget_tokens": 40}
-        doc = json.loads(_get_text(await server.call_tool("diffctx_context", args)))
+        doc = json.loads(mcp_text(await server.call_tool("diffctx_context", args)))
         assert not doc["overflow"].get("items")
         assert doc["overflow"]["total"] == engine["overflow"]["total"]
 
-        asked = json.loads(_get_text(await server.call_tool("diffctx_context", {**args, "include_overflow": True})))
+        asked = json.loads(mcp_text(await server.call_tool("diffctx_context", {**args, "include_overflow": True})))
         assert asked["overflow"]["total"] >= len(asked["overflow"].get("items", []))
 
     @pytest.mark.asyncio
@@ -347,7 +344,7 @@ class TestGetDiffContext:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate", "max_tokens": 1},
         )
-        text = _get_text(result)
+        text = mcp_text(result)
         assert "exceeding max_tokens" in text
         assert "diffctx.locate.v2" not in text
 
@@ -435,7 +432,7 @@ class TestBudgetTokensValidation:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "budget_tokens": 0},
         )
-        assert isinstance(_get_text(result), str)
+        assert isinstance(mcp_text(result), str)
 
     @pytest.mark.parametrize("max_tokens", [0, -5])
     @pytest.mark.asyncio
@@ -449,9 +446,9 @@ class TestBudgetTokensValidation:
         from diffctx._diffctx import count_tokens
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD"}
-        full = _get_text(await server.call_tool("diffctx_context", args))
+        full = mcp_text(await server.call_tool("diffctx_context", args))
         n = count_tokens(full)
-        exact = _get_text(await server.call_tool("diffctx_context", {**args, "max_tokens": n, "budget_tokens": n}))
+        exact = mcp_text(await server.call_tool("diffctx_context", {**args, "max_tokens": n, "budget_tokens": n}))
         assert exact == full
 
     @pytest.mark.asyncio
@@ -462,9 +459,9 @@ class TestBudgetTokensValidation:
         from diffctx._diffctx import count_tokens
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"}
-        full = _get_text(await server.call_tool("diffctx_context", args))
+        full = mcp_text(await server.call_tool("diffctx_context", args))
         cap = count_tokens(full) - 1
-        fitted = _get_text(await server.call_tool("diffctx_context", {**args, "max_tokens": cap, "budget_tokens": cap * 4}))
+        fitted = mcp_text(await server.call_tool("diffctx_context", {**args, "max_tokens": cap, "budget_tokens": cap * 4}))
         assert fitted.startswith(f"Note: budget_tokens={cap * 4:,} is above max_tokens={cap:,}"), fitted
         assert "exceeding max_tokens" not in fitted, fitted
         assert count_tokens(fitted) <= cap, fitted
@@ -481,7 +478,7 @@ class TestBudgetTokensValidation:
                 "max_tokens": 1,
             },
         )
-        text = _get_text(result)
+        text = mcp_text(result)
         assert "exceeding max_tokens=1" in text
         assert "Nothing was returned" in text
 
@@ -521,7 +518,7 @@ class TestTokenBudgetGuardExecutes:
                 "max_tokens": 200_000,
             },
         )
-        assert "func_0" in _get_text(result)
+        assert "func_0" in mcp_text(result)
 
 
 class TestClipboardDegradation:
@@ -537,7 +534,7 @@ class TestClipboardDegradation:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate", "clipboard": True},
         )
-        text = _get_text(result)
+        text = mcp_text(result)
         assert "clipboard unavailable" in text
         assert '"diffctx.locate.v2"' in text
         assert "calc.py" in text
@@ -572,12 +569,12 @@ class TestClipboardCopies:
             "diff_ref": "HEAD~1..HEAD",
             "fragment_ids": ["src/calc.py:1-2", "no/such/file.py:1-2", ":bad"],
         }
-        inline = _get_text(await server.call_tool("diffctx_context", args))
+        inline = mcp_text(await server.call_tool("diffctx_context", args))
         assert "def add(a, b):" in inline
         assert "Not found" in inline
         assert "Unparseable" in inline
 
-        reply = _get_text(await server.call_tool("diffctx_context", {**args, "clipboard": True}))
+        reply = mcp_text(await server.call_tool("diffctx_context", {**args, "clipboard": True}))
 
         assert reply == "Copied 1 of 3 fragments to clipboard"
         assert self._pasted(sink) == inline
@@ -587,7 +584,7 @@ class TestClipboardCopies:
         import json
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate"}
-        reply = _get_text(await server.call_tool("diffctx_context", {**args, "clipboard": True}))
+        reply = mcp_text(await server.call_tool("diffctx_context", {**args, "clipboard": True}))
 
         pasted = json.loads(self._pasted(sink))
         assert pasted["schema"] == "diffctx.locate.v2"
@@ -599,8 +596,8 @@ class TestClipboardCopies:
         from diffctx._native import build_diff_context
 
         args = {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"}
-        inline = _get_text(await server.call_tool("diffctx_context", args))
-        reply = _get_text(await server.call_tool("diffctx_context", {**args, "clipboard": True}))
+        inline = mcp_text(await server.call_tool("diffctx_context", args))
+        reply = mcp_text(await server.call_tool("diffctx_context", {**args, "clipboard": True}))
 
         assert self._pasted(sink) == inline
         engine = build_diff_context(root_dir=mcp_repo.path, diff_range="HEAD~1..HEAD", timeout=60)
@@ -626,7 +623,7 @@ class TestRepoPathWalksUpToRoot:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path / "src"), "diff_ref": "HEAD~1..HEAD", "mode": "locate"},
         )
-        assert "calc.py" in _get_text(result)
+        assert "calc.py" in mcp_text(result)
 
     @pytest.mark.asyncio
     async def test_subdirectory_of_a_worktree_checkout_is_accepted(self, server, mcp_repo, tmp_path):
@@ -636,7 +633,7 @@ class TestRepoPathWalksUpToRoot:
             "diffctx_context",
             {"repo_path": str(worktree_path / "src"), "diff_ref": "HEAD~1..HEAD", "mode": "locate"},
         )
-        assert "calc.py" in _get_text(result)
+        assert "calc.py" in mcp_text(result)
 
     @pytest.mark.asyncio
     async def test_a_bare_clone_is_rejected_because_policy_files_need_a_working_tree(self, server, mcp_repo, tmp_path):
@@ -683,7 +680,7 @@ class TestConcurrencyAndTimeoutRecovery:
                 released.set()
 
         result = await server.call_tool("diffctx_context", args)
-        assert "calc.py" in _get_text(result)
+        assert "calc.py" in mcp_text(result)
 
     @pytest.mark.asyncio
     async def test_concurrent_tool_calls_on_a_real_repo_both_succeed(self, server, mcp_repo):
@@ -697,8 +694,8 @@ class TestConcurrencyAndTimeoutRecovery:
                 {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "pack"},
             ),
         )
-        assert "calc.py" in _get_text(locate)
-        assert "calc.py" in _get_text(pack)
+        assert "calc.py" in mcp_text(locate)
+        assert "calc.py" in mcp_text(pack)
 
 
 class TestGitRefInjection:
@@ -731,7 +728,7 @@ class TestGitRefInjection:
             "diffctx_context",
             {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate"},
         )
-        assert "calc.py" in _get_text(result)
+        assert "calc.py" in mcp_text(result)
 
 
 class TestDefaultMode:
@@ -748,7 +745,7 @@ class TestDefaultMode:
         repo.commit("base")
         repo.add_file("src/calc.py", "def add(a, b, c=0):\n    return a + b + c\n")
         repo.commit("widen add")
-        text = _get_text(await server.call_tool("diffctx_context", {"repo_path": str(repo.path), "diff_ref": "HEAD~1..HEAD"}))
+        text = mcp_text(await server.call_tool("diffctx_context", {"repo_path": str(repo.path), "diff_ref": "HEAD~1..HEAD"}))
         assert text.startswith("diffctx impact for HEAD~1..HEAD")
         assert "src/main.py" in text
 
@@ -774,7 +771,7 @@ class TestPathsScopeAMonorepo:
     @staticmethod
     async def _ask(server, repo_path, **arguments):
         args = {"repo_path": str(repo_path), "diff_ref": "HEAD~1..HEAD", **arguments}
-        return _get_text(await server.call_tool("diffctx_context", args))
+        return mcp_text(await server.call_tool("diffctx_context", args))
 
     @pytest.mark.asyncio
     async def test_without_paths_the_whole_range_is_analysed(self, server, monorepo):
@@ -842,7 +839,7 @@ class TestPathsScopeAMonorepo:
     @pytest.mark.asyncio
     async def test_paths_scope_a_symbol_lookup(self, server, monorepo):
         args = {"repo_path": str(monorepo.path), "symbol": "add", "paths": ["svc_a"]}
-        text = _get_text(await server.call_tool("diffctx_context", args))
+        text = mcp_text(await server.call_tool("diffctx_context", args))
         assert "svc_a/calc.py" in text
 
     @pytest.mark.asyncio
@@ -953,7 +950,7 @@ class TestProgressiveDisclosure:
         import json
 
         ranking = json.loads(
-            _get_text(
+            mcp_text(
                 await server.call_tool(
                     "diffctx_context",
                     {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "mode": "locate"},
@@ -965,7 +962,7 @@ class TestProgressiveDisclosure:
         ids = [f"{i['path']}:{i['lines']}" for i in ranking["items"][:3]]
         assert ids
 
-        bodies = _get_text(
+        bodies = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {"repo_path": str(mcp_repo.path), "diff_ref": "HEAD~1..HEAD", "fragment_ids": ids},
@@ -978,7 +975,7 @@ class TestProgressiveDisclosure:
     async def test_fragment_ids_win_over_mode(self, server, mcp_repo):
         """Passing ids means "read these"; it must not silently return a ranking
         because `mode` still holds its default."""
-        text = _get_text(
+        text = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {
@@ -1010,7 +1007,7 @@ class TestProgressiveDisclosure:
         repo.add_file("mod.py", "def one():\n    return 1\n\n\ndef LATER():\n    return 99\n")
         repo.commit("third")
 
-        text = _get_text(
+        text = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {"repo_path": str(repo.path), "diff_ref": "HEAD~2..HEAD~1", "fragment_ids": ["mod.py:5-6"]},
@@ -1034,7 +1031,7 @@ class TestProgressiveDisclosure:
         repo.add_file("app.py", "def run():\n    return 1\n")
         repo.commit("initial")
 
-        text = _get_text(
+        text = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {
@@ -1060,7 +1057,7 @@ class TestProgressiveDisclosure:
         repo.add_file("app.py", "def run():\n    return 2\n")
         repo.commit("change")
 
-        text = _get_text(
+        text = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {"repo_path": str(repo.path), "diff_ref": "HEAD~1..HEAD", "fragment_ids": ["keys", "keys:1-3", "app.py:1-2"]},
@@ -1090,7 +1087,7 @@ class TestProgressiveDisclosure:
         repo.commit("initial")
         (repo.path / "escape").symlink_to(root / "outside", target_is_directory=True)
 
-        text = _get_text(
+        text = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {
@@ -1106,7 +1103,7 @@ class TestProgressiveDisclosure:
     async def test_an_id_escaping_the_repo_is_refused(self, server, mcp_repo, tmp_path):
         outside = tmp_path / "outside.txt"
         outside.write_text("OUTSIDE-must-not-surface\n")
-        text = _get_text(
+        text = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {
@@ -1120,7 +1117,7 @@ class TestProgressiveDisclosure:
 
     @pytest.mark.asyncio
     async def test_one_malformed_id_costs_that_id_not_the_call(self, server, mcp_repo):
-        text = _get_text(
+        text = mcp_text(
             await server.call_tool(
                 "diffctx_context",
                 {

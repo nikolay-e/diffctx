@@ -426,7 +426,7 @@ impl Index {
                             quoted: import.relative > 0,
                             site: import.site.clone(),
                             scope: import.enclosing.clone(),
-                        })
+                        });
                     }
                     Fact::Import(import) => {
                         file.cpp = true;
@@ -661,7 +661,7 @@ impl<'w> Engine<'w> {
                 )
             })
             .collect();
-        named.sort_by_key(|d| (d.matches('/').count(), d.to_string()));
+        named.sort_by_key(|d| (d.matches('/').count(), (*d).clone()));
         roots.extend(named.into_iter().cloned());
         roots.push(String::new());
         roots
@@ -1130,7 +1130,7 @@ impl<'w> Engine<'w> {
             }),
             Receiver::None => {
                 // The first name is a global; the rest are members.
-                let head = chain.first().map(|n| n.as_str()).unwrap_or("");
+                let head = chain.first().map_or("", |n| n.as_str());
                 let globals = self.visible(f, head, |k| k == DefKind::Variable);
                 if !chain.is_empty() {
                     chain.remove(0);
@@ -1648,7 +1648,7 @@ impl Engine<'_> {
     /// A call or use that found definitions: the ones with a body, and the
     /// declaration beside them; a virtual one reached through a class is also
     /// whatever overrides it below.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn cpp_result(
         &self,
         f: usize,

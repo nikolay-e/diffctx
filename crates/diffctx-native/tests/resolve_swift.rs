@@ -1,6 +1,6 @@
 //! The Swift cell: the Kotlin engine in its Swift dialect, on small
 //! repositories whose right answer is read off the source (#526). A module is
-//! the SwiftPM target a file sits in; nothing here runs diffctx to learn an
+//! the `SwiftPM` target a file sits in; nothing here runs diffctx to learn an
 //! answer.
 
 mod snapshot_fixture;

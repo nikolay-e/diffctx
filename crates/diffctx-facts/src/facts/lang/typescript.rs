@@ -96,12 +96,12 @@ fn grammar(syntax: Syntax) -> Option<Grammar> {
         Syntax::Tsx => Some(Grammar::new(tree_sitter_typescript::LANGUAGE_TSX)),
         #[cfg(feature = "tree-sitter-javascript")]
         Syntax::JavaScript => Some(Grammar::new(tree_sitter_javascript::LANGUAGE)),
-        #[allow(unreachable_patterns)]
+        #[expect(unreachable_patterns)]
         _ => None,
     }
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "past the end the tree-sitter read callback gives no bytes"
 )]
@@ -170,7 +170,7 @@ fn spelled_without_bare_ampersands(
 
 /// `source` with each `&` that is neither `&&`, `&=` nor a character reference
 /// (`&amp;`, `&#38;`) spelled `|`, at the same byte; `None` when there is none.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the only edit swaps one ASCII byte for another, so the text stays UTF-8 and the conversion cannot fail"
 )]
@@ -1228,7 +1228,7 @@ fn escaping_names(src: &str, body: Node<'_>) -> FxHashSet<String> {
                             Some(text(src, ident)).filter(|n| declared.contains(n))
                         }
                         Bound::Member(member) => {
-                            target_root(src, member).filter(|root| local(*root))
+                            target_root(src, member).filter(|root| local(root))
                         }
                         Bound::Expr(_) => continue,
                     };
@@ -1277,7 +1277,7 @@ fn escaping_names(src: &str, body: Node<'_>) -> FxHashSet<String> {
                 {
                     continue;
                 }
-                match root.filter(|root| local(*root)) {
+                match root.filter(|root| local(root)) {
                     Some(root) => {
                         if member && STORES_ARGUMENT.contains(&last) {
                             stored.extend(names.iter().map(|n| (n.to_string(), root.to_string())));
@@ -1993,7 +1993,7 @@ impl<'t> Declarer<'t> {
         let Some(inner) = self.declare(node, container, exported, DefKind::Enum, members) else {
             return;
         };
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "an enum without a body has no members"
         )]
@@ -3461,7 +3461,7 @@ impl<'t> Walker<'t> {
         let Some(first) = written.next() else {
             return;
         };
-        #[allow(
+        #[expect(
             clippy::disallowed_methods,
             reason = "a glob whose directory is not a plain string names no pattern"
         )]
@@ -3840,7 +3840,7 @@ impl<'t> Walker<'t> {
             .arg
             .filter(|_| !owner && !declaration && !signature_only);
         if let Some(id) = passed {
-            #[allow(
+            #[expect(
                 clippy::disallowed_methods,
                 reason = "an argument whose call recorded no callee path passes to a callee of no known name"
             )]

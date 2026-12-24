@@ -3,12 +3,12 @@
 # public_items.diffctx-config in budget.toml, which only goes down.
 config mod
 config::analytics mod
-config::analytics::ANALYTICS static Lazy<AnalyticsConfig>
+config::analytics::ANALYTICS static LazyLock<AnalyticsConfig>
 config::analytics::AnalyticsConfig impl Default for AnalyticsConfig
 config::analytics::AnalyticsConfig struct
 config::analytics::AnalyticsConfig.hotspot_degree_weight field f64
 config::bm25 mod
-config::bm25::BM25 static Lazy<Bm25Config>
+config::bm25::BM25 static LazyLock<Bm25Config>
 config::bm25::Bm25Config impl Default for Bm25Config
 config::bm25::Bm25Config struct
 config::bm25::Bm25Config.b field f64
@@ -16,7 +16,7 @@ config::bm25::Bm25Config.idf_smoothing field f64
 config::bm25::Bm25Config.k1 field f64
 config::bm25::Bm25Config.min_query_token_length field usize
 config::budget mod
-config::budget::BUDGET static Lazy<BudgetConfig>
+config::budget::BUDGET static LazyLock<BudgetConfig>
 config::budget::BudgetConfig impl Default for BudgetConfig
 config::budget::BudgetConfig struct
 config::budget::BudgetConfig.auto_max field u32
@@ -27,7 +27,7 @@ config::budget::BudgetConfig.envelope_overhead field u32
 config::budget::BudgetConfig.envelope_overhead_per_entry field u32
 config::budget::BudgetConfig.unlimited field u32
 config::category_weights mod
-config::category_weights::CATEGORY_WEIGHTS static Lazy<CategoryWeights>
+config::category_weights::CATEGORY_WEIGHTS static LazyLock<CategoryWeights>
 config::category_weights::CategoryWeights impl Default for CategoryWeights
 config::category_weights::CategoryWeights struct derive(Clone, Copy, Debug)
 config::category_weights::CategoryWeights.config field f64
@@ -124,32 +124,32 @@ config::env_overrides::read_env_open_fraction fn (name: &str, default: f64) -> f
 config::env_overrides::read_env_u32 fn (name: &str, default: u32) -> u32
 config::env_overrides::read_env_usize fn (name: &str, default: usize) -> usize
 config::extensions mod
-config::extensions::CODE_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::CONFIG_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::CPP_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::CSHARP_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::C_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::C_FAMILY_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::DOC_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::DOTNET_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::FSHARP_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::GO_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::JAVASCRIPT_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::JAVA_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::JS_TS_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::JVM_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::KOTLIN_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::OTHER_CODE_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::PHP_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::PYTHON_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::RUBY_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::RUST_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::SCALA_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::SHELL_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::SWIFT_EXTENSIONS static Lazy<FxHashSet<&'static str>>
-config::extensions::TYPESCRIPT_EXTENSIONS static Lazy<FxHashSet<&'static str>>
+config::extensions::CODE_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::CONFIG_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::CPP_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::CSHARP_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::C_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::C_FAMILY_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::DOC_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::DOTNET_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::FSHARP_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::GO_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::JAVASCRIPT_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::JAVA_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::JS_TS_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::JVM_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::KOTLIN_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::OTHER_CODE_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::PHP_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::PYTHON_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::RUBY_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::RUST_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::SCALA_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::SHELL_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::SWIFT_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
+config::extensions::TYPESCRIPT_EXTENSIONS static LazyLock<FxHashSet<&'static str>>
 config::filtering mod
-config::filtering::FILTERING static Lazy<FilteringConfig>
+config::filtering::FILTERING static LazyLock<FilteringConfig>
 config::filtering::FilteringConfig impl Default for FilteringConfig
 config::filtering::FilteringConfig struct
 config::filtering::FilteringConfig.definition_proximity_half_decay field f64
@@ -158,13 +158,13 @@ config::filtering::FilteringConfig.max_context_fragments_per_file field usize
 config::filtering::FilteringConfig.proximity_floor_max field f64
 config::filtering::FilteringConfig.proximity_half_decay field f64
 config::fragmentation mod
-config::fragmentation::FRAGMENTATION static Lazy<FragmentationConfig>
+config::fragmentation::FRAGMENTATION static LazyLock<FragmentationConfig>
 config::fragmentation::FragmentationConfig impl Default for FragmentationConfig
 config::fragmentation::FragmentationConfig struct
 config::fragmentation::FragmentationConfig.binary_detection_buffer_size field usize
 config::fragmentation::FragmentationConfig.generated_marker_header_lines field usize
 config::graph_filtering mod
-config::graph_filtering::GRAPH_FILTERING static Lazy<GraphFilteringConfig>
+config::graph_filtering::GRAPH_FILTERING static LazyLock<GraphFilteringConfig>
 config::graph_filtering::GraphFilteringConfig impl Default for GraphFilteringConfig
 config::graph_filtering::GraphFilteringConfig struct
 config::graph_filtering::GraphFilteringConfig.hub_out_degree_threshold field usize
@@ -189,7 +189,7 @@ config::limits::AlgorithmLimits.max_generated_lines field usize
 config::limits::AlgorithmLimits.overhead_per_fragment field u32
 config::limits::AlgorithmLimits.rare_identifier_threshold field usize
 config::limits::AlgorithmLimits.skip_expensive_threshold field usize
-config::limits::COCHANGE static Lazy<CochangeConfig>
+config::limits::COCHANGE static LazyLock<CochangeConfig>
 config::limits::CochangeConfig impl Default for CochangeConfig
 config::limits::CochangeConfig struct
 config::limits::CochangeConfig.commits_limit field usize
@@ -201,8 +201,8 @@ config::limits::DEFAULT_PIPELINE_TIMEOUT_SECONDS const u64
 config::limits::DEFAULT_PPR_ALPHA const f64
 config::limits::DEFAULT_SCORING const &str
 config::limits::DEFAULT_STOPPING_THRESHOLD const f64
-config::limits::LEXICAL static Lazy<LexicalConfig>
-config::limits::LIMITS static Lazy<AlgorithmLimits>
+config::limits::LEXICAL static LazyLock<LexicalConfig>
+config::limits::LIMITS static LazyLock<AlgorithmLimits>
 config::limits::LexicalConfig impl Default for LexicalConfig
 config::limits::LexicalConfig struct
 config::limits::LexicalConfig.backward_factor field f64
@@ -213,7 +213,7 @@ config::limits::LexicalConfig.min_similarity field f64
 config::limits::LexicalConfig.top_k_neighbors field usize
 config::limits::LexicalConfig.weight_max field f64
 config::limits::LexicalConfig.weight_min field f64
-config::limits::PPR static Lazy<PPRConfig>
+config::limits::PPR static LazyLock<PPRConfig>
 config::limits::PPRConfig impl Default for PPRConfig
 config::limits::PPRConfig struct
 config::limits::PPRConfig.alpha field f64
@@ -222,12 +222,12 @@ config::limits::PPRConfig.default_seed_epsilon field f64
 config::limits::PPRConfig.forward_blend field f64
 config::limits::PPRConfig.max_pushes_cap field usize
 config::limits::PPRConfig.push_scale_factor field usize
-config::limits::SIBLING static Lazy<SiblingConfig>
+config::limits::SIBLING static LazyLock<SiblingConfig>
 config::limits::SiblingConfig impl Default for SiblingConfig
 config::limits::SiblingConfig struct
 config::limits::SiblingConfig.max_files_per_dir field usize
 config::limits::UNGATED_STOPPING_THRESHOLD const f64
-config::limits::UTILITY static Lazy<UtilityConfig>
+config::limits::UTILITY static LazyLock<UtilityConfig>
 config::limits::UtilityConfig struct
 config::limits::UtilityConfig.eta field f64
 config::limits::UtilityConfig.proximity_decay field f64
@@ -243,7 +243,7 @@ config::mode::ModeConfig.ego_depth_default field usize
 config::mode::ModeConfig.ego_depth_extended field usize
 config::mode::mode fn () -> ModeConfig
 config::needs mod
-config::needs::NEEDS static Lazy<NeedsConfig>
+config::needs::NEEDS static LazyLock<NeedsConfig>
 config::needs::NeedsConfig impl Default for NeedsConfig
 config::needs::NeedsConfig struct
 config::needs::NeedsConfig.background_min_ident_length field usize
@@ -269,7 +269,7 @@ config::needs::NeedsConfig.signature_priority field f64
 config::needs::NeedsConfig.test_mentions field f64
 config::needs::NeedsConfig.test_priority field f64
 config::parsers mod
-config::parsers::PARSERS static Lazy<ParsersConfig>
+config::parsers::PARSERS static LazyLock<ParsersConfig>
 config::parsers::ParsersConfig impl Default for ParsersConfig
 config::parsers::ParsersConfig struct
 config::parsers::ParsersConfig.container_search_max_depth field u32
@@ -280,24 +280,24 @@ config::parsers::ParsersConfig.min_fragment_lines field u32
 config::parsers::ParsersConfig.sub_fragment_target_lines field u32
 config::parsers::ParsersConfig.sub_fragment_threshold_lines field u32
 config::render mod
-config::render::RENDER static Lazy<RenderConfig>
+config::render::RENDER static LazyLock<RenderConfig>
 config::render::RenderConfig impl Default for RenderConfig
 config::render::RenderConfig struct
 config::render::RenderConfig.section_symbol_max_chars field usize
 config::scoring mod
-config::scoring::EGO static Lazy<EgoScoringConfig>
+config::scoring::EGO static LazyLock<EgoScoringConfig>
 config::scoring::EgoScoringConfig impl Default for EgoScoringConfig
 config::scoring::EgoScoringConfig struct
 config::scoring::EgoScoringConfig.identifier_overlap_cap field usize
 config::scoring::EgoScoringConfig.identifier_overlap_epsilon field f64
 config::scoring::EgoScoringConfig.per_hop_decay field f64
-config::scoring::PIT static Lazy<PitConfig>
+config::scoring::PIT static LazyLock<PitConfig>
 config::scoring::PitConfig impl Default for PitConfig
 config::scoring::PitConfig struct
 config::scoring::PitConfig.agreement_bonus field f64
 config::scoring::PitConfig.agreement_top_k field usize
 config::scoring::PitConfig.blend field f64
-config::scoring::RRF static Lazy<RrfConfig>
+config::scoring::RRF static LazyLock<RrfConfig>
 config::scoring::RrfConfig impl Default for RrfConfig
 config::scoring::RrfConfig struct
 config::scoring::RrfConfig.k field f64
@@ -320,7 +320,7 @@ config::selection::boltzmann fn () -> BoltzmannConfig
 config::selection::rescue fn () -> RescueConfig
 config::selection::selection fn () -> SelectionConfig
 config::tokenization mod
-config::tokenization::TOKENIZATION static Lazy<TokenizationConfig>
+config::tokenization::TOKENIZATION static LazyLock<TokenizationConfig>
 config::tokenization::TokenizationConfig impl Default for TokenizationConfig
 config::tokenization::TokenizationConfig struct
 config::tokenization::TokenizationConfig.diff_context_radius field usize
@@ -328,12 +328,12 @@ config::tokenization::TokenizationConfig.fragment_min_identifier_length field us
 config::tokenization::TokenizationConfig.query_min_identifier_length field usize
 config::weights mod
 config::weights::DEFAULT_LANG_WEIGHTS static LangWeights
-config::weights::EDGE_WEIGHTS static Lazy<FxHashMap<&'static str, EdgeWeightConfig>>
+config::weights::EDGE_WEIGHTS static LazyLock<FxHashMap<&'static str, EdgeWeightConfig>>
 config::weights::EdgeWeightConfig struct derive(Clone, Copy, Debug)
 config::weights::EdgeWeightConfig.forward field f64
 config::weights::EdgeWeightConfig.reverse_factor field f64
 config::weights::EdgeWeightConfig::new fn (forward: f64, reverse_factor: f64) -> Self
-config::weights::LANG_WEIGHTS static Lazy<FxHashMap<&'static str, LangWeights>>
+config::weights::LANG_WEIGHTS static LazyLock<FxHashMap<&'static str, LangWeights>>
 config::weights::LangWeights struct derive(Clone, Copy, Debug)
 config::weights::LangWeights.call field f64
 config::weights::LangWeights.lexical_max field f64
@@ -364,6 +364,6 @@ mode::ScoringMode::from_str fn (s: &str) -> Result<Self, String>
 signatures mod
 signatures::generate_signature_variants fn (fragments: &[Fragment]) -> Vec<Fragment>
 stopwords mod
-stopwords::CODE_STOPWORDS static Lazy<FxHashSet<String>>
+stopwords::CODE_STOPWORDS static LazyLock<FxHashSet<String>>
 stopwords::filter_idents fn (idents: &[String], min_len: usize, profile: &str) -> Vec<String>
 stopwords::profile_from_path fn (path: &str) -> &'static str

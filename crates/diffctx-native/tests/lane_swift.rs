@@ -359,7 +359,7 @@ fn a_java_receiver_typed_by_its_field_resolves_among_same_named_methods() {
     );
 }
 
-/// #517: a test's declarations are no API — a renamed JUnit method, a new
+/// #517: a test's declarations are no API — a renamed `JUnit` method, a new
 /// test class, a test double, a helper a `*.test.ts` exports. A shipped
 /// test-fixtures library and a `testing` package of main sources are API,
 /// and so is the main-source signature the same commit changes.

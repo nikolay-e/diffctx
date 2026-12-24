@@ -66,16 +66,15 @@ snapshot.
 
 Four datasets that live outside the sweep matrix, run by `eval-sweep.yml` with
 `mode=external` on free GitHub-hosted runners, one engine build per run. The
-numbers below are the base: engine `c72bdc8e`. The after column is filled when
-the typed-link work is measured on the same datasets; nothing here is a claim
-about it.
+numbers below are of engine `c72bdc8e`; no later engine is measured on these
+datasets.
 
-| Dataset | Base run | After run |
-|---|---|---|
-| Agent Retrieval Bench `edit2ripple` | [40734249322](https://github.com/nikolay-e/diffctx/actions/runs/40734249322), baselines [40737747910](https://github.com/nikolay-e/diffctx/actions/runs/40737747910) | *to fill* |
-| ContextBench Verified, nontrivial | [40734249322](https://github.com/nikolay-e/diffctx/actions/runs/40734249322) | *to fill* |
-| SWE-rebench V2 infrastructure slice | [40739040824](https://github.com/nikolay-e/diffctx/actions/runs/40739040824) | *to fill* |
-| CfgNet-500 | [40740458207](https://github.com/nikolay-e/diffctx/actions/runs/40740458207) | *to fill* |
+| Dataset | Base run |
+|---|---|
+| Agent Retrieval Bench `edit2ripple` | [40734249322](https://github.com/nikolay-e/diffctx/actions/runs/40734249322), baselines [40737747910](https://github.com/nikolay-e/diffctx/actions/runs/40737747910) |
+| ContextBench Verified, nontrivial | [40734249322](https://github.com/nikolay-e/diffctx/actions/runs/40734249322) |
+| SWE-rebench V2 infrastructure slice | [40739040824](https://github.com/nikolay-e/diffctx/actions/runs/40739040824) |
+| CfgNet-500 | [40740458207](https://github.com/nikolay-e/diffctx/actions/runs/40740458207) |
 
 ### Agent Retrieval Bench `edit2ripple`
 
@@ -86,12 +85,12 @@ anchor file's diff and nothing else, so the intent text the published numbers
 use is dropped from every system below. 3 of the 58 anchor diffs are truncated
 beyond use and do not apply, leaving 55 scored samples.
 
-| Over the 55 samples, diff-only, anchor excluded | Recall@5 | Recall@10 | Recall@20 | MRR | BCY@8k | After (Recall@20) |
-|---|---|---|---|---|---|---|
-| RepoMap (benchmark's) | 0.441 | 0.508 | 0.603 | 0.363 | 0.436 | n/a |
-| lexical (benchmark's) | 0.403 | 0.500 | 0.556 | 0.411 | 0.409 | n/a |
-| BM25 (benchmark's) | 0.286 | 0.361 | 0.509 | 0.266 | 0.323 | n/a |
-| diffctx, `locate` at 8k, shipped defaults | 0.276 | 0.312 | 0.395 | 0.256 | 0.259 | *to fill* |
+| Over the 55 samples, diff-only, anchor excluded | Recall@5 | Recall@10 | Recall@20 | MRR | BCY@8k |
+|---|---|---|---|---|---|
+| RepoMap (benchmark's) | 0.441 | 0.508 | 0.603 | 0.363 | 0.436 |
+| lexical (benchmark's) | 0.403 | 0.500 | 0.556 | 0.411 | 0.409 |
+| BM25 (benchmark's) | 0.286 | 0.361 | 0.509 | 0.266 | 0.323 |
+| diffctx, `locate` at 8k, shipped defaults | 0.276 | 0.312 | 0.395 | 0.256 | 0.259 |
 
 diffctx's own 8k selection holds 0.414 of the gold files (17.6 files per
 sample). The three baselines, rerun with the intent, score at most 0.04
@@ -117,12 +116,12 @@ through the sweep's own machinery (ego, 8000 tokens, shipped defaults). 218
 instances by this definition; 4 Java instances have a base commit that is no
 longer reachable upstream, so 214 are scored.
 
-| | Base | After |
-|---|---|---|
-| File recall (214 scored) | 0.730 [0.697, 0.762] | *to fill* |
-| Nontrivial-file recall | 0.491 [0.436, 0.546] | *to fill* |
-| Changed-file retention | 0.993 | *to fill* |
-| Line recall | 0.295 | *to fill* |
+| | Base |
+|---|---|
+| File recall (214 scored) | 0.730 [0.697, 0.762] |
+| Nontrivial-file recall | 0.491 [0.436, 0.546] |
+| Changed-file retention | 0.993 |
+| Line recall | 0.295 |
 
 This is the code-only regression check for the typed-link work. It is not
 comparable to the 0.352 in the table above: that figure is from an earlier
@@ -137,10 +136,10 @@ side's hunks applied as the change; the other side's modified files are the
 hidden gold. Selection recall is the share of hidden files in the 8k selection;
 ranked recall ranks every scored file by best fragment relevance, seeds excluded.
 
-| Direction (seed to hidden) | Recall | R@5 | R@10 | R@20 | After |
-|---|---|---|---|---|---|
-| code to infra | 0.018 | 0.068 | 0.091 | 0.121 | *to fill* |
-| infra to code | 0.049 | 0.127 | 0.200 | 0.313 | *to fill* |
+| Direction (seed to hidden) | Recall | R@5 | R@10 | R@20 |
+|---|---|---|---|---|
+| code to infra | 0.018 | 0.068 | 0.091 | 0.121 |
+| infra to code | 0.049 | 0.127 | 0.200 | 0.313 |
 
 Thirty instances were labelled by hand before any diffctx run, file by file, as
 coupled to the seed side (the other side's hunks name the same key, path or
@@ -162,13 +161,13 @@ in two distinct files the file-level graph contains; it is predicted positive
 when the graph joins those files through a `config`, `config_generic` or
 `key_match` edge.
 
-| | Base | After |
-|---|---|---|
-| Decided (of 500) | 404 | *to fill* |
-| Predicted positive | 1 (true) | *to fill* |
-| Recall of all 199 true | 0.005 | *to fill* |
-| Any edge category joins the pair: precision | 0.413 [0.345, 0.484] | *to fill* |
-| Any edge category: recall of all true | 0.392 | *to fill* |
+| | Base |
+|---|---|
+| Decided (of 500) | 404 |
+| Predicted positive | 1 (true) |
+| Recall of all 199 true | 0.005 |
+| Any edge category joins the pair: precision | 0.413 [0.345, 0.484] |
+| Any edge category: recall of all true | 0.392 |
 
 That 40% of the candidates are true means a rule that predicts "linked" for every
 pair is 40% precise; the any-edge row is the structural-proximity floor, not a

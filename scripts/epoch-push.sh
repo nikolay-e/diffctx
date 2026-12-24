@@ -31,25 +31,31 @@ gh_repo=$(git remote -v | sed -nE 's#.*github\.com[:/]([^ ]+/[^ ]+) \(push\)$#\1
 [[ -n "$gh_repo" ]] && command -v gh >/dev/null || gh_repo=''
 epoch_pr() { gh pr list -R "$gh_repo" --head next --base main --state open --json number -q '.[0].number // empty'; }
 
-# The tree about to leave is checked against the pins that need no build, so a stale pin
-# fails here and not a CI cycle later. A repository without the script has none to check.
+# The commit about to leave is checked against the pins that need no build, so a stale pin
+# fails here and not a CI cycle later. It is read in a tree of its own: the shared checkout
+# also holds other sessions' uncommitted edits. A repository without the script has none to check.
 preflight() {
-  local script
-  script="$(git rev-parse --show-toplevel)/scripts/pins-preflight.sh"
-  [[ -x "$script" ]] || return 0
-  "$script" "$src/main" || die "a pin or baseline is stale (scripts/pins-preflight.sh); nothing was pushed"
+  local script=scripts/pins-preflight.sh tree ok=1
+  git cat-file -e "HEAD:$script" 2>/dev/null || return 0
+  tree=$(mktemp -d)
+  GIT_MUX=1 git worktree add --quiet --detach "$tree" HEAD
+  (cd "$tree" && "./$script" "$src/main") || ok=0
+  GIT_MUX=1 git worktree remove --force "$tree"
+  ((ok)) || die "a pin or baseline is stale ($script); nothing was pushed"
 }
 
 # A release closes every issue labelled as fixed, so each must be named by a commit since the
 # last stable release: the epoch message is the place, and main is too late to add it.
 traceable() {
-  local root since
+  local root since status=0
   root=$(git rev-parse --show-toplevel)
   [[ -f "$root/scripts/release/manifest.py" ]] || return 0
   command -v python3 >/dev/null || die "python3 is not on PATH: the release trace cannot run; nothing was landed"
   since=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' HEAD) || die "no stable release tag to trace from"
-  python3 "$root/scripts/release/manifest.py" --gate --from "$since" --to HEAD ||
-    die "name the issues above in the epoch message; nothing was landed"
+  python3 "$root/scripts/release/manifest.py" --gate --from "$since" --to HEAD || status=$?
+  # 75: scripts/release/tracker.py lost its connection.
+  ((status != 75)) || die "the trackers could not be read, so no issue was checked; nothing was landed, run it again"
+  ((status == 0)) || die "name the issues above in the epoch message; nothing was landed"
 }
 
 fold() {
@@ -95,7 +101,14 @@ $foreign"
     die "a commit landed on next meanwhile; run it again"
   GIT_MUX=1 git hook run --ignore-missing post-commit
 
-  for r in $remotes; do git push --quiet --force-with-lease=refs/heads/next "$r" HEAD:refs/heads/next; done
+  for r in $remotes; do
+    # git-mux refuses to drop from a remote what the fold does not carry; the lease is for a machine without it.
+    if has_next "$r" && git mux --version >/dev/null 2>&1; then
+      git mux push --to "$r" --replace next:next
+    else
+      git push --quiet --force-with-lease=refs/heads/next "$r" HEAD:refs/heads/next
+    fi
+  done
   if [[ -n "$gh_repo" ]] && [[ -z "$(epoch_pr)" ]]; then
     gh pr create -R "$gh_repo" --draft --base main --head next --title "$(git log -1 --format=%s)" \
       --body "One epoch of maintainer work, kept as a single commit by scripts/epoch-push.sh. It lands on main by fast-forward."

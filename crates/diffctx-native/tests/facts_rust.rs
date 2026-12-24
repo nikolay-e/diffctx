@@ -279,7 +279,7 @@ fn a_pub_use_is_also_an_export() {
         .filter_map(|f| match f {
             Fact::Export(Export::Named { name, from, .. }) => Some(format!(
                 "{name} from {}",
-                from.as_ref().map(|m| m.as_str()).unwrap_or("")
+                from.as_ref().map_or("", |m| m.as_str())
             )),
             Fact::Export(Export::Star { from, .. }) => Some(format!("* from {from}")),
             _ => None,

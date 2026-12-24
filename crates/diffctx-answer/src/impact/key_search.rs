@@ -307,7 +307,7 @@ pub(super) fn key_references(
         .filter(|(path, _)| {
             !changed.contains(path) && class_of(&state.root_dir, &source, path, "", None).reads()
         })
-        .map(|(path, why)| UnanalysedFile::new(path.clone(), *why, Vec::new()))
+        .map(|(path, why)| UnanalysedFile::new(path.clone(), why, Vec::new()))
         .collect();
     let wanted: FxHashSet<&str> = needles.iter().map(String::as_str).collect();
     let phrases: Vec<&String> = needles
@@ -331,7 +331,7 @@ pub(super) fn key_references(
                 phrases
                     .iter()
                     .filter(|p| names_word(text, p.as_str()))
-                    .map(|p| p.to_string()),
+                    .map(|p| (*p).clone()),
             );
         let mut seen: FxHashSet<String> = FxHashSet::default();
         for word in spelled {
@@ -458,7 +458,7 @@ pub(super) fn key_references(
 /// Astro's content API: a page reads the entries of a collection by its
 /// name. The first argument is the name, or an object or array of them
 /// with a `collection` key; anything else computes it.
-static COLLECTION_CALL: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+static COLLECTION_CALL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(
         r#"\b(?:getCollection|getEntry|getEntries|getEntryBySlug|getDataEntryById)\s*\(\s*(?:\[\s*)?(?:\{[^}]*?\bcollection\s*:\s*)?(?:'([^'$]*)'|"([^"$]*)"|`([^`$]*)`|([^\s)]))?"#,
     )

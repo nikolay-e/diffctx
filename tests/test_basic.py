@@ -275,16 +275,16 @@ def test_unicode_content_and_encoding_errors(temp_project, run_mapper_yaml, capl
         assert cp1251_content, f"charset-normalizer decoded nothing: {cp1251_content!r}"
         assert "unreadable" not in cp1251_content, f"charset-normalizer should decode CP1251, got: {cp1251_content!r}"
     else:
-        assert (
-            "unreadable" in cp1251_content
-        ), f"CP1251 file should be marked unreadable without charset-normalizer, got: {cp1251_content!r}"
+        assert "unreadable" in cp1251_content, (
+            f"CP1251 file should be marked unreadable without charset-normalizer, got: {cp1251_content!r}"
+        )
 
     assert binary_node is not None, "'binary.bin' not found"
     binary_content = binary_node.get("content", "")
     assert isinstance(binary_content, str)
-    assert binary_content.startswith(
-        ("<unreadable content", "<binary file:")
-    ), f"Binary file should be marked unreadable or binary, got: {binary_content!r}"
+    assert binary_content.startswith(("<unreadable content", "<binary file:")), (
+        f"Binary file should be marked unreadable or binary, got: {binary_content!r}"
+    )
 
 
 def test_svg_files_not_classified_as_binary(tmp_path):

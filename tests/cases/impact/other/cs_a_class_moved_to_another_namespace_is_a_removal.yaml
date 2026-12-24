@@ -1,0 +1,42 @@
+name: cs_a_class_moved_to_another_namespace_is_a_removal
+mode: impact
+source: fj#561
+tags: [other, moved, withdrawn]
+repo:
+  initial_files:
+    A.cs: |
+      namespace N {
+        public class Foo {
+          public int B() { return 1; }
+        }
+      }
+    B.cs: |
+      namespace M {
+        public class Other {
+          public int C() { return 1; }
+        }
+      }
+    U.cs: |
+      namespace N {
+        public class U {
+          public int H() { return new Foo().B(); }
+        }
+      }
+  changed_files:
+    A.cs: |
+      namespace N {
+      }
+    B.cs: |
+      namespace M {
+        public class Other {
+          public int C() { return 1; }
+        }
+        public class Foo {
+          public int B() { return 1; }
+        }
+      }
+  commit_message: "move Foo"
+# N.Foo is gone; U.cs has no using for M.
+expect:
+  exact: false
+  removed: [Foo]

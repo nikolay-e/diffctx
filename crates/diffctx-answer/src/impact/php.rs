@@ -81,7 +81,6 @@ pub(super) fn registered_by(
     state
         .run
         .bounded(&grepped.rows)
-        .into_iter()
         .filter(|(path, _, text)| {
             *path != own_file
                 && !path

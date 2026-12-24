@@ -14,7 +14,7 @@ fn text(value: &Value) -> &str {
 }
 
 // The entries of a `{total, items}` listing of an impact answer.
-fn listed<'a>(value: &'a Value) -> impl Iterator<Item = &'a Value> {
+fn listed(value: &Value) -> impl Iterator<Item = &Value> {
     rows(&value["items"])
 }
 

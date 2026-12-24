@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
+use std::sync::LazyLock;
 use tree_sitter::{Language, Node, Tree};
 
 use diffctx_config::config::parsers::PARSERS;
@@ -10,8 +10,8 @@ use super::tree_sitter_strategy::node_type_to_kind;
 
 pub(super) type KindTable = Arc<[Option<&'static str>]>;
 
-static TABLES: Lazy<Mutex<FxHashMap<&'static str, KindTable>>> =
-    Lazy::new(|| Mutex::new(FxHashMap::default()));
+static TABLES: LazyLock<Mutex<FxHashMap<&'static str, KindTable>>> =
+    LazyLock::new(|| Mutex::new(FxHashMap::default()));
 
 pub(super) fn for_language(
     ts_name: &'static str,

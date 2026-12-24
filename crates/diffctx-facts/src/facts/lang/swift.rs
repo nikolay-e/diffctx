@@ -149,17 +149,16 @@ fn declaration(
     let header_end = body.map_or_else(
         || {
             let mut cursor = node.walk();
-            let found = node
-                .children(&mut cursor)
+
+            node.children(&mut cursor)
                 .find(|c| c.kind() == "=")
-                .map_or(node.end_byte(), |c| c.start_byte());
-            found
+                .map_or(node.end_byte(), |c| c.start_byte())
         },
         |b| b.start_byte(),
     );
     let mut all_owners: Vec<String> = owners.iter().map(|(n, _)| n.clone()).collect();
     all_owners.extend(nested_in);
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a declaration without attributes states none"
     )]
@@ -180,10 +179,9 @@ fn declaration(
         )),
         is_override: modifiers.is_some_and(|m| {
             let mut cursor = m.walk();
-            let found = m
-                .children(&mut cursor)
-                .any(|c| c.kind() == "member_modifier" && text(c, bytes) == Some("override"));
-            found
+
+            m.children(&mut cursor)
+                .any(|c| c.kind() == "member_modifier" && text(c, bytes) == Some("override"))
         }),
         inner: false,
         annotations,
@@ -325,7 +323,7 @@ fn local_binding(node: &Node, bytes: &[u8], bindings: &mut Vec<Binding>) {
     }
     // A local is not in scope in its own initializer.
     let start = node.end_byte();
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a binding with no pattern node names nothing"
     )]
@@ -410,7 +408,7 @@ fn bindings_at(node: &Node, bytes: &[u8], facts: &mut KotlinFacts) {
             }
         }
         "for_statement" => {
-            #[allow(
+            #[expect(
                 clippy::disallowed_methods,
                 reason = "a `for` with no pattern node binds nothing"
             )]
@@ -650,9 +648,9 @@ fn is_bare_reference(node: &Node) -> bool {
 
 fn receiver_of(node: Node, bytes: &[u8]) -> Receiver {
     match node.kind() {
-        "simple_identifier" => name_text(node, bytes)
-            .map(|t| Receiver::Name(t.to_string()))
-            .unwrap_or(Receiver::Expr),
+        "simple_identifier" => {
+            name_text(node, bytes).map_or(Receiver::Expr, |t| Receiver::Name(t.to_string()))
+        }
         "self_expression" => Receiver::This,
         // `x!.f()` is `x`'s member.
         "postfix_expression" if unwraps(node) => node

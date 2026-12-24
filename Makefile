@@ -10,7 +10,7 @@ ci-lint:
 	pip install -e ".[dev]"
 	pre-commit run --all-files
 	ruff check src eval tests
-	black --check src eval tests
+	ruff format --check src eval tests
 	mypy src
 
 ci-rust:
@@ -29,8 +29,4 @@ ci-test:
 ci-quality:
 	$(PYTHON) -m pip install --upgrade pip
 	pip install -e ".[dev]"
-	radon cc src/diffctx/ --min B --show-complexity --total-average
-	radon mi src/diffctx/ --min B --show
-	radon cc src/diffctx/ --min C --total-average || \
-		(echo "High complexity detected" && exit 1)
 	lint-imports

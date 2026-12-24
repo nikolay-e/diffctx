@@ -558,7 +558,7 @@ impl RunContext {
             self.inner.tripped.store(true, Ordering::Relaxed);
             return false;
         }
-        #[allow(deprecated, reason = "try_update needs Rust 1.95; MSRV is 1.85")]
+        #[expect(deprecated, reason = "try_update needs Rust 1.95; MSRV is 1.85")]
         let logical = self.inner.polls_left.as_ref().is_some_and(|left| {
             left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
                 .is_err()

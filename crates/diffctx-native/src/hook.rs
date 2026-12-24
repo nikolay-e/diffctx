@@ -34,6 +34,7 @@ mod intent;
 mod ownership;
 mod pattern;
 mod pending;
+mod places;
 mod prefilter;
 mod scope;
 
@@ -118,10 +119,11 @@ impl Event {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trigger {
     /// `git commit` under the strict gate, the one event reviewed before git
-    /// runs: the index it will record. `plain` is a line that stages nothing
-    /// itself and names no paths and no `-a`; anything else is asked to
-    /// stage first, so the gate never predicts what a command will stage.
-    Commit { amend: bool, plain: bool },
+    /// runs: the index it will record, or the paths it takes over `HEAD`.
+    Commit {
+        amend: bool,
+        narrowed: Option<Narrowed>,
+    },
     /// What a commit, merge, cherry-pick, revert or push recorded, read off
     /// git's own reflog once the line ran. Predicting it from the command
     /// text took fifteen parser commits in nine days and still reviewed another
@@ -250,6 +252,10 @@ fn range_for(root: &Path, trigger: &Trigger) -> Result<String, Silence> {
             narrowed: Some(narrowed),
             ..
         } => own_range(root, *staged, &narrowed.files)?,
+        Trigger::Commit {
+            narrowed: Some(narrowed),
+            ..
+        } => own_range(root, false, &narrowed.files)?,
         Trigger::Inspect { staged: false, .. } => "HEAD".to_string(),
         Trigger::Inspect { staged: true, .. } => staged_range(root, None)?,
         Trigger::Commit { amend, .. } => {
@@ -374,7 +380,7 @@ mod upstream;
 /// How many bytes a reflog holds: how far it had run. A log that does not
 /// exist holds none; one that cannot be stat'ed is a refusal, never length 0,
 /// which would count every earlier move as the call's.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "git's own log file, stat'ed to see it grow without a git call"
 )]
@@ -388,7 +394,7 @@ fn log_len(path: &Path) -> Result<u64, Silence> {
 
 /// The git directory of a checked-out work tree: its `.git`, or the directory
 /// a linked work tree's `.git` file names.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a `.git` file that cannot be read falls through to asking git, which names its own failure"
 )]
@@ -458,7 +464,7 @@ fn refs_of(repo: &snap::RepoRoot) -> Result<Before, Silence> {
 }
 
 /// `HEAD`'s reflog entries since `before`, oldest first.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a log that cannot be stat'ed only skips the fast path: `reflog_since` below reads it"
 )]
@@ -654,16 +660,22 @@ fn landed(
                 let (Some(base), Some(end)) = (onto.take(), tip.take()) else {
                     continue;
                 };
+                anchor.clone_from(&end);
                 if base == end || others.contains(&end) {
                     continue;
                 }
                 start = Some(base);
-                anchor.clone_from(&end);
                 last = Some((end, "rebase"));
             } else {
                 ours.push(new.clone());
                 tip = Some(new);
             }
+            continue;
+        }
+        // The branch was rewritten, by whichever session: what lands next grows from
+        // there, no longer from where the line started (fj#306).
+        if action == "git-mux sync" {
+            anchor = new;
             continue;
         }
         let Some(verb) = commit_move(action) else {
@@ -674,10 +686,13 @@ fn landed(
         if up.holds(root, &new)? {
             continue;
         }
+        let amend = action == "commit (amend)";
         if others.contains(&new) {
+            if amend {
+                anchor = new;
+            }
             continue;
         }
-        let amend = action == "commit (amend)";
         let grows = ours.contains(&old)
             || (!amend && (anchor.is_empty() || ancestor_of(&repo, &anchor, &new)?));
         if !grows {
@@ -694,7 +709,7 @@ fn landed(
             } else if before.head.is_empty() {
                 None
             } else {
-                Some(up.base(root, &new, &before.head)?)
+                Some(up.base(root, &new, &anchor)?)
             };
             start = Some(match parent {
                 Some(parent) => parent,
@@ -862,7 +877,7 @@ fn changed_blobs(
 /// repository, a moved submodule, an unreadable file — keeps an identity of
 /// its own: one such path used to fail the whole read, which every caller
 /// logs as "clean", and the hook went quiet on a real change.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "one batch `hash-object` git refuses leaves each path its own stat identity (above), which only costs a repeated review"
 )]
@@ -885,7 +900,7 @@ fn hash_working_tree_blobs(root: &Path, entries: &mut [(String, String, String)]
 }
 
 /// A checkout's commit for a repository inside this one, else size and mtime.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "an identity of its own: a path that cannot be stat'ed is `missing`, a time the platform does not give is 0; both only repeat a review"
 )]
@@ -908,14 +923,21 @@ fn unhashable_identity(path: &Path) -> String {
     )
 }
 
+/// Asked once a process: the answer writes and removes a file, and a hook
+/// that asked it for each marker did so tens of thousands of times (fj#537).
+fn cache_root() -> Option<PathBuf> {
+    static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    ROOT.get_or_init(find_cache_root).clone()
+}
+
 /// Where the hook keeps what it delivered and its log. A cache it cannot
 /// write disabled the dedupe and the retry cap without a word, and every
 /// commit reran the pipeline (#407): the temporary directory stands in.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "no `USER` (Windows) leaves the fallback directory unsuffixed"
 )]
-fn cache_root() -> Option<PathBuf> {
+fn find_cache_root() -> Option<PathBuf> {
     let preferred = configured_cache_root();
     if let Some(dir) = preferred.as_ref().filter(|d| writable(d)) {
         return Some(dir.clone());
@@ -926,6 +948,7 @@ fn cache_root() -> Option<PathBuf> {
 }
 
 fn writable(dir: &Path) -> bool {
+    diffctx_base::profile::count("hook.cache.probed", 1);
     let probe = dir.join(format!(".probe-{}", std::process::id()));
     std::fs::create_dir_all(dir).is_ok()
         && std::fs::write(&probe, b"").is_ok()
@@ -954,18 +977,17 @@ pub fn is_seen(key: &str) -> bool {
     is_seen_within(key, SEEN_TTL)
 }
 
-#[allow(
+fn is_seen_within(key: &str, ttl: Duration) -> bool {
+    marker(key).is_some_and(|marker| is_fresh(&marker, ttl))
+}
+
+#[expect(
     clippy::disallowed_methods,
     reason = "a marker that cannot be stat'ed is not seen: the review runs again, never silence"
 )]
-fn is_seen_within(key: &str, ttl: Duration) -> bool {
-    let Some(path) = marker(key) else {
-        return false;
-    };
-    let Ok(meta) = std::fs::metadata(&path) else {
-        return false;
-    };
-    meta.modified()
+fn is_fresh(marker: &Path, ttl: Duration) -> bool {
+    let modified = std::fs::metadata(marker).and_then(|meta| meta.modified());
+    modified
         .ok()
         .and_then(|m| SystemTime::now().duration_since(m).ok())
         .is_some_and(|age| age < ttl)
@@ -1022,7 +1044,7 @@ fn unmark(key: &str) {
 /// rather than costing the deadline on every command.
 const MAX_ATTEMPTS: u32 = 2;
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a marker that is no number counts as no attempt: the review is tried again, never skipped"
 )]
@@ -1075,15 +1097,20 @@ fn mark_delivered(key: &str, headline: &str, check: Option<&str>, partial: bool)
     mark_seen_with(key, &text);
 }
 
-#[allow(
+fn seen_headline(key: &str, ttl: Duration) -> Option<String> {
+    marker_text(&marker(key)?, ttl)
+}
+
+#[expect(
     clippy::disallowed_methods,
     reason = "a marker that cannot be read is no marker: the review runs again, never an answer read as empty"
 )]
-fn seen_headline(key: &str, ttl: Duration) -> Option<String> {
-    if !is_seen_within(key, ttl) {
+fn marker_text(marker: &Path, ttl: Duration) -> Option<String> {
+    if !is_fresh(marker, ttl) {
         return None;
     }
-    std::fs::read_to_string(marker(key)?).ok()
+    diffctx_base::profile::count("hook.markers.read", 1);
+    std::fs::read_to_string(marker).ok()
 }
 
 /// A manual `--mode impact` run on a range counts as that range reviewed:
@@ -1173,7 +1200,7 @@ type Stop = &'static str;
 /// Why the hook stayed silent, as its log line names it; `shown` otherwise.
 type Silence = &'static str;
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "no working directory is `not-git` to every caller, which names it"
 )]
@@ -1217,11 +1244,17 @@ fn prepare(
         .as_str()
         .ok_or("no-trigger")?;
     let post = matches!(event, Event::PostToolUse { .. });
-    let intent = intent::of(post, command)
+    let intent = intent::of(post, command, payload_cwd(payload).as_deref())
         .ok_or_else(|| scope::unlanded(post, payload, command, trace.recorded))?;
     let mut pathspecs = Vec::new();
     let mut trigger = match intent {
-        Intent::Commit { amend, plain } => Trigger::Commit { amend, plain },
+        Intent::Commit { amend, paths } => {
+            pathspecs.extend(paths.into_iter().flatten());
+            Trigger::Commit {
+                amend,
+                narrowed: None,
+            }
+        }
         Intent::PullRequest { base, head } => Trigger::PullRequest { base, head },
         Intent::Inspect { staged, paths } => {
             pathspecs = paths;
@@ -1258,6 +1291,11 @@ fn prepare(
                 files: changed,
             });
         }
+    } else if let (Trigger::Commit { narrowed, .. }, false) = (&mut trigger, pathspecs.is_empty()) {
+        // Paths that are the whole checkout (`.`) leave none under the root.
+        let pathspecs = rooted_pathspecs(payload, &root, &pathspecs);
+        let files = changed_paths(&root, false, &pathspecs)?.named;
+        *narrowed = Some(Narrowed { pathspecs, files });
     }
     let range = range_for(&root, &trigger)?;
     prepared(root, range, None, trigger, trace)
@@ -1377,7 +1415,7 @@ fn now_secs() -> u64 {
 
 /// Several answers of one event as one hook output: the last one's (a
 /// gate's decision stays), with every earlier one's context before its own.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "every answer is `hook_json`'s own output: one that carries no context adds none"
 )]
@@ -1696,7 +1734,7 @@ const MAX_BRACKETED_PATHS: usize = 20_000;
 /// file of it rewritten in place does not. Listing every untracked file
 /// instead cost about as much again as the rest of the call's recording on a
 /// work tree with thousands of them.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "None is a call that cannot be bracketed: `own_changes` counts it and the answer names it"
 )]
@@ -1725,7 +1763,7 @@ fn dirty_stamps(root: &Path) -> Option<FxHashMap<String, u64>> {
     )
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "0 is the stamp of nothing there, and of a time the platform does not give"
 )]
@@ -1783,7 +1821,7 @@ fn bracket_before(payload: &serde_json::Value, root: &Path) {
 /// and one that left the listing with a stamp moved (restored, deleted; not
 /// one a commit or `git add` merely stopped listing). Never an answer: a
 /// call that cannot be bracketed is counted as such.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a bracket that cannot be read leaves its call unbracketed: counted and named, never guessed"
 )]
@@ -1838,7 +1876,7 @@ fn bracket_after(payload: &serde_json::Value) {
 }
 
 /// What the session's bracketed calls changed in `root`.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a ledger or line that cannot be read leaves its calls unbracketed: counted and named, never guessed"
 )]
@@ -1875,7 +1913,7 @@ fn bracketed(session: Option<&str>, root: &Path) -> Bracketed {
 
 /// A path as the filesystem resolves it (`/var` is `/private/var` on
 /// macOS), through its directory when the file itself is gone.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a path that cannot be resolved stays as written"
 )]
@@ -1969,7 +2007,7 @@ struct Reply {
 
 fn lead_of(event: Event, trigger: &Trigger, range: &str) -> String {
     let lead = match (event, trigger) {
-        (_, Trigger::Commit { .. }) => "diffctx reviewed the index this commit will record.",
+        (_, Trigger::Commit { .. }) => "diffctx reviewed what this commit will record.",
         (
             _,
             Trigger::Landed {
@@ -2110,6 +2148,13 @@ fn range_name(trigger: &Trigger, range: &str) -> Option<String> {
             if *staged { "staged" } else { "uncommitted" },
             some_of(&narrowed.pathspecs)
         ),
+        Trigger::Commit {
+            narrowed: Some(narrowed),
+            ..
+        } => format!(
+            "what the commit takes under {} (snapshot tree {tree})",
+            some_of(&narrowed.pathspecs)
+        ),
         Trigger::Inspect { staged: true, .. } | Trigger::Commit { amend: false, .. } => {
             format!("staged changes (index tree {tree})")
         }
@@ -2123,7 +2168,7 @@ fn range_name(trigger: &Trigger, range: &str) -> Option<String> {
 /// The definitions this session's edits change that a file read as
 /// committed names in its pending text: no caller count of the answer
 /// covers that text, so for them a zero is no finding (#453).
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the pending text of files the review reads as committed; one that cannot be read is named in the hedge"
 )]
@@ -2767,6 +2812,7 @@ fn edited_answer(
     if names.is_empty() {
         return Err("seen");
     }
+    let _place = places::take()?;
     trace.review = true;
     let tries = session_key(&format!("try-{identity}.search"), session.as_deref());
     let attempt = attempts(&tries);
@@ -2855,10 +2901,12 @@ fn symbol_answer(
     if fresh.is_empty() {
         return Err("seen");
     }
+    let _place = places::take()?;
     trace.review = true;
     let mut answers = Vec::new();
     let mut silence = "empty";
     let mut cut: Vec<&String> = Vec::new();
+    let mut uncalled: Vec<&String> = Vec::new();
     for name in fresh {
         mark_seen(&key(name));
         match one_symbol_answer(root, name, scope, lookup, started) {
@@ -2875,9 +2923,19 @@ fn symbol_answer(
                 if why == "not-a-lookup" {
                     unmark(&key(name));
                 }
+                if why == "empty" {
+                    uncalled.push(name);
+                }
                 silence = why;
             }
         }
+    }
+    // Beside an answered name, silence on another reads as "not looked up".
+    if let (false, Some(first)) = (answers.is_empty(), uncalled.first()) {
+        answers.push(format!(
+            "diffctx on {}: defined, no caller resolved; `diffctx . --symbol {first} -f md` says what was searched.",
+            quoted(&uncalled),
+        ));
     }
     if let Some(first) = cut.first() {
         trace.noted = Some("timeout");
@@ -3058,7 +3116,7 @@ struct RangeFiles {
 /// ceiling the hook's own git calls are refused, and a review cut short must
 /// still name what it may have left. `None` when git refused the listing:
 /// the files are unknown, which is not an empty list.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "None is a listing git refused, which the answer says: \"Its changed files could not be listed.\""
 )]
@@ -3160,7 +3218,7 @@ fn review(
     }
     if event == Event::PreToolUse && recording {
         let recorded = scope::record_before(&payload, command, trace);
-        let intent = intent::of(false, command);
+        let intent = intent::of(false, command, payload_cwd(&payload).as_deref());
         let gated_commit = gate && matches!(intent, Some(Intent::Commit { .. }));
         let opens_pr = matches!(intent, Some(Intent::PullRequest { .. }));
         match recorded {
@@ -3173,12 +3231,14 @@ fn review(
         }
     }
     if gate && event == Event::PreToolUse {
-        if let Some(Intent::Commit { plain: false, .. }) = intent::of(false, command) {
+        if let Some(Intent::Commit { paths: None, .. }) =
+            intent::of(false, command, payload_cwd(&payload).as_deref())
+        {
             trace.noted = Some("denied");
             return Ok(serde_json::json!({ "hookSpecificOutput": {
                 "hookEventName": event.name(),
                 "permissionDecision": "deny",
-                "permissionDecisionReason": "diffctx's strict gate reviews the index a commit records, so it does not run a commit that stages for itself. Run the staging (`git add`, `git rm`, ...) as its own command, then `git commit` without paths, `-a`, `-i` or `--pathspec-from-file`.",
+                "permissionDecisionReason": "diffctx's strict gate reviews the index a commit records, so it does not run a commit that stages for itself. Run the staging (`git add`, `git rm`, ...) as its own command, then `git commit` without `-a`, `-i` or `--pathspec-from-file`.",
             }})
             .to_string());
         }
@@ -3274,7 +3334,7 @@ fn answer(
             if event == Event::PreToolUse {
                 mark_seen(&prepared.record_key);
             }
-            note_reviewed(&made, trace);
+            note_reviewed(made.as_ref(), trace);
             if landed {
                 return Ok(nothing_reached(event, landed, trace));
             }
@@ -3288,7 +3348,7 @@ fn answer(
                 && (event == Event::PreToolUse || landed) =>
         {
             mark_seen(&prepared.record_key);
-            note_reviewed(&made, trace);
+            note_reviewed(made.as_ref(), trace);
             trace.noted = Some("reminder");
             return Ok(Answered::note(event, &reminder(event, d)));
         }
@@ -3360,12 +3420,12 @@ fn answer(
         // Nothing to say is a complete answer, delivered as silence.
         Err("empty") => {
             mark_delivered(&key, "", None, false);
-            note_reviewed(&made, trace);
+            note_reviewed(made.as_ref(), trace);
         }
         Ok(a) => {
             mark_delivered(&key, &a.headline, a.check.as_deref(), a.stop.is_some());
             if a.stop.is_none() {
-                note_reviewed(&made, trace);
+                note_reviewed(made.as_ref(), trace);
             }
         }
         // A change that was not reviewed is said so, and which files it
@@ -3571,7 +3631,7 @@ const LOG_NAME: &str = "hook-runs.log";
 /// landed in; `review` says the run analysed a change or tried to, and `stop`
 /// what cut it short (`deadline`, `limit` or `withheld`), so a reader never
 /// infers either from the outcome's name.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the hook's own log: a rotation or line that cannot be written leaves no line, as with a cache nobody can write"
 )]
@@ -3643,7 +3703,7 @@ pub fn respond_within_deadline(event: Event, stdin_json: String, gate: bool) -> 
     log_outcome(event, &trace, outcome, started.elapsed());
     let session = trace.session.as_deref();
     // The `Err` is the silence reason `log_outcome` wrote just above.
-    #[allow(clippy::disallowed_methods, reason = "logged by `log_outcome` above")]
+    #[expect(clippy::disallowed_methods, reason = "logged by `log_outcome` above")]
     let answer = match (answer.ok(), pending_review(event, &trace, started)) {
         (answer, None) => answer,
         (None, late) => late,
@@ -3658,7 +3718,7 @@ pub fn respond_within_deadline(event: Event, stdin_json: String, gate: bool) -> 
 
 /// The sweep runs once a day on a stamp of its own. The log's rotation is no
 /// clock for it: it comes after tens of thousands of runs.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "the sweep's own stamp: one that cannot be stat'ed runs the sweep again"
 )]
@@ -3707,7 +3767,7 @@ const UPGRADE_NOTICE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// since sits beside it in the plugin cache. Claude Code exports the plugin's
 /// root to its hooks (`CLAUDE_PLUGIN_ROOT`), so the wrapper forwards nothing;
 /// a newer `X.Y.Z` sibling is said once per session.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "advisory: a plugin cache that cannot be listed gives no upgrade notice"
 )]
@@ -3737,7 +3797,7 @@ const PRE_RELEASE_STAGES: [&str; 4] = ["dev", "a", "b", "rc"];
 /// Orders `X.Y.Z` releases and the pre-releases `tree_version.py` ships before
 /// them (`PRE_RELEASE_STAGES`), PEP 440 or semver spelled (`2.0.0rc0`,
 /// `2.0.0-rc.0`), `+source` marks ignored (#570).
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a directory name that is no number is no release: None says so"
 )]

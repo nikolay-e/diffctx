@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 use super::{DeclKind, Declaration};
 use crate::parsers::ContentCache;
@@ -16,7 +16,7 @@ pub(super) struct PythonFacts {
     pub(super) declarations: Vec<Declaration>,
 }
 
-static CACHE: Lazy<ContentCache<Arc<PythonFacts>>> = Lazy::new(ContentCache::new);
+static CACHE: LazyLock<ContentCache<Arc<PythonFacts>>> = LazyLock::new(ContentCache::new);
 
 /// The facts of one blob, parsed once per run whoever asks first. `None`
 /// when the grammar is not compiled in or the parse timed out.

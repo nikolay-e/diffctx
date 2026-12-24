@@ -44,10 +44,9 @@ pub(super) fn class_literal_in(node: Node, bytes: &[u8]) -> Option<String> {
         return class.rsplit('.').next().map(str::to_string);
     }
     let mut cursor = node.walk();
-    let found = node
-        .named_children(&mut cursor)
-        .find_map(|child| class_literal_in(child, bytes));
-    found
+
+    node.named_children(&mut cursor)
+        .find_map(|child| class_literal_in(child, bytes))
 }
 
 /// Records a lookup whose `name` argument is no literal.

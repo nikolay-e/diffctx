@@ -677,7 +677,7 @@ pub const REPO_LOCATING_ENV: [&str; 7] = [
 
 /// The one place this module names a program to start: git, and the watchdog's
 /// shell.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "this module is the one door that starts git"
 )]
@@ -826,12 +826,13 @@ struct Live(u32);
 
 impl Live {
     fn new(child: &Child) -> Self {
+        #[cfg(unix)]
         static HOOK: std::sync::Once = std::sync::Once::new();
         #[cfg(unix)]
         HOOK.call_once(|| {
             // SAFETY: registers a plain `extern "C"` function; it touches no
             // memory of ours until the process is ending.
-            #[allow(unsafe_code)]
+            #[expect(unsafe_code)]
             unsafe {
                 libc::atexit(reap_live_batches);
             }
@@ -867,7 +868,7 @@ extern "C" fn reap_live_batches() {
 }
 
 #[cfg(unix)]
-#[allow(unsafe_code)]
+#[expect(unsafe_code)]
 fn reap_all(pids: &[u32]) {
     for &pid in pids {
         let Ok(pid) = i32::try_from(pid) else {
@@ -890,20 +891,19 @@ fn reap_all(pids: &[u32]) {
 /// with it instead of keeping a reader blocked.
 fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
-    {
-        if let Ok(pgid) = i32::try_from(child.id()) {
-            // SAFETY: kill(2) with a negative pid signals the group the child
-            // leads; it touches no memory of ours.
-            #[allow(unsafe_code)]
-            unsafe {
-                libc::kill(-pgid, libc::SIGKILL);
-            }
+    if let Ok(pgid) = i32::try_from(child.id()) {
+        // SAFETY: kill(2) with a negative pid signals the group the child
+        // leads; it touches no memory of ours.
+        #[expect(unsafe_code)]
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
         }
     }
     let _ = child.kill();
-    // The kill is already delivered, so this returns at once; leaving the
-    // leader unreaped would keep a zombie for as long as we live.
-    let _ = child.wait();
+    // The kill is delivered, so this reaps at once. Only a child the kernel still
+    // holds in its launch dies later, and the caller's deadline has passed: better
+    // a zombie of it than a caller that waits with no limit.
+    let _ = child.wait_timeout(Duration::from_secs(CATFILE_TERMINATION_SECONDS));
 }
 
 type PipeRead = mpsc::Receiver<std::io::Result<Vec<u8>>>;
@@ -1338,7 +1338,7 @@ impl Drop for CatBatch {
 }
 
 #[cfg(test)]
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "a test starts the child it supervises"
 )]
@@ -1377,7 +1377,7 @@ mod tests {
     fn is_gone(pid: u32) -> bool {
         let pid = i32::try_from(pid).unwrap();
         // SAFETY: signal 0 only asks whether the pid exists.
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code)]
         let found = unsafe { libc::kill(pid, 0) };
         found == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
     }

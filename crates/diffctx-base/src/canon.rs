@@ -230,7 +230,7 @@ mod tests {
         let mut cache = KeyCache::default();
         let mut keys = Vec::new();
         for_each_name_key("x = spring.datasource.url + 1", &mut cache, |k| {
-            keys.push(k.to_string())
+            keys.push(k.to_string());
         });
         for expected in [
             "spring",

@@ -78,7 +78,7 @@ fn a_multiline_brace_import_and_packages_come_off_the_tree() {
     );
     assert_eq!(f.imports[1].selectors, vec!["B".to_string()]);
     let mut inherits: Vec<&str> = f.inherits.iter().map(String::as_str).collect();
-    inherits.sort();
+    inherits.sort_unstable();
     assert_eq!(inherits, vec!["Y", "Z"]);
 }
 

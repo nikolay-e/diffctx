@@ -460,7 +460,7 @@ impl<'t> Walker<'t> {
 
     /// Emits a definition and returns its key. `body` is what its body hash is of;
     /// `members` are the nodes inside it that are definitions themselves.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn define(
         &mut self,
         node: Node<'t>,
@@ -746,7 +746,7 @@ impl<'t> Walker<'t> {
     /// A definition that is one element of a declaration listing several (`const
     /// A = 1, B = 2;`, `public $a, $b;`): its span and text are the element's, its
     /// attributes the declaration's.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn define_element(
         &mut self,
         element: Node<'t>,
@@ -1231,20 +1231,20 @@ impl<'t> Walker<'t> {
         match node.kind() {
             "function_call_expression" => self.function_call(node, cx, depth),
             "member_call_expression" | "nullsafe_member_call_expression" => {
-                self.member(node, cx, UseKind::Call, depth)
+                self.member(node, cx, UseKind::Call, depth);
             }
             "member_access_expression" | "nullsafe_member_access_expression" => {
-                self.member(node, cx, UseKind::Read, depth)
+                self.member(node, cx, UseKind::Read, depth);
             }
             "scoped_call_expression" => self.scoped(node, cx, UseKind::Call, depth),
             "scoped_property_access_expression" => self.scoped(node, cx, UseKind::Read, depth),
             "class_constant_access_expression" => self.class_constant(node, cx, depth),
             "object_creation_expression" => self.creation(node, cx, depth),
             "assignment_expression" | "reference_assignment_expression" => {
-                self.assignment(node, cx, depth)
+                self.assignment(node, cx, depth);
             }
             "augmented_assignment_expression" | "update_expression" => {
-                self.write_target(node, cx, depth)
+                self.write_target(node, cx, depth);
             }
             "binary_expression" => self.binary(node, cx, depth),
             "catch_clause" => {
@@ -1613,7 +1613,7 @@ impl<'t> Walker<'t> {
                 }));
             }
             "member_access_expression" | "nullsafe_member_access_expression" => {
-                self.member(node, cx, UseKind::Write, depth)
+                self.member(node, cx, UseKind::Write, depth);
             }
             "scoped_property_access_expression" => self.scoped(node, cx, UseKind::Write, depth),
             "subscript_expression" => {
@@ -1768,7 +1768,7 @@ impl<'t> Walker<'t> {
                 let left = node.child_by_field_name("left")?;
                 let right = node.child_by_field_name("right")?;
                 let rest = self.literal_path(right)?.0;
-                (left.kind() == "name" && self.text(left) == "__DIR__").then(|| (rest, 1))
+                (left.kind() == "name" && self.text(left) == "__DIR__").then_some((rest, 1))
             }
             _ => None,
         }

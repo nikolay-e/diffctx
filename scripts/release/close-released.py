@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Close every open issue labelled `fixed-unreleased` once its release has shipped (#595).
 
-The label, never a commit message, says which issues a release fixed. Each is
+The label, never a commit message, says which issues a release fixed. A comment
+later than the last `Fixed on` one may say the fix is partial or the defect was
+seen again, so nothing is closed until that comment is answered by a new
+`Fixed on` one or the label is taken off. Each issue is
 told `Released in vX.Y.Z` and closed; one already told is not told twice, and a
 closed issue is not listed again, so a re-run finishes what a failed one left.
 The tokens come from the environment (`GH_TOKEN`, `FORGEJO_TOKEN`) or a file.
@@ -31,12 +34,19 @@ def main(argv: list[str] | None = None) -> int:
     tracker = Tracker.configured(args.tracker, args.repo, args.api_url, args.token_file)
     told = f"Released in {args.tag}"
     issues = tracker.labelled_issues(LABEL)
+    said = {issue["number"]: [c.get("body", "").strip() for c in tracker.comments(issue["number"])] for issue in issues}
+    unread = [n for n, bodies in said.items() if bodies and not bodies[-1].startswith(("Fixed on ", told))]
+    for number in unread:
+        print(f"unread {args.tracker}#{number}: {said[number][-1].splitlines()[0][:100]}")
+    if unread and not args.dry_run:
+        print(f"{len(unread)} labelled issue(s) were commented on after their fix; nothing is closed", file=sys.stderr)
+        return 1
     for issue in issues:
         number = issue["number"]
         if args.dry_run:
             print(f"would close {args.tracker}#{number}: {issue.get('title', '')}")
             continue
-        if not any(c.get("body", "").strip() == told for c in tracker.comments(number)):
+        if told not in said[number]:
             tracker.comment(number, told)
         tracker.close(number)
         print(f"closed {args.tracker}#{number}")
