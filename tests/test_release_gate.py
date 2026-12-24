@@ -1635,10 +1635,10 @@ def test_the_stable_path_of_cd_requires_the_status_on_the_sha_it_builds_and_a_ca
     (step,) = [s for s in steps_of("prepare-version") if "--require-status" in s.get("run", "")]
     assert "scripts/release-gate.sh" in step["run"] and "$RELEASE_SHA" in step["run"]
     assert step["env"]["RELEASE_SHA"] == "${{ github.sha }}"
-    waived = " && inputs.version != '2.0.0'"
+    waived = " && inputs.version != '2.0.1'"
     assert step["if"] == "steps.kind.outputs.prerelease != 'true' && !inputs.build_only" + waived
     (same,) = [s for s in steps_of("prepare-version") if "stable_commit.py" in s.get("run", "")]
-    assert same["if"] == "steps.kind.outputs.prerelease != 'true'" + waived
+    assert same["if"] == "steps.kind.outputs.prerelease != 'true'"
     names = [s.get("name") for s in steps_of("prepare-version")]
     assert names.index(step["name"]) > names.index("Classify the version")
     assert names.index(step["name"]) < names.index("Set version in version.py and pyproject.toml")

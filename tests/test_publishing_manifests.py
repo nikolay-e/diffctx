@@ -431,6 +431,12 @@ class TestDistributionPins:
         assert m
         assert m.group(1) == RELEASED
 
+    def test_action_says_what_a_prerelease_tag_installs(self):
+        """A pin on `v2.0.0-rc.3` installed 1.20.0 and nothing said so (fj#493)."""
+        action = yaml.safe_load((PROJECT_ROOT / "action.yml").read_text(encoding="utf-8"))
+        said = " ".join(action["inputs"]["diffctx-version"]["description"].split())
+        assert "A prerelease tag of this Action installs the last stable release unless this names the prerelease" in said
+
     def test_action_docs_pin_a_tag_that_carries_the_action(self):
         """v1.12.2 and older tags predate action.yml — `uses: @<tag>` on them
         fails to resolve. The docs pin must never point below 1.12.3."""

@@ -73,7 +73,7 @@ fold() {
 $foreign"
   # The epoch is this tree on top of main, so whatever main or another fold of next carries
   # must already be in it, or the epoch would revert it.
-  local base contained msg tree epoch head
+  local base contained msg tree epoch head how
   head=$(git rev-parse HEAD)
   [[ "$head" != "$(git rev-parse "$src/main")" ]] || {
     echo "epoch-push: nothing above main"
@@ -103,8 +103,11 @@ $foreign"
 
   for r in $remotes; do
     # git-mux refuses to drop from a remote what the fold does not carry; the lease is for a machine without it.
-    if has_next "$r" && git mux --version >/dev/null 2>&1; then
-      git mux push --to "$r" --replace next:next
+    # A remote drops next when the epoch's PR merges, so there may be nothing to replace.
+    if git mux --version >/dev/null 2>&1; then
+      how=(--to "$r")
+      ! has_next "$r" || how+=(--replace)
+      git mux push "${how[@]}" next:next
     else
       git push --quiet --force-with-lease=refs/heads/next "$r" HEAD:refs/heads/next
     fi

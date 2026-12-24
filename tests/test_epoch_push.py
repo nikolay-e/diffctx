@@ -8,9 +8,27 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/epoch-push.sh"
 
 
+def _git_mux(tmp_path, script):
+    stub = tmp_path / "bin" / "git-mux"
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text(f"#!/bin/sh\n{script}\n")
+    stub.chmod(0o755)
+
+
+def _guarding_git_mux(tmp_path, env):
+    env["HOME"] = str(tmp_path)
+    _git_mux(
+        tmp_path,
+        '[ "$1" = --version ] && exit\necho "$@" >"$HOME/mux"\nfor ref; do :; done\n'
+        '[ "$4" != --replace ] || force=-f\ngit push -q $force "$3" "$ref"',
+    )
+
+
 def _work_repo(tmp_path):
     # The script calls python3 by name; give it the interpreter running the suite (Argo has none on PATH).
-    path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
+    # The machine's own git-mux stays out of it.
+    _git_mux(tmp_path, "exit 1")
+    path = os.pathsep.join([str(tmp_path / "bin"), str(Path(sys.executable).parent), os.environ.get("PATH", "")])
     env = {**os.environ, "PATH": path, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     work = tmp_path / "work"
 
@@ -124,11 +142,7 @@ def test_where_git_mux_guards_the_checkout_it_makes_the_landing(tmp_path):
     git, work, env = _work_repo(tmp_path)
     git("commit", "--allow-empty", "-m", "fix: change")
     git("push", "origin", "next")
-    stub = tmp_path / "bin" / "git-mux"
-    stub.parent.mkdir()
-    stub.write_text('#!/bin/sh\n[ "$1" = --version ] || { echo "$@" >"$HOME/mux"; git push -q "$3" "$4"; }\n')
-    stub.chmod(0o755)
-    env |= {"HOME": str(tmp_path), "PATH": f"{stub.parent}{os.pathsep}{env['PATH']}"}
+    _guarding_git_mux(tmp_path, env)
     (work / "scripts/release").mkdir(parents=True)
     (work / "scripts/release/manifest.py").write_text("")
     git("tag", "v1.0.0", "main")
@@ -136,6 +150,19 @@ def test_where_git_mux_guards_the_checkout_it_makes_the_landing(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "mux").read_text() == "push --to origin next:main\n"
     assert git("ls-remote", "origin", "refs/heads/main").split()[0] == git("rev-parse", "HEAD")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+def test_git_mux_also_pushes_an_epoch_to_a_remote_that_dropped_next(tmp_path):
+    git, work, env = _work_repo(tmp_path)
+    git("push", "origin", "main:next")
+    for replaces in ("--replace ", ""):
+        git("commit", "--allow-empty", "-m", "fix: change")
+        _guarding_git_mux(tmp_path, env)
+        result = subprocess.run(["bash", str(SCRIPT)], cwd=work, env=env, text=True, capture_output=True)
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "mux").read_text() == f"push --to origin {replaces}next:next\n"
+        git("push", "origin", "--delete", "next")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
