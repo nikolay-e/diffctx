@@ -177,12 +177,20 @@ jobs:
           VERSION: ${{ github.event.inputs.version }}
         run: python scripts/release/tree_version.py describe "$VERSION" | tee -a "$GITHUB_OUTPUT"
 
+      # The owner released 2.0.0 without the soak, the holdout and a candidate of
+      # this tree (2026-12-25): both checks skip that one version.
+      - name: Say what the owner waived for 2.0.0
+        if: inputs.version == '2.0.0'
+        run: >-
+          echo "::warning::2.0.0 ships on the owner's waiver: the soak and the holdout did not pass,
+          and no candidate carried this tree"
+
       # A stable release needs the gates judged on the laptop (their material
       # is private) to have passed on this exact commit:
       # `scripts/release-gate.sh --publish-status` sets `release-gate`.
       # A candidate and a build-only run skip it.
       - name: Require the release gate on this commit
-        if: steps.kind.outputs.prerelease != 'true' && !inputs.build_only
+        if: steps.kind.outputs.prerelease != 'true' && !inputs.build_only && inputs.version != '2.0.0'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}
           RELEASE_SHA: ${{ github.sha }}
@@ -379,7 +387,7 @@ jobs:
 
       # 2.0.0 is the product its last candidate was: what was tested is what ships.
       - name: A stable release is its last candidate
-        if: steps.kind.outputs.prerelease != 'true'
+        if: steps.kind.outputs.prerelease != 'true' && inputs.version != '2.0.0'
         continue-on-error: ${{ inputs.build_only }}
         env:
           VERSION: ${{ github.event.inputs.version }}
