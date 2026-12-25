@@ -12,7 +12,7 @@ authors:
     website: https://nikolayeremeev.com
 repository-code: https://github.com/nikolay-e/diffctx
 license-url: https://polyformproject.org/licenses/shield/1.0.0
-version: 2.0.0
+version: 2.0.1
 preferred-citation:
   type: article
   title: "diffctx: Budgeted Typed-Graph Retrieval for Diff-Aware Code Context Selection"

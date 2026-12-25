@@ -1,13 +1,13 @@
 {
   "name": "diffctx",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Selects the minimum code an LLM needs to review a git diff — callers, guarding tests, and crossed contracts outside the diff.",
   "contextFileName": "rules/diffctx.md",
   "mcpServers": {
     "diffctx": {
       "command": "uvx",
       "args": [
-        "diffctx[mcp]==2.0.0",
+        "diffctx[mcp]==2.0.1",
         "mcp"
       ],
       "env": {

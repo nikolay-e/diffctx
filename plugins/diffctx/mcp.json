@@ -5,7 +5,7 @@
       "type": "stdio",
       "command": "uvx",
       "args": [
-        "diffctx[mcp]==2.0.0",
+        "diffctx[mcp]==2.0.1",
         "mcp"
       ],
       "env": {

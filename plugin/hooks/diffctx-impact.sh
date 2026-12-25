@@ -59,7 +59,7 @@ esac
 
 # The launched version for the log's last field, so an audit can tell an old
 # plugin (#524); the release rewrites it. Not named `pin` (#565).
-spec="diffctx[mcp]==2.0.0"
+spec="diffctx[mcp]==2.0.1"
 
 # The binary logs every run it gets (#338); a launch that never reached it
 # is logged here, or an audit could not tell it from a hook with nothing to say.

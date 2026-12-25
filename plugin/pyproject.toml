@@ -9,4 +9,4 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
 ]
-dependencies = [ "diffctx[mcp]==2.0.0" ]
+dependencies = [ "diffctx[mcp]==2.0.1" ]
