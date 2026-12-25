@@ -166,6 +166,19 @@ def test_a_runner_that_has_every_jdk_gets_its_toolchain_files_and_downloads_noth
     assert not (tmp_path / "job").exists()  # nothing was fetched or unpacked
 
 
+def test_the_pinned_archives_complete_a_runner_whose_image_has_only_the_jdk_21(tmp_path: Path):
+    pins = fake_jdk_pins()
+    fetched = {jdk.url: tarball({f"{jdk.directory}/bin/java": b""}) for jdk in pins.jdks}
+    image = {"JAVA_HOME_21_X64": str(tmp_path)}
+    assert jvmtoolchains.runner_jdks(pins, image) is None
+
+    added = jvmtoolchains.runner_environment(pins, tmp_path / "jdks", lambda url, *_: fetched[url])
+
+    homes = jvmtoolchains.runner_jdks(pins, image | added)
+    assert homes is not None and set(homes) == {"1.8", "11", "21"}
+    assert (homes["1.8"] / "bin" / "java").is_file()
+
+
 def test_a_runner_missing_one_jdk_is_not_taken_for_one_that_has_them_all(tmp_path: Path):
     (tmp_path / "jdk8").mkdir()
     env = {"JAVA_HOME_8_X64": str(tmp_path / "jdk8"), "JAVA_HOME_11_X64": str(tmp_path / "missing")}

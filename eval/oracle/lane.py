@@ -32,7 +32,7 @@ def prepare_environment(lane: str, job: Path, shared_index: Path | None) -> dict
     """The environment `measure.py` runs in, after the lane's files are in place.
 
     Inside a container the JVM builds run in place, on toolchains under `job`. On a machine with Docker they run in a
-    throwaway container, and a runner that already has the JDKs (`actions/setup-java`) hands them to it by mount.
+    throwaway container, and a runner that already has the JDKs hands them to it by mount.
     """
     env = dict(os.environ)
     if shared_index is not None and not (CACHE / "index").exists():

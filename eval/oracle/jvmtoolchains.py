@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -101,9 +102,17 @@ def _unpack(payload: bytes, into: Path, strip: int = 0) -> None:
             tar.extractall(into, members=members, filter="data")
 
 
+def pinned_jdks(pins: Pins, jdks: Path, fetch: Fetch = download_verified) -> dict[str, Path]:
+    """The pinned JDKs under `jdks`, by toolchain, each fetched unless it is there."""
+    for jdk in pins.jdks:
+        if not (jdks / jdk.directory).is_dir():
+            _unpack(fetch(jdk.url, "sha256", jdk.sha256), jdks)
+    return {jdk.toolchain: jdks / jdk.directory for jdk in pins.jdks}
+
+
 def runner_jdks(pins: Pins, env: Mapping[str, str]) -> dict[str, Path] | None:
-    """The JDKs a hosted runner already has (`actions/setup-java` exports `JAVA_HOME_<major>_<ARCH>` for each version it
-    installs), by toolchain; None unless every pinned version and the running 21 are there, and then nothing is downloaded."""
+    """The JDKs a hosted runner already has (`JAVA_HOME_<major>_<ARCH>` names each),
+    by toolchain; None unless every pinned version and the running 21 are there, and then nothing is downloaded."""
     found: dict[str, Path] = {}
     for toolchain in [jdk.toolchain for jdk in pins.jdks] + [RUNNING_JDK_TOOLCHAIN]:
         major = toolchain.removeprefix("1.")
@@ -140,11 +149,7 @@ def prepare(
         maven_bin = unpacked / "bin"
     homes = runner_jdks(pins, env)
     if homes is None:
-        jdks = job / "jdks"
-        for jdk in pins.jdks:
-            if not (jdks / jdk.directory).is_dir():
-                _unpack(fetch(jdk.url, "sha256", jdk.sha256), jdks)
-        homes = {jdk.toolchain: jdks / jdk.directory for jdk in pins.jdks} | {RUNNING_JDK_TOOLCHAIN: java_home}
+        homes = pinned_jdks(pins, job / "jdks", fetch) | {RUNNING_JDK_TOOLCHAIN: java_home}
     pinned = [homes[jdk.toolchain] for jdk in pins.jdks]
     gradle_home.mkdir(parents=True, exist_ok=True)
     properties = gradle_home / "gradle.properties"
@@ -168,3 +173,12 @@ def claim_local_repository(m2: Path, home: Path) -> None:
 
 def default_java_home() -> Path:
     return Path(os.environ.get("JAVA_HOME") or "/opt/java/openjdk")
+
+
+def runner_environment(pins: Pins, jdks: Path, fetch: Fetch = download_verified) -> dict[str, str]:
+    """What `runner_jdks` reads, for a runner whose image lacks a pinned JDK; the JDK 21 is the image's."""
+    return {f"JAVA_HOME_{name.removeprefix('1.')}_X64": str(home) for name, home in pinned_jdks(pins, jdks, fetch).items()}
+
+
+if __name__ == "__main__":
+    print("\n".join(f"{name}={home}" for name, home in runner_environment(load_pins(), Path(sys.argv[1])).items()))

@@ -19,7 +19,7 @@ name: oracle
 #
 # Kotlin and Java are indexed through the repository's own build, which executes build scripts and downloaded code:
 # the oracle starts it in a throwaway container (the runner's Docker) and never runs it on the runner itself. The JDKs
-# the toolchains name come from actions/setup-java and reach the container by read-only mount.
+# the toolchains name come from their pinned archives and reach the container by read-only mount.
 #
 # The corpus is corpus.toml unless the round names another (`corpus` input, or a label on a pull request). The seed
 # sets in eval/oracle/seeds are blind oracle sets drawn by a written rule (eval/oracle/seeds.py): `oracle:seed-2` to
@@ -417,31 +417,13 @@ jobs:
         with:
           toolchain: "1.100.0"
 
-      # Full Temurin versions, so the action resolves no "latest" from the remote (a Cloudflare 403 failed a job
-      # there once); the step that follows runs only after a failure of this one, which is transient.
-      - name: JDK 8, 11, 17 and 21 for the toolchains of the builds
-        id: jdk
+      # The pinned archives, checked by checksum, not actions/setup-java: it asks api.adoptium.net even for a full
+      # version, and that API was taken offline once (fj#578). The runner's image has the JDK 21.
+      - name: JDK 8, 11 and 17 for the toolchains of the builds
         if: ${{ matrix.language == 'java' || matrix.language == 'kotlin' }}
-        continue-on-error: true
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
-        with:
-          distribution: temurin
-          java-version: |
-            8.0.512+9
-            11.0.33+10
-            17.0.21+9
-            21.0.13+9
-
-      - name: JDK 8, 11, 17 and 21, once more
-        if: ${{ steps.jdk.outcome == 'failure' }}
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
-        with:
-          distribution: temurin
-          java-version: |
-            8.0.512+9
-            11.0.33+10
-            17.0.21+9
-            21.0.13+9
+        run: |
+          uv run --frozen --directory eval/oracle python jvmtoolchains.py "$RUNNER_TEMP/jdks" > "$RUNNER_TEMP/jdks.env"
+          cat "$RUNNER_TEMP/jdks.env" >> "$GITHUB_ENV"
 
       - name: Restore the indexes of this repository (the exact key, never a run's)
         id: index-cache
