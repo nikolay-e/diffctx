@@ -1,8 +1,8 @@
 {
-  "diffctx-2.0.0-aarch64-apple-darwin.tar.gz": "b1ba95ae9d5a47fb7a5a893cc01c753706ea4f893922cb301d78817ecb95c52c",
-  "diffctx-2.0.0-aarch64-pc-windows-msvc.zip": "3b8e5c26ed1a85f384822b0f91e1267454b87a1c372adf93f2e4fac488aab4a2",
-  "diffctx-2.0.0-aarch64-unknown-linux-gnu.tar.gz": "30b26b7fac8804d0b8b14a9404d615d1ebbec8674f4790339f6c5c7bcb9173cb",
-  "diffctx-2.0.0-x86_64-apple-darwin.tar.gz": "7d35f4dbe815d42fec8747d76f6041f109ed47e2ab2dd0e17e3911d17940d765",
-  "diffctx-2.0.0-x86_64-pc-windows-msvc.zip": "1f53fedcf64b949c84f7098b3c78c9ddefceca2a73311d6f3344ed7576599dca",
-  "diffctx-2.0.0-x86_64-unknown-linux-gnu.tar.gz": "c7d26d41ba86520239a83c9fe40e721b8eedf42f2afa5e99164a374062ecda10"
+  "diffctx-2.0.1-aarch64-apple-darwin.tar.gz": "4000d2bc98467ed3794ca7f90203e8938262dc5c2a28ab8c571f42b09db0151c",
+  "diffctx-2.0.1-aarch64-pc-windows-msvc.zip": "1e7363ee57d4c00c9336d21423703c5586dedef94b58a7511189fb97025e1a49",
+  "diffctx-2.0.1-aarch64-unknown-linux-gnu.tar.gz": "7c95cb849d6163f023d269267f969c461f7aeac5ddbd4f1c0138d6647f6170ef",
+  "diffctx-2.0.1-x86_64-apple-darwin.tar.gz": "786719f0d6a77d0ef7eb490bed27b08d09547476e84c8315532ae658cc198925",
+  "diffctx-2.0.1-x86_64-pc-windows-msvc.zip": "3d5034b87484587131d60c6ee77bb8bb3b0632061c203be2fc75a1ad13a8fe3f",
+  "diffctx-2.0.1-x86_64-unknown-linux-gnu.tar.gz": "135644e95f19d11b5f0bcb62026a30cdc7b9981076b1e97ea7479f217e9068c4"
 }
