@@ -225,25 +225,25 @@ wheels = [
 
 [[package]]
 name = "diffctx"
-version = "2.0.0"
+version = "2.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pathspec" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/76/abb7d953b3a3845942cbc47d224f57f877768fa46d554c405c1afdefc636/diffctx-2.0.0.tar.gz", hash = "sha256:acfd7935075ccf845ae093c14ab8fa233b1b3d3e7f182ed91b33317ea7717c24", size = 1736716, upload-time = "2026-12-25T13:14:49.056Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bb/f5/666a6a476d8bb65702618fc0524f390eb09dce3eb53f343f0c947a7d80ca/diffctx-2.0.1.tar.gz", hash = "sha256:c1d3507ba352aa9c4e859b760f51c00830770695ca7559a94302773868584987", size = 1737320, upload-time = "2026-12-25T18:20:31.81Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/51/388809156c1d719e781c5d4cc27106093838f0688e126c6c2cec58e56624/diffctx-2.0.0-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:451dc9c50ed536002abbcc43905950ce8d824402d70481385756cd54068536bf", size = 15519409, upload-time = "2026-12-25T13:14:05.357Z" },
-    { url = "https://files.pythonhosted.org/packages/c8/e3/9a066de00eca1c1c038750a6baf4c2e504429750a631cce8773f98d0d4f5/diffctx-2.0.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:fb29f765d96b1527953eac6abc6a40e44df0f6bf5eeb73275e41dbe60aed33d9", size = 15381697, upload-time = "2026-12-25T13:14:07.648Z" },
-    { url = "https://files.pythonhosted.org/packages/36/b8/8579485afc5ad2d48c08fd6f5b4c7c5f8d1308b1d0434b9668d73f22f92d/diffctx-2.0.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:99942947f2faa92e2ac392c3aac2413903c3b255c2b1988ff61bf1af3eb0d048", size = 15054682, upload-time = "2026-12-25T13:14:23.161Z" },
-    { url = "https://files.pythonhosted.org/packages/ce/4a/ae9d334deef9b6074b7cbb09ad17c625ca85504bcc8eb3fba89e1c0c2304/diffctx-2.0.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:207e8ea8406b03ac586cdb605b6feca9e078fba16f0e26cf82448392fef4c851", size = 15776848, upload-time = "2026-12-25T13:14:25.73Z" },
-    { url = "https://files.pythonhosted.org/packages/34/60/5508b2bc7a57d15fc5bf6234d2eb796c3bcfc2eb234891c5c5a72bde61b7/diffctx-2.0.0-cp311-abi3-win_amd64.whl", hash = "sha256:58e6c79bd1c2dcb12e54277fae686da5235ed1376bf6683e1810e926b1318642", size = 16155624, upload-time = "2026-12-25T13:14:28.29Z" },
-    { url = "https://files.pythonhosted.org/packages/f9/4c/7f50cd206018ac2d44cba8e6d162d6ff15acbac61b074c7af72bfe92c45c/diffctx-2.0.0-cp311-abi3-win_arm64.whl", hash = "sha256:5622d1214bac8098fab50a85631d102f407232335fb096ef8ebae405d134af1d", size = 15301243, upload-time = "2026-12-25T13:14:30.984Z" },
-    { url = "https://files.pythonhosted.org/packages/1b/53/90807611ec71a1b8b5bfe1bc623107943abeb14c3e020da0bfa035415ee3/diffctx-2.0.0-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:1a0d83681c0de0e5f18da0a8e2e39ab99eaefc757e8742aaaa4b8bdfb3aeb38b", size = 15520574, upload-time = "2026-12-25T13:14:33.655Z" },
-    { url = "https://files.pythonhosted.org/packages/b9/24/045877b6e08e611e49f52888d1ffef2153ecae51dbf78b14e1523075cfe5/diffctx-2.0.0-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:53d1cf573caebc081b6557d4984bca0dbd405bc48d685e8a8bc62e697d32e0a0", size = 15381605, upload-time = "2026-12-25T13:14:36.194Z" },
-    { url = "https://files.pythonhosted.org/packages/05/aa/24fbb6dc16b8ea0c6e4db2291ac4ded9ee3aece335eba678cc5eecc241df/diffctx-2.0.0-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:c37a99c6c96f117f85cbbccfbb449cf2056a076dc63b518109247d5e5100fa69", size = 15047347, upload-time = "2026-12-25T13:14:38.765Z" },
-    { url = "https://files.pythonhosted.org/packages/37/ed/97b356cdab32eeb883233c0047e74ac7a8f609215067317a66913f17a213/diffctx-2.0.0-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:469ebbc5747abee7527e8707a3b4048c14d68a048e0a9c9a18f7b424c2537de2", size = 15771984, upload-time = "2026-12-25T13:14:41.306Z" },
-    { url = "https://files.pythonhosted.org/packages/33/ba/34f36b8970131ca7f2e410a2b9ee16f2cd3b734d203529cc91612b98ef3e/diffctx-2.0.0-cp314-cp314t-win_amd64.whl", hash = "sha256:a3dd720cfe620fd779190bb53f95757d441df30684528d3006ca7c33a5343a10", size = 16150485, upload-time = "2026-12-25T13:14:44.209Z" },
-    { url = "https://files.pythonhosted.org/packages/37/08/eac3206994d236456060a7d0082016f1de4b0c34c8cfb151a2901b2aa62f/diffctx-2.0.0-cp314-cp314t-win_arm64.whl", hash = "sha256:b6368014eefe9dd82e6f078292f76c31c99d3ef4c10678a45c5b8488fb0a8ae5", size = 15295475, upload-time = "2026-12-25T13:14:46.761Z" },
+    { url = "https://files.pythonhosted.org/packages/94/5c/53047ccd64783bf8db6de4b1fdfb7778be2f7a434eb6a6848dd4ea59ce79/diffctx-2.0.1-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:a4333993cb5caf213b51b24222e8db2cded3e402cb65b2a76e79a85265134ee4", size = 15522583, upload-time = "2026-12-25T18:19:56.147Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/06/4b771fea4b5eda9af2a2bd11846cb66bae766096126d87c2bdb1e03bb2a1/diffctx-2.0.1-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:3f045623ea8a25c44540f00b969ba227e3b2e7d976c3ee536b00b50bb74e83be", size = 15387298, upload-time = "2026-12-25T18:19:59.508Z" },
+    { url = "https://files.pythonhosted.org/packages/66/93/b47c6a707ab6c5dffa430868b7a5d7727a084db826cd60e2b9a80f7299c7/diffctx-2.0.1-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:2c4feda366705dba3022cb7e0de09aaea104fcd2b367f91b13e5ecc88642053f", size = 15055872, upload-time = "2026-12-25T18:20:02.477Z" },
+    { url = "https://files.pythonhosted.org/packages/be/0d/5bba822ed476d3e429ad611b184b5b7476ad5038f4f17eabe8dea940ba87/diffctx-2.0.1-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:8cdacccd1d37f89d00621b508af643338dbfbc4d07f997c8f1e5f1af5779e4b7", size = 15779892, upload-time = "2026-12-25T18:20:05.15Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/09/5d348e08efd82be0260ce2b257c2ac4bb6532f21b255a63576c82531ed3a/diffctx-2.0.1-cp311-abi3-win_amd64.whl", hash = "sha256:6744e027a9f25df0ea6b1d3de6ce721874c53d996b67b058dcd384a4765432fd", size = 16156044, upload-time = "2026-12-25T18:20:08.031Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/09/5c384f46baa830b5d4ff8b0af3117c5566c0273f365d56f4caf80d03d9dc/diffctx-2.0.1-cp311-abi3-win_arm64.whl", hash = "sha256:9f28b4a3c5f38731ae4b45e41104452df96f4facd9452695c25a4cb670ae6e14", size = 15310548, upload-time = "2026-12-25T18:20:10.967Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/1e/1d7f9f0cab279abac419d97c188c06d6744da72173bc067e3911f48035a2/diffctx-2.0.1-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:defb11e9254be2122e14b0d8cf248a963dca71e89659759e4fac6b2cf2939894", size = 15524102, upload-time = "2026-12-25T18:20:13.899Z" },
+    { url = "https://files.pythonhosted.org/packages/58/a9/a76fc6ea8e2f3c0cfb0ef9474b39e07dbb8139688b5311c317b81c9d1b66/diffctx-2.0.1-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:f104369f5acd54b62fe24180229848786b1412387b7ce2c4a057c30e8bdaf0f5", size = 15381644, upload-time = "2026-12-25T18:20:16.694Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/29/89bb8ed122d376713b25d0c5919888d9424984d4dcf32bd0c914bce41914/diffctx-2.0.1-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:2512be2cd8334c1a5f9b9c2f404fec6f8fead0f6835ec949b8688ee59caf1338", size = 15049522, upload-time = "2026-12-25T18:20:19.561Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/37/081b348222a5d12041312150b95926fcc27e18a07b11daa34e2570b66f60/diffctx-2.0.1-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:0000ffd3a0cc4a3b1bcc446f8767db73ab2928b69ec44d971862533bf326d226", size = 15776842, upload-time = "2026-12-25T18:20:22.181Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/cb/cd53b6b43b24f3a994d208957494c0c160620b8e05be6ec739ebb6e49332/diffctx-2.0.1-cp314-cp314t-win_amd64.whl", hash = "sha256:4ffa0778bdf63f69d7aa0e01b109b86e38bf24dc5f3490e187dfca95fc8d36e9", size = 16149463, upload-time = "2026-12-25T18:20:26.44Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/47/04779ae9e94e9999238137cba43183fc16e7570867c65d518a36775debf2/diffctx-2.0.1-cp314-cp314t-win_arm64.whl", hash = "sha256:9949e7d4fa54bbc9723d7b8cc4eabcb159a9e5d4ef126477a7198d458d41b6c9", size = 15301791, upload-time = "2026-12-25T18:20:29.52Z" },
 ]
 
 [package.optional-dependencies]
@@ -261,7 +261,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "diffctx", extras = ["mcp"], specifier = "==2.0.0" }]
+requires-dist = [{ name = "diffctx", extras = ["mcp"], specifier = "==2.0.1" }]
 
 [[package]]
 name = "h11"
