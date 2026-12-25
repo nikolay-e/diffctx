@@ -19,17 +19,17 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-SPEC = "diffctx[mcp]==1.20.0"
+SPEC = "diffctx[mcp]==2.0.0"
 
 SESSION_MESSAGE = (
     "diffctx is installed. Before committing or pushing a multi-file change, "
     'call `diffctx_context` with `mode="impact"` (omit `diff_ref` for '
     'uncommitted work, `HEAD~1..HEAD` for the last commit; `mode="pack"` '
     "when surrounding code is needed) or run: "
-    "UV_ISOLATED=1 uvx diffctx==1.20.0 . --diff --mode impact -f md. "
+    "UV_ISOLATED=1 uvx diffctx==2.0.0 . --diff --mode impact -f md. "
     "To find who calls a name and which tests reach it without a pending "
     'change, call `diffctx_context(repo_path=..., symbol="NAME")` or run: '
-    "UV_ISOLATED=1 uvx diffctx==1.20.0 . --symbol NAME -f md. "
+    "UV_ISOLATED=1 uvx diffctx==2.0.0 . --symbol NAME -f md. "
     "Lifecycle hooks also inject this once a git commit/merge/push ran, after "
     "a git diff that prints the patch (not --stat, --name-only or a piped "
     "one), and after symbol grep; a commit with no diffctx block is not a "

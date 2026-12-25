@@ -3,7 +3,7 @@
     "diffctx": {
       "command": "uvx",
       "args": [
-        "diffctx[mcp]==1.20.0",
+        "diffctx[mcp]==2.0.0",
         "mcp"
       ],
       "env": {
