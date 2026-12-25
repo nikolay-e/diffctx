@@ -1,0 +1,34 @@
+name: rust_removed_module_still_named_relatively_names_its_user
+mode: impact
+source: synthetic
+tags: [rust, module, relative-path, removed]
+# The body path starts at the removed module's own name, brought in by `use`.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod support;
+      mod user;
+    src/support.rs: |
+      pub mod classes {
+          pub fn value() -> u32 {
+              1
+          }
+      }
+    src/user.rs: |
+      use crate::support;
+
+      pub fn old() -> u32 {
+          support::classes::value()
+      }
+  changed_files:
+    src/lib.rs: |
+      mod user;
+  commit_message: drop the module declaration
+expect:
+  relations:
+    - {from: src/user.rs::old, to: src/lib.rs::support, kind: reads, site: 4}

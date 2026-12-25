@@ -1,0 +1,33 @@
+{
+    "version": "2.0.0",
+    "description": "Selects the minimum code an LLM needs to review a git diff",
+    "homepage": "https://diffctx.com/",
+    "license": {
+        "identifier": "PolyForm-Shield-1.0.0",
+        "url": "https://polyformproject.org/licenses/shield/1.0.0"
+    },
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/nikolay-e/diffctx/releases/download/v2.0.0/diffctx-2.0.0-x86_64-pc-windows-msvc.zip",
+            "hash": "1f53fedcf64b949c84f7098b3c78c9ddefceca2a73311d6f3344ed7576599dca"
+        },
+        "arm64": {
+            "url": "https://github.com/nikolay-e/diffctx/releases/download/v2.0.0/diffctx-2.0.0-aarch64-pc-windows-msvc.zip",
+            "hash": "3b8e5c26ed1a85f384822b0f91e1267454b87a1c372adf93f2e4fac488aab4a2"
+        }
+    },
+    "bin": "diffctx.exe",
+    "checkver": {
+        "github": "https://github.com/nikolay-e/diffctx"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/nikolay-e/diffctx/releases/download/v$version/diffctx-$version-x86_64-pc-windows-msvc.zip"
+            },
+            "arm64": {
+                "url": "https://github.com/nikolay-e/diffctx/releases/download/v$version/diffctx-$version-aarch64-pc-windows-msvc.zip"
+            }
+        }
+    }
+}

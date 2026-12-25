@@ -1,0 +1,198 @@
+name: yaml_013_monitoring_config
+tags:
+- lang:java
+- change:multi_file
+- change:refactor
+- context:cross_module
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/main/java/com/gaming/MatchmakingService.java: |
+      package com.gaming;
+
+      import java.util.List;
+
+      public class MatchmakingService {
+          private final PlayerRepository players;
+
+          public MatchmakingService(PlayerRepository players) {
+              this.players = players;
+          }
+
+          public Match createMatch(String playerId, String gameMode) {
+              if (playerId == null || playerId.isBlank()) {
+                  throw new IllegalArgumentException("Player ID required");
+              }
+              if (!isSupportedMode(gameMode)) {
+                  throw new IllegalArgumentException("Unsupported mode: " + gameMode);
+              }
+              Player player = players.findById(playerId);
+              if (player == null || !player.isOnline()) {
+                  throw new IllegalStateException("Player not available: " + playerId);
+              }
+              return new Match(playerId, gameMode);
+          }
+
+          private boolean isSupportedMode(String mode) {
+              return "ranked".equals(mode) || "casual".equals(mode) || "tournament".equals(mode);
+          }
+      }
+    src/main/java/com/gaming/SpectatorService.java: |
+      package com.gaming;
+
+      public class SpectatorService {
+          private final PlayerRepository players;
+
+          public SpectatorService(PlayerRepository players) {
+              this.players = players;
+          }
+
+          public void addSpectator(String matchId, String spectatorId) {
+              if (spectatorId == null || spectatorId.isBlank()) {
+                  throw new IllegalArgumentException("Spectator ID required");
+              }
+              Player spectator = players.findById(spectatorId);
+              if (spectator == null || !spectator.isOnline()) {
+                  throw new IllegalStateException("Spectator not available: " + spectatorId);
+              }
+              System.out.println("Spectator " + spectatorId + " joined match " + matchId);
+          }
+      }
+    src/main/java/com/gaming/PlayerRepository.java: |
+      package com.gaming;
+
+      public interface PlayerRepository {
+          Player findById(String playerId);
+      }
+    garbage/AchievementService.java: |
+      // GARBAGE_YAML13_ACH_A = "achievement_service_marker"
+    garbage/LeaderboardService.java: |
+      // GARBAGE_YAML13_LEAD_B = "leaderboard_service_marker"
+    garbage/TournamentBracket.java: |
+      // GARBAGE_YAML13_TOUR_C = "tournament_bracket_marker"
+  changed_files:
+    src/main/java/com/gaming/MatchmakingService.java: |
+      package com.gaming;
+
+      import com.gaming.validation.PlayerAvailabilityChecker;
+
+      public class MatchmakingService {
+          private final PlayerAvailabilityChecker availabilityChecker;
+
+          public MatchmakingService(PlayerAvailabilityChecker availabilityChecker) {
+              this.availabilityChecker = availabilityChecker;
+          }
+
+          public Match createMatch(String playerId, String gameMode) {
+              if (!isSupportedMode(gameMode)) {
+                  throw new IllegalArgumentException("Unsupported mode: " + gameMode);
+              }
+              availabilityChecker.requireAvailable(playerId);
+              return new Match(playerId, gameMode);
+          }
+
+          private boolean isSupportedMode(String mode) {
+              return "ranked".equals(mode) || "casual".equals(mode) || "tournament".equals(mode);
+          }
+      }
+    src/main/java/com/gaming/SpectatorService.java: |
+      package com.gaming;
+
+      import com.gaming.validation.PlayerAvailabilityChecker;
+
+      public class SpectatorService {
+          private final PlayerAvailabilityChecker availabilityChecker;
+
+          public SpectatorService(PlayerAvailabilityChecker availabilityChecker) {
+              this.availabilityChecker = availabilityChecker;
+          }
+
+          public void addSpectator(String matchId, String spectatorId) {
+              availabilityChecker.requireAvailable(spectatorId);
+              System.out.println("Spectator " + spectatorId + " joined match " + matchId);
+          }
+      }
+    src/main/java/com/gaming/validation/PlayerAvailabilityChecker.java: |
+      package com.gaming.validation;
+
+      import com.gaming.Player;
+      import com.gaming.PlayerRepository;
+
+      public class PlayerAvailabilityChecker {
+          private final PlayerRepository players;
+
+          public PlayerAvailabilityChecker(PlayerRepository players) {
+              this.players = players;
+          }
+
+          public void requireAvailable(String playerId) {
+              if (playerId == null || playerId.isBlank()) {
+                  throw new IllegalArgumentException("Player ID required");
+              }
+              Player player = players.findById(playerId);
+              if (player == null || !player.isOnline()) {
+                  throw new IllegalStateException("Player not available: " + playerId);
+              }
+          }
+      }
+    src/main/java/com/gaming/PlayerRepository.java: |
+      package com.gaming;
+
+      public interface PlayerRepository {
+          Player findById(String playerId);
+      }
+    garbage/AchievementService.java: |
+      // GARBAGE_YAML13_ACH_A = "achievement_service_marker"
+    garbage/LeaderboardService.java: |
+      // GARBAGE_YAML13_LEAD_B = "leaderboard_service_marker"
+    garbage/TournamentBracket.java: |
+      // GARBAGE_YAML13_TOUR_C = "tournament_bracket_marker"
+  commit_message: "refactor: extract PlayerAvailabilityChecker used by MatchmakingService and SpectatorService"
+fragments:
+- id: matchmaking_uses_checker
+  selector:
+    path: src/main/java/com/gaming/MatchmakingService.java
+    anchor: "private final PlayerAvailabilityChecker availabilityChecker;"
+- id: matchmaking_require_call
+  selector:
+    path: src/main/java/com/gaming/MatchmakingService.java
+    anchor: "availabilityChecker.requireAvailable(playerId);"
+- id: spectator_uses_checker
+  selector:
+    path: src/main/java/com/gaming/SpectatorService.java
+    anchor: "import com.gaming.validation.PlayerAvailabilityChecker;"
+- id: checker_class
+  selector:
+    path: src/main/java/com/gaming/validation/PlayerAvailabilityChecker.java
+    anchor: "public class PlayerAvailabilityChecker {"
+- id: checker_require_method
+  selector:
+    path: src/main/java/com/gaming/validation/PlayerAvailabilityChecker.java
+    anchor: "public void requireAvailable(String playerId) {"
+- id: checker_reads_repo
+  selector:
+    path: src/main/java/com/gaming/PlayerRepository.java
+    anchor: "Player findById(String playerId);"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_YAML13_ACH_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_YAML13_LEAD_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_YAML13_TOUR_C
+oracle:
+  required:
+  - matchmaking_uses_checker
+  - matchmaking_require_call
+  - checker_class
+  - checker_require_method
+  - checker_reads_repo
+  allowed:
+  - spectator_uses_checker
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

@@ -1,0 +1,160 @@
+# Cases whose oracle score sits below the quality threshold at the current
+# algorithm operating point. Generated from a full-suite run; see
+# yaml_cases.rs::known_below_threshold for how this file gates.
+#
+# Enforced in both directions: an unlisted case that fails is a regression, and
+# a listed case that starts passing fails too, so the file cannot rot into a
+# blanket mute. Removing entries as the algorithm improves is the point.
+#
+# The operating point is the one that ships: the harness passes
+# DEFAULT_PPR_ALPHA and DEFAULT_STOPPING_THRESHOLD, not hand-written literals.
+# It used to pass tau=0.0, which disabled the adaptive stopping rule the CLI,
+# the Python API and the MCP server all run with (#175). That hid 119 cases in
+# both directions -- 103 listed here passed at the shipped tau, and 16 failed
+# without ever being listed. Do not "simplify" these arguments back to
+# constants: a gate that does not run the shipped configuration measures
+# nothing.
+algorithm/fragments/fragments_015_markdown_long_heading_truncation
+# Documented gap, not a regression: a deletion-only diff yields zero
+# fragments because pipeline.rs drops deleted paths before fragmenting, so
+# the unchanged caller of the deleted module never surfaces. Fixing it is a
+# selection change (Q-class), tracked as #415.
+algorithm/deletion/deletion_001_caller_of_deleted_module
+config/yaml/yaml_016_pagination_config
+infrastructure/keys/keys_env_001_reader_to_providers
+infrastructure/keys/keys_env_014_untouched_key_manifest
+# Typed link present but too weak to select its counterpart under the corpus budget (the C1
+# calibration gap, #246): backend_env stays out (recall 50%); the forbidden reports file stays out
+# too, which is what the case guards.
+infrastructure/keys/keys_env_018_two_services_no_marker
+infrastructure/keys/keys_image_002_dockerfile_to_build_decl
+infrastructure/keys/keys_path_002_dockerfile_copy_two_units
+infrastructure/keys/keys_proto_002_service_to_registration
+infrastructure/keys/keys_table_002_prisma_to_query
+# Typed link present but too weak to select under the corpus budget — the C1 calibration gap
+# (#246): dotenv is missing (recall 50%, forbidden_rate 0%); the flat probe fails the same way.
+infrastructure/keys/keys_tech_006_spring_yaml_nested_placeholder
+# Same as keys_tech_006: the flat spelling is not selected either, so the nested/flat difference
+# does not show in the corpus budget (recall 50%, forbidden_rate 0%).
+infrastructure/keys/keys_tech_007_spring_yaml_flat_placeholder
+infrastructure/terraform/terraform_010_iam_policy
+infrastructure/terraform/terraform_035_count
+infrastructure/terraform/terraform_037_provisioner
+# Blind xlang case: forbidden staging kustomization is selected and required ci_web_build is
+# missing (recall 50%, forbidden_rate 100%).
+infrastructure/xlang/xlang_image_104_kustomize_images_to_ci_build
+languages/go/go_004_embed_directive
+languages/go/go_033_error_interface
+languages/javascript/javascript_016_type_import_resolves_definition
+languages/javascript/javascript_022_implements_interface
+languages/javascript/javascript_035_web_worker_message
+languages/javascript/javascript_070_intersection_type
+languages/javascript/javascript_076_pick_type
+languages/jvm/jvm_and_compiled_028_java_custom_exception
+languages/jvm/jvm_and_compiled_055_scala_pattern_matching
+languages/rust/rust_028_build_rs
+languages/scala/scala_022_sealed_trait_adt
+languages/scala/scala_025_build_sbt
+languages/scripting/scripting_001_class_instantiation
+languages/scripting/scripting_004_interface
+languages/scripting/scripting_005_abstract_class
+synthetic/balanced/suite-1/one-hop/bal_1hop_050_typescript_cache_to_resolver
+synthetic/balanced/suite-2/one-hop/bal2_1hop_072_csharp_config_options_pattern
+synthetic/balanced/suite-3/one-hop/bal3_1hop_032_php_repository_signature
+synthetic/balanced/suite-3/one-hop/bal3_1hop_034_php_bug_fix_validator
+synthetic/balanced/suite-3/one-hop/bal3_1hop_037_php_signature_serializer
+synthetic/balanced/suite-3/one-hop/bal3_1hop_039_php_bug_fix_password_hasher
+synthetic/balanced/suite-3/one-hop/bal3_1hop_043_php_bug_fix_config_parser
+synthetic/balanced/suite-3/one-hop/bal3_1hop_070_swift_new_function_extension
+synthetic/gaps/suite-1/gap_133_shell_terraform_vpc_provisioning
+synthetic/gaps/suite-1/gap_154_shell_terraform_db_migration_import_chain
+synthetic/gaps/suite-1/gap_155_shell_terraform_cert_renewal_import_chain
+synthetic/gaps/suite-1/gap_156_shell_terraform_secrets_rotation_import_chain
+synthetic/gaps/suite-1/gap_158_shell_terraform_monitoring_setup_single_import
+synthetic/gaps/suite-2/gap2_005_kotlin_python_payment_gateway_null_fix
+synthetic/gaps/suite-2/gap2_173_perl_multi_file_easy_cgi_form
+# 2026-08-19 admission-gate batch (#211): measured cost of gating the post-passes/singletons.
+# Mechanisms per arm A/B in the issue: yaml_003/yaml_012/terraform_070 = greedy admits naming-
+# reachable junk while gold is non-naming (ranking, not gate); csharp 064/067 = gold reachable
+# only via lexical similarity.
+#
+# kubernetes_001's mechanism was re-measured 2026-08-30 and the note above was wrong: the
+# selector->workload channel exists in `config_edges/kubernetes.rs`, it was dead because
+# detection ran per fragment and no fragment of a split manifest holds both `apiVersion:` and
+# `kind:`. Fixed; the builder emits again and at the shipped auto budget the Deployment's
+# `spec:` fragment IS pulled. What still fails here is the stopping rule at this corpus's own
+# budget: `calculate_budget` sizes ~800 tokens for this case, and below ~2000 the greedy stops
+# before a 0.069-scoring fragment. That is a calibration question for the v3 cycle.
+config/yaml/yaml_003_logging_config
+config/yaml/yaml_012_queue_config
+config/yaml/yaml_010_email_config
+# Builder load-bearing cases whose gold is reachable only through the
+# builder's edge. The edge exists (locate names it); the selection drops it —
+# selection fixes not made yet. Each line is the measured cause.
+# Path-only import target is not naming-reachable, so it can enter only via the
+# rescue post-pass, capped at 5% of the budget; at the corpus budget the
+# fragment is larger than that share (passes with DIFFCTX_OP_RESCUE_BUDGET_FRACTION=0.5).
+builders/latex_input_path
+builders/protobuf_import_path_only_edge
+# The builder links the changed file to a same-directory distractor instead of
+# the imported module, which then reaches overflow only through sibling.
+# Discovery never admits the imported .nix file into the universe.
+# Passed only through a tags edge on `public`/`int`/`void` between the new
+# empty method and UserService; the real path (changed method -> its class ->
+# the class's users) needs the core lifted to its container.
+synthetic/balanced/suite-4/cross-module/bal4_crossmod_013_java_service_calls_repo
+
+# Impact and symbol corpus: cases seeded from an open issue are expected red.
+# These entries are predictions made without running the harness; reconcile them on the first run.
+# Each lists its issue; every line is dispositioned before the release.
+
+# Other languages, triaged.
+impact/rust/rust_constant_read_by_its_own_files_function  # gh#503 regression
+impact/other/csharp_record_method_has_a_caller  # gh#424 open
+impact/other/scala_same_file_caller_of_a_changed_method  # gh#604 open
+symbol/other/erlang_symbol_module_qualified_call_is_a_caller  # gh#616 open
+symbol/other/erlang_symbol_type_alias_is_a_definition  # gh#616 open: the `-type` definition is found; the spec's read of `price` is not traced
+impact/config/config_argo_workflow_field_reaches_the_referenced_template  # gh#689 open
+impact/config/config_lock_bump_names_the_moved_package_and_its_importers  # gh#620 open
+impact/config/config_shared_gradle_block_says_its_reach_is_not_analysed  # gh#516 open
+impact/web/web_astro_component_import_is_a_consumer  # gh#597 open
+impact/web/web_removed_css_rule_is_still_used_by_markup  # gh#631 open
+symbol/sql/sql_call_in_a_host_code_string_is_a_candidate  # gh#459 open
+# Open tickets, cases added 2026-11-10 (each names its ticket in source:).
+impact/config/fj183_alert_rule_is_tested_by_the_rule_test_that_asserts_it  # fj#183 open
+impact/kotlin/kotlin_untested_callers_outside_the_diff_are_not_shed_under_a_small_budget
+
+# AC5 false-absence classes (tests stream, p5): the cases are red on the engine they were written
+# against and stay so until phase A's switch ("not established", never "no tests"): the callers
+# pair needs the occurrence accounting of its reads, the tests pair that of the test scopes (a
+# search that ends at a root nothing calls is closed today). They are the proof that those land;
+# each leaves this file when it passes.
+impact/typescript/ts_default_setting_a_getter_reads_by_its_key_is_a_reader  # fj#186 open
+impact/config/gh638_new_manifest_its_kustomization_does_not_list_is_flagged  # gh#638 open: a new manifest absent from the kustomization resources is not flagged, and the answer claims 0 callers
+impact/java/gh704_sole_implementor_called_through_a_subinterface_has_a_test_link  # gh#704 open: the call through the subinterface stays an unlanded gap with a site, not a candidate row
+impact/swift/fj156_framework_delegate_method_is_entered_by_the_framework  # fj#156 open: a delegate method is an unknown through NSObject, not entered by the framework
+symbol/config/gh336_prometheus_alert_name_is_a_definition_with_its_rule_test  # gh#336 open: the alert is a definition now; its promtool test is a hedged read (unlanded), no cell links rule tests to the rule they load
+symbol/python/gh482_dict_key_readers_across_languages_are_listed  # gh#482 open: readers of a dict key are not listed, only the unrelated function of that name
+symbol/python/gh718_loop_variable_over_an_annotated_list_is_typed  # gh#718 open: a loop variable over list[Frame] stays untyped, its reads are unresolved
+
+# Expectations corrected ahead of their engine fix: the engine still answers the way the old
+# expectation said; each row names what it answers wrongly.
+impact/config/config_k8s_namespace_keeps_the_other_namespace_out_of_the_readers  # the changed-value scan names a sibling ConfigMap's own `mode: fast` in another namespace (staging/configmap.yaml:7) as a candidate reference
+impact/config/config_k8s_referrer_without_a_namespace_reaches_every_namespace_as_a_candidate  # the changed-value scan names a sibling ConfigMap's own `mode: fast` (staging/configmap.yaml:7) as a candidate reference
+impact/typescript/au_ts_plain_name_as_an_index_key_is_named_not_empty  # `obj["total"](items)` on an `any` receiver is an unlanded gap at dispatch.ts:5, not a candidate row of `go`: the only caller is named by no relation
+impact/python/k4b_pytest_python_files_declare_check_modules_wherever_they_sit  # `smoke_b` in a declared check module is taken for a test function; pytest collects only `test*`
+impact/shell/sh_function_run_through_a_sudo_function_of_the_script_is_a_caller  # the script defines `sudo`: the word after it is a possible call, said so (partial), but no resolved caller is named
+impact/shell/sh_function_run_through_an_echo_function_of_the_script_is_a_caller  # the script defines `echo`: the word after it is a possible call, said so (partial), but no resolved caller is named
+impact/shell/sh_function_run_through_an_xargs_function_of_the_script_is_a_caller  # the script defines `xargs`: the word after it is a possible call, said so (partial), but no resolved caller is named
+impact/typescript/ts_global_augmentation_of_a_builtin_type_is_called_through_it  # the call on a `string` receiver is a candidate of the member the global augmentation declares (possibly called), not a resolved caller: a builtin receiver carries no type to pick `String` by
+impact/typescript/ts_namespace_merged_into_a_class_in_another_file_reads_its_member_bare  # `defaults` read bare in another file's body of a namespace merged into the class `Foo` is a hedged read, not a resolved caller: the file's scope does not hold the other file's member
+
+# Project-boundary cases written ahead of their engine fix (the workspace model's `may_reference`
+# is not yet asked by the unread-subtree rows, the textual rows, or the bare-basename path read);
+# each leaves this file in the commit that fixes it.
+impact/typescript/fj330_files_of_another_project_are_not_listed_as_unread  # fj#330 open: a malformed tsconfig of one project turns another project's readable files into «could not be read» rows
+impact/python/gh1030_textual_match_in_a_sibling_project_is_not_listed  # gh#1030 open: a sibling project's test is listed as a textual namer of a helper that resolved locally
+
+# A false absence the external suites find (pycg): the answer says `calls` is complete where the caller is a place no row names.
+impact/typescript/ts_default_flip_is_read_through_a_typed_chain  # a key of a defaults object typed by an interface is no write of that member, so its typed readers are not reached
+impact/typescript/ts_manifest_listing_a_package_no_code_requires_any_more_is_stale  # a manifest naming a package whose last import the change removed is not a stale reference

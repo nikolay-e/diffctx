@@ -1,0 +1,42 @@
+name: py_a_star_from_a_list_extended_by_a_call_still_lands
+mode: impact
+source: fj#551
+tags: [python, all, decoy, withdrawn]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+
+    pkg/cart.py: |
+      __all__ = ["total"]
+      __all__.extend(["fee"])
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 2
+    pkg/report.py: |
+      from pkg.cart import *
+
+
+      def summary():
+          return total() + fee()
+  changed_files:
+    pkg/cart.py: |
+      __all__ = ["total"]
+      __all__.extend(["fee"])
+
+
+      def total():
+          return 1
+
+
+      def fee():
+          return 3
+  commit_message: "cart: another fee"
+# A call adds to the list, so what the list leaves out is not known.
+expect:
+  relations:
+    - {from: pkg/report.py::summary, to: pkg/cart.py::fee, kind: calls, resolution: resolved, site: 5}

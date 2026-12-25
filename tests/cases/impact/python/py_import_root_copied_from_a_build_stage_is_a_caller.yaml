@@ -1,0 +1,40 @@
+name: py_import_root_copied_from_a_build_stage_is_a_caller
+mode: impact
+source: gh#897
+issue_state: open
+tags: [python, manifests, workspace]
+repo:
+  initial_files:
+    pyproject.toml: |
+      [project]
+      name = "demo"
+      version = "0.1.0"
+    Dockerfile: |
+      FROM python:3.13-slim AS builder
+      WORKDIR /build
+      COPY src/ /build/src/
+
+      FROM python:3.13-slim
+      WORKDIR /app
+      COPY --from=builder /build/src /app/src
+      ENV PYTHONPATH=/app/src
+    src/mod.py: |
+      def size():
+          return 1
+    src/use.py: |
+      from mod import size
+
+
+      def make():
+          return size()
+  changed_files:
+    src/mod.py: |
+      def size():
+          return 2
+  commit_message: "two"
+expect:
+  changed: ["src/mod.py::size"]
+  relations:
+    - {from: "src/use.py::make", to: "src/mod.py::size", kind: calls, resolution: resolved}
+  # Every file was read: nothing of the answer is open.
+  exact: true

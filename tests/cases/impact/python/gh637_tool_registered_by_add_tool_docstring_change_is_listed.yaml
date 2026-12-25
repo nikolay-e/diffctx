@@ -1,0 +1,37 @@
+name: gh637_tool_registered_by_add_tool_docstring_change_is_listed
+mode: impact
+source: gh#637
+issue_state: open
+tags: [python, mcp, docstring, tool-description, false-clean]
+repo:
+  initial_files:
+    srv/tools.py: |
+      def get_total(day: str) -> dict:
+          """The day's total."""
+          return {"day": day}
+    srv/app.py: |
+      from mcp.server.fastmcp import FastMCP
+
+      from srv.tools import get_total
+
+      mcp = FastMCP("demo")
+      mcp.add_tool(get_total)
+    tests/test_tools.py: |
+      from srv.app import mcp
+
+
+      def test_descriptions_are_short():
+          assert all(len(t.description) < 100 for t in mcp._tool_manager.list_tools())
+  changed_files:
+    srv/tools.py: |
+      def get_total(day: str) -> dict:
+          """The day's total, with `flagged` where two sources disagree and the reason for each."""
+          return {"day": day}
+  commit_message: "tools: say what flagged means"
+expect:
+  exact: false
+  # The docstring is the tool description a client reads and a test caps.
+  changed: [srv/tools.py::get_total]
+  relations:
+    - {from: srv/app.py, to: srv/tools.py::get_total, kind: passes_as_value, resolution: resolved, site: 6}
+  not_folded: [srv/app.py]

@@ -1,0 +1,29 @@
+name: py_a_reexport_still_handed_out_by_another_line_is_no_removal
+mode: impact
+source: fj#559
+tags: [python, reexport, decoy, withdrawn]
+repo:
+  initial_files:
+    app/__init__.py: |
+      from app.a import helper
+
+      VERSION = 1
+    app/a.py: |
+      def helper():
+          return 1
+    u.py: |
+      from app import helper
+
+
+      def go():
+          return helper()
+  changed_files:
+    app/__init__.py: |
+      from .a import helper
+
+      VERSION = 1
+  commit_message: "app: a relative import"
+# Another spelling of the same re-export hands the name out as before.
+expect:
+  exact: false
+  not_contracts: [app/__init__.py]

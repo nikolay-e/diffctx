@@ -1,0 +1,29 @@
+name: g25_two_statements_on_one_line_name_the_cell_that_calls
+mode: impact
+source: synthetic
+issue_state: closed
+tags:
+- python
+- callers
+- same-line
+repo:
+  initial_files:
+    core.py: |
+      def compute(x):
+          return x
+    first.py: |
+      from core import compute
+      early = compute(1); late = 2
+    second.py: |
+      from core import compute
+      before = 1; after = compute(2)
+  changed_files:
+    core.py: |
+      def compute(x):
+          return x + 1
+  commit_message: change compute
+expect:
+  changed: [core.py::compute]
+  relations:
+  - {from: first.py::early, to: core.py::compute, kind: calls, resolution: resolved}
+  - {from: second.py::after, to: core.py::compute, kind: calls, resolution: resolved}

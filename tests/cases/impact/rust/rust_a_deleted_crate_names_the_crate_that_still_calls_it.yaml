@@ -1,0 +1,39 @@
+name: rust_a_deleted_crate_names_the_crate_that_still_calls_it
+mode: impact
+source: fj#560
+tags: [rust, deleted, withdrawn]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [workspace]
+      members = ["a", "b"]
+    a/Cargo.toml: |
+      [package]
+      name = "a"
+      version = "0.1.0"
+      edition = "2021"
+    a/src/lib.rs: |
+      pub fn fetch_rate() -> u8 {
+          1
+      }
+    b/Cargo.toml: |
+      [package]
+      name = "b"
+      version = "0.1.0"
+      edition = "2021"
+
+      [dependencies]
+      a = { path = "../a" }
+    b/src/lib.rs: |
+      pub fn h() -> u8 {
+          a::fetch_rate()
+      }
+  changed_files: {}
+  deleted_files: [a/Cargo.toml, a/src/lib.rs]
+  commit_message: "a: gone"
+# A whole crate goes, manifest and all; the crate that depends on it breaks.
+expect:
+  exact: false
+  removed: [fetch_rate]
+  relations:
+    - {from: b/src/lib.rs::h, to: a/src/lib.rs::fetch_rate, kind: calls, resolution: resolved, site: 2}

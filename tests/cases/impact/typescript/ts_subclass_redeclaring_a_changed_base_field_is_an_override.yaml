@@ -1,0 +1,40 @@
+name: ts_subclass_redeclaring_a_changed_base_field_is_an_override
+mode: impact
+source: synthetic
+tags: [typescript, override, field, silent-loss]
+repo:
+  initial_files:
+    package.json: |
+      {"name":"app","version":"1.0.0"}
+    tsconfig.json: |
+      {"compilerOptions":{"strict":true}}
+    src/base.ts: |
+      export class Base extends Error {
+        code: string = 'BASE';
+      }
+    src/sub.ts: |
+      import {Base} from './base.js';
+
+      export class Sub extends Base {
+        override code = 'SUB';
+      }
+    src/other.ts: |
+      export class Other {
+        code = 'OTHER';
+      }
+  changed_files:
+    src/base.ts: |
+      export class Base extends Error {
+        code: string | number = 'BASE';
+      }
+  commit_message: Allow a numeric code
+expect:
+  # `Sub` redeclares the field a subclass inherits from the changed one, as an
+  # `override` of a method would be listed: the answer may not call the field
+  # complete while it names no redeclaration. `Other` shares only the name.
+  exact: false
+  changed: [src/base.ts::Base.code]
+  relations:
+    - {from: src/sub.ts, to: src/base.ts::Base.code, kind: overrides, resolution: resolved}
+  decoys:
+    src/base.ts::Base.code: [src/other.ts]

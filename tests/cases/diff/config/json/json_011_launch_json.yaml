@@ -1,0 +1,138 @@
+name: json_011_launch_json
+tags:
+- lang:python
+- change:multi_file
+- change:refactor
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/upload/validator.py: |
+      ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+      MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
+
+      def is_allowed_extension(filename: str) -> bool:
+          suffix = filename.rsplit(".", 1)
+          return f".{suffix[-1].lower()}" in ALLOWED_EXTENSIONS if len(suffix) > 1 else False
+
+      def is_within_size_limit(size_bytes: int) -> bool:
+          return size_bytes <= MAX_FILE_SIZE_BYTES
+    src/upload/processor.py: |
+      from src.upload.validator import is_allowed_extension, is_within_size_limit
+
+      def process_upload(filename: str, content: bytes) -> dict:
+          if not is_allowed_extension(filename):
+              return {"error": "unsupported file type", "status": 415}
+          if not is_within_size_limit(len(content)):
+              return {"error": "file too large", "status": 413}
+          return {"status": 200, "filename": filename, "size": len(content)}
+    src/api/upload_endpoint.py: |
+      from src.upload.processor import process_upload
+
+      def handle_upload(filename: str, content: bytes) -> dict:
+          return process_upload(filename, content)
+    garbage/auth.py: |
+      GARBAGE_JSON011_A = "auth_marker"
+
+      def noop():
+          pass
+    garbage/logger.py: |
+      GARBAGE_JSON011_B = "log_marker"
+
+      def noop():
+          pass
+    garbage/mailer.py: |
+      GARBAGE_JSON011_C = "smtp_marker"
+
+      def noop():
+          pass
+  changed_files:
+    src/upload/validator.py: |
+      ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}
+      MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
+      ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml"}
+
+      def is_allowed_extension(filename: str) -> bool:
+          suffix = filename.rsplit(".", 1)
+          return f".{suffix[-1].lower()}" in ALLOWED_EXTENSIONS if len(suffix) > 1 else False
+
+      def is_within_size_limit(size_bytes: int) -> bool:
+          return size_bytes <= MAX_FILE_SIZE_BYTES
+
+      def is_allowed_mime_type(mime_type: str) -> bool:
+          return mime_type in ALLOWED_MIME_TYPES
+    src/upload/processor.py: |
+      from src.upload.validator import is_allowed_extension, is_within_size_limit, is_allowed_mime_type
+
+      def process_upload(filename: str, content: bytes, mime_type: str = "") -> dict:
+          if not is_allowed_extension(filename):
+              return {"error": "unsupported file type", "status": 415}
+          if mime_type and not is_allowed_mime_type(mime_type):
+              return {"error": "unsupported MIME type", "status": 415}
+          if not is_within_size_limit(len(content)):
+              return {"error": "file too large", "status": 413}
+          return {"status": 200, "filename": filename, "size": len(content)}
+    src/api/upload_endpoint.py: |
+      from src.upload.processor import process_upload
+
+      def handle_upload(filename: str, content: bytes, mime_type: str = "") -> dict:
+          return process_upload(filename, content, mime_type)
+    garbage/auth.py: |
+      GARBAGE_JSON011_A = "auth_marker"
+
+      def noop():
+          pass
+    garbage/logger.py: |
+      GARBAGE_JSON011_B = "log_marker"
+
+      def noop():
+          pass
+    garbage/mailer.py: |
+      GARBAGE_JSON011_C = "smtp_marker"
+
+      def noop():
+          pass
+  commit_message: "feat: add SVG support, increase size limit, add MIME type validation"
+fragments:
+- id: validator_mime_fn
+  selector:
+    path: src/upload/validator.py
+    anchor: "def is_allowed_mime_type("
+- id: validator_svg_extension
+  selector:
+    path: src/upload/validator.py
+    anchor: '".svg"'
+- id: processor_mime_param
+  selector:
+    path: src/upload/processor.py
+    anchor: "mime_type: str = \"\""
+- id: processor_imports_mime
+  selector:
+    path: src/upload/processor.py
+    anchor: "from src.upload.validator import is_allowed_extension, is_within_size_limit, is_allowed_mime_type"
+- id: endpoint_mime_param
+  selector:
+    path: src/api/upload_endpoint.py
+    anchor: "mime_type: str = \"\""
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_JSON011_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_JSON011_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_JSON011_C
+oracle:
+  required:
+  - validator_mime_fn
+  - validator_svg_extension
+  - processor_mime_param
+  - processor_imports_mime
+  allowed:
+  - endpoint_mime_param
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

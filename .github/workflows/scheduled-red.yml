@@ -1,0 +1,46 @@
+# .github/workflows/scheduled-red.yml
+#
+# Nobody watches a run a schedule started, so a red one opens an issue. The oracle's
+# first three weekly runs were red and no one knew. `channel-parity.yml` files its own issue.
+#
+# Known-bad probe: `gh workflow run scheduled-red.yml -f workflow=probe -f conclusion=failure`
+# opens an issue, the same again comments on it, and `-f conclusion=success` says it is green.
+name: Scheduled run is red
+
+permissions: {}
+
+'on':
+  workflow_run:
+    workflows: [Nightly builder knife, diffctx crate names, Nightly full eval, oracle, diffctx CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      workflow:
+        description: 'Name to report under'
+        required: true
+        type: string
+      conclusion:
+        description: 'How the run ended'
+        required: true
+        type: string
+
+jobs:
+  report:
+    name: Tell the tracker how a scheduled run ended
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Open, refresh or answer the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: ${{ inputs.workflow || github.event.workflow_run.name }}
+          CONCLUSION: ${{ inputs.conclusion || github.event.workflow_run.conclusion }}
+          RUN_URL: >-
+            ${{ github.event.workflow_run.html_url
+            || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+        run: bash .github/scripts/scheduled-red.sh

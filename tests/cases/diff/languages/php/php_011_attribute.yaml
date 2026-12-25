@@ -1,0 +1,357 @@
+name: php_011_attribute
+tags:
+- lang:php
+- change:single_file
+- change:signature
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/Attributes/Route.php: |
+      <?php
+      namespace App\Attributes;
+
+      #[Attribute(Attribute::TARGET_METHOD)]
+      class Route {
+          public function __construct(
+              public string $path,
+              public string $method = 'GET',
+              public array $middleware = []
+          ) {}
+
+          public function getPath(): string {
+              return $this->path;
+          }
+
+          public function getMethod(): string {
+              return strtoupper($this->method);
+          }
+
+          public function getMiddleware(): array {
+              return $this->middleware;
+          }
+      }
+    src/Controllers/ApiController.php: |
+      <?php
+      namespace App\Controllers;
+
+      class ApiController {
+          public function users(): array {
+              return ['users' => []];
+          }
+      }
+    src/Attributes/Validate.php: |
+      <?php
+      namespace App\Attributes;
+
+      #[Attribute(Attribute::TARGET_PARAMETER)]
+      class Validate {
+          public function __construct(
+              public string $rule,
+              public ?string $message = null
+          ) {}
+
+          public function getRule(): string {
+              return $this->rule;
+          }
+
+          public function getMessage(): string {
+              return $this->message ?? "Validation failed for rule: {$this->rule}";
+          }
+      }
+    src/Controllers/AdminController.php: |
+      <?php
+      namespace App\Controllers;
+
+      class AdminController {
+          public function dashboard(): array {
+              return ['page' => 'admin_dashboard', 'stats' => []];
+          }
+
+          public function users(): array {
+              return ['admin_users' => [], 'total' => 0];
+          }
+
+          public function settings(): array {
+              return ['settings' => ['maintenance' => false, 'debug' => false]];
+          }
+      }
+    src/Attributes/Middleware.php: |
+      <?php
+      namespace App\Attributes;
+
+      #[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD)]
+      class Middleware {
+          public function __construct(
+              public array $names,
+              public bool $global = false
+          ) {}
+
+          public function getNames(): array {
+              return $this->names;
+          }
+
+          public function isGlobal(): bool {
+              return $this->global;
+          }
+      }
+    src/Controllers/AuthController.php: |
+      <?php
+      namespace App\Controllers;
+
+      class AuthController {
+          public function login(string $username, string $password): array {
+              return ['token' => 'jwt_token_here', 'expires_in' => 3600];
+          }
+
+          public function logout(string $token): array {
+              return ['revoked' => true];
+          }
+
+          public function refresh(string $token): array {
+              return ['token' => 'new_jwt_token', 'expires_in' => 3600];
+          }
+      }
+    src/Routing/Router.php: |
+      <?php
+      namespace App\Routing;
+
+      class Router {
+          private array $routes = [];
+
+          public function registerController(string $controllerClass): void {
+              $reflection = new \ReflectionClass($controllerClass);
+              foreach ($reflection->getMethods() as $method) {
+                  $attributes = $method->getAttributes(\App\Attributes\Route::class);
+                  foreach ($attributes as $attr) {
+                      $route = $attr->newInstance();
+                      $this->routes[] = [
+                          'path' => $route->getPath(),
+                          'method' => $route->getMethod(),
+                          'handler' => [$controllerClass, $method->getName()],
+                      ];
+                  }
+              }
+          }
+
+          public function match(string $path, string $method): ?array {
+              foreach ($this->routes as $route) {
+                  if ($route['path'] === $path && $route['method'] === strtoupper($method)) {
+                      return $route['handler'];
+                  }
+              }
+              return null;
+          }
+      }
+  changed_files:
+    src/Attributes/Route.php: |
+      <?php
+      namespace App\Attributes;
+
+      #[Attribute(Attribute::TARGET_METHOD)]
+      class Route {
+          public function __construct(
+              public string $path,
+              public string $method = 'GET',
+              public array $middleware = []
+          ) {}
+
+          public function getPath(): string {
+              return $this->path;
+          }
+
+          public function getMethod(): string {
+              return strtoupper($this->method);
+          }
+
+          public function getMiddleware(): array {
+              return $this->middleware;
+          }
+      }
+    src/Controllers/ApiController.php: |
+      <?php
+      namespace App\Controllers;
+
+      use App\Attributes\Route;
+
+      class ApiController {
+          #[Route('/api/users', 'GET')]
+          public function users(): array {
+              return ['users' => []];
+          }
+
+          #[Route('/api/users', 'POST', middleware: ['auth'])]
+          public function createUser(array $data): array {
+              return ['user' => $data, 'created' => true];
+          }
+
+          #[Route('/api/users/{id}', 'DELETE', middleware: ['auth', 'admin'])]
+          public function deleteUser(int $id): array {
+              return ['deleted' => $id];
+          }
+      }
+    src/Attributes/Validate.php: |
+      <?php
+      namespace App\Attributes;
+
+      #[Attribute(Attribute::TARGET_PARAMETER)]
+      class Validate {
+          public function __construct(
+              public string $rule,
+              public ?string $message = null
+          ) {}
+
+          public function getRule(): string {
+              return $this->rule;
+          }
+
+          public function getMessage(): string {
+              return $this->message ?? "Validation failed for rule: {$this->rule}";
+          }
+      }
+    src/Controllers/AdminController.php: |
+      <?php
+      namespace App\Controllers;
+
+      class AdminController {
+          public function dashboard(): array {
+              return ['page' => 'admin_dashboard', 'stats' => []];
+          }
+
+          public function users(): array {
+              return ['admin_users' => [], 'total' => 0];
+          }
+
+          public function settings(): array {
+              return ['settings' => ['maintenance' => false, 'debug' => false]];
+          }
+      }
+    src/Attributes/Middleware.php: |
+      <?php
+      namespace App\Attributes;
+
+      #[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD)]
+      class Middleware {
+          public function __construct(
+              public array $names,
+              public bool $global = false
+          ) {}
+
+          public function getNames(): array {
+              return $this->names;
+          }
+
+          public function isGlobal(): bool {
+              return $this->global;
+          }
+      }
+    src/Controllers/AuthController.php: |
+      <?php
+      namespace App\Controllers;
+
+      class AuthController {
+          public function login(string $username, string $password): array {
+              return ['token' => 'jwt_token_here', 'expires_in' => 3600];
+          }
+
+          public function logout(string $token): array {
+              return ['revoked' => true];
+          }
+
+          public function refresh(string $token): array {
+              return ['token' => 'new_jwt_token', 'expires_in' => 3600];
+          }
+      }
+    src/Routing/Router.php: |
+      <?php
+      namespace App\Routing;
+
+      class Router {
+          private array $routes = [];
+
+          public function registerController(string $controllerClass): void {
+              $reflection = new \ReflectionClass($controllerClass);
+              foreach ($reflection->getMethods() as $method) {
+                  $attributes = $method->getAttributes(\App\Attributes\Route::class);
+                  foreach ($attributes as $attr) {
+                      $route = $attr->newInstance();
+                      $this->routes[] = [
+                          'path' => $route->getPath(),
+                          'method' => $route->getMethod(),
+                          'handler' => [$controllerClass, $method->getName()],
+                      ];
+                  }
+              }
+          }
+
+          public function match(string $path, string $method): ?array {
+              foreach ($this->routes as $route) {
+                  if ($route['path'] === $path && $route['method'] === strtoupper($method)) {
+                      return $route['handler'];
+                  }
+              }
+              return null;
+          }
+      }
+  commit_message: Update files
+fragments:
+- id: apicontroller_route_annotation
+  selector:
+    path: src/Controllers/ApiController.php
+    anchor: '#[Route(''/api/users'', ''POST'', middleware: [''auth''])]'
+- id: apicontroller_import_route
+  selector:
+    path: src/Controllers/ApiController.php
+    anchor: use App\Attributes\Route
+- id: route_path_param
+  selector:
+    path: src/Attributes/Route.php
+    anchor: public string $path
+- id: route_method_param
+  selector:
+    path: src/Attributes/Route.php
+    anchor: public string $method = 'GET'
+- id: route_middleware_param
+  selector:
+    path: src/Attributes/Route.php
+    anchor: public array $middleware = []
+- id: router_reads_route_attributes
+  selector:
+    path: src/Routing/Router.php
+    anchor: getAttributes(\App\Attributes\Route::class)
+- id: router_calls_get_path
+  selector:
+    path: src/Routing/Router.php
+    anchor: $route->getPath()
+- id: no_validate_attribute
+  selector:
+    path: src/Attributes/Validate.php
+    anchor: class Validate
+- id: no_admin_controller
+  selector:
+    path: src/Controllers/AdminController.php
+    anchor: class AdminController
+- id: no_middleware_attribute
+  selector:
+    path: src/Attributes/Middleware.php
+    anchor: class Middleware
+- id: no_auth_controller
+  selector:
+    path: src/Controllers/AuthController.php
+    anchor: class AuthController
+oracle:
+  required:
+  - apicontroller_route_annotation
+  - apicontroller_import_route
+  - route_path_param
+  - route_method_param
+  - route_middleware_param
+  - router_reads_route_attributes
+  - router_calls_get_path
+  allowed: []
+  forbidden:
+  - no_validate_attribute
+  - no_admin_controller
+  - no_middleware_attribute
+  - no_auth_controller

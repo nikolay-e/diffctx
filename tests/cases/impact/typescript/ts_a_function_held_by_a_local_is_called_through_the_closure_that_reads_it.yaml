@@ -1,0 +1,37 @@
+name: ts_a_function_held_by_a_local_is_called_through_the_closure_that_reads_it
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [typescript, alias, local-scope, coverage]
+repo:
+  initial_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split('&');
+      }
+
+      exports.compile = function compile() {
+        var fn = parseQuery;
+        return function (raw) {
+          return fn(raw);
+        };
+      };
+  changed_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split(';');
+      }
+
+      exports.compile = function compile() {
+        var fn = parseQuery;
+        return function (raw) {
+          return fn(raw);
+        };
+      };
+  commit_message: "utils: parseQuery splits on semicolons"
+# The closure inside `compile` still sees `fn`: a use of a local alias within the body that
+# declares it is a use of the function and stays listed.
+expect:
+  exact: false
+  changed: [lib/utils.js::parseQuery]
+  coverage: {lib/utils.js::parseQuery: {calls: complete}}

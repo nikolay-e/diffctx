@@ -1,0 +1,65 @@
+name: py_property_read_and_delete_keep_the_getter_and_deleter_open
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, ext, pycg, property, descriptor]
+# `account.balance` and `del account.balance` run the getter and the deleter, but `account` is a
+# module value read by attribute: the read has no typed receiver, so it stays an open route.
+repo:
+  initial_files:
+    main.py: |
+      def read():
+          return 0
+
+
+      def clear():
+          pass
+
+
+      class Account:
+          def __init__(self):
+              self.balance = 0
+
+          @property
+          def balance(self):
+              return read() + 0
+
+          @balance.deleter
+          def balance(self):
+              clear()
+
+
+      account = Account()
+      account.balance
+      del account.balance
+  changed_files:
+    main.py: |
+      def read():
+          return 0
+
+
+      def clear():
+          pass
+
+
+      class Account:
+          def __init__(self):
+              self.balance = 0
+
+          @property
+          def balance(self):
+              return read() + 1
+
+          @balance.deleter
+          def balance(self):
+              clear()
+
+
+      account = Account()
+      account.balance
+      del account.balance
+  commit_message: "account: the balance adds one"
+expect:
+  exact: false
+  coverage:
+    main.py::Account.balance: {reads: partial}

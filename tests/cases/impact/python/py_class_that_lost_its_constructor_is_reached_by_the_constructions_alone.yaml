@@ -1,0 +1,44 @@
+name: py_class_that_lost_its_constructor_is_reached_by_the_constructions_alone
+mode: impact
+source: synthetic
+tags: [python, removed, constructor, reach, decoy]
+repo:
+  initial_files:
+    svc/__init__.py: ""
+    svc/model.py: |
+      class Item:
+          note = ""
+
+          def __init__(self, note=""):
+              self.note = note
+
+          def show(self):
+              return self.note
+    svc/by_name.py: |
+      from svc.model import Item
+
+
+      def build():
+          return Item("n")
+    svc/typed.py: |
+      from svc.model import Item
+
+
+      def label(item: Item) -> str:
+          return item.show()
+  changed_files:
+    svc/model.py: |
+      class Item:
+          note = ""
+
+          def show(self):
+              return self.note
+  commit_message: "model: drop the constructor"
+expect:
+  removed: ["__init__"]
+  # What builds the class is affected by its constructor going; what only names
+  # it in an annotation is not.
+  relations:
+    - {from: "svc/by_name.py::build", to: "svc/model.py::Item", kind: instantiates, resolution: resolved, site: 5}
+  decoys:
+    "svc/model.py::Item": [svc/typed.py]

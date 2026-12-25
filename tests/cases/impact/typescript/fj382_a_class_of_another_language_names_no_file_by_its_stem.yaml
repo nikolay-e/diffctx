@@ -1,0 +1,32 @@
+name: fj382_a_class_of_another_language_names_no_file_by_its_stem
+mode: impact
+source: fj#382
+issue_state: open
+tags: [typescript, named-by, decoy]
+repo:
+  initial_files:
+    a/web/Terrain.tsx: |
+      export function Terrain(props: { seed: number }) {
+        return props.seed;
+      }
+    a/Makefile: |
+      draw:
+      	node render.js a/web/Terrain.tsx
+    b/space.py: |
+      class Terrain:
+          pass
+    b/simulation.py: |
+      from space import Terrain
+
+
+      def land():
+          return Terrain()
+  changed_files:
+    a/web/Terrain.tsx: |
+      export function Terrain(props: { seed: number }) {
+        return props.seed + 1;
+      }
+expect:
+  exact: false
+  named_by: [a/Makefile]
+  not_named_by: [b/space.py, b/simulation.py]

@@ -1,0 +1,182 @@
+name: cpp_035_operator_overloading
+tags:
+- lang:rust
+- change:multi_file
+- change:refactor
+- context:import_chain
+- distance:2hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/pricing/currency.rs: |
+      #[derive(Debug, Clone, Copy, PartialEq)]
+      pub struct Money {
+          pub cents: i64,
+          pub currency: &'static str,
+      }
+
+      impl Money {
+          pub fn new(cents: i64, currency: &'static str) -> Self {
+              Self { cents, currency }
+          }
+
+          pub fn add(&self, other: &Money) -> Money {
+              assert_eq!(self.currency, other.currency, "currency mismatch");
+              Money::new(self.cents + other.cents, self.currency)
+          }
+
+          pub fn sub(&self, other: &Money) -> Money {
+              assert_eq!(self.currency, other.currency, "currency mismatch");
+              Money::new(self.cents - other.cents, self.currency)
+          }
+      }
+    src/cart/order.rs: |
+      use crate::pricing::currency::Money;
+
+      pub struct OrderLine {
+          pub product_id: u64,
+          pub quantity: u32,
+          pub unit_price: Money,
+      }
+
+      impl OrderLine {
+          pub fn total(&self) -> Money {
+              let total_cents = self.unit_price.cents * self.quantity as i64;
+              Money::new(total_cents, self.unit_price.currency)
+          }
+      }
+
+      pub struct Order {
+          pub lines: Vec<OrderLine>,
+      }
+
+      impl Order {
+          pub fn grand_total(&self) -> Money {
+              self.lines.iter().fold(
+                  Money::new(0, "USD"),
+                  |acc, line| acc.add(&line.total()),
+              )
+          }
+      }
+    src/api/checkout.rs: |
+      use crate::cart::order::Order;
+      use crate::pricing::currency::Money;
+
+      pub fn checkout_total(order: &Order) -> String {
+          let total = order.grand_total();
+          format!("{} {:.2}", total.currency, total.cents as f64 / 100.0)
+      }
+    garbage/analytics.rs: |
+      // GARBAGE_OVL_A = "pageview_tracker"
+    garbage/shipping.rs: |
+      // GARBAGE_OVL_B = "flat_rate_shipper"
+    garbage/notifications.rs: |
+      // GARBAGE_OVL_C = "email_notifier"
+  changed_files:
+    src/pricing/currency.rs: |
+      use std::ops::{Add, Sub};
+
+      #[derive(Debug, Clone, Copy, PartialEq)]
+      pub struct Money {
+          pub cents: i64,
+          pub currency: &'static str,
+      }
+
+      impl Money {
+          pub fn new(cents: i64, currency: &'static str) -> Self {
+              Self { cents, currency }
+          }
+      }
+
+      impl Add for Money {
+          type Output = Money;
+          fn add(self, other: Money) -> Money {
+              assert_eq!(self.currency, other.currency, "currency mismatch");
+              Money::new(self.cents + other.cents, self.currency)
+          }
+      }
+
+      impl Sub for Money {
+          type Output = Money;
+          fn sub(self, other: Money) -> Money {
+              assert_eq!(self.currency, other.currency, "currency mismatch");
+              Money::new(self.cents - other.cents, self.currency)
+          }
+      }
+    src/cart/order.rs: |
+      use crate::pricing::currency::Money;
+
+      pub struct OrderLine {
+          pub product_id: u64,
+          pub quantity: u32,
+          pub unit_price: Money,
+      }
+
+      impl OrderLine {
+          pub fn total(&self) -> Money {
+              let total_cents = self.unit_price.cents * self.quantity as i64;
+              Money::new(total_cents, self.unit_price.currency)
+          }
+      }
+
+      pub struct Order {
+          pub lines: Vec<OrderLine>,
+      }
+
+      impl Order {
+          pub fn grand_total(&self) -> Money {
+              self.lines.iter().fold(
+                  Money::new(0, "USD"),
+                  |acc, line| acc + line.total(),
+              )
+          }
+      }
+    src/api/checkout.rs: |
+      use crate::cart::order::Order;
+      use crate::pricing::currency::Money;
+
+      pub fn checkout_total(order: &Order) -> String {
+          let total = order.grand_total();
+          format!("{} {:.2}", total.currency, total.cents as f64 / 100.0)
+      }
+    garbage/analytics.rs: |
+      // GARBAGE_OVL_A = "pageview_tracker"
+    garbage/shipping.rs: |
+      // GARBAGE_OVL_B = "flat_rate_shipper"
+    garbage/notifications.rs: |
+      // GARBAGE_OVL_C = "email_notifier"
+  commit_message: "refactor: replace add/sub methods with Add/Sub operator traits"
+fragments:
+- id: add_trait_impl
+  selector:
+    anchor: "impl Add for Money"
+- id: sub_trait_impl
+  selector:
+    anchor: "impl Sub for Money"
+- id: order_uses_operator
+  selector:
+    path: src/cart/order.rs
+    anchor: "acc + line.total()"
+- id: checkout_context
+  selector:
+    path: src/api/checkout.rs
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_OVL_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_OVL_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_OVL_C
+oracle:
+  required:
+  - add_trait_impl
+  - sub_trait_impl
+  - order_uses_operator
+  - checkout_context
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

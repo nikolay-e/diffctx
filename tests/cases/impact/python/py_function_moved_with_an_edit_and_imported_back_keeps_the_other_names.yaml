@@ -1,0 +1,40 @@
+name: py_function_moved_with_an_edit_and_imported_back_keeps_the_other_names
+mode: impact
+source: synthetic
+issue_state: closed
+# The same move without `__all__`, beside a name that stays: the old module still
+# offers `f`, so it is no removal and no contract. The definition the range adds to
+# the new module is added by convention, and that lists no contract.
+tags: [python, moved, reexport, lg-01, p-32]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/d.py: |
+      def f(x):
+          return x + 1
+
+
+      def other():
+          return 1
+    pkg/user.py: |
+      from pkg.d import f
+
+
+      def g():
+          return f(2)
+  changed_files:
+    pkg/e.py: |
+      def f(x):
+          return x + 2
+    pkg/d.py: |
+      from pkg.e import f
+
+
+      def other():
+          return 1
+expect:
+  exact: false
+  removed: []
+  not_contracts: [pkg/d.py]
+  relations:
+    - {from: pkg/user.py::g, to: pkg/e.py::f, kind: calls, resolution: resolved, site: 5}

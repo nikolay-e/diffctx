@@ -1,0 +1,41 @@
+name: rust_a_textual_match_of_a_name_with_two_definitions_is_one_row
+mode: symbol
+source: gh#1239
+tags: [rust, textual, one-row]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "k"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub mod a;
+      pub mod b;
+    src/a.rs: |
+      pub struct Found {
+          pub idle_rows: usize,
+      }
+    src/b.rs: |
+      pub struct Output {
+          pub idle_rows: usize,
+      }
+    tools/norm.py: |
+      def norm(d):
+          return d.get("idle_rows", [])
+  commit_message: "base"
+query:
+  symbol: idle_rows
+# The line spells the bare name: one place, one row, whichever struct holds the field.
+expect:
+  exact: true
+  definitions: [src/a.rs::Found.idle_rows, src/b.rs::Output.idle_rows]
+  relations:
+    - {from: tools/norm.py, to: src/a.rs::Found.idle_rows, kind: reads, resolution: unresolved}
+  partial:
+    src/a.rs::Found.idle_rows:
+      calls: [unaccounted]
+      reads: [unaccounted]
+    src/b.rs::Output.idle_rows:
+      calls: [unaccounted]
+      reads: [unaccounted]

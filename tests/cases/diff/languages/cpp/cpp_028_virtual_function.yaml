@@ -1,0 +1,236 @@
+name: cpp_028_virtual_function
+tags:
+- lang:go
+- change:multi_file
+- change:new_function
+- context:same_file
+- distance:0hop
+- difficulty:easy
+repo:
+  initial_files:
+    internal/telemetry/metrics.go: |
+      package telemetry
+
+      import "sync/atomic"
+
+      type Counter struct {
+          name  string
+          value int64
+      }
+
+      func NewCounter(name string) *Counter {
+          return &Counter{name: name}
+      }
+
+      func (c *Counter) Increment() {
+          atomic.AddInt64(&c.value, 1)
+      }
+
+      func (c *Counter) Value() int64 {
+          return atomic.LoadInt64(&c.value)
+      }
+    internal/telemetry/gauge.go: |
+      package telemetry
+
+      import "sync/atomic"
+      import "math"
+
+      type Gauge struct {
+          name  string
+          bits  uint64
+      }
+
+      func NewGauge(name string) *Gauge {
+          return &Gauge{name: name}
+      }
+
+      func (g *Gauge) Set(v float64) {
+          atomic.StoreUint64(&g.bits, math.Float64bits(v))
+      }
+
+      func (g *Gauge) Get() float64 {
+          return math.Float64frombits(atomic.LoadUint64(&g.bits))
+      }
+    internal/database/connection.go: |
+      package database
+
+      import "fmt"
+
+      type Connection struct {
+          host string
+          port int
+      }
+
+      func NewConnection(host string, port int) *Connection {
+          return &Connection{host: host, port: port}
+      }
+
+      func (c *Connection) Ping() error {
+          fmt.Printf("pinging %s:%d\n", c.host, c.port)
+          return nil
+      }
+    garbage/alerts.go: |
+      // GARBAGE_CPP28_ALERT_A = "alerts_marker"
+    garbage/backup.go: |
+      // GARBAGE_CPP28_BACKUP_B = "backup_marker"
+    garbage/migration.go: |
+      // GARBAGE_CPP28_MIGR_C = "migration_marker"
+  changed_files:
+    internal/telemetry/metrics.go: |
+      package telemetry
+
+      import "sync/atomic"
+
+      type Counter struct {
+          name  string
+          value int64
+      }
+
+      func NewCounter(name string) *Counter {
+          return &Counter{name: name}
+      }
+
+      func (c *Counter) Increment() {
+          atomic.AddInt64(&c.value, 1)
+      }
+
+      func (c *Counter) Add(n int64) {
+          atomic.AddInt64(&c.value, n)
+      }
+
+      func (c *Counter) Reset() {
+          atomic.StoreInt64(&c.value, 0)
+      }
+
+      func (c *Counter) Value() int64 {
+          return atomic.LoadInt64(&c.value)
+      }
+    internal/telemetry/gauge.go: |
+      package telemetry
+
+      import (
+          "math"
+          "sync/atomic"
+      )
+
+      type Gauge struct {
+          name string
+          bits uint64
+          min  uint64
+          max  uint64
+      }
+
+      func NewGauge(name string) *Gauge {
+          return &Gauge{
+              name: name,
+              min:  math.Float64bits(math.MaxFloat64),
+              max:  math.Float64bits(-math.MaxFloat64),
+          }
+      }
+
+      func (g *Gauge) Set(v float64) {
+          bits := math.Float64bits(v)
+          atomic.StoreUint64(&g.bits, bits)
+          for {
+              old := atomic.LoadUint64(&g.min)
+              if math.Float64frombits(old) <= v {
+                  break
+              }
+              if atomic.CompareAndSwapUint64(&g.min, old, bits) {
+                  break
+              }
+          }
+          for {
+              old := atomic.LoadUint64(&g.max)
+              if math.Float64frombits(old) >= v {
+                  break
+              }
+              if atomic.CompareAndSwapUint64(&g.max, old, bits) {
+                  break
+              }
+          }
+      }
+
+      func (g *Gauge) Get() float64 {
+          return math.Float64frombits(atomic.LoadUint64(&g.bits))
+      }
+
+      func (g *Gauge) Min() float64 {
+          return math.Float64frombits(atomic.LoadUint64(&g.min))
+      }
+
+      func (g *Gauge) Max() float64 {
+          return math.Float64frombits(atomic.LoadUint64(&g.max))
+      }
+    internal/database/connection.go: |
+      package database
+
+      import "fmt"
+
+      type Connection struct {
+          host string
+          port int
+      }
+
+      func NewConnection(host string, port int) *Connection {
+          return &Connection{host: host, port: port}
+      }
+
+      func (c *Connection) Ping() error {
+          fmt.Printf("pinging %s:%d\n", c.host, c.port)
+          return nil
+      }
+    garbage/alerts.go: |
+      // GARBAGE_CPP28_ALERT_A = "alerts_marker"
+    garbage/backup.go: |
+      // GARBAGE_CPP28_BACKUP_B = "backup_marker"
+    garbage/migration.go: |
+      // GARBAGE_CPP28_MIGR_C = "migration_marker"
+  commit_message: "feat: add Counter.Add/Reset and Gauge min/max tracking"
+fragments:
+- id: counter_add
+  selector:
+    path: internal/telemetry/metrics.go
+    anchor: "func (c *Counter) Add(n int64) {"
+- id: counter_reset
+  selector:
+    path: internal/telemetry/metrics.go
+    anchor: "func (c *Counter) Reset() {"
+- id: gauge_min_func
+  selector:
+    path: internal/telemetry/gauge.go
+    anchor: "func (g *Gauge) Min() float64 {"
+- id: gauge_max_func
+  selector:
+    path: internal/telemetry/gauge.go
+    anchor: "func (g *Gauge) Max() float64 {"
+- id: gauge_min_tracking
+  selector:
+    path: internal/telemetry/gauge.go
+    anchor: "CompareAndSwapUint64(&g.min, old, bits)"
+- id: unrelated_db
+  selector:
+    path: internal/database/connection.go
+    anchor: "func (c *Connection) Ping()"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_CPP28_ALERT_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_CPP28_BACKUP_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_CPP28_MIGR_C
+oracle:
+  required:
+  - counter_add
+  - counter_reset
+  - gauge_min_func
+  - gauge_max_func
+  allowed:
+  - gauge_min_tracking
+  forbidden:
+  - unrelated_db
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

@@ -1,0 +1,31 @@
+name: mut_ts_default_export_reshaped_beside_a_same_stem_file_is_paired_with_its_own_function
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [typescript, default-export, contracts, rule-i]
+repo:
+  initial_files:
+    src/rate.ts: |
+      export default (x: number, y: number): number => x * y;
+    src/rate.js: |
+      function mono(x, y) {
+        return x * y;
+      }
+  changed_files:
+    src/rate.ts: |
+      export default function mono(x: number, y: number): number {
+        return x * y;
+      }
+    src/rate.js: |
+      function mono(x, y) {
+        return x * y + 1;
+      }
+  commit_message: "rate: a named default; the compiled copy beside it changes"
+# `rate.js` is the same module by stem and declares its own `mono`, edited here. The
+# reshaped default export is paired with the `mono` that the range adds to rate.ts, not
+# with the first same-named definition of the module: the JavaScript `mono` stays its own
+# row, and no export of rate.ts is removed.
+expect:
+  removed: []
+  not_contracts: [src/rate.ts]
+  changed: [src/rate.js::mono, src/rate.ts::mono]

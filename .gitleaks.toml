@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[allowlist]
+# Corpus cases whose "secrets" are synthetic by construction, by file name: a case
+# that moves to another directory keeps its row, and a new case is scanned.
+paths = [
+    '''datasets/dcbench/v1/instances/''',
+    '''tests/cases/diff/.*/(algorithm_004|fragments_018|fragments_019|fragments_020|helm_025|kubernetes_006|kubernetes_018|kubernetes_026|kubernetes_027|kubernetes_029|bal_cfgcode_017)_[^/]*\.yaml$''',
+    '''tests/test_secret_ignores_diff\.py''',
+]

@@ -1,0 +1,41 @@
+name: rust_an_attributed_struct_with_a_comment_edit_is_not_set_aside_as_layout
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [rust, layout, decorated, mutation-kill]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub mod cfg;
+      pub mod make;
+    src/cfg.rs: |
+      #[derive(Clone)]
+      pub struct Cfg {
+          pub a: u32,
+      }
+    src/make.rs: |
+      use crate::cfg::Cfg;
+
+      pub fn make() -> Cfg {
+          Cfg { a: 1 }
+      }
+  changed_files:
+    src/cfg.rs: |
+      #[derive(Clone)]
+      pub struct Cfg {
+          // the count
+          pub a: u32,
+      }
+  commit_message: "cfg: comment the count"
+# An attribute may read what the edit touched (a derive reads the fields), so a struct that
+# carries one is never set aside as a layout edit: it is traced and its user listed. The same
+# struct without the attribute is layout-only and has no row.
+expect:
+  changed: [src/cfg.rs::Cfg]
+  relations:
+    - {from: src/make.rs::make, to: src/cfg.rs::Cfg, kind: instantiates, resolution: resolved}

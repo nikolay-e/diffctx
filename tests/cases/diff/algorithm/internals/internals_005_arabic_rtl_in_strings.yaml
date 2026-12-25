@@ -1,0 +1,238 @@
+name: internals_005_arabic_rtl_in_strings
+tags:
+- lang:go
+- change:new_function
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    pkg/notification/sender.go: |
+      package notification
+
+      type Message struct {
+          To      string
+          Subject string
+          Body    string
+      }
+
+      type Sender struct {
+          provider Provider
+      }
+
+      func NewSender(p Provider) *Sender {
+          return &Sender{provider: p}
+      }
+
+      func (s *Sender) Send(msg Message) error {
+          return s.provider.Deliver(msg.To, msg.Subject, msg.Body)
+      }
+    pkg/notification/provider.go: |
+      package notification
+
+      type Provider interface {
+          Deliver(to, subject, body string) error
+      }
+    internal/alerts/alert_service.go: |
+      package alerts
+
+      import "pkg/notification"
+
+      type AlertService struct {
+          sender *notification.Sender
+      }
+
+      func NewAlertService(s *notification.Sender) *AlertService {
+          return &AlertService{sender: s}
+      }
+
+      func (a *AlertService) SendAlert(email, alertMsg string) error {
+          return a.sender.Send(notification.Message{
+              To:      email,
+              Subject: "Alert",
+              Body:    alertMsg,
+          })
+      }
+    internal/monitoring/checker.go: |
+      package monitoring
+
+      import "internal/alerts"
+
+      type Checker struct {
+          alerts *alerts.AlertService
+      }
+
+      func NewChecker(a *alerts.AlertService) *Checker {
+          return &Checker{alerts: a}
+      }
+
+      func (c *Checker) Check(endpoint, contactEmail string) error {
+          return c.alerts.SendAlert(contactEmail, "Endpoint "+endpoint+" is down")
+      }
+    garbage/EcommerceCart.go: |
+      package garbage
+
+      // GARBAGE_INT005_A = "ecommerce_cart_marker"
+
+      type EcommerceCart struct{ Items []string }
+    garbage/GameInventory.go: |
+      package garbage
+
+      // GARBAGE_INT005_B = "game_inventory_marker"
+
+      type GameInventory struct{ Slots int }
+    garbage/IoTFirmware.go: |
+      package garbage
+
+      // GARBAGE_INT005_C = "iot_firmware_marker"
+
+      type IoTFirmware struct{ Version string }
+  changed_files:
+    pkg/notification/sender.go: |
+      package notification
+
+      import "strings"
+
+      type Message struct {
+          To      string
+          Subject string
+          Body    string
+      }
+
+      type Sender struct {
+          provider Provider
+      }
+
+      func NewSender(p Provider) *Sender {
+          return &Sender{provider: p}
+      }
+
+      func (s *Sender) Send(msg Message) error {
+          return s.provider.Deliver(msg.To, msg.Subject, msg.Body)
+      }
+
+      func (s *Sender) SendBatch(msgs []Message) []error {
+          errs := make([]error, 0, len(msgs))
+          for _, msg := range msgs {
+              if err := s.Send(msg); err != nil {
+                  errs = append(errs, err)
+              }
+          }
+          if len(errs) == 0 {
+              return nil
+          }
+          return errs
+      }
+
+      func (s *Sender) SendBulkAlert(recipients []string, subject, body string) []error {
+          msgs := make([]Message, 0, len(recipients))
+          for _, r := range recipients {
+              r = strings.TrimSpace(r)
+              if r != "" {
+                  msgs = append(msgs, Message{To: r, Subject: subject, Body: body})
+              }
+          }
+          return s.SendBatch(msgs)
+      }
+    pkg/notification/provider.go: |
+      package notification
+
+      type Provider interface {
+          Deliver(to, subject, body string) error
+      }
+    internal/alerts/alert_service.go: |
+      package alerts
+
+      import "pkg/notification"
+
+      type AlertService struct {
+          sender *notification.Sender
+      }
+
+      func NewAlertService(s *notification.Sender) *AlertService {
+          return &AlertService{sender: s}
+      }
+
+      func (a *AlertService) SendAlert(email, alertMsg string) error {
+          return a.sender.Send(notification.Message{
+              To:      email,
+              Subject: "Alert",
+              Body:    alertMsg,
+          })
+      }
+
+      func (a *AlertService) BroadcastAlert(emails []string, alertMsg string) []error {
+          return a.sender.SendBulkAlert(emails, "Alert", alertMsg)
+      }
+    internal/monitoring/checker.go: |
+      package monitoring
+
+      import "internal/alerts"
+
+      type Checker struct {
+          alerts *alerts.AlertService
+      }
+
+      func NewChecker(a *alerts.AlertService) *Checker {
+          return &Checker{alerts: a}
+      }
+
+      func (c *Checker) Check(endpoint, contactEmail string) error {
+          return c.alerts.SendAlert(contactEmail, "Endpoint "+endpoint+" is down")
+      }
+    garbage/EcommerceCart.go: |
+      package garbage
+
+      // GARBAGE_INT005_A = "ecommerce_cart_marker"
+
+      type EcommerceCart struct{ Items []string }
+    garbage/GameInventory.go: |
+      package garbage
+
+      // GARBAGE_INT005_B = "game_inventory_marker"
+
+      type GameInventory struct{ Slots int }
+    garbage/IoTFirmware.go: |
+      package garbage
+
+      // GARBAGE_INT005_C = "iot_firmware_marker"
+
+      type IoTFirmware struct{ Version string }
+  commit_message: "feat: add SendBatch and SendBulkAlert to notification sender"
+fragments:
+- id: send_batch_fn
+  selector:
+    path: pkg/notification/sender.go
+    anchor: "func (s *Sender) SendBatch"
+- id: send_bulk_alert_fn
+  selector:
+    path: pkg/notification/sender.go
+    anchor: "func (s *Sender) SendBulkAlert"
+- id: alert_broadcast
+  selector:
+    path: internal/alerts/alert_service.go
+    anchor: "func (a *AlertService) BroadcastAlert"
+- id: no_checker
+  selector:
+    path: internal/monitoring/checker.go
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_INT005_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_INT005_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_INT005_C
+oracle:
+  required:
+  - send_batch_fn
+  - send_bulk_alert_fn
+  - alert_broadcast
+  allowed: []
+  forbidden:
+  - no_checker
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

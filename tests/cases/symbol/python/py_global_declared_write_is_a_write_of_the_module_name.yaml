@@ -1,0 +1,29 @@
+name: py_global_declared_write_is_a_write_of_the_module_name
+mode: symbol
+source: synthetic
+issue_state: open
+tags: [python, symbol, global, writes]
+# `global counter` binds the name to the module: the assignment under it writes the
+# module's `counter`, it is no local of `bump`. Both occurrences are ours, as writes;
+# the callers' reads are complete, no "read through a receiver the model cannot type".
+repo:
+  initial_files:
+    mod.py: |
+      counter = 1
+
+
+      def bump():
+          global counter
+          counter = 5
+
+
+      def read():
+          return counter
+  commit_message: init
+query:
+  symbol: counter
+expect:
+  definitions: [mod.py::counter]
+  relations:
+    - {from: mod.py::bump, to: mod.py::counter, kind: writes}
+    - {from: mod.py::read, to: mod.py::counter, kind: reads, site: 10}

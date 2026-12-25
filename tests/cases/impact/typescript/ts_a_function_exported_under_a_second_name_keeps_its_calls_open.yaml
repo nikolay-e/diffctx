@@ -1,0 +1,39 @@
+name: ts_a_function_exported_under_a_second_name_keeps_its_calls_open
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [typescript, alias, module-scope, coverage]
+repo:
+  initial_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split('&');
+      }
+
+      const fn = parseQuery;
+      module.exports = { parseQuery, fn };
+    lib/app.js: |
+      const { fn } = require('./utils');
+
+      exports.mount = function mount(raw) {
+        return fn(raw);
+      };
+  changed_files:
+    lib/utils.js: |
+      function parseQuery(str) {
+        return str.split(';');
+      }
+
+      const fn = parseQuery;
+      module.exports = { parseQuery, fn };
+  commit_message: "utils: parseQuery splits on semicolons"
+# A module-level alias is in force wherever the module is imported: its uses are not scoped to a
+# body, so the answer keeps the calls through the exported name open.
+expect:
+  exact: false
+  changed: [lib/utils.js::parseQuery]
+  discloses: true
+  no_negative_claims: true
+  partial:
+    lib/utils.js::parseQuery:
+      calls: unlanded

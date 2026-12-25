@@ -1,0 +1,68 @@
+name: go_function_moved_with_an_edit_to_build_tagged_files_is_named_at_both
+mode: impact
+source: synthetic
+tags: [go, moved-definition, build-tags]
+repo:
+  initial_files:
+    go.mod: |
+      module example.com/app
+
+      go 1.22
+    proxy/proxy.go: |
+      package proxy
+
+      import "net/http"
+
+      type Target struct{ Name string }
+
+      func handler(t *Target) http.Handler {
+          return http.NotFoundHandler()
+      }
+
+      func Serve(t *Target) http.Handler {
+          return handler(t)
+      }
+  changed_files:
+    proxy/proxy.go: |
+      package proxy
+
+      import "net/http"
+
+      type Target struct{ Name string }
+
+      func Serve(t *Target) http.Handler {
+          return handler(t, true)
+      }
+    proxy/handler_new.go: |
+      //go:build go1.11
+
+      package proxy
+
+      import "net/http"
+
+      func handler(t *Target, strict bool) http.Handler {
+          if strict {
+              return http.NotFoundHandler()
+          }
+          return http.NotFoundHandler()
+      }
+    proxy/handler_old.go: |
+      //go:build !go1.11
+
+      package proxy
+
+      import "net/http"
+
+      func handler(t *Target, strict bool) http.Handler {
+          return http.NotFoundHandler()
+      }
+  commit_message: "proxy: move handler into build-tagged files and take a flag"
+expect:
+  # `handler` leaves proxy.go with a new signature and reappears in two files
+  # chosen by a build tag: the answer names each, so no changed definition
+  # goes unmentioned.
+  exact: false
+  changed:
+  - proxy/proxy.go::Serve
+  - proxy/handler_new.go::handler
+  - proxy/handler_old.go::handler

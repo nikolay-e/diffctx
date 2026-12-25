@@ -1,0 +1,182 @@
+name: php_002_namespace_use
+tags:
+- lang:csharp
+- change:bug_fix
+- context:test_file
+- distance:1hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/Finance/TaxCalculator.cs: |
+      namespace Finance;
+
+      public class TaxCalculator
+      {
+          public decimal ComputeVat(decimal netAmount, decimal vatRate)
+          {
+              return netAmount * vatRate;
+          }
+
+          public decimal GrossAmount(decimal netAmount, decimal vatRate)
+          {
+              return netAmount + ComputeVat(netAmount, vatRate);
+          }
+
+          public decimal NetFromGross(decimal grossAmount, decimal vatRate)
+          {
+              return grossAmount / (vatRate + 1);
+          }
+      }
+    tests/Finance/TaxCalculatorTests.cs: |
+      using Xunit;
+      using Finance;
+
+      public class TaxCalculatorTests
+      {
+          private readonly TaxCalculator _calc = new();
+
+          [Fact]
+          public void ComputeVat_TwentyPercent_ReturnsCorrectVat()
+          {
+              var vat = _calc.ComputeVat(100m, 0.20m);
+              Assert.Equal(20m, vat);
+          }
+
+          [Fact]
+          public void NetFromGross_RevertsGross()
+          {
+              var net = _calc.NetFromGross(120m, 0.20m);
+              Assert.Equal(100m, net);
+          }
+      }
+    garbage/Logging.cs: |
+      namespace Garbage;
+
+      public static class TaxLogger
+      {
+          public const string GARBAGE_PHP002_A = "log_marker";
+
+          public static void Log(string msg) { }
+      }
+    garbage/Config.cs: |
+      namespace Garbage;
+
+      public static class TaxConfig
+      {
+          public const string GARBAGE_PHP002_B = "config_marker";
+          public const string GARBAGE_PHP002_C = "default_rate_marker";
+      }
+    garbage/Audit.cs: |
+      namespace Garbage;
+
+      public static class TaxAudit
+      {
+          public const string GARBAGE_PHP002_D = "audit_trail_marker";
+
+          public static void Record(string action) { }
+      }
+  changed_files:
+    src/Finance/TaxCalculator.cs: |
+      namespace Finance;
+
+      public class TaxCalculator
+      {
+          public decimal ComputeVat(decimal netAmount, decimal vatRate)
+          {
+              return Math.Round(netAmount * vatRate, 2);
+          }
+
+          public decimal GrossAmount(decimal netAmount, decimal vatRate)
+          {
+              return netAmount + ComputeVat(netAmount, vatRate);
+          }
+
+          public decimal NetFromGross(decimal grossAmount, decimal vatRate)
+          {
+              return Math.Round(grossAmount / (vatRate + 1), 2);
+          }
+      }
+    tests/Finance/TaxCalculatorTests.cs: |
+      using Xunit;
+      using Finance;
+
+      public class TaxCalculatorTests
+      {
+          private readonly TaxCalculator _calc = new();
+
+          [Fact]
+          public void ComputeVat_TwentyPercent_ReturnsCorrectVat()
+          {
+              var vat = _calc.ComputeVat(100m, 0.20m);
+              Assert.Equal(20m, vat);
+          }
+
+          [Fact]
+          public void NetFromGross_RevertsGross()
+          {
+              var net = _calc.NetFromGross(120m, 0.20m);
+              Assert.Equal(100m, net);
+          }
+      }
+    garbage/Logging.cs: |
+      namespace Garbage;
+
+      public static class TaxLogger
+      {
+          public const string GARBAGE_PHP002_A = "log_marker";
+
+          public static void Log(string msg) { }
+      }
+    garbage/Config.cs: |
+      namespace Garbage;
+
+      public static class TaxConfig
+      {
+          public const string GARBAGE_PHP002_B = "config_marker";
+          public const string GARBAGE_PHP002_C = "default_rate_marker";
+      }
+    garbage/Audit.cs: |
+      namespace Garbage;
+
+      public static class TaxAudit
+      {
+          public const string GARBAGE_PHP002_D = "audit_trail_marker";
+
+          public static void Record(string action) { }
+      }
+  commit_message: "fix: wrap tax computations in Math.Round to avoid floating point drift"
+fragments:
+- id: compute_vat_round
+  selector:
+    path: src/Finance/TaxCalculator.cs
+    anchor: "Math.Round(netAmount * vatRate, 2)"
+- id: net_from_gross_round
+  selector:
+    path: src/Finance/TaxCalculator.cs
+    anchor: "Math.Round(grossAmount / (vatRate + 1), 2)"
+- id: test_file
+  selector:
+    path: tests/Finance/TaxCalculatorTests.cs
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_PHP002_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_PHP002_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_PHP002_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_PHP002_D
+oracle:
+  required:
+  - compute_vat_round
+  - net_from_gross_round
+  - test_file
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

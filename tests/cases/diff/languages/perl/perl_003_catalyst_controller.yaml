@@ -1,0 +1,189 @@
+name: perl_003_catalyst_controller
+tags:
+- lang:rust
+- change:bug_fix
+- context:import_chain
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/finance/ledger.rs: |
+      use std::collections::HashMap;
+
+      #[derive(Debug, Clone)]
+      pub struct Account {
+          pub id: String,
+          pub balance_cents: i64,
+      }
+
+      pub struct Ledger {
+          accounts: HashMap<String, Account>,
+      }
+
+      impl Ledger {
+          pub fn new() -> Self {
+              Self { accounts: HashMap::new() }
+          }
+
+          pub fn open_account(&mut self, id: &str, initial_cents: i64) {
+              self.accounts.insert(id.to_string(), Account {
+                  id: id.to_string(),
+                  balance_cents: initial_cents,
+              });
+          }
+
+          pub fn transfer(&mut self, from: &str, to: &str, amount_cents: i64) -> bool {
+              let from_balance = self.accounts.get(from).map(|a| a.balance_cents).unwrap_or(0);
+              if from_balance < amount_cents {
+                  return false;
+              }
+              if let Some(acc) = self.accounts.get_mut(from) {
+                  acc.balance_cents -= amount_cents;
+              }
+              if let Some(acc) = self.accounts.get_mut(to) {
+                  acc.balance_cents += amount_cents;
+              }
+              true
+          }
+
+          pub fn balance(&self, id: &str) -> Option<i64> {
+              self.accounts.get(id).map(|a| a.balance_cents)
+          }
+      }
+    src/finance/transaction_log.rs: |
+      use crate::finance::ledger::Ledger;
+
+      pub struct TransactionLog {
+          ledger: Ledger,
+          entries: Vec<String>,
+      }
+
+      impl TransactionLog {
+          pub fn new() -> Self {
+              Self { ledger: Ledger::new(), entries: Vec::new() }
+          }
+
+          pub fn record_transfer(&mut self, from: &str, to: &str, amount_cents: i64) -> bool {
+              let ok = self.ledger.transfer(from, to, amount_cents);
+              if ok {
+                  self.entries.push(format!("TRANSFER {} -> {} : {} cents", from, to, amount_cents));
+              }
+              ok
+          }
+      }
+    garbage/reporting.rs: |
+      // GARBAGE_CATCTRL_A = "pdf_report_marker"
+    garbage/compliance.rs: |
+      // GARBAGE_CATCTRL_B = "kyc_compliance_marker"
+    garbage/notifications.rs: |
+      // GARBAGE_CATCTRL_C = "sms_notification_marker"
+  changed_files:
+    src/finance/ledger.rs: |
+      use std::collections::HashMap;
+
+      #[derive(Debug, Clone)]
+      pub struct Account {
+          pub id: String,
+          pub balance_cents: i64,
+      }
+
+      pub struct Ledger {
+          accounts: HashMap<String, Account>,
+      }
+
+      impl Ledger {
+          pub fn new() -> Self {
+              Self { accounts: HashMap::new() }
+          }
+
+          pub fn open_account(&mut self, id: &str, initial_cents: i64) {
+              self.accounts.insert(id.to_string(), Account {
+                  id: id.to_string(),
+                  balance_cents: initial_cents,
+              });
+          }
+
+          pub fn transfer(&mut self, from: &str, to: &str, amount_cents: i64) -> bool {
+              if amount_cents <= 0 {
+                  return false;
+              }
+              let from_balance = self.accounts.get(from).map(|a| a.balance_cents).unwrap_or(0);
+              if from_balance < amount_cents {
+                  return false;
+              }
+              if !self.accounts.contains_key(to) {
+                  return false;
+              }
+              if let Some(acc) = self.accounts.get_mut(from) {
+                  acc.balance_cents -= amount_cents;
+              }
+              if let Some(acc) = self.accounts.get_mut(to) {
+                  acc.balance_cents += amount_cents;
+              }
+              true
+          }
+
+          pub fn balance(&self, id: &str) -> Option<i64> {
+              self.accounts.get(id).map(|a| a.balance_cents)
+          }
+      }
+    src/finance/transaction_log.rs: |
+      use crate::finance::ledger::Ledger;
+
+      pub struct TransactionLog {
+          ledger: Ledger,
+          entries: Vec<String>,
+      }
+
+      impl TransactionLog {
+          pub fn new() -> Self {
+              Self { ledger: Ledger::new(), entries: Vec::new() }
+          }
+
+          pub fn record_transfer(&mut self, from: &str, to: &str, amount_cents: i64) -> bool {
+              let ok = self.ledger.transfer(from, to, amount_cents);
+              if ok {
+                  self.entries.push(format!("TRANSFER {} -> {} : {} cents", from, to, amount_cents));
+              }
+              ok
+          }
+      }
+    garbage/reporting.rs: |
+      // GARBAGE_CATCTRL_A = "pdf_report_marker"
+    garbage/compliance.rs: |
+      // GARBAGE_CATCTRL_B = "kyc_compliance_marker"
+    garbage/notifications.rs: |
+      // GARBAGE_CATCTRL_C = "sms_notification_marker"
+  commit_message: "fix: guard against zero/negative transfers and unknown destination account"
+fragments:
+- id: negative_amount_guard
+  selector:
+    path: src/finance/ledger.rs
+    anchor: "if amount_cents <= 0"
+- id: unknown_dest_guard
+  selector:
+    path: src/finance/ledger.rs
+    anchor: "if !self.accounts.contains_key(to)"
+- id: log_calls_transfer
+  selector:
+    path: src/finance/transaction_log.rs
+    anchor: "let ok = self.ledger.transfer(from, to, amount_cents)"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_CATCTRL_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_CATCTRL_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_CATCTRL_C
+oracle:
+  required:
+  - negative_amount_guard
+  - unknown_dest_guard
+  - log_calls_transfer
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

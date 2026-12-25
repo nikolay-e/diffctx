@@ -1,0 +1,319 @@
+name: go_002_receiver_type_definition
+tags:
+- lang:go
+- change:single_file
+- context:same_file
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    internal/repository/user_repository.go: |
+      package repository
+
+      import (
+          "context"
+          "database/sql"
+          "errors"
+      )
+
+      var ErrUserNotFound = errors.New("user not found")
+
+      type UserRepository struct {
+          db *sql.DB
+      }
+
+      func NewUserRepository(db *sql.DB) *UserRepository {
+          return &UserRepository{db: db}
+      }
+
+      func (r *UserRepository) FindByID(ctx context.Context, id int64) (*User, error) {
+          row := r.db.QueryRowContext(ctx, "SELECT id, name, email FROM users WHERE id = ?", id)
+          var user User
+          if err := row.Scan(&user.ID, &user.Name, &user.Email); err != nil {
+              if errors.Is(err, sql.ErrNoRows) {
+                  return nil, ErrUserNotFound
+              }
+              return nil, err
+          }
+          return &user, nil
+      }
+
+      func (r *UserRepository) Create(ctx context.Context, user *User) error {
+          result, err := r.db.ExecContext(ctx,
+              "INSERT INTO users (name, email) VALUES (?, ?)",
+              user.Name, user.Email)
+          if err != nil {
+              return err
+          }
+          id, _ := result.LastInsertId()
+          user.ID = id
+          return nil
+      }
+    internal/repository/types.go: |
+      package repository
+
+      import "time"
+
+      type User struct {
+          ID        int64
+          Name      string
+          Email     string
+          CreatedAt time.Time
+          UpdatedAt time.Time
+      }
+
+      type QueryOptions struct {
+          Limit  int
+          Offset int
+          SortBy string
+      }
+    internal/handler/user_handler.go: |
+      package handler
+
+      import (
+          "context"
+          "mymodule/internal/repository"
+      )
+
+      type UserHandler struct {
+          repo *repository.UserRepository
+      }
+
+      func NewUserHandler(repo *repository.UserRepository) *UserHandler {
+          return &UserHandler{repo: repo}
+      }
+
+      func (h *UserHandler) GetUser(ctx context.Context, id int64) (*repository.User, error) {
+          return h.repo.FindByID(ctx, id)
+      }
+
+      func (h *UserHandler) CreateUser(ctx context.Context, user *repository.User) error {
+          return h.repo.Create(ctx, user)
+      }
+    internal/database/connection.go: |
+      package database
+
+      import "database/sql"
+
+      type Connection struct {
+          db *sql.DB
+      }
+
+      func (c *Connection) Query(query string) (*sql.Rows, error) {
+          return c.db.Query(query)
+      }
+    internal/middleware/logging.go: |
+      package middleware
+
+      import (
+          "log"
+          "time"
+      )
+
+      type RequestLogger struct {
+          logger *log.Logger
+      }
+
+      func NewRequestLogger(logger *log.Logger) *RequestLogger {
+          return &RequestLogger{logger: logger}
+      }
+
+      func (rl *RequestLogger) LogRequest(method, path string, duration time.Duration) {
+          rl.logger.Printf("%s %s took %v", method, path, duration)
+      }
+  changed_files:
+    internal/repository/user_repository.go: |
+      package repository
+
+      import (
+          "context"
+          "database/sql"
+          "errors"
+      )
+
+      var ErrUserNotFound = errors.New("user not found")
+
+      type UserRepository struct {
+          db *sql.DB
+      }
+
+      func NewUserRepository(db *sql.DB) *UserRepository {
+          return &UserRepository{db: db}
+      }
+
+      func (r *UserRepository) FindByID(ctx context.Context, id int64) (*User, error) {
+          row := r.db.QueryRowContext(ctx, "SELECT id, name, email FROM users WHERE id = ?", id)
+          var user User
+          if err := row.Scan(&user.ID, &user.Name, &user.Email); err != nil {
+              if errors.Is(err, sql.ErrNoRows) {
+                  return nil, ErrUserNotFound
+              }
+              return nil, err
+          }
+          return &user, nil
+      }
+
+      func (r *UserRepository) FindAll(ctx context.Context, opts QueryOptions) ([]*User, error) {
+          query := "SELECT id, name, email FROM users ORDER BY " + opts.SortBy + " LIMIT ? OFFSET ?"
+          rows, err := r.db.QueryContext(ctx, query, opts.Limit, opts.Offset)
+          if err != nil {
+              return nil, err
+          }
+          defer rows.Close()
+
+          var users []*User
+          for rows.Next() {
+              var user User
+              if err := rows.Scan(&user.ID, &user.Name, &user.Email); err != nil {
+                  return nil, err
+              }
+              users = append(users, &user)
+          }
+          return users, rows.Err()
+      }
+
+      func (r *UserRepository) FindByEmail(ctx context.Context, email string) (*User, error) {
+          row := r.db.QueryRowContext(ctx, "SELECT id, name, email FROM users WHERE email = ?", email)
+          var user User
+          if err := row.Scan(&user.ID, &user.Name, &user.Email); err != nil {
+              if errors.Is(err, sql.ErrNoRows) {
+                  return nil, ErrUserNotFound
+              }
+              return nil, err
+          }
+          return &user, nil
+      }
+
+      func (r *UserRepository) Create(ctx context.Context, user *User) error {
+          result, err := r.db.ExecContext(ctx,
+              "INSERT INTO users (name, email) VALUES (?, ?)",
+              user.Name, user.Email)
+          if err != nil {
+              return err
+          }
+          id, _ := result.LastInsertId()
+          user.ID = id
+          return nil
+      }
+
+      func (r *UserRepository) Update(ctx context.Context, user *User) error {
+          _, err := r.db.ExecContext(ctx,
+              "UPDATE users SET name = ?, email = ? WHERE id = ?",
+              user.Name, user.Email, user.ID)
+          return err
+      }
+
+      func (r *UserRepository) Delete(ctx context.Context, id int64) error {
+          _, err := r.db.ExecContext(ctx, "DELETE FROM users WHERE id = ?", id)
+          return err
+      }
+    internal/repository/types.go: |
+      package repository
+
+      import "time"
+
+      type User struct {
+          ID        int64
+          Name      string
+          Email     string
+          CreatedAt time.Time
+          UpdatedAt time.Time
+      }
+
+      type QueryOptions struct {
+          Limit  int
+          Offset int
+          SortBy string
+      }
+    internal/handler/user_handler.go: |
+      package handler
+
+      import (
+          "context"
+          "mymodule/internal/repository"
+      )
+
+      type UserHandler struct {
+          repo *repository.UserRepository
+      }
+
+      func NewUserHandler(repo *repository.UserRepository) *UserHandler {
+          return &UserHandler{repo: repo}
+      }
+
+      func (h *UserHandler) GetUser(ctx context.Context, id int64) (*repository.User, error) {
+          return h.repo.FindByID(ctx, id)
+      }
+
+      func (h *UserHandler) CreateUser(ctx context.Context, user *repository.User) error {
+          return h.repo.Create(ctx, user)
+      }
+    internal/database/connection.go: |
+      package database
+
+      import "database/sql"
+
+      type Connection struct {
+          db *sql.DB
+      }
+
+      func (c *Connection) Query(query string) (*sql.Rows, error) {
+          return c.db.Query(query)
+      }
+    internal/middleware/logging.go: |
+      package middleware
+
+      import (
+          "log"
+          "time"
+      )
+
+      type RequestLogger struct {
+          logger *log.Logger
+      }
+
+      func NewRequestLogger(logger *log.Logger) *RequestLogger {
+          return &RequestLogger{logger: logger}
+      }
+
+      func (rl *RequestLogger) LogRequest(method, path string, duration time.Duration) {
+          rl.logger.Printf("%s %s took %v", method, path, duration)
+      }
+  commit_message: "feat(repository): add FindAll, FindByEmail, Update, Delete methods"
+fragments:
+- id: changed_user_repository
+  selector:
+    path: internal/repository/user_repository.go
+- id: new_find_all_method
+  selector:
+    anchor: func (r *UserRepository) FindAll(ctx context.Context, opts QueryOptions) ([]*User, error) {
+- id: new_find_by_email_method
+  selector:
+    anchor: func (r *UserRepository) FindByEmail(ctx context.Context, email string) (*User, error) {
+- id: types_query_options
+  selector:
+    anchor: type QueryOptions struct {
+- id: types_user_struct
+  selector:
+    anchor: type User struct {
+- id: handler_uses_repository
+  selector:
+    anchor: func (h *UserHandler) GetUser(ctx context.Context, id int64) (*repository.User, error) {
+- id: unrelated_database_connection
+  selector:
+    anchor: func (c *Connection) Query(query string) (*sql.Rows, error) {
+- id: unrelated_logging_middleware
+  selector:
+    anchor: func (rl *RequestLogger) LogRequest(method, path string, duration time.Duration) {
+oracle:
+  required:
+  - changed_user_repository
+  - new_find_all_method
+  - new_find_by_email_method
+  - types_query_options
+  - types_user_struct
+  - handler_uses_repository
+  allowed: []
+  forbidden:
+  - unrelated_database_connection
+  - unrelated_logging_middleware

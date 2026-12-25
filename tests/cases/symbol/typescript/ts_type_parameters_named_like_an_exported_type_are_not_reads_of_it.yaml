@@ -1,0 +1,39 @@
+name: ts_type_parameters_named_like_an_exported_type_are_not_reads_of_it
+mode: symbol
+source: fj#518
+tags: [typescript, shadowing, type-parameter, false-hedge, coverage]
+repo:
+  initial_files:
+    a/types.ts: |
+      export interface T {
+        id: string;
+      }
+    a/generic.ts: |
+      export function f<T>(x: T): T {
+        return x;
+      }
+
+      export class Box<T> {
+        constructor(readonly value: T) {}
+        map<T>(to: (v: T) => T): Box<T> {
+          return new Box(to(this.value as unknown as T));
+        }
+      }
+
+      export interface Holder<T> {
+        held: T;
+      }
+
+      export type Wrapped<T> = { inner: T };
+
+      export type Element<A> = A extends (infer T)[] ? T : never;
+
+      export type Flags = { [T in 'a' | 'b']: boolean };
+query:
+  symbol: T
+expect:
+  definitions: [a/types.ts::T]
+  # Every `T` of generic.ts is a type parameter of its declaration or an `infer`/mapped
+  # name: none reads the exported interface, and none is hedged as a possible read.
+  coverage:
+    a/types.ts::T: {reads: complete}

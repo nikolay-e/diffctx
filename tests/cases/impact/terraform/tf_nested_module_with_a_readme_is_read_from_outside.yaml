@@ -1,0 +1,36 @@
+name: tf_nested_module_with_a_readme_is_read_from_outside
+mode: impact
+source: fj#245
+issue_state: open
+tags: [terraform, root-module]
+repo:
+  initial_files:
+    main.tf: |
+      module "vpc" {
+        source = "./modules/vpc"
+      }
+
+      output "network" {
+        value = module.vpc.label
+      }
+    modules/vpc/main.tf: |
+      resource "null_resource" "this" {}
+    modules/vpc/outputs.tf: |
+      output "label" {
+        value = "vpc"
+      }
+    modules/vpc/README.md: |
+      # VPC
+  changed_files:
+    modules/vpc/outputs.tf: |
+      output "label" {
+        value = "vpc-main"
+      }
+  commit_message: "rename the label"
+expect:
+  # A registry offers a nested module that keeps a README to other repositories.
+  exact: false
+  changed: [modules/vpc/outputs.tf::output.label]
+  relations:
+    - {from: "main.tf::output.network", to: "modules/vpc/outputs.tf::output.label", kind: reads, resolution: resolved}
+  discloses: true

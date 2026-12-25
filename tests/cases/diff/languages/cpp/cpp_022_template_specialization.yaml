@@ -1,0 +1,97 @@
+name: cpp_022_template_specialization
+tags:
+- lang:kotlin
+- change:bug_fix
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/iot/EventThrottler.kt: |
+      data class SensorEvent(val deviceId: String, val type: String, val timestamp: Long)
+
+      class EventThrottler(private val windowMs: Long, private val maxPerWindow: Int) {
+          private val buckets = mutableMapOf<String, MutableList<Long>>()
+
+          fun shouldAllow(event: SensorEvent): Boolean {
+              val key = "${event.deviceId}:${event.type}"
+              val now = event.timestamp
+              val bucket = buckets.getOrPut(key) { mutableListOf() }
+              // BUG: prunes stale entries AFTER counting, not before
+              val count = bucket.count { it >= now - windowMs }
+              bucket.removeIf { it < now - windowMs }
+              return count < maxPerWindow
+          }
+
+          fun recordEvent(event: SensorEvent) {
+              val key = "${event.deviceId}:${event.type}"
+              buckets.getOrPut(key) { mutableListOf() }.add(event.timestamp)
+          }
+      }
+    garbage/DeviceProvisioner.kt: |
+      // GARBAGE_THR_A = "device_provisioner_marker"
+    garbage/AlertDispatcher.kt: |
+      // GARBAGE_THR_B = "alert_dispatcher_marker"
+    garbage/FirmwareUpdater.kt: |
+      // GARBAGE_THR_C = "firmware_updater_marker"
+    garbage/TopicRouter.kt: |
+      // GARBAGE_THR_D = "topic_router_marker"
+  changed_files:
+    src/iot/EventThrottler.kt: |
+      data class SensorEvent(val deviceId: String, val type: String, val timestamp: Long)
+
+      class EventThrottler(private val windowMs: Long, private val maxPerWindow: Int) {
+          private val buckets = mutableMapOf<String, MutableList<Long>>()
+
+          fun shouldAllow(event: SensorEvent): Boolean {
+              val key = "${event.deviceId}:${event.type}"
+              val now = event.timestamp
+              val bucket = buckets.getOrPut(key) { mutableListOf() }
+              bucket.removeIf { it < now - windowMs }
+              return bucket.size < maxPerWindow
+          }
+
+          fun recordEvent(event: SensorEvent) {
+              val key = "${event.deviceId}:${event.type}"
+              buckets.getOrPut(key) { mutableListOf() }.add(event.timestamp)
+          }
+      }
+    garbage/DeviceProvisioner.kt: |
+      // GARBAGE_THR_A = "device_provisioner_marker"
+    garbage/AlertDispatcher.kt: |
+      // GARBAGE_THR_B = "alert_dispatcher_marker"
+    garbage/FirmwareUpdater.kt: |
+      // GARBAGE_THR_C = "firmware_updater_marker"
+    garbage/TopicRouter.kt: |
+      // GARBAGE_THR_D = "topic_router_marker"
+  commit_message: "fix: prune stale timestamps before counting in EventThrottler.shouldAllow"
+fragments:
+- id: should_allow
+  selector:
+    anchor: "fun shouldAllow(event: SensorEvent)"
+- id: record_event
+  selector:
+    anchor: "fun recordEvent(event: SensorEvent)"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_THR_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_THR_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_THR_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_THR_D
+oracle:
+  required:
+  - should_allow
+  allowed:
+  - record_event
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

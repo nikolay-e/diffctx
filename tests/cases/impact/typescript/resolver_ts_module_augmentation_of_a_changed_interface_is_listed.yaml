@@ -1,0 +1,41 @@
+name: resolver_ts_module_augmentation_of_a_changed_interface_is_listed
+mode: impact
+source: synthetic
+tags: [typescript, module-augmentation, declaration-merging, g2-8]
+repo:
+  initial_files:
+    package.json: |
+      {"name":"app","version":"1.0.0"}
+    tsconfig.json: |
+      {"compilerOptions":{"strict":true}}
+    src/core.ts: |
+      export interface Opts {
+        a: string;
+      }
+    src/aug.ts: |
+      import './core';
+
+      declare module './core' {
+        interface Opts {
+          extra: string;
+        }
+      }
+    src/plain.ts: |
+      import type { Opts } from './core';
+
+      export const p: Opts = { a: '1', extra: 'x' };
+  changed_files:
+    src/core.ts: |
+      export interface Opts {
+        a: number;
+      }
+  commit_message: change
+expect:
+  changed: ['src/core.ts::Opts']
+  # The augmentation declares members of the changed interface: it is named, never
+  # omitted as if nothing outside the diff merged into `Opts`.
+  relations:
+  - {from: 'src/aug.ts', to: 'src/core.ts::Opts', kind: type_use, resolution: candidate}
+  exact: false
+  never_empty: true
+  no_negative_claims: true

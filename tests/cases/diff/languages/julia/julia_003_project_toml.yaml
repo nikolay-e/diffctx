@@ -1,0 +1,115 @@
+name: julia_003_project_toml
+tags:
+- lang:rust
+- change:bug_fix
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/crypto/hmac.rs: |
+      pub fn compute_hmac(key: &[u8], message: &[u8]) -> Vec<u8> {
+          // BUG: empty key is not rejected; silently produces a weak HMAC
+          let mut result = Vec::with_capacity(message.len());
+          for (i, &byte) in message.iter().enumerate() {
+              result.push(byte ^ key[i % key.len()]);
+          }
+          result
+      }
+    src/api/webhook.rs: |
+      use crate::crypto::hmac::compute_hmac;
+
+      pub struct WebhookVerifier {
+          secret: Vec<u8>,
+      }
+
+      impl WebhookVerifier {
+          pub fn new(secret: Vec<u8>) -> Self {
+              WebhookVerifier { secret }
+          }
+
+          pub fn verify(&self, payload: &[u8], signature: &[u8]) -> bool {
+              let expected = compute_hmac(&self.secret, payload);
+              expected == signature
+          }
+      }
+    garbage/encoder.rs: |
+      // GARBAGE_HMAC_A = "encoder_marker"
+      pub fn base64_encode(_data: &[u8]) -> String { String::new() }
+    garbage/hasher.rs: |
+      // GARBAGE_HMAC_B = "hasher_marker"
+      pub fn sha256(_data: &[u8]) -> Vec<u8> { vec![] }
+    garbage/cipher.rs: |
+      // GARBAGE_HMAC_C = "cipher_marker"
+      pub fn aes_encrypt(_key: &[u8], _data: &[u8]) -> Vec<u8> { vec![] }
+  changed_files:
+    src/crypto/hmac.rs: |
+      pub fn compute_hmac(key: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
+          if key.is_empty() {
+              return Err("HMAC key must not be empty".to_string());
+          }
+          let mut result = Vec::with_capacity(message.len());
+          for (i, &byte) in message.iter().enumerate() {
+              result.push(byte ^ key[i % key.len()]);
+          }
+          Ok(result)
+      }
+    src/api/webhook.rs: |
+      use crate::crypto::hmac::compute_hmac;
+
+      pub struct WebhookVerifier {
+          secret: Vec<u8>,
+      }
+
+      impl WebhookVerifier {
+          pub fn new(secret: Vec<u8>) -> Self {
+              WebhookVerifier { secret }
+          }
+
+          pub fn verify(&self, payload: &[u8], signature: &[u8]) -> bool {
+              match compute_hmac(&self.secret, payload) {
+                  Ok(expected) => expected == signature,
+                  Err(_) => false,
+              }
+          }
+      }
+    garbage/encoder.rs: |
+      // GARBAGE_HMAC_A = "encoder_marker"
+      pub fn base64_encode(_data: &[u8]) -> String { String::new() }
+    garbage/hasher.rs: |
+      // GARBAGE_HMAC_B = "hasher_marker"
+      pub fn sha256(_data: &[u8]) -> Vec<u8> { vec![] }
+    garbage/cipher.rs: |
+      // GARBAGE_HMAC_C = "cipher_marker"
+      pub fn aes_encrypt(_key: &[u8], _data: &[u8]) -> Vec<u8> { vec![] }
+  commit_message: "fix: reject empty key in compute_hmac with Result return type"
+fragments:
+- id: empty_key_check
+  selector:
+    anchor: "if key.is_empty()"
+- id: compute_hmac_returns_result
+  selector:
+    anchor: "pub fn compute_hmac(key: &[u8], message: &[u8]) -> Result<Vec<u8>, String>"
+- id: webhook_uses_hmac
+  selector:
+    anchor: "use crate::crypto::hmac::compute_hmac"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_HMAC_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_HMAC_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_HMAC_C
+oracle:
+  required:
+  - empty_key_check
+  - compute_hmac_returns_result
+  - webhook_uses_hmac
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

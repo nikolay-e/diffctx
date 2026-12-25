@@ -1,0 +1,49 @@
+name: py_two_argument_super_looks_after_the_class_it_names
+mode: impact
+source: synthetic
+tags: [python, pycg, super]
+repo:
+  initial_files:
+    main.py: |
+      class Base:
+          def save(self):
+              pass
+
+
+      class Middle(Base):
+          def save(self):
+              pass
+
+
+      class Child(Middle):
+          def save(self):
+              super(Middle, self).save()
+
+
+      Child().save()
+  changed_files:
+    main.py: |
+      class Base:
+          def save(self):
+              return 1
+
+
+      class Middle(Base):
+          def save(self):
+              pass
+
+
+      class Child(Middle):
+          def save(self):
+              super(Middle, self).save()
+
+
+      Child().save()
+  commit_message: "main: change the callee"
+expect:
+  # `super(Middle, self).save()` starts the lookup after `Middle`, so it runs `Base.save`;
+  # `Child().save()` runs the method `Child` overrides it with.
+  relations:
+    - {from: "main.py::Child.save", to: "main.py::Base.save", kind: calls, resolution: resolved, site: 13}
+    - {from: "main.py::Middle.save", to: "main.py::Base.save", kind: overrides, resolution: resolved}
+  exact: true

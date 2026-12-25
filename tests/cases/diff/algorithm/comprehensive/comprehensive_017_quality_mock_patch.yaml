@@ -1,0 +1,178 @@
+name: comprehensive_017_quality_mock_patch
+tags:
+- lang:python
+- change:single_file
+- change:new_function
+- change:signature
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/api_client.py: |
+      import requests
+      from typing import Dict, Optional
+
+      BASE_URL = "https://api.example.com"
+
+      def fetch_user(user_id: int) -> Dict:
+          response = requests.get(f"{BASE_URL}/users/{user_id}")
+          response.raise_for_status()
+          return response.json()
+
+      def create_user(name: str, email: str) -> Dict:
+          response = requests.post(f"{BASE_URL}/users", json={"name": name, "email": email})
+          response.raise_for_status()
+          return response.json()
+
+      def delete_user(user_id: int) -> bool:
+          response = requests.delete(f"{BASE_URL}/users/{user_id}")
+          return response.status_code == 204
+    tests/test_api.py: |
+      def test_placeholder():
+          pass
+
+      def test_another_placeholder():
+          pass
+    src/http_interceptor.py: |
+      from typing import Callable, Dict
+
+      class HttpInterceptor:
+          def __init__(self, base_url: str):
+              self.base_url = base_url
+              self.before_hooks: list = []
+
+          def add_hook(self, hook: Callable) -> None:
+              self.before_hooks.append(hook)
+
+          def intercept(self, request: Dict) -> Dict:
+              for hook in self.before_hooks:
+                  request = hook(request)
+              return request
+    src/mock_server.py: |
+      from typing import Dict, List
+
+      class MockServer:
+          def __init__(self, port: int = 8080):
+              self.port = port
+              self.routes: Dict[str, dict] = {}
+              self.request_log: List[dict] = []
+
+          def register(self, path: str, response: dict) -> None:
+              self.routes[path] = response
+
+          def handle(self, method: str, path: str) -> dict:
+              self.request_log.append({"method": method, "path": path})
+              return self.routes.get(path, {"status": 404})
+  changed_files:
+    src/api_client.py: |
+      import requests
+      from typing import Dict, Optional
+
+      BASE_URL = "https://api.example.com"
+
+      def fetch_user(user_id: int) -> Dict:
+          response = requests.get(f"{BASE_URL}/users/{user_id}")
+          response.raise_for_status()
+          return response.json()
+
+      def create_user(name: str, email: str) -> Dict:
+          response = requests.post(f"{BASE_URL}/users", json={"name": name, "email": email})
+          response.raise_for_status()
+          return response.json()
+
+      def delete_user(user_id: int) -> bool:
+          response = requests.delete(f"{BASE_URL}/users/{user_id}")
+          return response.status_code == 204
+    tests/test_api.py: |
+      from unittest import mock
+      from src.api_client import fetch_user, create_user
+
+      @mock.patch('src.api_client.requests.get')
+      def test_fetch_user(mock_get):
+          mock_get.return_value.json.return_value = {"id": 1, "name": "Alice"}
+          mock_get.return_value.raise_for_status = mock.Mock()
+          result = fetch_user(1)
+          assert result["name"] == "Alice"
+          mock_get.assert_called_once()
+
+      @mock.patch('src.api_client.requests.post')
+      def test_create_user(mock_post):
+          mock_post.return_value.json.return_value = {"id": 2, "name": "Bob"}
+          mock_post.return_value.raise_for_status = mock.Mock()
+          result = create_user("Bob", "bob@example.com")
+          assert result["name"] == "Bob"
+    src/http_interceptor.py: |
+      from typing import Callable, Dict
+
+      class HttpInterceptor:
+          def __init__(self, base_url: str):
+              self.base_url = base_url
+              self.before_hooks: list = []
+
+          def add_hook(self, hook: Callable) -> None:
+              self.before_hooks.append(hook)
+
+          def intercept(self, request: Dict) -> Dict:
+              for hook in self.before_hooks:
+                  request = hook(request)
+              return request
+    src/mock_server.py: |
+      from typing import Dict, List
+
+      class MockServer:
+          def __init__(self, port: int = 8080):
+              self.port = port
+              self.routes: Dict[str, dict] = {}
+              self.request_log: List[dict] = []
+
+          def register(self, path: str, response: dict) -> None:
+              self.routes[path] = response
+
+          def handle(self, method: str, path: str) -> dict:
+              self.request_log.append({"method": method, "path": path})
+              return self.routes.get(path, {"status": 404})
+  commit_message: Update files
+fragments:
+- id: test_api_changed
+  selector:
+    path: tests/test_api.py
+- id: test_imports_mock
+  selector:
+    anchor: from unittest import mock
+- id: test_patches_requests
+  selector:
+    anchor: "@mock.patch('src.api_client.requests.get')"
+- id: api_client_fetch_user
+  selector:
+    path: src/api_client.py
+    anchor: "def fetch_user(user_id: int) -> Dict:"
+- id: api_client_create_user
+  selector:
+    path: src/api_client.py
+    anchor: "def create_user(name: str, email: str) -> Dict:"
+- id: no_http_interceptor
+  selector:
+    path: src/http_interceptor.py
+- id: no_mock_server
+  selector:
+    path: src/mock_server.py
+- id: no_interceptor_class
+  selector:
+    anchor: HttpInterceptor
+- id: no_mock_server_class
+  selector:
+    anchor: MockServer
+oracle:
+  required:
+  - test_api_changed
+  - test_imports_mock
+  - test_patches_requests
+  - api_client_fetch_user
+  - api_client_create_user
+  allowed: []
+  forbidden:
+  - no_http_interceptor
+  - no_mock_server
+  - no_interceptor_class
+  - no_mock_server_class

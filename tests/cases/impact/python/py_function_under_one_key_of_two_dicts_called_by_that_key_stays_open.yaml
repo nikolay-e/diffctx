@@ -1,0 +1,39 @@
+name: py_function_under_one_key_of_two_dicts_called_by_that_key_stays_open
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, ext, pycg, dict-literal]
+# `second["run"]()` calls `func2`, the value under a constant key. A dict value is a registration
+# here, not a flow: the call stays an open route (`first["run"]` is `func1`, never read).
+repo:
+  initial_files:
+    main.py: |
+      def func1():
+          pass
+
+
+      def func2():
+          return 0
+
+
+      first = {"run": func1}
+      second = {"run": func2}
+      second["run"]()
+  changed_files:
+    main.py: |
+      def func1():
+          pass
+
+
+      def func2():
+          return 1
+
+
+      first = {"run": func1}
+      second = {"run": func2}
+      second["run"]()
+  commit_message: "func2: returns one"
+expect:
+  exact: false
+  coverage:
+    main.py::func2: {calls: partial}

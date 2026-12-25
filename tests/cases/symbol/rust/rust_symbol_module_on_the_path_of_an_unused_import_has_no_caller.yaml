@@ -1,0 +1,38 @@
+name: rust_symbol_module_on_the_path_of_an_unused_import_has_no_caller
+mode: symbol
+source: synthetic
+tags: [rust, module, use-path, control]
+# A `use` nothing uses is no caller, of the module no more than of what it imports.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod support;
+
+      use support::classes::Row;
+
+      pub fn old() -> u32 {
+          1
+      }
+    src/support/mod.rs: |
+      pub mod classes;
+    src/support/classes.rs: |
+      pub struct Row {
+          pub id: u32,
+      }
+      pub struct Cell;
+      pub fn in_shard(x: u32) -> bool {
+          x > 0
+      }
+  commit_message: init
+query:
+  symbol: support
+expect:
+  exact: true
+  definitions: [src/lib.rs::support]
+  decoys:
+    "src/lib.rs::support": [src/lib.rs::old]

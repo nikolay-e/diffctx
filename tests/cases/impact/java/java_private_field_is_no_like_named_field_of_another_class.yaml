@@ -1,0 +1,56 @@
+name: java_private_field_is_no_like_named_field_of_another_class
+mode: impact
+source: gh#1143
+tags: [java, private, untyped-receiver, decoy]
+repo:
+  initial_files:
+    src/a/OrderService.java: |
+      package a;
+
+      import org.acme.OrderRepository;
+
+      public class OrderService {
+          private final OrderRepository repo = OrderRepository.open("a");
+
+          public long total() {
+              return repo.count();
+          }
+      }
+    src/b/AuditService.java: |
+      package b;
+
+      import java.util.List;
+      import lombok.RequiredArgsConstructor;
+      import org.acme.AuditRepository;
+
+      @RequiredArgsConstructor
+      public class AuditService {
+          private final AuditRepository repo;
+
+          public void store(List<String> lines) {
+              lines.forEach(repo::save);
+              find().repo.flush();
+          }
+      }
+  changed_files:
+    src/a/OrderService.java: |
+      package a;
+
+      import org.acme.OrderRepository;
+
+      public class OrderService {
+          private final OrderRepository repo = OrderRepository.open("b");
+
+          public long total() {
+              return repo.count();
+          }
+      }
+  commit_message: Open the other repository
+expect:
+  changed: ['src/a/OrderService.java::OrderService.repo']
+  decoys: {'src/a/OrderService.java::OrderService.repo': [src/b/AuditService.java]}
+  relations:
+  - from: src/a/OrderService.java::OrderService.total
+    to: src/a/OrderService.java::OrderService.repo
+    kind: reads
+    resolution: resolved

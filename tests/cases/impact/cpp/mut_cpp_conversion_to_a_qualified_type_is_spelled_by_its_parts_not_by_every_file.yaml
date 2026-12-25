@@ -1,0 +1,38 @@
+name: mut_cpp_conversion_to_a_qualified_type_is_spelled_by_its_parts_not_by_every_file
+mode: impact
+source: synthetic
+tags: [cpp, operator, scope]
+# `operator std::string` is spelled by `operator std` and `string`, each part of its
+# qualified name; the empty piece between the two colons names nothing. A file outside
+# the pathspec that spells none of them is no file that could convert a Handle, so only
+# the hedges of the conversion itself stand and no outside_scope gap does.
+repo:
+  initial_files:
+    src/h.hpp: |
+      #pragma once
+      #include <string>
+      struct Handle {
+          int fd;
+          operator std::string() const { return "h"; }
+      };
+    other/x.cpp: |
+      int unrelated() {
+          return 1;
+      }
+  changed_files:
+    src/h.hpp: |
+      #pragma once
+      #include <string>
+      struct Handle {
+          int fd;
+          operator std::string() const { return "g"; }
+      };
+  commit_message: Change the string conversion
+query:
+  args: ["src"]
+expect:
+  changed: [src/h.hpp::operator std::string]
+  partial:
+    src/h.hpp::operator std::string:
+      calls: [not_traced, unlanded]
+      reads: unlanded

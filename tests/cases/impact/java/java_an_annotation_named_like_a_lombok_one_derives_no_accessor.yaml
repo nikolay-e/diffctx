@@ -1,0 +1,44 @@
+name: java_an_annotation_named_like_a_lombok_one_derives_no_accessor
+mode: impact
+source: synthetic
+issue_state: open
+tags: [java, lombok, derived-member, decoy]
+repo:
+  initial_files:
+    src/main/java/shop/Getter.java: |
+      package shop;
+
+      public @interface Getter {}
+    src/main/java/shop/Card.java: |
+      package shop;
+
+      @Getter
+      public class Card {
+          String owner;
+      }
+    src/main/java/shop/Deck.java: |
+      package shop;
+
+      public class Deck {
+          Object who(Card card) {
+              return card.getOwner();
+          }
+      }
+  changed_files:
+    src/main/java/shop/Card.java: |
+      package shop;
+
+      @Getter
+      public class Card {
+          Object owner;
+      }
+  commit_message: "card: widen owner"
+# The annotation is the repository's own: what it writes, if anything, is not known, so
+# the call is no resolved caller of the field.
+expect:
+  changed: [src/main/java/shop/Card.java::Card.owner]
+  discloses: true
+  no_negative_claims: true
+  exact: false
+  decoys:
+    src/main/java/shop/Card.java::Card.owner: [src/main/java/shop/Deck.java::Deck.who]

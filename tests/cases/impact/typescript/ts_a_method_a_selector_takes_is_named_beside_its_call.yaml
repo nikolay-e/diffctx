@@ -1,0 +1,37 @@
+name: ts_a_method_a_selector_takes_is_named_beside_its_call
+mode: impact
+source: gh#1242
+tags: [typescript, selector, store]
+repo:
+  initial_files:
+    src/session.ts: |
+      import { create } from "zustand";
+      export const useSession = create((set) => ({
+        token: null,
+        signOut: () => { set({ token: null }); },
+      }));
+    src/Menu.tsx: |
+      import { useSession } from "./session";
+      export function Menu() {
+        const signOut = useSession((state) => state.signOut);
+        return <button type="button" onClick={signOut}>Sign out</button>;
+      }
+      export function leave() {
+        useSession.getState().signOut();
+      }
+  changed_files:
+    src/session.ts: |
+      import { create } from "zustand";
+      export const useSession = create((set) => ({
+        token: null,
+        signOut: () => { set({ token: "" }); },
+      }));
+  commit_message: "an empty token, not null"
+# Most components take a store's action through a selector: the line that does is
+# named beside the direct call, or the reader has to search for it.
+expect:
+  changed: ['src/session.ts::signOut']
+  unknowns:
+    src/session.ts::signOut: unresolved_reads
+  relations:
+    - {from: 'src/Menu.tsx::leave', to: 'src/session.ts::signOut', kind: calls, resolution: candidate, site: 7}

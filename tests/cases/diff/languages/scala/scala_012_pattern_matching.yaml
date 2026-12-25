@@ -1,0 +1,135 @@
+name: scala_012_pattern_matching
+tags:
+- lang:clojure
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/report/aggregator.clj: |
+      (ns report.aggregator)
+
+      (defn sum-by [coll key-fn]
+        (reduce + (map key-fn coll)))
+
+      (defn group-by-field [coll key-fn]
+        (group-by key-fn coll))
+
+      (defn count-by [coll key-fn]
+        (reduce-kv (fn [m k v] (assoc m k (count v)))
+                   {}
+                   (group-by-field coll key-fn)))
+    src/report/builder.clj: |
+      (ns report.builder
+        (:require [report.aggregator :as agg]))
+
+      (defn build-summary [records field-fn]
+        {:total    (count records)
+         :sum      (agg/sum-by records field-fn)
+         :by-group (agg/count-by records field-fn)})
+    src/api/report_handler.clj: |
+      (ns api.report-handler
+        (:require [report.builder :as rb]))
+
+      (defn handle-report [records field-fn]
+        {:status 200 :body (rb/build-summary records field-fn)})
+    garbage/cache.clj: |
+      (ns garbage.cache)
+
+      (def ^:const GARBAGE_SCALA012_A "redis_marker")
+      (def ^:const GARBAGE_SCALA012_B "ttl_marker")
+
+      (defn get-cached [k]
+        GARBAGE_SCALA012_A)
+    garbage/export.clj: |
+      (ns garbage.export)
+
+      (def ^:const GARBAGE_SCALA012_C "csv_marker")
+      (def ^:const GARBAGE_SCALA012_D "xlsx_marker")
+
+      (defn export-csv [data]
+        GARBAGE_SCALA012_C)
+    garbage/email.clj: |
+      (ns garbage.email)
+
+      (def ^:const GARBAGE_SCALA012_E "smtp_marker")
+
+      (defn send-report [recipient report]
+        GARBAGE_SCALA012_E)
+  changed_files:
+    src/report/builder.clj: |
+      (ns report.builder
+        (:require [report.aggregator :as agg]))
+
+      (defn build-summary [records field-fn]
+        {:total    (count records)
+         :sum      (agg/sum-by records field-fn)
+         :by-group (agg/count-by records field-fn)})
+
+      (defn build-top-n [records field-fn n]
+        (take n (sort-by (comp - field-fn) records)))
+    garbage/cache.clj: |
+      (ns garbage.cache)
+
+      (def ^:const GARBAGE_SCALA012_A "redis_marker")
+      (def ^:const GARBAGE_SCALA012_B "ttl_marker")
+
+      (defn get-cached [k]
+        GARBAGE_SCALA012_A)
+    garbage/export.clj: |
+      (ns garbage.export)
+
+      (def ^:const GARBAGE_SCALA012_C "csv_marker")
+      (def ^:const GARBAGE_SCALA012_D "xlsx_marker")
+
+      (defn export-csv [data]
+        GARBAGE_SCALA012_C)
+    garbage/email.clj: |
+      (ns garbage.email)
+
+      (def ^:const GARBAGE_SCALA012_E "smtp_marker")
+
+      (defn send-report [recipient report]
+        GARBAGE_SCALA012_E)
+  commit_message: "feat: add build-top-n to report builder"
+fragments:
+- id: builder_top_n
+  selector:
+    path: src/report/builder.clj
+    anchor: "(defn build-top-n"
+- id: aggregator_sum_by
+  selector:
+    path: src/report/aggregator.clj
+    anchor: "(defn sum-by"
+- id: handler_uses_builder
+  selector:
+    path: src/api/report_handler.clj
+    anchor: "(rb/build-summary"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_SCALA012_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_SCALA012_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_SCALA012_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_SCALA012_D
+- id: no_garbage_e
+  selector:
+    anchor: GARBAGE_SCALA012_E
+oracle:
+  required:
+  - builder_top_n
+  - aggregator_sum_by
+  allowed:
+  - handler_uses_builder
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d
+  - no_garbage_e

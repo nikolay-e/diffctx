@@ -1,0 +1,42 @@
+name: cs_a_class_moved_within_its_namespace_is_no_removal
+mode: impact
+source: fj#561
+tags: [other, moved, withdrawn]
+repo:
+  initial_files:
+    A.cs: |
+      namespace N {
+        public class Foo {
+          public int B() { return 1; }
+        }
+      }
+    B.cs: |
+      namespace N {
+        public class Other {
+          public int C() { return 1; }
+        }
+      }
+    U.cs: |
+      namespace N {
+        public class U {
+          public int H() { return new Foo().B(); }
+        }
+      }
+  changed_files:
+    A.cs: |
+      namespace N {
+      }
+    B.cs: |
+      namespace N {
+        public class Other {
+          public int C() { return 1; }
+        }
+        public class Foo {
+          public int B() { return 1; }
+        }
+      }
+  commit_message: "move Foo"
+# Same namespace: every caller still reaches it.
+expect:
+  exact: false
+  removed: []

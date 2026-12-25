@@ -1,0 +1,124 @@
+name: internals_004_chinese_in_strings
+tags:
+- lang:kotlin
+- change:bug_fix
+- change:single_file
+- context:test_file
+- distance:1hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/main/kotlin/gaming/ScoreValidator.kt: |
+      class ScoreValidator {
+          fun isValidScore(score: Int): Boolean {
+              return score > 0  // BUG: should also check upper bound
+          }
+
+          fun rank(score: Int): String {
+              return when {
+                  score >= 9000 -> "Legendary"
+                  score >= 5000 -> "Diamond"
+                  score >= 1000 -> "Gold"
+                  else -> "Bronze"
+              }
+          }
+      }
+    src/test/kotlin/gaming/ScoreValidatorTest.kt: |
+      import org.junit.Test
+      import kotlin.test.assertFalse
+      import kotlin.test.assertTrue
+      import kotlin.test.assertEquals
+
+      class ScoreValidatorTest {
+          private val validator = ScoreValidator()
+
+          @Test fun positiveScoreValid() {
+              assertTrue(validator.isValidScore(100))
+          }
+
+          @Test fun zeroScoreInvalid() {
+              assertFalse(validator.isValidScore(0))
+          }
+
+          @Test fun ranksCorrectly() {
+              assertEquals("Gold", validator.rank(2500))
+          }
+      }
+    garbage/PaymentAuthService.kt: |
+      // GARBAGE_INT004_A = "payment_auth_service_marker"
+    garbage/ShipmentRouting.kt: |
+      // GARBAGE_INT004_B = "shipment_routing_marker"
+    garbage/IoTDataAggregator.kt: |
+      // GARBAGE_INT004_C = "iot_data_aggregator_marker"
+  changed_files:
+    src/main/kotlin/gaming/ScoreValidator.kt: |
+      class ScoreValidator {
+          private val maxScore = 99999
+
+          fun isValidScore(score: Int): Boolean {
+              return score > 0 && score <= maxScore
+          }
+
+          fun rank(score: Int): String {
+              return when {
+                  score >= 9000 -> "Legendary"
+                  score >= 5000 -> "Diamond"
+                  score >= 1000 -> "Gold"
+                  else -> "Bronze"
+              }
+          }
+      }
+    src/test/kotlin/gaming/ScoreValidatorTest.kt: |
+      import org.junit.Test
+      import kotlin.test.assertFalse
+      import kotlin.test.assertTrue
+      import kotlin.test.assertEquals
+
+      class ScoreValidatorTest {
+          private val validator = ScoreValidator()
+
+          @Test fun positiveScoreValid() {
+              assertTrue(validator.isValidScore(100))
+          }
+
+          @Test fun zeroScoreInvalid() {
+              assertFalse(validator.isValidScore(0))
+          }
+
+          @Test fun ranksCorrectly() {
+              assertEquals("Gold", validator.rank(2500))
+          }
+      }
+    garbage/PaymentAuthService.kt: |
+      // GARBAGE_INT004_A = "payment_auth_service_marker"
+    garbage/ShipmentRouting.kt: |
+      // GARBAGE_INT004_B = "shipment_routing_marker"
+    garbage/IoTDataAggregator.kt: |
+      // GARBAGE_INT004_C = "iot_data_aggregator_marker"
+  commit_message: "fix: add upper bound check to ScoreValidator.isValidScore"
+fragments:
+- id: is_valid_score_method
+  selector:
+    path: src/main/kotlin/gaming/ScoreValidator.kt
+    anchor: "fun isValidScore(score: Int)"
+- id: test_file
+  selector:
+    path: src/test/kotlin/gaming/ScoreValidatorTest.kt
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_INT004_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_INT004_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_INT004_C
+oracle:
+  required:
+  - is_valid_score_method
+  - test_file
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

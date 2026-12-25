@@ -1,0 +1,40 @@
+name: gh746_words_of_a_changed_multi_word_value_are_searched_as_text
+mode: impact
+source: gh#746
+issue_state: open
+tags: [config, value-grammar, textual]
+repo:
+  initial_files:
+    k8s/dash.yaml: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: dash
+      data:
+        title: "Overview"
+    tools/sync.py: |
+      def sync():
+          """Ask ArgoCD to refresh."""
+          return "ArgoCD"
+  changed_files:
+    k8s/dash.yaml: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: dash
+      data:
+        title: "ArgoCD applications"
+  commit_message: dash change
+expect:
+  # Named limit (docs/limits.md, value grammar, gh#746): the new value "ArgoCD applications" is
+  # searched word by word, so a script that spells `ArgoCD` is named. The row is labelled a
+  # textual match (a candidate), never a binding.
+  exact: false
+  relations:
+  - from: tools/sync.py
+    to: k8s/dash.yaml
+    kind: references_path
+    resolution: candidate
+    site: 2
+  named_by: [tools/sync.py]
+  mention_class: {tools/sync.py: code}

@@ -1,0 +1,45 @@
+name: rust_symbol_module_on_the_path_of_a_used_import_is_used
+mode: symbol
+source: synthetic
+tags: [rust, module, use-path, coverage]
+# The definition that uses an imported name uses every module on the path it came in by.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod support;
+
+      use support::classes::Row;
+
+      pub fn old() -> u32 {
+          let first = Row { id: 1 };
+          let second = Row { id: 2 };
+          first.id + second.id
+      }
+
+      pub fn pick() -> Row {
+          Row { id: 3 }
+      }
+    src/support/mod.rs: |
+      pub mod classes;
+    src/support/classes.rs: |
+      pub struct Row {
+          pub id: u32,
+      }
+      pub struct Cell;
+      pub fn in_shard(x: u32) -> bool {
+          x > 0
+      }
+  commit_message: init
+query:
+  symbol: support
+expect:
+  exact: true
+  definitions: [src/lib.rs::support]
+  relations:
+    - {from: src/lib.rs::old, to: src/lib.rs::support, kind: reads, resolution: resolved, site: 6}
+    - {from: src/lib.rs::pick, to: src/lib.rs::support, kind: reads, resolution: resolved, site: 11}

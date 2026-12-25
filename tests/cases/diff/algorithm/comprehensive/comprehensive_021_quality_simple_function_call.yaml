@@ -1,0 +1,161 @@
+name: comprehensive_021_quality_simple_function_call
+tags:
+- lang:python
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/utils.py: |
+      def double_value(x):
+          return x * 2
+
+      def triple_value(x):
+          return x * 3
+
+      def negate(x):
+          return -x
+
+      def absolute(x):
+          return abs(x)
+    src/main.py: |
+      def bar():
+          pass
+
+      def process_batch(items):
+          return [item for item in items]
+
+      def summarize(results):
+          return len(results)
+    src/lazy_evaluator.py: |
+      from typing import Callable, Any, Optional
+
+      class LazyEvaluator:
+          def __init__(self, thunk: Callable[[], Any]):
+              self.thunk = thunk
+              self.cached: Optional[Any] = None
+              self.evaluated = False
+
+          def evaluate(self) -> Any:
+              if not self.evaluated:
+                  self.cached = self.thunk()
+                  self.evaluated = True
+              return self.cached
+
+          def reset(self) -> None:
+              self.cached = None
+              self.evaluated = False
+    src/coroutine_pool.py: |
+      from typing import Callable, List
+      import asyncio
+
+      class CoroutinePool:
+          def __init__(self, max_concurrency: int = 10):
+              self.max_concurrency = max_concurrency
+              self.semaphore = asyncio.Semaphore(max_concurrency)
+
+          async def submit(self, coro: Callable) -> Any:
+              async with self.semaphore:
+                  return await coro()
+
+          async def map(self, coro_factory: Callable, items: List) -> list:
+              tasks = [self.submit(lambda item=item: coro_factory(item)) for item in items]
+              return await asyncio.gather(*tasks)
+  changed_files:
+    src/utils.py: |
+      def double_value(x):
+          return x * 2
+
+      def triple_value(x):
+          return x * 3
+
+      def negate(x):
+          return -x
+
+      def absolute(x):
+          return abs(x)
+    src/main.py: |
+      from src.utils import double_value
+
+      def bar():
+          return double_value(42)
+
+      def process_batch(items):
+          return [item for item in items]
+
+      def summarize(results):
+          return len(results)
+    src/lazy_evaluator.py: |
+      from typing import Callable, Any, Optional
+
+      class LazyEvaluator:
+          def __init__(self, thunk: Callable[[], Any]):
+              self.thunk = thunk
+              self.cached: Optional[Any] = None
+              self.evaluated = False
+
+          def evaluate(self) -> Any:
+              if not self.evaluated:
+                  self.cached = self.thunk()
+                  self.evaluated = True
+              return self.cached
+
+          def reset(self) -> None:
+              self.cached = None
+              self.evaluated = False
+    src/coroutine_pool.py: |
+      from typing import Callable, List
+      import asyncio
+
+      class CoroutinePool:
+          def __init__(self, max_concurrency: int = 10):
+              self.max_concurrency = max_concurrency
+              self.semaphore = asyncio.Semaphore(max_concurrency)
+
+          async def submit(self, coro: Callable) -> Any:
+              async with self.semaphore:
+                  return await coro()
+
+          async def map(self, coro_factory: Callable, items: List) -> list:
+              tasks = [self.submit(lambda item=item: coro_factory(item)) for item in items]
+              return await asyncio.gather(*tasks)
+  commit_message: Update files
+fragments:
+- id: main_changed
+  selector:
+    path: src/main.py
+- id: main_imports_double
+  selector:
+    anchor: from src.utils import double_value
+- id: main_calls_double
+  selector:
+    anchor: return double_value(42)
+- id: utils_double_def
+  selector:
+    path: src/utils.py
+    anchor: def double_value(x)
+- id: no_lazy_evaluator
+  selector:
+    path: src/lazy_evaluator.py
+- id: no_coroutine_pool
+  selector:
+    path: src/coroutine_pool.py
+- id: no_lazy_class
+  selector:
+    anchor: LazyEvaluator
+- id: no_coroutine_class
+  selector:
+    anchor: CoroutinePool
+oracle:
+  required:
+  - main_changed
+  - main_imports_double
+  - main_calls_double
+  - utils_double_def
+  allowed: []
+  forbidden:
+  - no_lazy_evaluator
+  - no_coroutine_pool
+  - no_lazy_class
+  - no_coroutine_class

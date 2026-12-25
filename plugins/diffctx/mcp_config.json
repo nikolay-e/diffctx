@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "diffctx": {
+      "command": "uvx",
+      "args": [
+        "diffctx[mcp]==2.0.1",
+        "mcp"
+      ],
+      "env": {
+        "UV_ISOLATED": "1"
+      }
+    }
+  }
+}

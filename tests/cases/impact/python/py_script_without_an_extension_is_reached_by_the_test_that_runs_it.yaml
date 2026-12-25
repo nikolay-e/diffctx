@@ -1,0 +1,44 @@
+name: py_script_without_an_extension_is_reached_by_the_test_that_runs_it
+mode: impact
+source: gh#535
+issue_state: open
+tags: [python, script, shebang, tests]
+repo:
+  initial_files:
+    tools/adder: |
+      #!/usr/bin/env python3
+      import sys
+
+
+      def total(a, b):
+          return a + b
+
+
+      if __name__ == "__main__":
+          print(total(int(sys.argv[1]), int(sys.argv[2])))
+    tools/test_adder.py: |
+      import pathlib
+      import subprocess
+      import sys
+
+
+      def test_adds():
+          tool = [sys.executable, pathlib.Path(__file__).with_name("adder"), "1", "2"]
+          assert subprocess.run(tool, capture_output=True).stdout == b"3\n"
+  changed_files:
+    tools/adder: |
+      #!/usr/bin/env python3
+      import sys
+
+
+      def total(a, b):
+          return b + a
+
+
+      if __name__ == "__main__":
+          print(total(int(sys.argv[1]), int(sys.argv[2])))
+  commit_message: Swap the operands
+expect:
+  changed: [total]
+  entry_tested: [total]
+  not_untested: [total]

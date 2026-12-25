@@ -1,0 +1,189 @@
+name: rust_024_async_await
+tags:
+- lang:rust
+- change:bug_fix
+- context:import_chain
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/cache/eviction.rs: |
+      use std::collections::HashMap;
+
+      pub struct LruCache<V> {
+          capacity: usize,
+          entries: HashMap<String, V>,
+          order: Vec<String>,
+      }
+
+      impl<V: Clone> LruCache<V> {
+          pub fn new(capacity: usize) -> Self {
+              Self {
+                  capacity,
+                  entries: HashMap::new(),
+                  order: Vec::new(),
+              }
+          }
+
+          pub fn get(&mut self, key: &str) -> Option<&V> {
+              if self.entries.contains_key(key) {
+                  self.order.retain(|k| k != key);
+                  self.order.push(key.to_string());
+                  self.entries.get(key)
+              } else {
+                  None
+              }
+          }
+
+          pub fn put(&mut self, key: &str, value: V) {
+              if self.entries.len() >= self.capacity {
+                  if let Some(oldest) = self.order.first().cloned() {
+                      self.entries.remove(&oldest);
+                      self.order.remove(0);
+                  }
+              }
+              self.entries.insert(key.to_string(), value);
+              self.order.push(key.to_string());
+          }
+      }
+    src/api/product_handler.rs: |
+      use crate::cache::eviction::LruCache;
+
+      pub struct ProductHandler {
+          cache: LruCache<String>,
+      }
+
+      impl ProductHandler {
+          pub fn new(cache_size: usize) -> Self {
+              Self { cache: LruCache::new(cache_size) }
+          }
+
+          pub fn get_product(&mut self, id: &str) -> Option<String> {
+              self.cache.get(id).cloned()
+          }
+
+          pub fn cache_product(&mut self, id: &str, data: String) {
+              self.cache.put(id, data);
+          }
+      }
+    garbage/search.rs: |
+      // GARBAGE_ASYNCAWT_A = "elasticsearch_client_marker"
+    garbage/cdn.rs: |
+      // GARBAGE_ASYNCAWT_B = "cloudfront_invalidation_marker"
+    garbage/feature_flags.rs: |
+      // GARBAGE_ASYNCAWT_C = "launchdarkly_client_marker"
+  changed_files:
+    src/cache/eviction.rs: |
+      use std::collections::HashMap;
+
+      pub struct LruCache<V> {
+          capacity: usize,
+          entries: HashMap<String, V>,
+          order: Vec<String>,
+      }
+
+      impl<V: Clone> LruCache<V> {
+          pub fn new(capacity: usize) -> Self {
+              assert!(capacity > 0, "LruCache capacity must be positive");
+              Self {
+                  capacity,
+                  entries: HashMap::new(),
+                  order: Vec::new(),
+              }
+          }
+
+          pub fn get(&mut self, key: &str) -> Option<&V> {
+              if self.entries.contains_key(key) {
+                  self.order.retain(|k| k != key);
+                  self.order.push(key.to_string());
+                  self.entries.get(key)
+              } else {
+                  None
+              }
+          }
+
+          pub fn put(&mut self, key: &str, value: V) {
+              if self.entries.contains_key(key) {
+                  self.order.retain(|k| k != key);
+              } else if self.entries.len() >= self.capacity {
+                  if let Some(oldest) = self.order.first().cloned() {
+                      self.entries.remove(&oldest);
+                      self.order.remove(0);
+                  }
+              }
+              self.entries.insert(key.to_string(), value);
+              self.order.push(key.to_string());
+          }
+
+          pub fn len(&self) -> usize {
+              self.entries.len()
+          }
+
+          pub fn is_empty(&self) -> bool {
+              self.entries.is_empty()
+          }
+      }
+    src/api/product_handler.rs: |
+      use crate::cache::eviction::LruCache;
+
+      pub struct ProductHandler {
+          cache: LruCache<String>,
+      }
+
+      impl ProductHandler {
+          pub fn new(cache_size: usize) -> Self {
+              Self { cache: LruCache::new(cache_size) }
+          }
+
+          pub fn get_product(&mut self, id: &str) -> Option<String> {
+              self.cache.get(id).cloned()
+          }
+
+          pub fn cache_product(&mut self, id: &str, data: String) {
+              self.cache.put(id, data);
+          }
+      }
+    garbage/search.rs: |
+      // GARBAGE_ASYNCAWT_A = "elasticsearch_client_marker"
+    garbage/cdn.rs: |
+      // GARBAGE_ASYNCAWT_B = "cloudfront_invalidation_marker"
+    garbage/feature_flags.rs: |
+      // GARBAGE_ASYNCAWT_C = "launchdarkly_client_marker"
+  commit_message: "fix: skip eviction on existing key update and assert positive capacity"
+fragments:
+- id: existing_key_fix
+  selector:
+    path: src/cache/eviction.rs
+    anchor: "if self.entries.contains_key(key)"
+- id: capacity_assert
+  selector:
+    path: src/cache/eviction.rs
+    anchor: 'assert!(capacity > 0, "LruCache capacity must be positive")'
+- id: handler_calls_cache
+  selector:
+    path: src/api/product_handler.rs
+    anchor: "use crate::cache::eviction::LruCache"
+- id: handler_put_context
+  selector:
+    path: src/api/product_handler.rs
+    anchor: "self.cache.put(id, data)"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_ASYNCAWT_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_ASYNCAWT_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_ASYNCAWT_C
+oracle:
+  required:
+  - existing_key_fix
+  - capacity_assert
+  - handler_calls_cache
+  - handler_put_context
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

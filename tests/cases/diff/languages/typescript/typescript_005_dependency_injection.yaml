@@ -1,0 +1,318 @@
+name: typescript_005_dependency_injection
+tags:
+- lang:typescript
+- change:single_file
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/di/container.ts: |
+      export type Constructor<T = unknown> = new (...args: unknown[]) => T;
+      export type Factory<T = unknown> = () => T;
+      export type ServiceIdentifier<T = unknown> = string | symbol | Constructor<T>;
+
+      export interface ServiceDescriptor<T> {
+        identifier: ServiceIdentifier<T>;
+        implementation: Constructor<T> | Factory<T>;
+        lifecycle: 'singleton' | 'transient';
+      }
+
+      export class Container {
+        private services = new Map<ServiceIdentifier, ServiceDescriptor<unknown>>();
+        private singletons = new Map<ServiceIdentifier, unknown>();
+
+        register<T>(descriptor: ServiceDescriptor<T>): this {
+          this.services.set(descriptor.identifier, descriptor as ServiceDescriptor<unknown>);
+          return this;
+        }
+
+        registerSingleton<T>(identifier: ServiceIdentifier<T>, implementation: Constructor<T> | Factory<T>): this {
+          return this.register({ identifier, implementation, lifecycle: 'singleton' });
+        }
+
+        registerTransient<T>(identifier: ServiceIdentifier<T>, implementation: Constructor<T> | Factory<T>): this {
+          return this.register({ identifier, implementation, lifecycle: 'transient' });
+        }
+
+        resolve<T>(identifier: ServiceIdentifier<T>): T {
+          const descriptor = this.services.get(identifier);
+          if (!descriptor) {
+            throw new Error(`Service not found: ${String(identifier)}`);
+          }
+
+          if (descriptor.lifecycle === 'singleton') {
+            if (!this.singletons.has(identifier)) {
+              this.singletons.set(identifier, this.createInstance(descriptor));
+            }
+            return this.singletons.get(identifier) as T;
+          }
+
+          return this.createInstance(descriptor) as T;
+        }
+
+        private createInstance(descriptor: ServiceDescriptor<unknown>): unknown {
+          const impl = descriptor.implementation;
+          return typeof impl === 'function' && impl.prototype
+            ? new (impl as Constructor)()
+            : (impl as Factory)();
+        }
+      }
+    src/services/userService.ts: |
+      console.log('placeholder');
+    src/unrelated/config.ts: |
+      export interface ConfigSchema {
+        database: { host: string; port: number };
+        redis: { url: string };
+        api: { timeout: number };
+      }
+
+      export class ConfigLoader {
+        private config: Partial<ConfigSchema> = {};
+
+        load(): ConfigSchema {
+          return {
+            database: { host: 'localhost', port: 5432 },
+            redis: { url: 'redis://localhost:6379' },
+            api: { timeout: 30000 },
+          };
+        }
+
+        get<K extends keyof ConfigSchema>(key: K): ConfigSchema[K] {
+          return this.load()[key];
+        }
+      }
+
+      export const configLoader = new ConfigLoader();
+    src/unrelated/events.ts: |
+      export type EventHandler<T> = (data: T) => void;
+
+      export class EventBus {
+        private handlers = new Map<string, EventHandler<unknown>[]>();
+
+        on<T>(event: string, handler: EventHandler<T>): void {
+          const handlers = this.handlers.get(event) || [];
+          handlers.push(handler as EventHandler<unknown>);
+          this.handlers.set(event, handlers);
+        }
+
+        emit<T>(event: string, data: T): void {
+          const handlers = this.handlers.get(event) || [];
+          handlers.forEach((handler) => handler(data));
+        }
+
+        off(event: string): void {
+          this.handlers.delete(event);
+        }
+      }
+
+      export const eventBus = new EventBus();
+  changed_files:
+    src/di/container.ts: |
+      export type Constructor<T = unknown> = new (...args: unknown[]) => T;
+      export type Factory<T = unknown> = () => T;
+      export type ServiceIdentifier<T = unknown> = string | symbol | Constructor<T>;
+
+      export interface ServiceDescriptor<T> {
+        identifier: ServiceIdentifier<T>;
+        implementation: Constructor<T> | Factory<T>;
+        lifecycle: 'singleton' | 'transient';
+      }
+
+      export class Container {
+        private services = new Map<ServiceIdentifier, ServiceDescriptor<unknown>>();
+        private singletons = new Map<ServiceIdentifier, unknown>();
+
+        register<T>(descriptor: ServiceDescriptor<T>): this {
+          this.services.set(descriptor.identifier, descriptor as ServiceDescriptor<unknown>);
+          return this;
+        }
+
+        registerSingleton<T>(identifier: ServiceIdentifier<T>, implementation: Constructor<T> | Factory<T>): this {
+          return this.register({ identifier, implementation, lifecycle: 'singleton' });
+        }
+
+        registerTransient<T>(identifier: ServiceIdentifier<T>, implementation: Constructor<T> | Factory<T>): this {
+          return this.register({ identifier, implementation, lifecycle: 'transient' });
+        }
+
+        resolve<T>(identifier: ServiceIdentifier<T>): T {
+          const descriptor = this.services.get(identifier);
+          if (!descriptor) {
+            throw new Error(`Service not found: ${String(identifier)}`);
+          }
+
+          if (descriptor.lifecycle === 'singleton') {
+            if (!this.singletons.has(identifier)) {
+              this.singletons.set(identifier, this.createInstance(descriptor));
+            }
+            return this.singletons.get(identifier) as T;
+          }
+
+          return this.createInstance(descriptor) as T;
+        }
+
+        private createInstance(descriptor: ServiceDescriptor<unknown>): unknown {
+          const impl = descriptor.implementation;
+          return typeof impl === 'function' && impl.prototype
+            ? new (impl as Constructor)()
+            : (impl as Factory)();
+        }
+      }
+    src/services/userService.ts: |
+      import { Container, ServiceIdentifier } from '../di/container';
+
+      export interface Logger {
+        info(message: string): void;
+        error(message: string): void;
+      }
+
+      export interface UserRepository {
+        findById(id: string): Promise<User | null>;
+        save(user: User): Promise<User>;
+      }
+
+      export interface User {
+        id: string;
+        name: string;
+        email: string;
+      }
+
+      export const LOGGER = Symbol('Logger');
+      export const USER_REPOSITORY = Symbol('UserRepository');
+
+      export class UserService {
+        constructor(
+          private logger: Logger,
+          private repository: UserRepository
+        ) {}
+
+        async getUser(id: string): Promise<User | null> {
+          this.logger.info(`Fetching user: ${id}`);
+          return this.repository.findById(id);
+        }
+
+        async createUser(name: string, email: string): Promise<User> {
+          this.logger.info(`Creating user: ${email}`);
+          const user = { id: Date.now().toString(), name, email };
+          return this.repository.save(user);
+        }
+      }
+
+      export function registerServices(container: Container): void {
+        container.registerSingleton(LOGGER, () => ({
+          info: (msg: string) => console.log(`[INFO] ${msg}`),
+          error: (msg: string) => console.error(`[ERROR] ${msg}`),
+        }));
+
+        container.registerSingleton(USER_REPOSITORY, () => ({
+          findById: async (id: string) => null,
+          save: async (user: User) => user,
+        }));
+
+        container.registerTransient(UserService, () => {
+          const logger = container.resolve<Logger>(LOGGER);
+          const repository = container.resolve<UserRepository>(USER_REPOSITORY);
+          return new UserService(logger, repository);
+        });
+      }
+    src/unrelated/config.ts: |
+      export interface ConfigSchema {
+        database: { host: string; port: number };
+        redis: { url: string };
+        api: { timeout: number };
+      }
+
+      export class ConfigLoader {
+        private config: Partial<ConfigSchema> = {};
+
+        load(): ConfigSchema {
+          return {
+            database: { host: 'localhost', port: 5432 },
+            redis: { url: 'redis://localhost:6379' },
+            api: { timeout: 30000 },
+          };
+        }
+
+        get<K extends keyof ConfigSchema>(key: K): ConfigSchema[K] {
+          return this.load()[key];
+        }
+      }
+
+      export const configLoader = new ConfigLoader();
+    src/unrelated/events.ts: |
+      export type EventHandler<T> = (data: T) => void;
+
+      export class EventBus {
+        private handlers = new Map<string, EventHandler<unknown>[]>();
+
+        on<T>(event: string, handler: EventHandler<T>): void {
+          const handlers = this.handlers.get(event) || [];
+          handlers.push(handler as EventHandler<unknown>);
+          this.handlers.set(event, handlers);
+        }
+
+        emit<T>(event: string, data: T): void {
+          const handlers = this.handlers.get(event) || [];
+          handlers.forEach((handler) => handler(data));
+        }
+
+        off(event: string): void {
+          this.handlers.delete(event);
+        }
+      }
+
+      export const eventBus = new EventBus();
+  commit_message: Update files
+fragments:
+- id: userservice_file
+  selector:
+    path: src/services/userService.ts
+- id: user_repository_symbol
+  selector:
+    anchor: USER_REPOSITORY = Symbol('UserRepository')
+- id: get_user_method
+  selector:
+    anchor: 'async getUser(id: string): Promise<User | null> {'
+- id: container_class
+  selector:
+    path: src/di/container.ts
+    anchor: class Container {
+- id: container_resolve
+  selector:
+    path: src/di/container.ts
+    anchor: resolve<T>(identifier
+- id: container_register_singleton
+  selector:
+    path: src/di/container.ts
+    anchor: registerSingleton<T>(identifier
+- id: no_config_loader
+  selector:
+    path: src/unrelated/config.ts
+    anchor: class ConfigLoader {
+- id: no_config_schema
+  selector:
+    path: src/unrelated/config.ts
+    anchor: interface ConfigSchema {
+- id: no_event_bus
+  selector:
+    path: src/unrelated/events.ts
+    anchor: class EventBus {
+- id: no_event_handler
+  selector:
+    path: src/unrelated/events.ts
+    anchor: type EventHandler<T>
+oracle:
+  required:
+  - userservice_file
+  - user_repository_symbol
+  - get_user_method
+  - container_class
+  - container_resolve
+  - container_register_singleton
+  allowed: []
+  forbidden:
+  - no_config_loader
+  - no_config_schema
+  - no_event_bus
+  - no_event_handler

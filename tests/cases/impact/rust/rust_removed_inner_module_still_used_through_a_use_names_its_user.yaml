@@ -1,0 +1,35 @@
+name: rust_removed_inner_module_still_used_through_a_use_names_its_user
+mode: impact
+source: synthetic
+tags: [rust, module, use-path, removed]
+# An inner `mod` is gone under a module that stays declared.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod support;
+      mod user;
+    src/support/mod.rs: |
+      pub mod classes;
+      pub const KEPT: u32 = 1;
+    src/support/classes.rs: |
+      pub struct Row {
+          pub id: u32,
+      }
+    src/user.rs: |
+      use crate::support::classes::Row;
+
+      pub fn old() -> u32 {
+          Row { id: 1 }.id
+      }
+  changed_files:
+    src/support/mod.rs: |
+      pub const KEPT: u32 = 1;
+  commit_message: drop the module declaration
+expect:
+  relations:
+    - {from: src/user.rs::old, to: src/support/mod.rs::classes, kind: reads, site: 4}

@@ -1,0 +1,30 @@
+name: shell_removed_script_variable_of_an_unsourced_script_is_no_contract
+mode: impact
+source: fj#311
+issue_state: open
+tags:
+- shell
+- contracts
+- removal
+- variable
+repo:
+  initial_files:
+    bin/post.sh: |
+      #!/bin/bash
+      body_file=$(mktemp)
+      nested=1
+      echo "$nested" > "$body_file"
+    bin/other.sh: |
+      #!/bin/bash
+      echo "$body_file"
+  changed_files:
+    bin/post.sh: |
+      #!/bin/bash
+      nested=1
+      echo "$nested"
+  commit_message: Drop a variable no other script can bind
+expect:
+  not_contracts:
+  - bin/post.sh
+  removed:
+  - body_file

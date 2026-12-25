@@ -1,0 +1,59 @@
+name: py_an_augmented_assignment_keeps_the_object_a_module_variable_holds
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, augmented-assignment, rebinding]
+repo:
+  initial_files:
+    app.py: |
+      class Hooks:
+          def __init__(self):
+              self.items = []
+
+          def __iadd__(self, hook):
+              self.items.append(hook)
+              return self
+
+          def run(self):
+              return [hook() for hook in self.items]
+
+
+      def audit():
+          return 1
+
+
+      hooks = Hooks()
+      hooks += audit
+
+
+      def serve():
+          return hooks.run()
+  changed_files:
+    app.py: |
+      class Hooks:
+          def __init__(self):
+              self.items = []
+
+          def __iadd__(self, hook):
+              self.items.append(hook)
+              return self
+
+          def run(self):
+              return [hook() for hook in reversed(self.items)]
+
+
+      def audit():
+          return 1
+
+
+      hooks = Hooks()
+      hooks += audit
+
+
+      def serve():
+          return hooks.run()
+  commit_message: "app: run the newest hook first"
+expect:
+  changed: [app.py::Hooks.run]
+  relations:
+    - {from: "app.py::serve", to: "app.py::Hooks.run", kind: calls, resolution: resolved}

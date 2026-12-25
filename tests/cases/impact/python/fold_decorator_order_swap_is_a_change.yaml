@@ -1,0 +1,48 @@
+name: fold_decorator_order_swap_is_a_change
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, decorator-order, layout, false-clean]
+repo:
+  initial_files:
+    __init__.py: ""
+    c.py: |
+      def a(f):
+          return f
+
+
+      def b(f):
+          return f
+
+
+      @a
+      @b
+      def f(x):
+          return x
+    use.py: |
+      from c import f
+
+      f(1)
+  changed_files:
+    c.py: |
+      def a(f):
+          return f
+
+
+      def b(f):
+          return f
+
+
+      @b
+      @a
+      def f(x):
+          return x
+  commit_message: "wrap f the other way round"
+expect:
+  exact: false
+  # The decorators compose from the bottom up: swapped, they build another
+  # object. A decorator line that left and came back is no position alone.
+  changed: [c.py::f]
+  relations:
+    - {from: use.py, to: c.py::f, kind: calls, resolution: resolved, site: 3}
+  not_folded: [use.py]

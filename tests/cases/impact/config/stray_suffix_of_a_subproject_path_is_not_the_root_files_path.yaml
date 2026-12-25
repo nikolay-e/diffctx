@@ -1,0 +1,28 @@
+name: stray_suffix_of_a_subproject_path_is_not_the_root_files_path
+mode: impact
+source: gh#673
+issue_state: open
+tags: [config, named-by, decoy, dockerfile]
+repo:
+  initial_files:
+    .agents/DECISIONS.md: |
+      # root
+
+      A
+    svc/.agents/DECISIONS.md: |
+      # svc
+
+      B
+    svc/Dockerfile: |
+      FROM scratch
+      COPY svc/.agents/DECISIONS.md .agents/
+  changed_files:
+    .agents/DECISIONS.md: |
+      # root
+
+      A changed
+  commit_message: "Change the root decision log"
+expect:
+  # svc/Dockerfile copies svc/.agents/DECISIONS.md, a different file whose path only ends with the changed one
+  exact: false
+  not_named_by: [svc/Dockerfile]

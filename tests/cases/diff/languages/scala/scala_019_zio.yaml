@@ -1,0 +1,151 @@
+name: scala_019_zio
+tags:
+- lang:kotlin
+- change:bug_fix
+- context:import_chain
+- distance:3hop+
+- difficulty:easy
+repo:
+  initial_files:
+    util/NumberParser.kt: |
+      package util
+
+      object NumberParser {
+          // BUG: throws NumberFormatException on non-numeric input instead of returning null
+          fun parseIntOrNull(raw: String): Int? {
+              return raw.toInt()
+          }
+
+          fun parseDoubleOrNull(raw: String): Double? {
+              return raw.toDouble()
+          }
+      }
+    domain/PriceTag.kt: |
+      package domain
+
+      import util.NumberParser
+
+      data class PriceTag(val rawAmount: String, val currency: String) {
+          val amount: Int? get() = NumberParser.parseIntOrNull(rawAmount)
+          val isValid: Boolean get() = amount != null && amount > 0
+      }
+    service/ProductCatalog.kt: |
+      package service
+
+      import domain.PriceTag
+
+      class ProductCatalog {
+          fun buildPriceTag(rawAmount: String, currency: String): PriceTag {
+              return PriceTag(rawAmount, currency)
+          }
+      }
+    api/CatalogController.kt: |
+      package api
+
+      import service.ProductCatalog
+
+      class CatalogController(private val catalog: ProductCatalog) {
+          fun priceEndpoint(rawAmount: String, currency: String): String {
+              val tag = catalog.buildPriceTag(rawAmount, currency)
+              return if (tag.isValid) "${tag.amount} ${tag.currency}" else "invalid"
+          }
+      }
+    garbage/Formatter.kt: |
+      // GARBAGE_KNUM_A = "formatter_marker"
+      object Formatter { fun format(n: Int): String = n.toString() }
+    garbage/Converter.kt: |
+      // GARBAGE_KNUM_B = "converter_marker"
+      object Converter { fun toCents(amount: Double): Long = (amount * 100).toLong() }
+    garbage/Validator.kt: |
+      // GARBAGE_KNUM_C = "validator_marker"
+      object Validator { fun isPositive(n: Int) = n > 0 }
+  changed_files:
+    util/NumberParser.kt: |
+      package util
+
+      object NumberParser {
+          fun parseIntOrNull(raw: String): Int? {
+              return raw.trim().toIntOrNull()
+          }
+
+          fun parseDoubleOrNull(raw: String): Double? {
+              return raw.trim().toDoubleOrNull()
+          }
+      }
+    domain/PriceTag.kt: |
+      package domain
+
+      import util.NumberParser
+
+      data class PriceTag(val rawAmount: String, val currency: String) {
+          val amount: Int? get() = NumberParser.parseIntOrNull(rawAmount)
+          val isValid: Boolean get() = amount != null && amount > 0
+      }
+    service/ProductCatalog.kt: |
+      package service
+
+      import domain.PriceTag
+
+      class ProductCatalog {
+          fun buildPriceTag(rawAmount: String, currency: String): PriceTag {
+              return PriceTag(rawAmount, currency)
+          }
+      }
+    api/CatalogController.kt: |
+      package api
+
+      import service.ProductCatalog
+
+      class CatalogController(private val catalog: ProductCatalog) {
+          fun priceEndpoint(rawAmount: String, currency: String): String {
+              val tag = catalog.buildPriceTag(rawAmount, currency)
+              return if (tag.isValid) "${tag.amount} ${tag.currency}" else "invalid"
+          }
+      }
+    garbage/Formatter.kt: |
+      // GARBAGE_KNUM_A = "formatter_marker"
+      object Formatter { fun format(n: Int): String = n.toString() }
+    garbage/Converter.kt: |
+      // GARBAGE_KNUM_B = "converter_marker"
+      object Converter { fun toCents(amount: Double): Long = (amount * 100).toLong() }
+    garbage/Validator.kt: |
+      // GARBAGE_KNUM_C = "validator_marker"
+      object Validator { fun isPositive(n: Int) = n > 0 }
+  commit_message: "fix: use toIntOrNull/toDoubleOrNull to handle non-numeric input safely"
+fragments:
+- id: parse_int_or_null_fix
+  selector:
+    anchor: "return raw.trim().toIntOrNull()"
+- id: number_parser_obj
+  selector:
+    anchor: "object NumberParser"
+- id: price_tag_imports_util
+  selector:
+    anchor: "import util.NumberParser"
+- id: catalog_imports_domain
+  selector:
+    anchor: "import domain.PriceTag"
+- id: controller_imports_service
+  selector:
+    anchor: "import service.ProductCatalog"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_KNUM_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_KNUM_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_KNUM_C
+oracle:
+  required:
+  - parse_int_or_null_fix
+  - number_parser_obj
+  - price_tag_imports_util
+  allowed:
+  - catalog_imports_domain
+  - controller_imports_service
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

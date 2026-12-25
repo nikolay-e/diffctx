@@ -1,0 +1,124 @@
+name: json_013_vercel_config
+tags:
+- lang:python
+- lang:protobuf
+- change:multi_file
+- context:same_file
+- distance:0hop
+- difficulty:easy
+repo:
+  initial_files:
+    proto/notification.proto: |
+      syntax = "proto3";
+
+      message Notification {
+        string recipient = 1;
+        string subject = 2;
+        string body = 3;
+      }
+    service/notification_service.py: |
+      from proto import notification_pb2
+
+      class NotificationService:
+          def send(self, recipient: str, subject: str, body: str) -> notification_pb2.Notification:
+              return notification_pb2.Notification(recipient=recipient, subject=subject, body=body)
+    garbage/billing.py: |
+      GARBAGE_JSON013_A = "billing_marker"
+
+      def noop():
+          pass
+    garbage/audit.py: |
+      GARBAGE_JSON013_B = "audit_marker"
+
+      def noop():
+          pass
+    garbage/analytics.py: |
+      GARBAGE_JSON013_C = "analytics_marker"
+
+      def noop():
+          pass
+    garbage/cron.py: |
+      GARBAGE_JSON013_D = "cron_marker"
+
+      def noop():
+          pass
+  changed_files:
+    proto/notification.proto: |
+      syntax = "proto3";
+
+      message Notification {
+        string recipient = 1;
+        string subject = 2;
+        string body = 3;
+        string channel = 4;
+        bool urgent = 5;
+      }
+    service/notification_service.py: |
+      from proto import notification_pb2
+
+      class NotificationService:
+          def send(
+              self,
+              recipient: str,
+              subject: str,
+              body: str,
+              channel: str = "email",
+              urgent: bool = False,
+          ) -> notification_pb2.Notification:
+              return notification_pb2.Notification(
+                  recipient=recipient,
+                  subject=subject,
+                  body=body,
+                  channel=channel,
+                  urgent=urgent,
+              )
+    garbage/billing.py: |
+      GARBAGE_JSON013_A = "billing_marker"
+
+      def noop():
+          pass
+    garbage/audit.py: |
+      GARBAGE_JSON013_B = "audit_marker"
+
+      def noop():
+          pass
+    garbage/analytics.py: |
+      GARBAGE_JSON013_C = "analytics_marker"
+
+      def noop():
+          pass
+    garbage/cron.py: |
+      GARBAGE_JSON013_D = "cron_marker"
+
+      def noop():
+          pass
+  commit_message: "feat: add channel and urgent fields to Notification proto and service"
+fragments:
+- id: proto_file
+  selector:
+    path: proto/notification.proto
+- id: service_file
+  selector:
+    path: service/notification_service.py
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_JSON013_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_JSON013_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_JSON013_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_JSON013_D
+oracle:
+  required:
+  - proto_file
+  - service_file
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

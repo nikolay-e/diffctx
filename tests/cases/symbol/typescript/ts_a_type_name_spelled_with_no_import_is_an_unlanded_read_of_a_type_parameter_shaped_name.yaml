@@ -1,0 +1,24 @@
+name: ts_a_type_name_spelled_with_no_import_is_an_unlanded_read_of_a_type_parameter_shaped_name
+mode: symbol
+source: fj#518
+tags: [typescript, import-unresolved]
+repo:
+  initial_files:
+    a/api.ts: |
+      export interface E {
+        id: string;
+      }
+    a/alerts.ts: |
+      export function d(e: E): string {
+        return e.id;
+      }
+query:
+  symbol: E
+expect:
+  definitions: [a/api.ts::E]
+  exact: false
+  # E has the shape of a type parameter, but no type parameter of alerts.ts binds it and it
+  # imports nothing: the name is a possible read of the export, never a builtin that is no use.
+  partial:
+    a/api.ts::E:
+      reads: unlanded

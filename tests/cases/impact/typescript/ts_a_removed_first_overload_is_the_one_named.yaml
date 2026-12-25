@@ -1,0 +1,29 @@
+name: ts_a_removed_first_overload_is_the_one_named
+mode: impact
+source: fj#562
+tags: [typescript, overload, withdrawn]
+repo:
+  initial_files:
+    a.ts: |
+      export function send(x: number): void;
+      export function send(x: string): void;
+      export function send(x: any): void {
+        console.log(x);
+      }
+    b.ts: |
+      import { send } from "./a";
+
+      export function go() {
+        send("s");
+      }
+  changed_files:
+    a.ts: |
+      export function send(x: string): void;
+      export function send(x: any): void {
+        console.log(x);
+      }
+  commit_message: "a: no more numbers"
+# One signature goes; the implementation line still stands.
+expect:
+  removed: [send]
+  changed: [send]

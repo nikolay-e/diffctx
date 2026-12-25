@@ -1,0 +1,31 @@
+name: js_constant_that_lost_its_export_may_be_read_off_the_module_passed_on
+mode: impact
+source: gh#900
+tags: [javascript, private, untyped-receiver]
+repo:
+  initial_files:
+    conf.mjs: |
+      import fs from "node:fs";
+      export const routes = fs.constants;
+      export const other = routes;
+    use.mjs: |
+      import * as c from "./conf.mjs";
+      import { f } from "./f.mjs";
+      f(c);
+    f.mjs: |
+      export function f(c) {
+        return c.routes;
+      }
+  changed_files:
+    conf.mjs: |
+      import fs from "node:fs";
+      const routes = fs.constants;
+      export const other = routes;
+  commit_message: Keep routes to the module
+expect:
+  changed: ['conf.mjs::routes']
+  relations:
+  - {from: 'conf.mjs::other', to: 'conf.mjs::routes', kind: reads, resolution: resolved}
+  partial:
+    conf.mjs::routes:
+      reads: unlanded

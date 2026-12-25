@@ -1,0 +1,48 @@
+name: mut_py_a_docstring_edit_on_a_class_is_layout_only_beside_a_docstring_edit_of_its_member
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, layout, docstring, mutation-kill]
+repo:
+  initial_files:
+    shapes.py: |
+      class Alpha:
+          """A shape."""
+
+          class Inner:
+              """A part."""
+
+              def area(self):
+                  return 1
+
+
+      class Beta:
+          """Another shape."""
+
+          def bump(self):
+              return 1
+  changed_files:
+    shapes.py: |
+      class Alpha:
+          """A shape, in metres."""
+
+          class Inner:
+              """A part, in metres."""
+
+              def area(self):
+                  return 1
+
+
+      class Beta:
+          """Another shape, in metres."""
+
+          def bump(self):
+              return 2
+  commit_message: "shapes: say the unit; bump returns 2"
+# A class whose own tokens held (its docstring changed) is one layout row while every
+# member that changed with it held too (Alpha, with Inner's docstring). A member whose
+# own tokens changed (Beta.bump) is a change of its own: Beta is no layout row beside it,
+# so its docstring line is changed code no tracked definition holds.
+expect:
+  changed: [shapes.py::Alpha, shapes.py::Inner, shapes.py::bump]
+  outside: ["shapes.py:12"]

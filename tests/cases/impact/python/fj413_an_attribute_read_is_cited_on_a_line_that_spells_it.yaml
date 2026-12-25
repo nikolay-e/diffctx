@@ -1,0 +1,43 @@
+name: fj413_an_attribute_read_is_cited_on_a_line_that_spells_it
+mode: impact
+source: fj#413
+issue_state: open
+tags: [python, untyped-receiver, decoy]
+repo:
+  initial_files:
+    controls/reaper.py: |
+      _branches: dict[str, str] = {}
+
+
+      def remember(name):
+          cache = _branches
+          cache[name] = "seen"
+          return cache
+
+
+      def known(name):
+          return _branches.get(name)
+    controls/plan.py: |
+      def plan(items):
+          cache, children = {}, []
+          for item in items:
+              cache[item] = 1
+              children.append(cache)
+          return children
+  changed_files:
+    controls/reaper.py: |
+      _branches: dict[str, str] = {"main": "seen"}
+
+
+      def remember(name):
+          cache = _branches
+          cache[name] = "seen"
+          return cache
+
+
+      def known(name):
+          return _branches.get(name)
+expect:
+  changed: [controls/reaper.py::_branches]
+  callers: {controls/reaper.py::_branches: [controls/reaper.py::remember, controls/reaper.py::known]}
+  decoys: {controls/reaper.py::_branches: [controls/plan.py]}

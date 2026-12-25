@@ -1,0 +1,93 @@
+name: csharp_013_linq_method
+tags:
+- lang:julia
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/Dosage.jl: |
+      module Dosage
+
+      export DosageRecord, daily_total
+
+      struct DosageRecord
+          drug::String
+          dose_mg::Float64
+          times_per_day::Int
+      end
+
+      function daily_total(record::DosageRecord)::Float64
+          return record.dose_mg * record.times_per_day
+      end
+
+      end
+    garbage/CS013_lab.jl: |
+      # CS013_GARBAGE_A = "lab_marker"
+    garbage/CS013_billing.jl: |
+      # CS013_GARBAGE_B = "billing_marker"
+    garbage/CS013_scheduling.jl: |
+      # CS013_GARBAGE_C = "scheduling_marker"
+  changed_files:
+    src/Dosage.jl: |
+      module Dosage
+
+      export DosageRecord, daily_total, weekly_total, exceeds_limit
+
+      struct DosageRecord
+          drug::String
+          dose_mg::Float64
+          times_per_day::Int
+          max_daily_mg::Float64
+      end
+
+      function daily_total(record::DosageRecord)::Float64
+          return record.dose_mg * record.times_per_day
+      end
+
+      function weekly_total(record::DosageRecord)::Float64
+          return daily_total(record) * 7
+      end
+
+      function exceeds_limit(record::DosageRecord)::Bool
+          return daily_total(record) > record.max_daily_mg
+      end
+
+      end
+    garbage/CS013_lab.jl: |
+      # CS013_GARBAGE_A = "lab_marker"
+    garbage/CS013_billing.jl: |
+      # CS013_GARBAGE_B = "billing_marker"
+    garbage/CS013_scheduling.jl: |
+      # CS013_GARBAGE_C = "scheduling_marker"
+  commit_message: "feat: add max_daily_mg to DosageRecord, add weekly_total and exceeds_limit"
+fragments:
+- id: weekly_total_func
+  selector:
+    anchor: "function weekly_total(record::DosageRecord)"
+- id: exceeds_limit_func
+  selector:
+    anchor: "function exceeds_limit(record::DosageRecord)"
+- id: max_daily_mg_field
+  selector:
+    anchor: "max_daily_mg::Float64"
+- id: no_garbage_a
+  selector:
+    anchor: CS013_GARBAGE_A
+- id: no_garbage_b
+  selector:
+    anchor: CS013_GARBAGE_B
+- id: no_garbage_c
+  selector:
+    anchor: CS013_GARBAGE_C
+oracle:
+  required:
+  - weekly_total_func
+  - exceeds_limit_func
+  - max_daily_mg_field
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

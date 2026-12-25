@@ -1,0 +1,22 @@
+name: gh1119_cpp_value_standing_between_two_functions_is_a_definition
+mode: symbol
+source: gh#1119
+issue_state: open
+tags: [cpp, constants, fragments]
+repo:
+  initial_files:
+    rates.cpp: |
+      class Rates {
+          int one() { return 1; }
+
+          static const int LIMIT = 3;
+
+          int three() { return LIMIT; }
+      };
+query:
+  symbol: LIMIT
+expect:
+  exact: false
+  definitions: [rates.cpp::Rates.LIMIT]
+  relations:
+    - {from: rates.cpp::Rates.three, to: rates.cpp::Rates.LIMIT, kind: reads, site: 6}

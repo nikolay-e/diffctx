@@ -1,0 +1,22 @@
+name: directory_the_change_empties_is_named_at_every_level
+mode: impact
+source: gh#725
+issue_state: open
+tags: [prose, stale-reference, directory]
+repo:
+  initial_files:
+    notes/archive/lectures/a.md: |
+      a
+    notes/archive/lectures/b.md: |
+      b
+    notes/live/n.md: |
+      Grounded in the lectures in `notes/archive/lectures/`.
+    notes/live/up.md: |
+      Older ones are in `notes/archive/`.
+    notes/live/other.md: |
+      The live ones are in `notes/live/`.
+  deleted_files: [notes/archive/lectures/a.md, notes/archive/lectures/b.md]
+  commit_message: Drop the lectures
+expect:
+  stale: [notes/live/n.md, notes/live/up.md]
+  not_stale: [notes/live/other.md]

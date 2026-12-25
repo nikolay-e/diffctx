@@ -1,0 +1,46 @@
+name: ts_changed_class_field_typed_by_a_changed_constructor_alias_uses_the_alias
+mode: impact
+source: synthetic
+tags: [typescript, type-use, class-field, constructor-type]
+repo:
+  initial_files:
+    src/transport.ts: |
+      export abstract class Transport {
+        name = 'base';
+      }
+    src/socket.ts: |
+      import { Transport } from './transport';
+
+      type TransportCtor = { new (o: any): Transport };
+
+      export class Socket {
+        constructor(list: TransportCtor[]) {
+          list.forEach((t) => new t({}));
+        }
+      }
+  changed_files:
+    src/socket.ts: |
+      import { Transport } from './transport';
+
+      export type TransportCtor = { new (o: any): Transport };
+
+      export class Socket {
+        private readonly _transportsByName: Record<string, TransportCtor>;
+
+        constructor(list: TransportCtor[]) {
+          this._transportsByName = {};
+          list.forEach((t) => {
+            this._transportsByName[t.name] = t;
+          });
+        }
+      }
+  commit_message: "socket: index the transports by name"
+expect:
+  exact: false
+  changed: [src/socket.ts::TransportCtor, src/socket.ts::Socket._transportsByName]
+  relations:
+    - from: "src/socket.ts::Socket._transportsByName"
+      to: "src/socket.ts::TransportCtor"
+      kind: type_use
+      resolution: resolved
+      site: 6

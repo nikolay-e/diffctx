@@ -1,0 +1,30 @@
+name: gh1118_a_sys_path_entry_built_of_many_parents_does_not_unread_the_file
+mode: impact
+source: gh#1118
+tags: [python, imports, false-unread]
+repo:
+  initial_files:
+    recorder/tests/rig.py: |
+      def recover(x):
+          return x
+    tools/x/use.py: |
+      import sys
+      from pathlib import Path
+
+      REPO = Path(__file__).resolve().parent.parent.parent
+      sys.path.insert(0, str(REPO / "recorder" / "tests"))
+
+      from rig import recover
+
+
+      def run():
+          return recover(1)
+  changed_files:
+    recorder/tests/rig.py: |
+      def recover(x):
+          return x + 1
+  commit_message: recover adds one
+expect:
+  discloses: false
+  relations:
+    - {from: "tools/x/use.py::run", to: "recorder/tests/rig.py::recover", kind: calls, resolution: resolved, site: 11}

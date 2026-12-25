@@ -1,0 +1,80 @@
+name: fj324_java_interface_method_changed_with_its_implementation_is_called_through_the_field
+mode: impact
+source: fj#324
+issue_state: closed
+tags: [java, interface-dispatch, contracts, tests-reach]
+repo:
+  initial_files:
+    src/main/java/demo/OrderService.java: |
+      package demo;
+
+      public interface OrderService {
+          String find(int id);
+      }
+    src/main/java/demo/OrderServiceImpl.java: |
+      package demo;
+
+      public class OrderServiceImpl implements OrderService {
+          @Override
+          public String find(int id) {
+              return "row" + id;
+          }
+      }
+    src/main/java/demo/Api.java: |
+      package demo;
+
+      public class Api {
+          private final OrderService service;
+
+          public Api(OrderService service) {
+              this.service = service;
+          }
+
+          public int get(int id) {
+              return service.find(id).length();
+          }
+      }
+    src/test/java/demo/ApiTest.java: |
+      package demo;
+
+      import org.junit.jupiter.api.Test;
+
+      class ApiTest {
+          @Test
+          void gets() {
+              new Api(new OrderServiceImpl()).get(1);
+          }
+      }
+  changed_files:
+    src/main/java/demo/OrderService.java: |
+      package demo;
+
+      public interface OrderService {
+          String find(long id);
+      }
+    src/main/java/demo/OrderServiceImpl.java: |
+      package demo;
+
+      public class OrderServiceImpl implements OrderService {
+          @Override
+          public String find(long id) {
+              return "row" + id;
+          }
+      }
+  commit_message: "orders: look the row up by a long id"
+expect:
+  exact: false
+  changed:
+    - src/main/java/demo/OrderService.java::OrderService.find
+    - src/main/java/demo/OrderServiceImpl.java::OrderServiceImpl.find
+  relations:
+    - from: src/main/java/demo/Api.java::Api.get
+      to: src/main/java/demo/OrderService.java::OrderService.find
+      kind: calls
+      resolution: resolved
+    - from: src/test/java/demo/ApiTest.java
+      to: src/main/java/demo/Api.java::Api.get
+      kind: tests_reach
+  contracts:
+    - src/main/java/demo/OrderService.java
+    - src/main/java/demo/OrderServiceImpl.java

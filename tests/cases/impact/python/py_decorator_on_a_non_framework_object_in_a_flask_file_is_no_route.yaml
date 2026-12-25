@@ -1,0 +1,80 @@
+name: py_decorator_on_a_non_framework_object_in_a_flask_file_is_no_route
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, flask, route, entry, tests-reach, decoy]
+# `cache` is functools' own, so `@cache.get("/items")` registers nothing: a test that GETs /items does
+# not reach `read`. `app` is Flask's, so the same test of /health reaches `health`; and an `app` another
+# module makes (`from app import app`) is still taken for Flask's, so /ping reaches `ping`.
+repo:
+  initial_files:
+    app.py: |
+      import functools
+
+      import flask
+
+      app = flask.Flask(__name__)
+      cache = functools.lru_cache
+
+
+      @app.get("/health")
+      def health():
+          return "ok"
+
+
+      @cache.get("/items")
+      def read():
+          return []
+    routes.py: |
+      from flask import jsonify
+
+      from app import app
+
+
+      @app.get("/ping")
+      def ping():
+          return jsonify("pong")
+    tests/test_app.py: |
+      def test_health(client):
+          assert client.get("/health").status_code == 200
+
+
+      def test_items(client):
+          assert client.get("/items").status_code == 200
+
+
+      def test_ping(client):
+          assert client.get("/ping").status_code == 200
+  changed_files:
+    app.py: |
+      import functools
+
+      import flask
+
+      app = flask.Flask(__name__)
+      cache = functools.lru_cache
+
+
+      @app.get("/health")
+      def health():
+          return "fine"
+
+
+      @cache.get("/items")
+      def read():
+          return [1]
+    routes.py: |
+      from flask import jsonify
+
+      from app import app
+
+
+      @app.get("/ping")
+      def ping():
+          return jsonify("pong again")
+  commit_message: "app: change the handlers"
+expect:
+  exact: false
+  changed: [app.py::health, app.py::read, routes.py::ping]
+  entry_tested: [health, ping]
+  entry_not_tested: [read]

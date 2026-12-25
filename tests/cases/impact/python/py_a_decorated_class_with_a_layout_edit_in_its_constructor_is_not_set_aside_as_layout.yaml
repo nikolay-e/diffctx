@@ -1,0 +1,44 @@
+name: py_a_decorated_class_with_a_layout_edit_in_its_constructor_is_not_set_aside_as_layout
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, merge, layout, decorated, mutation-kill]
+repo:
+  initial_files:
+    cfg.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class Cfg:
+          """Config."""
+
+          def __init__(self):
+              pass
+    use.py: |
+      from cfg import Cfg
+
+
+      def make():
+          return Cfg()
+  changed_files:
+    cfg.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class Cfg:
+          """Config."""
+          # note
+
+          def __init__(self):
+              pass  # one
+  commit_message: "cfg: comments in the class and its constructor"
+# Every hunk is a comment, yet the class is decorated (a decorator may read what the edit
+# touched): its own report says not-layout, the constructor's report says layout-only. The
+# merged row keeps the flag (`|=` of the two), so the class is traced and its constructor's
+# callers listed, never moved to the layout-only list.
+expect:
+  changed: [cfg.py::Cfg]
+  relations:
+    - {from: use.py::make, to: cfg.py::Cfg, kind: instantiates, resolution: resolved, site: 5}

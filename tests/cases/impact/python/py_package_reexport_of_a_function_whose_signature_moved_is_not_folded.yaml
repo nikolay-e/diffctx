@@ -1,0 +1,25 @@
+name: py_package_reexport_of_a_function_whose_signature_moved_is_not_folded
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, reexport, fold, public-surface, signature]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      from .core import command as command
+    pkg/core.py: |
+      def command(name):
+          return name
+  changed_files:
+    pkg/core.py: |
+      def command(name, cls):
+          return name
+  commit_message: "core: command takes a class"
+expect:
+  exact: false
+  # A body edit leaves the package's re-export as it was; a moved signature
+  # changes what the package exports, so the re-export is a user, never folded
+  # as not affected.
+  relations:
+    - {from: "pkg/__init__.py", to: "pkg/core.py::command", kind: reexports, resolution: resolved, site: 1}
+  not_folded: [pkg/__init__.py]

@@ -1,0 +1,46 @@
+name: erlang_symbol_type_alias_read_is_not_traced
+mode: symbol
+source: gh#616
+issue_state: open
+tags:
+- tier3
+- erlang
+- types
+repo:
+  initial_files:
+    shop.erl: |
+      -module(shop).
+      -export([total/1]).
+
+      -type price() :: non_neg_integer().
+
+      -spec total([price()]) -> price().
+      total(Items) ->
+          lists:sum(Items).
+    cart.erl: |
+      -module(cart).
+      -export([sum/1]).
+
+      -spec sum([shop:price()]) -> shop:price().
+      sum(Xs) ->
+          shop:total(Xs).
+  commit_message: Change erlang symbol type alias is a definition
+query:
+  symbol: price
+expect:
+  # Named limit (docs/limits.md, Other languages): the `-type` definition is found, but no binding
+  # model reads Erlang, so the uses of `price()` in shop.erl and cart.erl are textual matches, never
+  # reads, and the coverage stays open.
+  exact: true
+  definitions:
+  - shop.erl::price
+  callers:
+    price: []
+  unknowns:
+    price: not_modelled
+  discloses: true
+  no_negative_claims: true
+  partial:
+    shop.erl::price:
+      calls: not_traced
+      reads: not_traced

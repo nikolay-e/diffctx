@@ -1,0 +1,221 @@
+name: rust_036_static_lifetime
+tags:
+- lang:java
+- change:multi_file
+- change:new_function
+- context:test_file
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/main/java/com/catalog/category/CategoryRepository.java: |
+      package com.catalog.category;
+
+      import java.util.ArrayList;
+      import java.util.List;
+      import java.util.Optional;
+
+      public class CategoryRepository {
+          private final List<Category> categories = new ArrayList<>();
+
+          public void save(Category c) {
+              categories.add(c);
+          }
+
+          public Optional<Category> findById(String id) {
+              return categories.stream().filter(c -> c.getId().equals(id)).findFirst();
+          }
+
+          public List<Category> findAll() {
+              return categories;
+          }
+      }
+    src/main/java/com/catalog/category/Category.java: |
+      package com.catalog.category;
+
+      import java.util.ArrayList;
+      import java.util.List;
+
+      public class Category {
+          private final String id;
+          private final String name;
+          private final List<String> productIds = new ArrayList<>();
+
+          public Category(String id, String name) {
+              this.id = id;
+              this.name = name;
+          }
+
+          public String getId() { return id; }
+          public String getName() { return name; }
+          public List<String> getProductIds() { return productIds; }
+          public void addProduct(String productId) { productIds.add(productId); }
+      }
+    src/test/java/com/catalog/category/CategoryRepositoryTest.java: |
+      package com.catalog.category;
+
+      import org.junit.jupiter.api.Test;
+      import static org.junit.jupiter.api.Assertions.*;
+
+      public class CategoryRepositoryTest {
+          @Test
+          void saveAndFind() {
+              CategoryRepository repo = new CategoryRepository();
+              repo.save(new Category("c1", "Electronics"));
+              assertTrue(repo.findById("c1").isPresent());
+          }
+      }
+    garbage/TagService.java: |
+      // GARBAGE_JCAT_A = "tag_marker"
+      public class TagService {
+          public List<String> getTags(String entityId) { return List.of(); }
+      }
+    garbage/SearchIndexer.java: |
+      // GARBAGE_JCAT_B = "search_marker"
+      public class SearchIndexer {
+          public void index(String id, String text) {}
+      }
+    garbage/ImageResizer.java: |
+      // GARBAGE_JCAT_C = "image_marker"
+      public class ImageResizer {
+          public byte[] resize(byte[] img, int width) { return img; }
+      }
+  changed_files:
+    src/main/java/com/catalog/category/CategoryRepository.java: |
+      package com.catalog.category;
+
+      import java.util.ArrayList;
+      import java.util.List;
+      import java.util.Optional;
+      import java.util.stream.Collectors;
+
+      public class CategoryRepository {
+          private final List<Category> categories = new ArrayList<>();
+
+          public void save(Category c) {
+              categories.add(c);
+          }
+
+          public Optional<Category> findById(String id) {
+              return categories.stream().filter(c -> c.getId().equals(id)).findFirst();
+          }
+
+          public List<Category> findAll() {
+              return categories;
+          }
+
+          public List<Category> findByProductId(String productId) {
+              return categories.stream()
+                  .filter(c -> c.getProductIds().contains(productId))
+                  .collect(Collectors.toList());
+          }
+
+          public void deleteById(String id) {
+              categories.removeIf(c -> c.getId().equals(id));
+          }
+      }
+    src/main/java/com/catalog/category/Category.java: |
+      package com.catalog.category;
+
+      import java.util.ArrayList;
+      import java.util.List;
+
+      public class Category {
+          private final String id;
+          private final String name;
+          private final List<String> productIds = new ArrayList<>();
+
+          public Category(String id, String name) {
+              this.id = id;
+              this.name = name;
+          }
+
+          public String getId() { return id; }
+          public String getName() { return name; }
+          public List<String> getProductIds() { return productIds; }
+          public void addProduct(String productId) { productIds.add(productId); }
+      }
+    src/test/java/com/catalog/category/CategoryRepositoryTest.java: |
+      package com.catalog.category;
+
+      import org.junit.jupiter.api.Test;
+      import static org.junit.jupiter.api.Assertions.*;
+      import java.util.List;
+
+      public class CategoryRepositoryTest {
+          @Test
+          void saveAndFind() {
+              CategoryRepository repo = new CategoryRepository();
+              repo.save(new Category("c1", "Electronics"));
+              assertTrue(repo.findById("c1").isPresent());
+          }
+
+          @Test
+          void findByProductIdReturnsMatchingCategories() {
+              CategoryRepository repo = new CategoryRepository();
+              Category c = new Category("c1", "Electronics");
+              c.addProduct("p1");
+              repo.save(c);
+              repo.save(new Category("c2", "Books"));
+              List<Category> found = repo.findByProductId("p1");
+              assertEquals(1, found.size());
+              assertEquals("c1", found.get(0).getId());
+          }
+
+          @Test
+          void deleteByIdRemovesCategory() {
+              CategoryRepository repo = new CategoryRepository();
+              repo.save(new Category("c1", "Electronics"));
+              repo.deleteById("c1");
+              assertFalse(repo.findById("c1").isPresent());
+          }
+      }
+    garbage/TagService.java: |
+      // GARBAGE_JCAT_A = "tag_marker"
+      public class TagService {
+          public List<String> getTags(String entityId) { return List.of(); }
+      }
+    garbage/SearchIndexer.java: |
+      // GARBAGE_JCAT_B = "search_marker"
+      public class SearchIndexer {
+          public void index(String id, String text) {}
+      }
+    garbage/ImageResizer.java: |
+      // GARBAGE_JCAT_C = "image_marker"
+      public class ImageResizer {
+          public byte[] resize(byte[] img, int width) { return img; }
+      }
+  commit_message: "feat: add findByProductId and deleteById to CategoryRepository"
+fragments:
+- id: find_by_product_id
+  selector:
+    anchor: "public List<Category> findByProductId(String productId)"
+- id: delete_by_id
+  selector:
+    anchor: "public void deleteById(String id)"
+- id: test_find_by_product
+  selector:
+    anchor: "void findByProductIdReturnsMatchingCategories()"
+- id: test_delete
+  selector:
+    anchor: "void deleteByIdRemovesCategory()"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_JCAT_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_JCAT_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_JCAT_C
+oracle:
+  required:
+  - find_by_product_id
+  - delete_by_id
+  - test_find_by_product
+  - test_delete
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

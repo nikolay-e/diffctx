@@ -1,0 +1,45 @@
+name: kotlin_object_member_is_named_through_instance_outside_the_pathspec
+mode: impact
+source: synthetic
+tags: [kotlin, java, absence-claim, scope]
+repo:
+  initial_files:
+    kt/src/Config.kt: |
+      package acme
+
+      object Config {
+          fun load(): Int {
+              return 1
+          }
+      }
+    java/src/Boot.java: |
+      package acme;
+
+      class Boot {
+          Object handle() {
+              return Registry.register(Config.INSTANCE);
+          }
+      }
+  changed_files:
+    kt/src/Config.kt: |
+      package acme
+
+      object Config {
+          fun load(): Int {
+              return 2
+          }
+      }
+  commit_message: Change Config.load
+query:
+  args: ["kt"]
+expect:
+  changed: [kt/src/Config.kt::load]
+  exact: false
+  coverage:
+    kt/src/Config.kt::load:
+      calls: partial
+  partial:
+    kt/src/Config.kt::load:
+      calls: outside_scope
+      reads: outside_scope
+  no_negative_claims: true

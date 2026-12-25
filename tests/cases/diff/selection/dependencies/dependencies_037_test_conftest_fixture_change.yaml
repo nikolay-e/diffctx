@@ -1,0 +1,189 @@
+name: dependencies_037_test_conftest_fixture_change
+tags:
+- lang:python
+- change:single_file
+- context:test_file
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/database.py: |
+      class Database:
+          def __init__(self, connection_string: str):
+              self.connection_string = connection_string
+              self.connected = False
+
+          def connect(self):
+              self.connected = True
+
+          def disconnect(self):
+              self.connected = False
+
+          def query(self, sql: str) -> list:
+              if not self.connected:
+                  raise RuntimeError("Not connected")
+              return []
+    tests/conftest.py: |
+      import pytest
+      from src.database import Database
+
+      @pytest.fixture
+      def db():
+          database = Database("test://localhost")
+          database.connect()
+          yield database
+          database.disconnect()
+    tests/test_queries.py: |
+      def test_query_returns_list(db):
+          result = db.query("SELECT * FROM users")
+          assert isinstance(result, list)
+
+      def test_db_is_connected(db):
+          assert db.connected is True
+    tests/test_users.py: |
+      def test_user_lookup(db):
+          users = db.query("SELECT * FROM users WHERE id = 1")
+          assert isinstance(users, list)
+
+      def test_user_insert(db):
+          db.query("INSERT INTO users (name) VALUES ('alice')")
+    tests/test_orders.py: |
+      def test_order_listing(db):
+          orders = db.query("SELECT * FROM orders")
+          assert isinstance(orders, list)
+    tests/test_health.py: |
+      def test_module_imports():
+          import src.database
+          assert src.database is not None
+
+      def test_database_class_exists():
+          from src.database import Database
+          assert Database is not None
+    tests/test_string_utils.py: |
+      def test_upper():
+          assert "abc".upper() == "ABC"
+
+      def test_split():
+          assert "a,b,c".split(",") == ["a", "b", "c"]
+    src/cache.py: |
+      class Cache:
+          def __init__(self):
+              self._store = {}
+
+          def get(self, key: str):
+              return self._store.get(key)
+
+          def set(self, key: str, value):
+              self._store[key] = value
+    tests/test_cache.py: |
+      from src.cache import Cache
+
+      def test_cache_set_get():
+          c = Cache()
+          c.set("key", "value")
+          assert c.get("key") == "value"
+  changed_files:
+    src/database.py: |
+      class Database:
+          def __init__(self, connection_string: str):
+              self.connection_string = connection_string
+              self.connected = False
+
+          def connect(self):
+              self.connected = True
+
+          def disconnect(self):
+              self.connected = False
+
+          def query(self, sql: str) -> list:
+              if not self.connected:
+                  raise RuntimeError("Not connected")
+              return []
+    tests/conftest.py: |
+      import pytest
+      from src.database import Database
+
+      @pytest.fixture
+      def db():
+          database = Database("test://localhost?strict=true")
+          database.connect()
+          database.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+          yield database
+          database.query("ROLLBACK")
+          database.disconnect()
+    tests/test_queries.py: |
+      def test_query_returns_list(db):
+          result = db.query("SELECT * FROM users")
+          assert isinstance(result, list)
+
+      def test_db_is_connected(db):
+          assert db.connected is True
+    tests/test_users.py: |
+      def test_user_lookup(db):
+          users = db.query("SELECT * FROM users WHERE id = 1")
+          assert isinstance(users, list)
+
+      def test_user_insert(db):
+          db.query("INSERT INTO users (name) VALUES ('alice')")
+    tests/test_orders.py: |
+      def test_order_listing(db):
+          orders = db.query("SELECT * FROM orders")
+          assert isinstance(orders, list)
+    tests/test_health.py: |
+      def test_module_imports():
+          import src.database
+          assert src.database is not None
+
+      def test_database_class_exists():
+          from src.database import Database
+          assert Database is not None
+    tests/test_string_utils.py: |
+      def test_upper():
+          assert "abc".upper() == "ABC"
+
+      def test_split():
+          assert "a,b,c".split(",") == ["a", "b", "c"]
+    src/cache.py: |
+      class Cache:
+          def __init__(self):
+              self._store = {}
+
+          def get(self, key: str):
+              return self._store.get(key)
+
+          def set(self, key: str, value):
+              self._store[key] = value
+    tests/test_cache.py: |
+      from src.cache import Cache
+
+      def test_cache_set_get():
+          c = Cache()
+          c.set("key", "value")
+          assert c.get("key") == "value"
+  commit_message: "conftest: db fixture wraps each test in SERIALIZABLE transaction"
+fragments:
+  - id: conftest_changed
+    selector: { path: tests/conftest.py }
+  - id: queries_uses_db
+    selector: { path: tests/test_queries.py }
+  - id: users_uses_db
+    selector: { path: tests/test_users.py }
+  - id: orders_uses_db
+    selector: { path: tests/test_orders.py }
+  - id: health_no_db_fixture
+    selector: { path: tests/test_health.py }
+  - id: string_utils_no_db
+    selector: { path: tests/test_string_utils.py }
+  - id: cache_test_unrelated
+    selector: { path: tests/test_cache.py }
+oracle:
+  required:
+    - conftest_changed
+    - queries_uses_db
+    - users_uses_db
+    - orders_uses_db
+  allowed: []
+  forbidden:
+    - health_no_db_fixture
+    - string_utils_no_db
+    - cache_test_unrelated

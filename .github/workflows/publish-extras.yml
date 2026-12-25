@@ -1,0 +1,381 @@
+# .github/workflows/publish-extras.yml
+name: diffctx publish extras
+
+permissions: {}
+
+concurrency:
+  group: publish-extras
+  cancel-in-progress: false
+
+'on':
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Released version to publish downstream, spelled as semver (1.12.1, 2.0.0-rc.1)'
+        required: true
+      commit:
+        description: 'Release commit SHA (default: the tag, else the "Release version X" commit on main)'
+        required: false
+        default: ''
+      publish_npm:
+        description: 'Publish the npm wrapper'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      mirror_dockerhub:
+        description: 'Mirror the ghcr image to Docker Hub'
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+jobs:
+  # The release tag has been deleted under a published release (a Forgejo push
+  # mirror pruned v1.16.0 and v1.18.2 minutes after CD pushed it), which drafts
+  # the release: install.js and Scoop then 404 on releases/download/vX, and a
+  # checkout of the tag fails (#332). So nothing downstream reads the tag: the
+  # commit and the release are resolved independently of it, and a missing tag
+  # or a drafted release is restored here, loudly, before anything publishes.
+  release:
+    name: Resolve the release and keep it published
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      release_id: ${{ steps.resolve.outputs.release_id }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Resolve the release commit and the GitHub release
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
+          COMMIT: ${{ github.event.inputs.commit }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          export TAG="v${VERSION}"
+          # An epoch squash re-anchors old tags and drops their "Release
+          # version" commits, so the subject is only the fallback for a tag
+          # pruned right after its release.
+          SUBJECT="Release version ${VERSION}"
+          [ -n "$COMMIT" ] || COMMIT=$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}" || true)
+          [ -n "$COMMIT" ] || COMMIT=$(git log origin/main --format='%H%x09%s' \
+            | awk -F'\t' -v s="$SUBJECT" '$2 == s && !n++ { print $1 }')
+          [ -n "$COMMIT" ] || { echo "no ${TAG} tag and no '${SUBJECT}' commit on main"; exit 1; }
+          COMMIT=$(git rev-parse --verify "${COMMIT}^{commit}")
+          git merge-base --is-ancestor "$COMMIT" origin/main \
+            || { echo "${COMMIT} is not on main"; exit 1; }
+          RELEASE_ID=$(gh api "repos/${REPO}/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name == env.TAG or .name == "Release " + env.VERSION)][0].id // empty')
+          [ -n "$RELEASE_ID" ] || { echo "no GitHub release for ${TAG}"; exit 1; }
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+          echo "${TAG}: commit ${COMMIT}, release ${RELEASE_ID}"
+
+      - name: Restore a pruned tag and a drafted release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+          RELEASE_ID: ${{ steps.resolve.outputs.release_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
+            [ "$(git rev-parse "${TAG}^{commit}")" = "$COMMIT" ] \
+              || { echo "${TAG} points at $(git rev-parse "${TAG}^{commit}"), not ${COMMIT}"; exit 1; }
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Release version ${VERSION}" "$COMMIT"
+            git push origin "refs/tags/${TAG}"
+            echo "::warning::${TAG} was missing on GitHub; recreated at ${COMMIT}. Push it to Forgejo too."
+          fi
+          if [ "$(gh api "repos/${REPO}/releases/${RELEASE_ID}" --jq .draft)" = true ]; then
+            latest=legacy
+            [[ "$VERSION" == *-* ]] && latest=false
+            gh api -X PATCH "repos/${REPO}/releases/${RELEASE_ID}" \
+              -f tag_name="$TAG" -F draft=false -f make_latest="$latest" >/dev/null
+            echo "::warning::release ${TAG} was a draft; published it again"
+          fi
+          [ "$(gh api "repos/${REPO}/releases/tags/${TAG}" --jq .id)" = "$RELEASE_ID" ]
+
+  npm:
+    name: Publish npm wrapper
+    needs: release
+    if: github.event.inputs.publish_npm == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+
+      - name: Download release binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-binaries
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            --jq '.assets[] | select(.name | test("^diffctx-.+-.+[.](tar[.]gz|zip)$")) | "\(.id) \(.name)"' \
+            | while read -r id name; do
+                gh api -H 'Accept: application/octet-stream' \
+                  "repos/${GITHUB_REPOSITORY}/releases/assets/${id}" > "release-binaries/${name}"
+              done
+          ls -la release-binaries
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Render checksums and package metadata
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          python scripts/render_packaging.py \
+            --version "$VERSION" \
+            --assets-dir ./release-binaries \
+            --npm-checksums packaging/npm/checksums.json
+          python - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path("packaging/npm/package.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          data["version"] = os.environ["VERSION"]
+          path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          cp README.md LICENSE.md packaging/npm/
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          # npm >= 11.5 is required for OIDC trusted publishing; Node 22
+          # bundles npm 10.x. No NODE_AUTH_TOKEN and no registry-url: with a
+          # token present npm skips the OIDC exchange (a dead token killed the
+          # 1.13.0 npm publish with a masked-as-404 auth error), and
+          # registry-url makes setup-node write an .npmrc referencing
+          # ${NODE_AUTH_TOKEN}, which npm errors on when the variable is
+          # unset. The default registry is npmjs.org.
+          node-version: '24'
+
+      # The in-repo version is the literal string "0.0.0-placeholder". If the
+      # patch step above is ever refactored or mis-pathed, npm publishes that
+      # placeholder and exits 0 — and install.js then derives an asset name
+      # with no matching checksum, so every `npx diffctx` dies. Assert before
+      # the publish rather than discovering it from user reports.
+      - name: Assert package version was set
+        working-directory: ./packaging/npm
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          ACTUAL=$(node -p "require('./package.json').version")
+          echo "package.json version: $ACTUAL (expected $VERSION)"
+          test "$ACTUAL" = "$VERSION"
+          test -f checksums.json
+          # 1.16.0 shipped four checksums against install.js's six targets, so
+          # `npx diffctx` died on darwin-x64 and win32-arm64 with "no published
+          # checksum". The keys must be exactly the platform map's assets.
+          node -e "
+            const c = require('./checksums.json');
+            const src = require('fs').readFileSync('install.js', 'utf8');
+            const want = [...src.matchAll(/target: '([^']+)', archive: '([^']+)'/g)]
+              .map(([, t, a]) => 'diffctx-' + process.env.VERSION + '-' + t + '.' + a).sort();
+            const have = Object.keys(c).sort();
+            if (want.length === 0) { throw new Error('no TARGETS parsed from install.js'); }
+            if (JSON.stringify(want) !== JSON.stringify(have)) {
+              throw new Error('checksums.json keys ' + JSON.stringify(have)
+                + ' != install.js targets ' + JSON.stringify(want));
+            }
+            console.log('checksums.json: ' + have.length + ' assets, one per install.js target');
+          "
+
+      # Idempotent like the PyPI step's skip-existing: a rerun after a
+      # smoke-only failure must not die on "cannot publish over previously
+      # published versions" (observed on 1.15.0).
+      # A pre-release version needs a tag of its own, and `latest` (what
+      # `npm install diffctx` serves) stays on the last release: the candidate
+      # is `next`.
+      - name: Publish
+        working-directory: ./packaging/npm
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          tag=latest
+          [[ "$VERSION" == *-* ]] && tag=next
+          if npm view "diffctx@$VERSION" version >/dev/null 2>&1; then
+            echo "diffctx@$VERSION already on the registry; skipping publish"
+          else
+            npm publish --access public --provenance --tag "$tag"
+          fi
+
+      # npm now answers a publish with "being processed and may take a few
+      # minutes": 1.19.1 became resolvable 7m12s after its publish, past the
+      # smoke's whole retry window, and all six cells failed on ETARGET. One
+      # runner waits for the registry here so the smoke cells test the package,
+      # not the registry's processing time.
+      - name: Wait until the registry serves the version
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          for attempt in $(seq 1 60); do
+            if [ "$(npm view --prefer-online "diffctx@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+              echo "diffctx@$VERSION resolvable after attempt $attempt"; exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::diffctx@$VERSION was not resolvable 30 minutes after publish"; exit 1
+
+  # install.js is the script every `npx diffctx` runs, and until 1.16.0 it ran
+  # in one workflow on linux-x64 only: the PowerShell zip branch, the chmod
+  # carry-over and four of the six platform-map entries executed nowhere, and
+  # the published checksums.json carried four keys against a six-entry map.
+  # One cell per entry of install.js's TARGETS; darwin-x64 is an x64 Node
+  # under Rosetta, which is exactly what an Intel-Mac user runs.
+  # --ignore-scripts is what npm 12 does by default: the first run of the
+  # command has to call install.js itself, so the smoke never calls it.
+  npm-smoke:
+    name: Smoke npx diffctx (${{ matrix.os }}${{ matrix.node_arch && format(', node {0}', matrix.node_arch) || '' }})
+    needs: npm
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+          - os: macos-latest
+          - os: macos-latest
+            node_arch: x64
+          - os: windows-latest
+          - os: windows-11-arm
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.node_arch }}
+
+      - name: Install the published package and run install.js
+        shell: bash
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          NODE_ARCH: ${{ matrix.node_arch }}
+        run: |
+          if [ -n "$NODE_ARCH" ]; then
+            grep -qx "$NODE_ARCH" <<<"$(node -p 'process.arch')"
+          fi
+          WORK=$(mktemp -d)
+          cd "$WORK"
+          npm init -y >/dev/null
+          installed=0
+          # Registry propagation took >100s on 1.15.0; without the installed
+          # guard the loop used to fall through to a MODULE_NOT_FOUND that
+          # hid the real failure. --prefer-online: npm caches the packument
+          # for its max-age, so without it every retry re-reads the first
+          # stale ETARGET answer (1.17.0 failed 10/10 that way).
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            # Sonar S8543 (unlocked dependency versions) is a false
+            # positive: VERSION is the exact just-published version and
+            # the package has zero dependencies.
+            if npm install --prefer-online --ignore-scripts "diffctx@$VERSION"; then installed=1; break; fi
+            echo "npm registry not settled yet (attempt $attempt); retrying"
+            sleep 30
+          done
+          if [ "$installed" != 1 ]; then
+            echo "diffctx@$VERSION never became installable"; exit 1
+          fi
+          grep -qx "diffctx ${VERSION}" <<<"$(./node_modules/.bin/diffctx --version)"
+          echo "$WORK" > "${RUNNER_TEMP}/npm-work"
+
+      - name: Smoke - diff mode on a two-commit fixture
+        shell: bash
+        run: |
+          WORK=$(cat "${RUNNER_TEMP}/npm-work")
+          SMOKE=$(mktemp -d)
+          cd "$SMOKE"
+          git init -q
+          git config user.email "smoke@test.local"
+          git config user.name "Smoke"
+          printf 'def add(a, b):\n    return a + b\n' > util.py
+          git add -A && git commit -q -m "initial"
+          printf 'def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n' > util.py
+          git add -A && git commit -q -m "add sub"
+          "$WORK/node_modules/.bin/diffctx" . --diff HEAD~1..HEAD > out.yaml
+          grep -q "def sub" out.yaml
+          echo "OK: npx diffctx runs a real diff"
+
+  dockerhub:
+    name: Mirror image to Docker Hub
+    if: github.event.inputs.mirror_dockerhub == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require Docker Hub credentials
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "Error: secrets DOCKERHUB_USERNAME / DOCKERHUB_TOKEN are not set."
+            exit 1
+          fi
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Copy ghcr manifest to Docker Hub
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          SOURCE: ghcr.io/${{ github.repository_owner }}/diffctx
+          TARGET: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/diffctx
+        run: |
+          tags=(-t "${TARGET}:${VERSION}")
+          [[ "$VERSION" == *-* ]] || tags+=(-t "${TARGET}:latest")
+          docker buildx imagetools create "${tags[@]}" "${SOURCE}:${VERSION}"
+          docker buildx imagetools inspect "${TARGET}:${VERSION}"
+
+      # Inspecting the manifest proves the copy landed; only a pull and a run
+      # prove that what Docker Hub serves under this tag is the release.
+      - name: Smoke - the mirrored image runs
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          TARGET: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/diffctx
+        run: |
+          docker pull --quiet "${TARGET}:${VERSION}"
+          grep -qx "diffctx ${VERSION}" <<<"$(docker run --rm "${TARGET}:${VERSION}" --version)"
+          mkdir -p smoke && cd smoke
+          git init -q
+          git config user.email "smoke@test.local"
+          git config user.name "Smoke"
+          printf 'def add(a, b):\n    return a + b\n' > util.py
+          git add -A && git commit -q -m "initial"
+          printf 'def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n' > util.py
+          git add -A && git commit -q -m "add sub"
+          chmod -R a+rX .
+          docker run --rm -v "$PWD:/repo" "${TARGET}:${VERSION}" . --diff HEAD~1..HEAD > out.yaml
+          grep -q "def sub" out.yaml

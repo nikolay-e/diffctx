@@ -1,0 +1,243 @@
+name: go_020_method_value
+tags:
+- lang:go
+- change:single_file
+- change:new_function
+- change:signature
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    internal/notification/notifier.go: |
+      package notification
+
+      import "log"
+
+      type Notifier struct {
+          prefix string
+          logger *log.Logger
+      }
+
+      func NewNotifier(prefix string, logger *log.Logger) *Notifier {
+          return &Notifier{prefix: prefix, logger: logger}
+      }
+
+      func (n *Notifier) Notify(msg string) {
+          n.logger.Printf("[%s] %s", n.prefix, msg)
+      }
+
+      func (n *Notifier) Alert(msg string) {
+          n.logger.Printf("[ALERT][%s] %s", n.prefix, msg)
+      }
+
+      func (n *Notifier) Error(msg string) {
+          n.logger.Printf("[ERROR][%s] %s", n.prefix, msg)
+      }
+    internal/dispatch/dispatcher.go: |
+      package dispatch
+
+      func Dispatch() {}
+    internal/notification/formatter.go: |
+      package notification
+
+      import (
+          "fmt"
+          "strings"
+          "time"
+      )
+
+      type MessageFormatter struct {
+          dateFormat string
+          uppercase  bool
+      }
+
+      func NewFormatter(dateFormat string) *MessageFormatter {
+          return &MessageFormatter{dateFormat: dateFormat}
+      }
+
+      func (f *MessageFormatter) Format(msg string) string {
+          timestamp := time.Now().Format(f.dateFormat)
+          result := fmt.Sprintf("[%s] %s", timestamp, msg)
+          if f.uppercase {
+              return strings.ToUpper(result)
+          }
+          return result
+      }
+  changed_files:
+    internal/notification/notifier.go: |
+      package notification
+
+      import "log"
+
+      type Notifier struct {
+          prefix string
+          logger *log.Logger
+      }
+
+      func NewNotifier(prefix string, logger *log.Logger) *Notifier {
+          return &Notifier{prefix: prefix, logger: logger}
+      }
+
+      func (n *Notifier) Notify(msg string) {
+          n.logger.Printf("[%s] %s", n.prefix, msg)
+      }
+
+      func (n *Notifier) Alert(msg string) {
+          n.logger.Printf("[ALERT][%s] %s", n.prefix, msg)
+      }
+
+      func (n *Notifier) Error(msg string) {
+          n.logger.Printf("[ERROR][%s] %s", n.prefix, msg)
+      }
+    internal/dispatch/dispatcher.go: |
+      package dispatch
+
+      import (
+          "context"
+          "log"
+          "sync"
+          "time"
+      )
+
+      type Callback func(string)
+
+      type EventType string
+
+      const (
+          EventInfo  EventType = "info"
+          EventAlert EventType = "alert"
+          EventError EventType = "error"
+      )
+
+      type Dispatcher struct {
+          callbacks map[EventType][]Callback
+          logger    *log.Logger
+          mu        sync.RWMutex
+      }
+
+      func NewDispatcher(logger *log.Logger) *Dispatcher {
+          return &Dispatcher{
+              callbacks: make(map[EventType][]Callback),
+              logger:    logger,
+          }
+      }
+
+      func (d *Dispatcher) Register(eventType EventType, callback Callback) {
+          d.mu.Lock()
+          defer d.mu.Unlock()
+          d.callbacks[eventType] = append(d.callbacks[eventType], callback)
+      }
+
+      func (d *Dispatcher) Dispatch(eventType EventType, msg string) {
+          d.mu.RLock()
+          callbacks := d.callbacks[eventType]
+          d.mu.RUnlock()
+
+          for _, cb := range callbacks {
+              cb(msg)
+          }
+      }
+
+      func (d *Dispatcher) DispatchAsync(ctx context.Context, eventType EventType, msg string) {
+          d.mu.RLock()
+          callbacks := d.callbacks[eventType]
+          d.mu.RUnlock()
+
+          var wg sync.WaitGroup
+          for _, cb := range callbacks {
+              wg.Add(1)
+              go func(callback Callback) {
+                  defer wg.Done()
+                  select {
+                  case <-ctx.Done():
+                      return
+                  default:
+                      callback(msg)
+                  }
+              }(cb)
+          }
+          wg.Wait()
+      }
+
+      func (d *Dispatcher) DispatchWithTimeout(eventType EventType, msg string, timeout time.Duration) {
+          ctx, cancel := context.WithTimeout(context.Background(), timeout)
+          defer cancel()
+          d.DispatchAsync(ctx, eventType, msg)
+      }
+
+      func SetupNotifications(dispatcher *Dispatcher, notifier interface {
+          Notify(string)
+          Alert(string)
+          Error(string)
+      }) {
+          dispatcher.Register(EventInfo, notifier.Notify)
+          dispatcher.Register(EventAlert, notifier.Alert)
+          dispatcher.Register(EventError, notifier.Error)
+      }
+    internal/notification/formatter.go: |
+      package notification
+
+      import (
+          "fmt"
+          "strings"
+          "time"
+      )
+
+      type MessageFormatter struct {
+          dateFormat string
+          uppercase  bool
+      }
+
+      func NewFormatter(dateFormat string) *MessageFormatter {
+          return &MessageFormatter{dateFormat: dateFormat}
+      }
+
+      func (f *MessageFormatter) Format(msg string) string {
+          timestamp := time.Now().Format(f.dateFormat)
+          result := fmt.Sprintf("[%s] %s", timestamp, msg)
+          if f.uppercase {
+              return strings.ToUpper(result)
+          }
+          return result
+      }
+  commit_message: Update files
+fragments:
+- id: dispatcher_file
+  selector:
+    path: internal/dispatch/dispatcher.go
+- id: dispatcher_struct
+  selector:
+    anchor: type Dispatcher struct {
+- id: setup_binds_notifier_methods
+  selector:
+    anchor: dispatcher.Register(EventInfo, notifier.Notify)
+- id: notifier_notify_method
+  selector:
+    path: internal/notification/notifier.go
+    anchor: func (n *Notifier) Notify(msg string) {
+- id: notifier_alert_method
+  selector:
+    anchor: func (n *Notifier) Alert(msg string) {
+- id: notifier_error_method
+  selector:
+    anchor: func (n *Notifier) Error(msg string) {
+- id: no_formatter
+  selector:
+    path: internal/notification/formatter.go
+    anchor: type MessageFormatter struct {
+- id: no_formatter_format
+  selector:
+    anchor: func (f *MessageFormatter) Format(msg string) string {
+oracle:
+  required:
+  - dispatcher_file
+  - dispatcher_struct
+  - setup_binds_notifier_methods
+  - notifier_notify_method
+  - notifier_alert_method
+  - notifier_error_method
+  allowed: []
+  forbidden:
+  - no_formatter
+  - no_formatter_format

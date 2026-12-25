@@ -1,0 +1,39 @@
+name: mut_ts_method_removed_from_a_private_class_beside_an_exported_function_is_no_api
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [typescript, contracts, removed, rule-i]
+repo:
+  initial_files:
+    src/h.ts: |
+      class Holder {
+        m(x: number): number {
+          return x;
+        }
+        n(): number {
+          return 1;
+        }
+      }
+
+      export function api(): number {
+        return new Holder().n();
+      }
+  changed_files:
+    src/h.ts: |
+      class Holder {
+        n(): number {
+          return 1;
+        }
+      }
+
+      export function api(): number {
+        return new Holder().n();
+      }
+  commit_message: "h: drop the unused method"
+# A member is public API only when the class holding it is exported. `Holder` is not,
+# though the file exports another definition: the removed method is no removed_api row,
+# whatever else in the file is public.
+expect:
+  exact: false
+  removed: [m]
+  not_contracts: [src/h.ts]

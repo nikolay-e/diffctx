@@ -1,0 +1,283 @@
+name: go_011_channel_receive
+tags:
+- lang:go
+- change:single_file
+- change:new_function
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    internal/stream/producer.go: |
+      package stream
+
+      import (
+          "context"
+          "time"
+      )
+
+      type Message struct {
+          ID        int
+          Payload   []byte
+          Timestamp time.Time
+      }
+
+      type Producer struct {
+          output chan<- Message
+          rate   time.Duration
+      }
+
+      func NewProducer(output chan<- Message, rate time.Duration) *Producer {
+          return &Producer{output: output, rate: rate}
+      }
+
+      func (p *Producer) Start(ctx context.Context, count int) {
+          ticker := time.NewTicker(p.rate)
+          defer ticker.Stop()
+
+          for i := 0; i < count; i++ {
+              select {
+              case <-ctx.Done():
+                  return
+              case <-ticker.C:
+                  p.output <- Message{
+                      ID:        i,
+                      Payload:   []byte("data"),
+                      Timestamp: time.Now(),
+                  }
+              }
+          }
+      }
+    internal/stream/consumer.go: |
+      package stream
+
+      import "context"
+
+      type Consumer struct {
+          input <-chan Message
+      }
+
+      func NewConsumer(input <-chan Message) *Consumer {
+          return &Consumer{input: input}
+      }
+
+      func (c *Consumer) Process(ctx context.Context) {
+          for {
+              select {
+              case msg, ok := <-c.input:
+                  if !ok {
+                      return
+                  }
+                  println("Received:", msg.ID)
+              case <-ctx.Done():
+                  return
+              }
+          }
+      }
+    internal/stream/stats.go: |
+      package stream
+
+      import "sync/atomic"
+
+      type StreamStats struct {
+          messagesIn  int64
+          messagesOut int64
+          bytesTotal  int64
+      }
+
+      func NewStreamStats() *StreamStats {
+          return &StreamStats{}
+      }
+
+      func (s *StreamStats) RecordIn() {
+          atomic.AddInt64(&s.messagesIn, 1)
+      }
+
+      func (s *StreamStats) RecordOut() {
+          atomic.AddInt64(&s.messagesOut, 1)
+      }
+
+      func (s *StreamStats) Snapshot() (int64, int64) {
+          return atomic.LoadInt64(&s.messagesIn), atomic.LoadInt64(&s.messagesOut)
+      }
+  changed_files:
+    internal/stream/producer.go: |
+      package stream
+
+      import (
+          "context"
+          "log"
+          "sync/atomic"
+          "time"
+      )
+
+      type Message struct {
+          ID        int64
+          Payload   []byte
+          Timestamp time.Time
+          Priority  int
+          Headers   map[string]string
+      }
+
+      type ProducerStats struct {
+          Sent      int64
+          Dropped   int64
+          Errors    int64
+          AvgLatency time.Duration
+      }
+
+      type Producer struct {
+          output  chan<- Message
+          rate    time.Duration
+          logger  *log.Logger
+          counter int64
+          stats   ProducerStats
+      }
+
+      func NewProducer(output chan<- Message, rate time.Duration, logger *log.Logger) *Producer {
+          return &Producer{
+              output: output,
+              rate:   rate,
+              logger: logger,
+          }
+      }
+
+      func (p *Producer) Start(ctx context.Context, count int) {
+          ticker := time.NewTicker(p.rate)
+          defer ticker.Stop()
+
+          for i := 0; i < count; i++ {
+              select {
+              case <-ctx.Done():
+                  p.logger.Printf("Producer stopped: %v", ctx.Err())
+                  return
+              case <-ticker.C:
+                  msg := p.createMessage()
+                  if err := p.send(ctx, msg); err != nil {
+                      atomic.AddInt64(&p.stats.Errors, 1)
+                      p.logger.Printf("Failed to send message %d: %v", msg.ID, err)
+                  }
+              }
+          }
+      }
+
+      func (p *Producer) createMessage() Message {
+          id := atomic.AddInt64(&p.counter, 1)
+          return Message{
+              ID:        id,
+              Payload:   []byte("data"),
+              Timestamp: time.Now(),
+              Priority:  1,
+              Headers:   make(map[string]string),
+          }
+      }
+
+      func (p *Producer) send(ctx context.Context, msg Message) error {
+          select {
+          case p.output <- msg:
+              atomic.AddInt64(&p.stats.Sent, 1)
+              return nil
+          case <-ctx.Done():
+              atomic.AddInt64(&p.stats.Dropped, 1)
+              return ctx.Err()
+          default:
+              atomic.AddInt64(&p.stats.Dropped, 1)
+              return nil
+          }
+      }
+
+      func (p *Producer) Stats() ProducerStats {
+          return ProducerStats{
+              Sent:    atomic.LoadInt64(&p.stats.Sent),
+              Dropped: atomic.LoadInt64(&p.stats.Dropped),
+              Errors:  atomic.LoadInt64(&p.stats.Errors),
+          }
+      }
+    internal/stream/consumer.go: |
+      package stream
+
+      import "context"
+
+      type Consumer struct {
+          input <-chan Message
+      }
+
+      func NewConsumer(input <-chan Message) *Consumer {
+          return &Consumer{input: input}
+      }
+
+      func (c *Consumer) Process(ctx context.Context) {
+          for {
+              select {
+              case msg, ok := <-c.input:
+                  if !ok {
+                      return
+                  }
+                  println("Received:", msg.ID)
+              case <-ctx.Done():
+                  return
+              }
+          }
+      }
+    internal/stream/stats.go: |
+      package stream
+
+      import "sync/atomic"
+
+      type StreamStats struct {
+          messagesIn  int64
+          messagesOut int64
+          bytesTotal  int64
+      }
+
+      func NewStreamStats() *StreamStats {
+          return &StreamStats{}
+      }
+
+      func (s *StreamStats) RecordIn() {
+          atomic.AddInt64(&s.messagesIn, 1)
+      }
+
+      func (s *StreamStats) RecordOut() {
+          atomic.AddInt64(&s.messagesOut, 1)
+      }
+
+      func (s *StreamStats) Snapshot() (int64, int64) {
+          return atomic.LoadInt64(&s.messagesIn), atomic.LoadInt64(&s.messagesOut)
+      }
+  commit_message: Update files
+fragments:
+- id: producer_file
+  selector:
+    path: internal/stream/producer.go
+- id: producer_stats_struct
+  selector:
+    anchor: type ProducerStats struct {
+- id: new_producer_logger_param
+  selector:
+    anchor: func NewProducer(output chan<- Message, rate time.Duration, logger *log.Logger) *Producer {
+- id: consumer_reads_message_id
+  selector:
+    path: internal/stream/consumer.go
+    anchor: println("Received:", msg.ID)
+- id: consumer_receives_message
+  selector:
+    anchor: func NewConsumer(input <-chan Message) *Consumer {
+- id: no_unrelated_stats
+  selector:
+    path: internal/stream/stats.go
+    anchor: type StreamStats struct {
+- id: no_stats_record_in
+  selector:
+    anchor: func (s *StreamStats) RecordIn() {
+oracle:
+  required:
+  - producer_file
+  - producer_stats_struct
+  - new_producer_logger_param
+  - consumer_reads_message_id
+  - consumer_receives_message
+  allowed: []
+  forbidden:
+  - no_unrelated_stats
+  - no_stats_record_in

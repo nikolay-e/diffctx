@@ -1,0 +1,41 @@
+name: gh916_prose_of_a_block_scalar_names_no_function_and_a_command_does
+mode: impact
+source: gh#916
+issue_state: open
+# The words of a description read as sentences name nobody; a script held the same way does.
+tags: [config, value-grammar, prose]
+repo:
+  initial_files:
+    deploy/worker.yaml: |
+      name: worker
+      description: |
+        Sends messages after a restart.
+      script: |
+        export OLD_POOL_SIZE=4
+    app/server.py: |
+      import os
+
+
+      def pool():
+          return os.environ["WORKER_POOL_SIZE"]
+    app/stop.py: |
+      def shutdown():
+          return deliveries()
+
+
+      def deliveries():
+          return 0
+  changed_files:
+    deploy/worker.yaml: |
+      name: worker
+      description: |
+        Drains deliveries before shutdown.
+        Sends messages after a restart.
+      script: |
+        export WORKER_POOL_SIZE=4
+expect:
+  exact: false
+  relations:
+  - {from: app/server.py, to: deploy/worker.yaml, kind: references_path, resolution: candidate, site: 5}
+  named_by: [app/server.py]
+  decoys: {deploy/worker.yaml: [app/stop.py]}

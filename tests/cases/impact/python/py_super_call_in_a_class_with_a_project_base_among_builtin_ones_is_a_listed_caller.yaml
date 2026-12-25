@@ -1,0 +1,51 @@
+name: py_super_call_in_a_class_with_a_project_base_among_builtin_ones_is_a_listed_caller
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, super, builtin-base, coverage]
+repo:
+  initial_files:
+    pkg/queue.py: |
+      class Queue:
+          def __init__(self):
+              self.items = []
+
+          def append(self, item):
+              self.items.append(item)
+
+
+      def fill(item):
+          queue = Queue()
+          queue.append(item)
+          return queue
+    pkg/trail.py: |
+      from pkg.queue import Queue
+
+
+      class Trail(list, Queue):
+          def append(self, item):
+              super().append(item)
+  changed_files:
+    pkg/queue.py: |
+      class Queue:
+          def __init__(self):
+              self.items = []
+
+          def append(self, item):
+              self.items.insert(0, item)
+
+
+      def fill(item):
+          queue = Queue()
+          queue.append(item)
+          return queue
+  commit_message: "queue: append inserts at the front"
+# `Trail(list, Queue)` has the order Trail, list, Queue, object: `list` defines `append`, so the
+# `super().append(item)` of `Trail.append` runs `list.append` and calls no `Queue.append`. The
+# override of `Queue.append` stays a listed relation (a `Queue` receiver may run `Trail.append`),
+# and `fill` is the one caller; a call from `Trail.append` would be an extra relation.
+expect:
+  changed: [pkg/queue.py::Queue.append]
+  relations:
+    - {from: "pkg/queue.py::fill", to: "pkg/queue.py::Queue.append", kind: calls, resolution: resolved, site: 11}
+    - {from: "pkg/trail.py::Trail.append", to: "pkg/queue.py::Queue.append", kind: overrides, resolution: resolved}

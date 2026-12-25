@@ -1,0 +1,49 @@
+name: py_outer_function_and_its_nested_function_both_use_the_class
+mode: symbol
+source: synthetic
+issue_state: open
+tags: [python, symbol, nested, container]
+# A use on a container's own line is the container's row, whatever a definition nested
+# in it also uses: `signed` names Item in its signature, `builder` builds one in its body.
+# Each lost its row to the nested definition while the answer called itself complete
+# (pallets/click iter_params_for_processing and its sort_key).
+repo:
+  initial_files:
+    mod.py: |
+      class Item:
+          pass
+
+
+      def signed(xs: list[Item]) -> int:
+          def key(x: Item) -> int:
+              return 1
+
+          return key(xs[0])
+
+
+      def builder() -> int:
+          one = Item()
+
+          def key(x: Item) -> int:
+              return 1
+
+          return key(one)
+
+
+      class Shelf:
+          top: Item
+
+          def put(self, x: Item) -> None:
+              pass
+  commit_message: init
+query:
+  symbol: Item
+expect:
+  definitions: [mod.py::Item]
+  relations:
+    - {from: mod.py::signed, to: mod.py::Item, kind: type_use, site: 5}
+    - {from: mod.py::signed.key, to: mod.py::Item, kind: type_use, site: 6}
+    - {from: mod.py::builder, to: mod.py::Item, kind: instantiates, site: 13}
+    - {from: mod.py::builder.key, to: mod.py::Item, kind: type_use, site: 15}
+    - {from: mod.py::Shelf, to: mod.py::Item, kind: type_use, site: 22}
+    - {from: mod.py::Shelf.put, to: mod.py::Item, kind: type_use, site: 24}

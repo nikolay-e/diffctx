@@ -1,0 +1,44 @@
+name: testlink_unittest_load_tests_function_test_case_is_not_no_tests
+mode: impact
+source: synthetic
+tags: [python, tests-reach, g6-1, runner-words]
+repo:
+  initial_files:
+    engine.py: |
+      def compute(x):
+          return x + 1
+    billing.py: |
+      from engine import compute
+
+
+      def invoice():
+          return compute(1)
+    checks.py: |
+      import unittest
+
+      from billing import invoice
+
+
+      def check_invoice():
+          assert invoice() == 3
+
+
+      def load_tests(loader, tests, pattern):
+          suite = unittest.TestSuite()
+          suite.addTest(unittest.FunctionTestCase(check_invoice))
+          return suite
+  changed_files:
+    engine.py: |
+      def compute(x):
+          return x + 2
+  commit_message: compute adds two
+expect:
+  changed:
+    - engine.py::compute
+  exact: false
+  relations:
+    - {from: billing.py::invoice, to: engine.py::compute, kind: calls}
+  # `python3 -m unittest checks` runs `check_invoice` through `load_tests`: no rule
+  # reads the file as a test, so the answer neither names it nor claims there are none.
+  tests_open:
+    - billing.py::invoice

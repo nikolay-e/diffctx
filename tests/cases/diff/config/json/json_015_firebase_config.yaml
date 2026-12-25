@@ -1,0 +1,224 @@
+name: json_015_firebase_config
+tags:
+- lang:go
+- change:new_function
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    pkg/stream/publisher.go: |
+      package stream
+
+      import "encoding/json"
+
+      type Event struct {
+          Topic   string
+          Payload map[string]interface{}
+      }
+
+      type Publisher struct {
+          topic   string
+          encoder *json.Encoder
+      }
+
+      func NewPublisher(topic string, enc *json.Encoder) *Publisher {
+          return &Publisher{topic: topic, encoder: enc}
+      }
+
+      func (p *Publisher) Publish(payload map[string]interface{}) error {
+          e := Event{Topic: p.topic, Payload: payload}
+          return p.encoder.Encode(e)
+      }
+    internal/analytics/tracker.go: |
+      package analytics
+
+      import (
+          "encoding/json"
+          "os"
+          "pkg/stream"
+      )
+
+      type Tracker struct {
+          pub *stream.Publisher
+      }
+
+      func NewTracker(topic string) *Tracker {
+          enc := json.NewEncoder(os.Stdout)
+          return &Tracker{pub: stream.NewPublisher(topic, enc)}
+      }
+
+      func (t *Tracker) TrackEvent(name string, props map[string]interface{}) error {
+          return t.pub.Publish(map[string]interface{}{
+              "event": name,
+              "props": props,
+          })
+      }
+    internal/api/analytics_handler.go: |
+      package api
+
+      import "internal/analytics"
+
+      type AnalyticsHandler struct {
+          tracker *analytics.Tracker
+      }
+
+      func NewAnalyticsHandler(t *analytics.Tracker) *AnalyticsHandler {
+          return &AnalyticsHandler{tracker: t}
+      }
+
+      func (h *AnalyticsHandler) HandlePageView(page, userID string) error {
+          return h.tracker.TrackEvent("page_view", map[string]interface{}{
+              "page":    page,
+              "user_id": userID,
+          })
+      }
+    garbage/GameAuditLog.go: |
+      package garbage
+
+      // GARBAGE_JSON015_A = "game_audit_log_marker"
+
+      type GameAuditLog struct{ EventType string }
+    garbage/PaymentRetry.go: |
+      package garbage
+
+      // GARBAGE_JSON015_B = "payment_retry_marker"
+
+      type PaymentRetry struct{ Attempts int }
+    garbage/IoTTelemetry.go: |
+      package garbage
+
+      // GARBAGE_JSON015_C = "iot_telemetry_marker"
+
+      type IoTTelemetry struct{ SensorID string }
+  changed_files:
+    pkg/stream/publisher.go: |
+      package stream
+
+      import "encoding/json"
+
+      type Event struct {
+          Topic   string
+          Payload map[string]interface{}
+      }
+
+      type Publisher struct {
+          topic   string
+          encoder *json.Encoder
+      }
+
+      func NewPublisher(topic string, enc *json.Encoder) *Publisher {
+          return &Publisher{topic: topic, encoder: enc}
+      }
+
+      func (p *Publisher) Publish(payload map[string]interface{}) error {
+          e := Event{Topic: p.topic, Payload: payload}
+          return p.encoder.Encode(e)
+      }
+
+      func (p *Publisher) PublishBatch(payloads []map[string]interface{}) error {
+          for _, payload := range payloads {
+              if err := p.Publish(payload); err != nil {
+                  return err
+              }
+          }
+          return nil
+      }
+    internal/analytics/tracker.go: |
+      package analytics
+
+      import (
+          "encoding/json"
+          "os"
+          "pkg/stream"
+      )
+
+      type Tracker struct {
+          pub *stream.Publisher
+      }
+
+      func NewTracker(topic string) *Tracker {
+          enc := json.NewEncoder(os.Stdout)
+          return &Tracker{pub: stream.NewPublisher(topic, enc)}
+      }
+
+      func (t *Tracker) TrackEvent(name string, props map[string]interface{}) error {
+          return t.pub.Publish(map[string]interface{}{
+              "event": name,
+              "props": props,
+          })
+      }
+
+      func (t *Tracker) TrackBatch(events []map[string]interface{}) error {
+          return t.pub.PublishBatch(events)
+      }
+    internal/api/analytics_handler.go: |
+      package api
+
+      import "internal/analytics"
+
+      type AnalyticsHandler struct {
+          tracker *analytics.Tracker
+      }
+
+      func NewAnalyticsHandler(t *analytics.Tracker) *AnalyticsHandler {
+          return &AnalyticsHandler{tracker: t}
+      }
+
+      func (h *AnalyticsHandler) HandlePageView(page, userID string) error {
+          return h.tracker.TrackEvent("page_view", map[string]interface{}{
+              "page":    page,
+              "user_id": userID,
+          })
+      }
+    garbage/GameAuditLog.go: |
+      package garbage
+
+      // GARBAGE_JSON015_A = "game_audit_log_marker"
+
+      type GameAuditLog struct{ EventType string }
+    garbage/PaymentRetry.go: |
+      package garbage
+
+      // GARBAGE_JSON015_B = "payment_retry_marker"
+
+      type PaymentRetry struct{ Attempts int }
+    garbage/IoTTelemetry.go: |
+      package garbage
+
+      // GARBAGE_JSON015_C = "iot_telemetry_marker"
+
+      type IoTTelemetry struct{ SensorID string }
+  commit_message: "feat: add PublishBatch to stream publisher, expose TrackBatch in analytics"
+fragments:
+- id: publish_batch_fn
+  selector:
+    path: pkg/stream/publisher.go
+    anchor: "func (p *Publisher) PublishBatch"
+- id: tracker_batch
+  selector:
+    path: internal/analytics/tracker.go
+    anchor: "func (t *Tracker) TrackBatch"
+- id: no_analytics_handler
+  selector:
+    path: internal/api/analytics_handler.go
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_JSON015_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_JSON015_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_JSON015_C
+oracle:
+  required:
+  - publish_batch_fn
+  - tracker_batch
+  allowed: []
+  forbidden:
+  - no_analytics_handler
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

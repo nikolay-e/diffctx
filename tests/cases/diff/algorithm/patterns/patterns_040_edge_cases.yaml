@@ -1,0 +1,219 @@
+name: patterns_040_edge_cases
+tags:
+- lang:go
+- change:multi_file
+- change:new_function
+- context:same_file
+- distance:0hop
+- difficulty:easy
+repo:
+  initial_files:
+    internal/notification/email.go: |
+      package notification
+
+      import "fmt"
+
+      type EmailSender struct {
+          host string
+          port int
+          from string
+      }
+
+      func NewEmailSender(host string, port int, from string) *EmailSender {
+          return &EmailSender{host: host, port: port, from: from}
+      }
+
+      func (e *EmailSender) Send(to, subject, body string) error {
+          fmt.Printf("sending email to %s: %s\n", to, subject)
+          return nil
+      }
+
+      func (e *EmailSender) Address() string {
+          return fmt.Sprintf("%s:%d", e.host, e.port)
+      }
+    internal/notification/sms.go: |
+      package notification
+
+      import "fmt"
+
+      type SmsSender struct {
+          apiKey   string
+          fromNum  string
+          sent     int
+      }
+
+      func NewSmsSender(apiKey, fromNum string) *SmsSender {
+          return &SmsSender{apiKey: apiKey, fromNum: fromNum}
+      }
+
+      func (s *SmsSender) Send(to, message string) error {
+          fmt.Printf("SMS to %s: %s\n", to, message)
+          s.sent++
+          return nil
+      }
+    internal/storage/blob.go: |
+      package storage
+
+      import "fmt"
+
+      type BlobStore struct {
+          bucket string
+      }
+
+      func NewBlobStore(bucket string) *BlobStore {
+          return &BlobStore{bucket: bucket}
+      }
+
+      func (b *BlobStore) Put(key string, data []byte) error {
+          fmt.Printf("storing %d bytes at %s/%s\n", len(data), b.bucket, key)
+          return nil
+      }
+    garbage/push_notification.go: |
+      // GARBAGE_PATT40_PUSH_A = "push_notification_marker"
+    garbage/webhook.go: |
+      // GARBAGE_PATT40_WEBH_B = "webhook_marker"
+    garbage/slack_notify.go: |
+      // GARBAGE_PATT40_SLACK_C = "slack_notify_marker"
+    garbage/pager_duty.go: |
+      // GARBAGE_PATT40_PAGER_D = "pager_duty_marker"
+  changed_files:
+    internal/notification/email.go: |
+      package notification
+
+      import "fmt"
+
+      type EmailSender struct {
+          host    string
+          port    int
+          from    string
+          sent    int
+          failed  int
+      }
+
+      func NewEmailSender(host string, port int, from string) *EmailSender {
+          return &EmailSender{host: host, port: port, from: from}
+      }
+
+      func (e *EmailSender) Send(to, subject, body string) error {
+          fmt.Printf("sending email to %s: %s\n", to, subject)
+          e.sent++
+          return nil
+      }
+
+      func (e *EmailSender) Address() string {
+          return fmt.Sprintf("%s:%d", e.host, e.port)
+      }
+
+      func (e *EmailSender) Stats() (sent, failed int) {
+          return e.sent, e.failed
+      }
+
+      func (e *EmailSender) RecordFailure() {
+          e.failed++
+      }
+    internal/notification/sms.go: |
+      package notification
+
+      import "fmt"
+
+      type SmsSender struct {
+          apiKey  string
+          fromNum string
+          sent    int
+          failed  int
+      }
+
+      func NewSmsSender(apiKey, fromNum string) *SmsSender {
+          return &SmsSender{apiKey: apiKey, fromNum: fromNum}
+      }
+
+      func (s *SmsSender) Send(to, message string) error {
+          fmt.Printf("SMS to %s: %s\n", to, message)
+          s.sent++
+          return nil
+      }
+
+      func (s *SmsSender) Stats() (sent, failed int) {
+          return s.sent, s.failed
+      }
+
+      func (s *SmsSender) RecordFailure() {
+          s.failed++
+      }
+    internal/storage/blob.go: |
+      package storage
+
+      import "fmt"
+
+      type BlobStore struct {
+          bucket string
+      }
+
+      func NewBlobStore(bucket string) *BlobStore {
+          return &BlobStore{bucket: bucket}
+      }
+
+      func (b *BlobStore) Put(key string, data []byte) error {
+          fmt.Printf("storing %d bytes at %s/%s\n", len(data), b.bucket, key)
+          return nil
+      }
+    garbage/push_notification.go: |
+      // GARBAGE_PATT40_PUSH_A = "push_notification_marker"
+    garbage/webhook.go: |
+      // GARBAGE_PATT40_WEBH_B = "webhook_marker"
+    garbage/slack_notify.go: |
+      // GARBAGE_PATT40_SLACK_C = "slack_notify_marker"
+    garbage/pager_duty.go: |
+      // GARBAGE_PATT40_PAGER_D = "pager_duty_marker"
+  commit_message: "feat: add Stats/RecordFailure to EmailSender and SmsSender"
+fragments:
+- id: email_stats
+  selector:
+    path: internal/notification/email.go
+    anchor: "func (e *EmailSender) Stats() (sent, failed int) {"
+- id: email_record_failure
+  selector:
+    path: internal/notification/email.go
+    anchor: "func (e *EmailSender) RecordFailure() {"
+- id: email_failed_field
+  selector:
+    path: internal/notification/email.go
+    anchor: "failed  int"
+- id: sms_stats
+  selector:
+    path: internal/notification/sms.go
+    anchor: "func (s *SmsSender) Stats() (sent, failed int) {"
+- id: sms_record_failure
+  selector:
+    path: internal/notification/sms.go
+    anchor: "func (s *SmsSender) RecordFailure() {"
+- id: unrelated_blob
+  selector:
+    path: internal/storage/blob.go
+    anchor: "func (b *BlobStore) Put"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_PATT40_PUSH_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_PATT40_WEBH_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_PATT40_SLACK_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_PATT40_PAGER_D
+oracle:
+  required:
+  - email_stats
+  - email_record_failure
+  - sms_stats
+  - sms_record_failure
+  allowed:
+  - email_failed_field
+  forbidden:
+  - unrelated_blob
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

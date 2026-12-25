@@ -1,0 +1,136 @@
+name: json_009_vscode_settings
+tags:
+- lang:php
+- change:bug_fix
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/Cart/DiscountCalculator.php: |
+      <?php
+      namespace App\Cart;
+
+      class DiscountCalculator
+      {
+          public function applyPercentage(float $price, float $percent): float
+          {
+              return $price - ($price * $percent / 100);
+          }
+
+          public function applyFlat(float $price, float $discount): float
+          {
+              return $price - $discount;
+          }
+
+          public function applyTiered(float $price, array $tiers): float
+          {
+              foreach ($tiers as $threshold => $rate) {
+                  if ($price >= $threshold) {
+                      return $this->applyPercentage($price, $rate);
+                  }
+              }
+              return $price;
+          }
+      }
+    src/Cart/TaxCalculator.php: |
+      <?php
+      namespace App\Cart;
+
+      class TaxCalculator
+      {
+          public function calculate(float $subtotal, float $taxRate): float
+          {
+              return $subtotal * $taxRate / 100;
+          }
+      }
+    garbage/CouponValidator.php: |
+      <?php
+      // GARBAGE_VSCSET_A = "coupon_validator_marker"
+    garbage/PriceFormatter.php: |
+      <?php
+      // GARBAGE_VSCSET_B = "price_formatter_marker"
+    garbage/StockChecker.php: |
+      <?php
+      // GARBAGE_VSCSET_C = "stock_checker_marker"
+  changed_files:
+    src/Cart/DiscountCalculator.php: |
+      <?php
+      namespace App\Cart;
+
+      class DiscountCalculator
+      {
+          public function applyPercentage(float $price, float $percent): float
+          {
+              return $price - ($price * $percent / 100);
+          }
+
+          public function applyFlat(float $price, float $discount): float
+          {
+              return max(0.0, $price - $discount);
+          }
+
+          public function applyTiered(float $price, array $tiers): float
+          {
+              krsort($tiers);
+              foreach ($tiers as $threshold => $rate) {
+                  if ($price >= $threshold) {
+                      return $this->applyPercentage($price, $rate);
+                  }
+              }
+              return $price;
+          }
+      }
+    src/Cart/TaxCalculator.php: |
+      <?php
+      namespace App\Cart;
+
+      class TaxCalculator
+      {
+          public function calculate(float $subtotal, float $taxRate): float
+          {
+              return $subtotal * $taxRate / 100;
+          }
+      }
+    garbage/CouponValidator.php: |
+      <?php
+      // GARBAGE_VSCSET_A = "coupon_validator_marker"
+    garbage/PriceFormatter.php: |
+      <?php
+      // GARBAGE_VSCSET_B = "price_formatter_marker"
+    garbage/StockChecker.php: |
+      <?php
+      // GARBAGE_VSCSET_C = "stock_checker_marker"
+  commit_message: "fix: prevent negative price in applyFlat and sort tiers descending"
+fragments:
+- id: flat_negative_fix
+  selector:
+    path: src/Cart/DiscountCalculator.php
+    anchor: "return max(0.0, $price - $discount)"
+- id: tiered_sort_fix
+  selector:
+    path: src/Cart/DiscountCalculator.php
+    anchor: "krsort($tiers)"
+- id: no_tax_calculator
+  selector:
+    path: src/Cart/TaxCalculator.php
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_VSCSET_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_VSCSET_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_VSCSET_C
+oracle:
+  required:
+  - flat_negative_fix
+  - tiered_sort_fix
+  allowed: []
+  forbidden:
+  - no_tax_calculator
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

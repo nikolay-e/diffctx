@@ -1,0 +1,52 @@
+name: gh773_a_dropped_schema_element_names_the_callers_of_its_generated_accessor
+mode: impact
+source: gh#773
+issue_state: open
+# xjc writes `Customer.getCustomerName` from the element at build time: no file here holds it.
+tags: [java, config, keys, decoy]
+repo:
+  initial_files:
+    src/main/resources/customer.xsd: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:complexType name="customer">
+          <xs:sequence>
+            <xs:element name="customer-name" type="xs:string"/>
+            <xs:element name="homeCity" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:schema>
+    src/main/java/ex/Report.java: |
+      package ex;
+
+      import ex.generated.Customer;
+
+      public class Report {
+          String title(Customer customer) {
+              return customer.getCustomerName();
+          }
+      }
+    src/main/java/ex/Label.java: |
+      package ex;
+
+      import ex.generated.Customer;
+
+      public class Label {
+          String city(Customer customer) {
+              return customer.getHomeCity();
+          }
+      }
+  changed_files:
+    src/main/resources/customer.xsd: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:complexType name="customer">
+          <xs:sequence>
+            <xs:element name="homeCity" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:schema>
+expect:
+  named_by: [src/main/java/ex/Report.java]
+  not_named_by: [src/main/java/ex/Label.java]
+  no_negative_claims: true

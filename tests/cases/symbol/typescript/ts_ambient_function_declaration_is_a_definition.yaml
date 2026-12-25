@@ -1,0 +1,24 @@
+name: ts_ambient_function_declaration_is_a_definition
+mode: symbol
+source: synthetic
+tags: [typescript, ambient, declaration-file, no-body]
+repo:
+  initial_files:
+    src/lib.d.ts: |
+      export declare function amb(x: number): void;
+    src/use.ts: |
+      import { amb } from "./lib";
+
+      export function run(): void {
+        amb(1);
+      }
+query:
+  symbol: amb
+expect:
+  definitions: [src/lib.d.ts::amb]
+  relations:
+    - from: "src/use.ts::run"
+      to: "src/lib.d.ts::amb"
+      kind: "calls"
+      resolution: "resolved"
+      site: 4

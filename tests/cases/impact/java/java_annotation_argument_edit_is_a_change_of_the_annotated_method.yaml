@@ -1,0 +1,45 @@
+name: java_annotation_argument_edit_is_a_change_of_the_annotated_method
+mode: impact
+source: fj#359
+issue_state: closed
+tags:
+- java
+- annotation
+repo:
+  initial_files:
+    src/main/java/shop/View.java: |
+      package shop;
+
+      public class View {
+          @Route("/a")
+          public static int listItems() {
+              return 1;
+          }
+      }
+    src/main/java/shop/Use.java: |
+      package shop;
+
+      public class Use {
+          public int go() { return View.listItems(); }
+      }
+  changed_files:
+    src/main/java/shop/View.java: |
+      package shop;
+
+      public class View {
+          @Route("/b")
+          public static int listItems() {
+              return 1;
+          }
+      }
+  commit_message: Route listItems at another path
+expect:
+  changed:
+  - src/main/java/shop/View.java::View.listItems
+  relations:
+  - from: src/main/java/shop/Use.java::Use.go
+    to: src/main/java/shop/View.java::View.listItems
+    kind: calls
+    resolution: resolved
+    site: 4
+  exact: true

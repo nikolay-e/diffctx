@@ -1,0 +1,47 @@
+name: fj165_version_bump_is_searched_as_a_fragment_and_labelled_a_textual_match
+mode: impact
+source: fj#165
+issue_state: open
+tags: [config, value-grammar, version, textual]
+repo:
+  initial_files:
+    pyproject.toml: |
+      [project]
+      name = "demo"
+      version = "2.0.0rc1"
+    .github/workflows/cd.yml: |
+      name: cd
+      on: workflow_dispatch
+      env:
+        # example: pass a tag such as 1.0.0rc1 to the release job
+        EXAMPLE_TAG: "1.0.0rc1"
+      jobs:
+        build:
+          runs-on: ubuntu-latest
+          steps:
+            - run: echo build
+    docs/install.md: |
+      Install the pre-release with `pip install demo==2.0.0rc1`.
+  changed_files:
+    pyproject.toml: |
+      [project]
+      name = "demo"
+      version = "2.0.0rc2"
+    docs/install.md: |
+      Install the pre-release with `pip install demo==2.0.0rc2`.
+  commit_message: release rc2
+expect:
+  # Named limit (docs/limits.md, value grammar, fj#165): a changed value is searched as text
+  # fragments, so the example `1.0.0rc1` of a workflow matches the fragment `0rc1` of the bump.
+  # The row is labelled a textual match (a candidate, never a binding) and the comment line
+  # is kept apart as prose.
+  exact: false
+  relations:
+  - from: .github/workflows/cd.yml
+    to: pyproject.toml
+    kind: references_path
+    resolution: candidate
+    site: 5
+  named_by: [.github/workflows/cd.yml]
+  mention_class: {.github/workflows/cd.yml: config}
+  key_spelled_in: [.github/workflows/cd.yml]

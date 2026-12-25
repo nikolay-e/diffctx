@@ -1,0 +1,287 @@
+name: typescript_002_react_component_with_hooks
+tags:
+- lang:typescript
+- change:single_file
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/types/product.ts: |
+      export interface Product {
+        id: string;
+        name: string;
+        price: number;
+        category: string;
+        inStock: boolean;
+      }
+
+      export interface CartItem {
+        product: Product;
+        quantity: number;
+      }
+    src/hooks/useCart.ts: |
+      import { useState, useCallback, useMemo } from 'react';
+      import { Product, CartItem } from '../types/product';
+
+      export function useCart() {
+        const [items, setItems] = useState<CartItem[]>([]);
+
+        const addItem = useCallback((product: Product, quantity = 1) => {
+          setItems((prev) => {
+            const existing = prev.find((item) => item.product.id === product.id);
+            if (existing) {
+              return prev.map((item) =>
+                item.product.id === product.id
+                  ? { ...item, quantity: item.quantity + quantity }
+                  : item
+              );
+            }
+            return [...prev, { product, quantity }];
+          });
+        }, []);
+
+        const removeItem = useCallback((productId: string) => {
+          setItems((prev) => prev.filter((item) => item.product.id !== productId));
+        }, []);
+
+        const total = useMemo(() => {
+          return items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+        }, [items]);
+
+        return { items, addItem, removeItem, total };
+      }
+    src/components/ProductList.tsx: |
+      console.log('placeholder');
+    src/unrelated/theme.ts: |
+      export type ThemeMode = 'light' | 'dark' | 'system';
+
+      export interface ThemeColors {
+        primary: string;
+        secondary: string;
+        background: string;
+        text: string;
+      }
+
+      export const lightTheme: ThemeColors = {
+        primary: '#3B82F6',
+        secondary: '#10B981',
+        background: '#FFFFFF',
+        text: '#1F2937',
+      };
+
+      export const darkTheme: ThemeColors = {
+        primary: '#60A5FA',
+        secondary: '#34D399',
+        background: '#1F2937',
+        text: '#F9FAFB',
+      };
+
+      export function getTheme(mode: ThemeMode): ThemeColors {
+        return mode === 'dark' ? darkTheme : lightTheme;
+      }
+    src/unrelated/storage.ts: |
+      export class StorageService {
+        private prefix = 'app_';
+
+        set<T>(key: string, value: T): void {
+          localStorage.setItem(this.prefix + key, JSON.stringify(value));
+        }
+
+        get<T>(key: string): T | null {
+          const item = localStorage.getItem(this.prefix + key);
+          return item ? JSON.parse(item) : null;
+        }
+
+        remove(key: string): void {
+          localStorage.removeItem(this.prefix + key);
+        }
+      }
+
+      export const storage = new StorageService();
+  changed_files:
+    src/types/product.ts: |
+      export interface Product {
+        id: string;
+        name: string;
+        price: number;
+        category: string;
+        inStock: boolean;
+      }
+
+      export interface CartItem {
+        product: Product;
+        quantity: number;
+      }
+    src/hooks/useCart.ts: |
+      import { useState, useCallback, useMemo } from 'react';
+      import { Product, CartItem } from '../types/product';
+
+      export function useCart() {
+        const [items, setItems] = useState<CartItem[]>([]);
+
+        const addItem = useCallback((product: Product, quantity = 1) => {
+          setItems((prev) => {
+            const existing = prev.find((item) => item.product.id === product.id);
+            if (existing) {
+              return prev.map((item) =>
+                item.product.id === product.id
+                  ? { ...item, quantity: item.quantity + quantity }
+                  : item
+              );
+            }
+            return [...prev, { product, quantity }];
+          });
+        }, []);
+
+        const removeItem = useCallback((productId: string) => {
+          setItems((prev) => prev.filter((item) => item.product.id !== productId));
+        }, []);
+
+        const total = useMemo(() => {
+          return items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+        }, [items]);
+
+        return { items, addItem, removeItem, total };
+      }
+    src/components/ProductList.tsx: |
+      import React, { useState, useMemo } from 'react';
+      import { Product } from '../types/product';
+      import { useCart } from '../hooks/useCart';
+
+      interface ProductListProps {
+        products: Product[];
+        showOutOfStock?: boolean;
+      }
+
+      export function ProductList({ products, showOutOfStock = false }: ProductListProps) {
+        const { addItem, items, total } = useCart();
+        const [filter, setFilter] = useState('');
+
+        const filteredProducts = useMemo(() => {
+          return products
+            .filter((p) => showOutOfStock || p.inStock)
+            .filter((p) => p.name.toLowerCase().includes(filter.toLowerCase()));
+        }, [products, filter, showOutOfStock]);
+
+        const handleAddToCart = (product: Product) => {
+          addItem(product, 1);
+        };
+
+        return (
+          <div className="product-list">
+            <input
+              type="text"
+              placeholder="Search products..."
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <div className="cart-summary">
+              Items: {items.length} | Total: ${total.toFixed(2)}
+            </div>
+            <ul>
+              {filteredProducts.map((product) => (
+                <li key={product.id}>
+                  <span>{product.name} - ${product.price}</span>
+                  <button
+                    onClick={() => handleAddToCart(product)}
+                    disabled={!product.inStock}
+                  >
+                    Add to Cart
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      }
+    src/unrelated/theme.ts: |
+      export type ThemeMode = 'light' | 'dark' | 'system';
+
+      export interface ThemeColors {
+        primary: string;
+        secondary: string;
+        background: string;
+        text: string;
+      }
+
+      export const lightTheme: ThemeColors = {
+        primary: '#3B82F6',
+        secondary: '#10B981',
+        background: '#FFFFFF',
+        text: '#1F2937',
+      };
+
+      export const darkTheme: ThemeColors = {
+        primary: '#60A5FA',
+        secondary: '#34D399',
+        background: '#1F2937',
+        text: '#F9FAFB',
+      };
+
+      export function getTheme(mode: ThemeMode): ThemeColors {
+        return mode === 'dark' ? darkTheme : lightTheme;
+      }
+    src/unrelated/storage.ts: |
+      export class StorageService {
+        private prefix = 'app_';
+
+        set<T>(key: string, value: T): void {
+          localStorage.setItem(this.prefix + key, JSON.stringify(value));
+        }
+
+        get<T>(key: string): T | null {
+          const item = localStorage.getItem(this.prefix + key);
+          return item ? JSON.parse(item) : null;
+        }
+
+        remove(key: string): void {
+          localStorage.removeItem(this.prefix + key);
+        }
+      }
+
+      export const storage = new StorageService();
+  commit_message: Update files
+fragments:
+- id: productlist_file
+  selector:
+    path: src/components/ProductList.tsx
+- id: productlist_component
+  selector:
+    anchor: 'function ProductList({ products, showOutOfStock = false }: ProductListProps) {'
+- id: use_cart_hook
+  selector:
+    path: src/hooks/useCart.ts
+    anchor: function useCart()
+- id: product_type
+  selector:
+    path: src/types/product.ts
+    anchor: interface Product {
+- id: cart_item_type
+  selector:
+    path: src/types/product.ts
+    anchor: interface CartItem {
+- id: no_theme_colors
+  selector:
+    path: src/unrelated/theme.ts
+    anchor: interface ThemeColors {
+- id: no_get_theme
+  selector:
+    path: src/unrelated/theme.ts
+    anchor: getTheme(mode
+- id: no_storage_service
+  selector:
+    path: src/unrelated/storage.ts
+    anchor: class StorageService {
+oracle:
+  required:
+  - productlist_file
+  - productlist_component
+  - use_cart_hook
+  - product_type
+  - cart_item_type
+  allowed: []
+  forbidden:
+  - no_theme_colors
+  - no_get_theme
+  - no_storage_service

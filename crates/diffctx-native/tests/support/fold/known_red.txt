@@ -1,0 +1,3 @@
+# Cells of the fold sweep the product answers wrong and no fix has landed for:
+# `<language>/<definition>/<node kind>  # <reason> (fj#N or gh#N)`. A cell that
+# passes leaves the list; a cell that fails and is not listed fails the sweep.

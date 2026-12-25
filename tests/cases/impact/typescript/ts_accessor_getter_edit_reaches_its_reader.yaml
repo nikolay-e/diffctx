@@ -1,0 +1,40 @@
+name: ts_accessor_getter_edit_reaches_its_reader
+mode: impact
+source: synthetic
+tags: [typescript, accessor, get-set, candidate]
+repo:
+  initial_files:
+    src/box.ts: |
+      export class Box {
+        private v = 1;
+        get size(): number {
+          return this.v;
+        }
+        set size(n: number) {
+          this.v = n;
+        }
+      }
+    src/use.ts: |
+      import { Box } from './box';
+
+      export function readIt(b: Box): number {
+        return b.size;
+      }
+  changed_files:
+    src/box.ts: |
+      export class Box {
+        private v = 1;
+        get size(): number {
+          return this.v + 1;
+        }
+        set size(n: number) {
+          this.v = n;
+        }
+      }
+  commit_message: "box: the getter adds one"
+expect:
+  exact: false
+  changed:
+    - src/box.ts::Box.size
+  relations:
+    - {from: src/use.ts::readIt, to: src/box.ts::Box.size, kind: reads, resolution: candidate}

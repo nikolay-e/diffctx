@@ -1,0 +1,19 @@
+name: web_symbol_astro_frontmatter_function_is_defined
+mode: symbol
+source: synthetic
+tags: [web, astro, frontmatter]
+repo:
+  initial_files:
+    src/pages/p.astro: |
+      ---
+      const title: string = "x";
+      function shout(s: string) { return s + "!"; }
+      ---
+      <h1>{title}</h1>
+      <script>
+        function client() { shout("a"); }
+      </script>
+query:
+  symbol: shout
+expect:
+  definitions: [src/pages/p.astro::shout]

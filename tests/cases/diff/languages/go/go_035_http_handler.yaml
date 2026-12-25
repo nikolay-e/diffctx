@@ -1,0 +1,284 @@
+name: go_035_http_handler
+tags:
+- lang:go
+- change:multi_file
+- change:new_function
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    api/handlers.go: |
+      package api
+
+      import "net/http"
+
+      type UserHandler struct {
+          service *UserService
+      }
+
+      func NewUserHandler(svc *UserService) *UserHandler {
+          return &UserHandler{service: svc}
+      }
+
+      func (h *UserHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+          http.Error(w, "not implemented", http.StatusNotImplemented)
+      }
+    api/router.go: |
+      package api
+
+      import "net/http"
+
+      func SetupRoutes(mux *http.ServeMux) {
+          mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+              w.WriteHeader(http.StatusOK)
+          })
+      }
+    api/models.go: |
+      package api
+
+      type User struct {
+          ID    int    `json:"id"`
+          Name  string `json:"name"`
+          Email string `json:"email"`
+      }
+
+      type UserService struct {
+          users []*User
+      }
+
+      func NewUserService() *UserService {
+          return &UserService{
+              users: make([]*User, 0),
+          }
+      }
+
+      func (s *UserService) GetAll() []*User {
+          return s.users
+      }
+
+      func (s *UserService) Create(u *User) {
+          u.ID = len(s.users) + 1
+          s.users = append(s.users, u)
+      }
+
+      func (s *UserService) FindByID(id int) *User {
+          for _, u := range s.users {
+              if u.ID == id {
+                  return u
+              }
+          }
+          return nil
+      }
+    api/validation.go: |
+      package api
+
+      import (
+          "fmt"
+          "regexp"
+          "strings"
+      )
+
+      var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+
+      func ValidateEmail(email string) error {
+          if !emailRegex.MatchString(email) {
+              return fmt.Errorf("invalid email: %s", email)
+          }
+          return nil
+      }
+
+      func ValidateName(name string) error {
+          if strings.TrimSpace(name) == "" {
+              return fmt.Errorf("name cannot be empty")
+          }
+          if len(name) > 100 {
+              return fmt.Errorf("name too long: max 100 characters")
+          }
+          return nil
+      }
+  changed_files:
+    api/handlers.go: |
+      package api
+
+      import (
+          "encoding/json"
+          "net/http"
+          "strconv"
+          "strings"
+      )
+
+      type UserHandler struct {
+          service *UserService
+      }
+
+      func NewUserHandler(svc *UserService) *UserHandler {
+          return &UserHandler{service: svc}
+      }
+
+      func (h *UserHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+          switch r.Method {
+          case http.MethodGet:
+              h.handleGet(w, r)
+          case http.MethodPost:
+              h.handlePost(w, r)
+          default:
+              http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+          }
+      }
+
+      func (h *UserHandler) handleGet(w http.ResponseWriter, r *http.Request) {
+          parts := strings.Split(r.URL.Path, "/")
+          if len(parts) > 2 && parts[2] != "" {
+              id, err := strconv.Atoi(parts[2])
+              if err != nil {
+                  http.Error(w, "invalid id", http.StatusBadRequest)
+                  return
+              }
+              user := h.service.FindByID(id)
+              if user == nil {
+                  http.Error(w, "not found", http.StatusNotFound)
+                  return
+              }
+              w.Header().Set("Content-Type", "application/json")
+              json.NewEncoder(w).Encode(user)
+              return
+          }
+          w.Header().Set("Content-Type", "application/json")
+          json.NewEncoder(w).Encode(h.service.GetAll())
+      }
+
+      func (h *UserHandler) handlePost(w http.ResponseWriter, r *http.Request) {
+          var user User
+          if err := json.NewDecoder(r.Body).Decode(&user); err != nil {
+              http.Error(w, err.Error(), http.StatusBadRequest)
+              return
+          }
+          h.service.Create(&user)
+          w.Header().Set("Content-Type", "application/json")
+          w.WriteHeader(http.StatusCreated)
+          json.NewEncoder(w).Encode(user)
+      }
+    api/router.go: |
+      package api
+
+      import "net/http"
+
+      func SetupRoutes(mux *http.ServeMux, userHandler *UserHandler) {
+          mux.Handle("/users", userHandler)
+          mux.Handle("/users/", userHandler)
+          mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+              w.WriteHeader(http.StatusOK)
+          })
+      }
+    api/models.go: |
+      package api
+
+      type User struct {
+          ID    int    `json:"id"`
+          Name  string `json:"name"`
+          Email string `json:"email"`
+      }
+
+      type UserService struct {
+          users []*User
+      }
+
+      func NewUserService() *UserService {
+          return &UserService{
+              users: make([]*User, 0),
+          }
+      }
+
+      func (s *UserService) GetAll() []*User {
+          return s.users
+      }
+
+      func (s *UserService) Create(u *User) {
+          u.ID = len(s.users) + 1
+          s.users = append(s.users, u)
+      }
+
+      func (s *UserService) FindByID(id int) *User {
+          for _, u := range s.users {
+              if u.ID == id {
+                  return u
+              }
+          }
+          return nil
+      }
+    api/validation.go: |
+      package api
+
+      import (
+          "fmt"
+          "regexp"
+          "strings"
+      )
+
+      var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+
+      func ValidateEmail(email string) error {
+          if !emailRegex.MatchString(email) {
+              return fmt.Errorf("invalid email: %s", email)
+          }
+          return nil
+      }
+
+      func ValidateName(name string) error {
+          if strings.TrimSpace(name) == "" {
+              return fmt.Errorf("name cannot be empty")
+          }
+          if len(name) > 100 {
+              return fmt.Errorf("name too long: max 100 characters")
+          }
+          return nil
+      }
+  commit_message: Update files
+fragments:
+- id: handlers_file
+  selector:
+    path: api/handlers.go
+- id: router_file
+  selector:
+    path: api/router.go
+- id: handler_encodes_json
+  selector:
+    anchor: json.NewEncoder(w).Encode(user)
+- id: handler_calls_find_by_id
+  selector:
+    anchor: h.service.FindByID(id)
+- id: models_user_struct
+  selector:
+    path: api/models.go
+    anchor: type User struct {
+- id: models_find_by_id
+  selector:
+    anchor: func (s *UserService) FindByID(id int) *User {
+- id: models_get_all
+  selector:
+    anchor: func (s *UserService) GetAll() []*User {
+- id: models_create
+  selector:
+    anchor: func (s *UserService) Create(u *User) {
+- id: no_validation_email
+  selector:
+    path: api/validation.go
+    anchor: func ValidateEmail(email string) error {
+- id: no_validation_name
+  selector:
+    anchor: func ValidateName(name string) error {
+oracle:
+  required:
+  - handlers_file
+  - router_file
+  - handler_encodes_json
+  - handler_calls_find_by_id
+  - models_user_struct
+  - models_find_by_id
+  - models_get_all
+  - models_create
+  allowed: []
+  forbidden:
+  - no_validation_email
+  - no_validation_name

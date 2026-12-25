@@ -1,0 +1,36 @@
+name: ts_default_flip_of_an_exported_value_is_a_contract
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, contract, default-value]
+repo:
+  initial_files:
+    src/options.ts: |
+      export const defaults = {
+        limit: 2,
+        strict: false,
+      };
+    src/retry.ts: |
+      export function attempts(count: number): number {
+        const extra = 1;
+        return count + extra;
+      }
+  changed_files:
+    src/options.ts: |
+      export const defaults = {
+        limit: 2,
+        strict: true,
+      };
+    src/retry.ts: |
+      export function attempts(count: number): number {
+        const extra = 2;
+        return count + extra;
+      }
+  commit_message: "options: strict by default"
+# A literal flipped on a key of an exported defaults object is a contract: every
+# reader of it sees another value under an unchanged head. A local assigned in a
+# function body is a body edit, and a body edit is no contract (#325).
+expect:
+  exact: false
+  contracts: [src/options.ts]
+  not_contracts: [src/retry.ts]

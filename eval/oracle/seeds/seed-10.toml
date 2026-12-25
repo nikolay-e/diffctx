@@ -1,0 +1,114 @@
+# Seed set 10 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 2018266637
+# (one draw of the operating system's CSPRNG on 2026-12-09). Pins read with `git ls-remote <url> HEAD` on 2026-12-09;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+# kotlin is short, 0 repositories: two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 2018266637
+
+[[repo]]
+name = "TheAlgorithms--Python"
+url = "https://github.com/TheAlgorithms/Python.git"
+language = "python"
+license = "MIT"
+sha = "9059f70e80e3be3c987b9e7c20d63f5053b0d440"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "MemPalace--mempalace"
+url = "https://github.com/MemPalace/mempalace.git"
+language = "python"
+license = "MIT"
+sha = "f7f28547de0d2ef8f4285b57adff113e3c9a9f23"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "getzep--graphiti"
+url = "https://github.com/getzep/graphiti.git"
+language = "python"
+license = "Apache-2.0"
+sha = "73499b82056de97cb3359e1bd84c98696c7ef39b"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "fastapi--full-stack-fastapi-template"
+url = "https://github.com/fastapi/full-stack-fastapi-template.git"
+language = "typescript"
+license = "MIT"
+sha = "a79cf1cd4c4b3884b24a9361844726736ae423fb"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "jquense--yup"
+url = "https://github.com/jquense/yup.git"
+language = "typescript"
+license = "MIT"
+sha = "ff31eee8a2b10c938bb3a22544d9e33957a8cf01"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "wechaty--wechaty"
+url = "https://github.com/wechaty/wechaty.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "dcf15695c5be0559d69a7f975c4e0f62027d4b4a"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "bee-san--Ciphey"
+url = "https://github.com/bee-san/Ciphey.git"
+language = "rust"
+license = "MIT"
+sha = "c500baffc02b281669626356253bcc8861aeaae3"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "lapce--lapce"
+url = "https://github.com/lapce/lapce.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "fbd06b35ba353d19e09a211509d902a2eb3ca294"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "segmentio--kafka-go"
+url = "https://github.com/segmentio/kafka-go.git"
+language = "go"
+license = "MIT"
+sha = "2e0b3968aa51b16beb4e221876499a6ff816cd91"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "spf13--viper"
+url = "https://github.com/spf13/viper.git"
+language = "go"
+license = "MIT"
+sha = "528f7416c4b56a4948673984b190bf8713f0c3c4"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "iawia002--lux"
+url = "https://github.com/iawia002/lux.git"
+language = "go"
+license = "MIT"
+sha = "dd00f6d258d80b6684a0b9402d7124e5c18ef42f"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "traccar--traccar"
+url = "https://github.com/traccar/traccar.git"
+language = "java"
+license = "Apache-2.0"
+sha = "87e0be5e1f08452cbdbe6c49736a5d8314a4b99b"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "niumoo--bing-wallpaper"
+url = "https://github.com/niumoo/bing-wallpaper.git"
+language = "java"
+license = "Apache-2.0"
+sha = "18161c051cec53c6681336a089c89b5d0b003ea6"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "yangzongzhuan--RuoYi-Vue"
+url = "https://github.com/yangzongzhuan/RuoYi-Vue.git"
+language = "java"
+license = "MIT"
+sha = "2425b100574f22cdea5713cdcdccbafba89b1268"  # pragma: allowlist secret gitleaks:allow

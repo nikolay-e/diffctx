@@ -1,0 +1,47 @@
+name: py_verbatim_move_with_the_importer_updated_is_no_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [python, moved, decoy]
+repo:
+  initial_files:
+    a.py: |
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+
+
+      A = 1
+    b.py: |
+      B = 1
+    u.py: |
+      from a import parse
+
+
+      def run():
+          return parse("x")
+  changed_files:
+    a.py: |
+      A = 1
+    b.py: |
+      B = 1
+
+
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+    u.py: |
+      from b import parse
+
+
+      def run():
+          return parse("x")
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: []
+  never_empty: true

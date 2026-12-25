@@ -1,0 +1,29 @@
+name: mut_default_export_of_an_index_module_is_spelled_by_its_directory
+mode: impact
+source: synthetic
+tags: [typescript, default-export, neighbour-language, textual-use]
+repo:
+  initial_files:
+    src/widgets/index.ts: |
+      export default function (amount: number): number {
+        return amount;
+      }
+    src/app.ts: |
+      export function boot(): number {
+        return widgets(1);
+      }
+  changed_files:
+    src/widgets/index.ts: |
+      export default function (amount: number): number {
+        return amount + 1;
+      }
+  commit_message: "widgets: add one"
+expect:
+  changed: [src/widgets/index.ts::default]
+  exact: false
+  coverage:
+    src/widgets/index.ts::default:
+      calls: partial
+  partial:
+    src/widgets/index.ts::default:
+      calls: unlanded

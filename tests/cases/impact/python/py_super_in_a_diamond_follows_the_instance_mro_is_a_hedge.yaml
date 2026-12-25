@@ -1,0 +1,61 @@
+name: py_super_in_a_diamond_follows_the_instance_mro_is_a_hedge
+mode: impact
+source: synthetic
+tags: [python, pycg, hedge, coverage]
+repo:
+  initial_files:
+    main.py: |
+      class Root:
+          def setup(self):
+              pass
+
+
+      class Left(Root):
+          def setup(self):
+              super().setup()
+
+
+      class Right(Root):
+          def setup(self):
+              super().setup()
+
+
+      class Both(Left, Right):
+          def setup(self):
+              super().setup()
+
+
+      Both().setup()
+  changed_files:
+    main.py: |
+      class Root:
+          def setup(self):
+              pass
+
+
+      class Left(Root):
+          def setup(self):
+              super().setup()
+
+
+      class Right(Root):
+          def setup(self):
+              super().setup()
+              return 1
+
+
+      class Both(Left, Right):
+          def setup(self):
+              super().setup()
+
+
+      Both().setup()
+  commit_message: "main: change the callee"
+expect:
+  # `Left.setup`'s `super()` reaches `Right.setup` only for an instance of `Both`: the static class does not
+  # fix the next class in the MRO, so both `super().setup()` sites are gaps.
+  never_empty: true
+  discloses: true
+  partial:
+    main.py::Right.setup:
+      calls: unlanded

@@ -1,0 +1,43 @@
+name: py_removed_defaulted_field_of_a_class_under_a_decorator_that_may_read_it_reaches_every_construction
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, removed-field, construction, decorator]
+repo:
+  initial_files:
+    svc/__init__.py: ""
+    svc/model.py: |
+      def register(cls):
+          return cls
+
+
+      @register
+      class Item:
+          id: int = 0
+          size: int = 0
+          note: str = ""
+    svc/by_name.py: |
+      from svc.model import Item
+
+
+      def build():
+          return Item()
+  changed_files:
+    svc/model.py: |
+      def register(cls):
+          return cls
+
+
+      @register
+      class Item:
+          id: int = 0
+          note: str = ""
+  commit_message: "model: drop the size field"
+expect:
+  removed: [size]
+  # Only a decorator that builds the constructor from the fields lets a
+  # construction that does not pass `size` go unaffected. `register` is any
+  # function: it may read the class's attributes, so the class is changed and
+  # every construction of it is a site.
+  relations:
+    - {from: "svc/by_name.py::build", to: "svc/model.py::Item", kind: instantiates, resolution: resolved, site: 5}

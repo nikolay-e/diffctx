@@ -1,0 +1,186 @@
+name: comprehensive_020_quality_pytest_function
+tags:
+- lang:python
+- change:single_file
+- change:new_function
+- change:signature
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/calculator.py: |
+      def add(a, b):
+          return a + b
+
+      def subtract(a, b):
+          return a - b
+
+      def multiply(a, b):
+          return a * b
+
+      def divide(a, b):
+          if b == 0:
+              raise ValueError("Cannot divide by zero")
+          return a / b
+    tests/test_calculator.py: |
+      def test_placeholder():
+          pass
+
+      def test_another():
+          pass
+    src/benchmark_runner.py: |
+      import time
+      from typing import Callable, Dict
+
+      class BenchmarkRunner:
+          def __init__(self, warmup_rounds: int = 3):
+              self.warmup_rounds = warmup_rounds
+              self.results: Dict[str, float] = {}
+
+          def run(self, name: str, func: Callable, iterations: int = 100) -> float:
+              for _ in range(self.warmup_rounds):
+                  func()
+              start = time.perf_counter()
+              for _ in range(iterations):
+                  func()
+              elapsed = time.perf_counter() - start
+              self.results[name] = elapsed / iterations
+              return self.results[name]
+
+          def report(self) -> str:
+              lines = [f"{name}: {ms*1000:.3f}ms" for name, ms in self.results.items()]
+              return "\n".join(lines)
+    src/coverage_reporter.py: |
+      from typing import Dict, Set
+
+      class CoverageReporter:
+          def __init__(self):
+              self.covered_lines: Dict[str, Set[int]] = {}
+              self.total_lines: Dict[str, int] = {}
+
+          def record(self, filename: str, line: int) -> None:
+              self.covered_lines.setdefault(filename, set()).add(line)
+
+          def set_total(self, filename: str, total: int) -> None:
+              self.total_lines[filename] = total
+
+          def percentage(self, filename: str) -> float:
+              covered = len(self.covered_lines.get(filename, set()))
+              total = self.total_lines.get(filename, 1)
+              return (covered / total) * 100
+  changed_files:
+    src/calculator.py: |
+      def add(a, b):
+          return a + b
+
+      def subtract(a, b):
+          return a - b
+
+      def multiply(a, b):
+          return a * b
+
+      def divide(a, b):
+          if b == 0:
+              raise ValueError("Cannot divide by zero")
+          return a / b
+    tests/test_calculator.py: |
+      import pytest
+      from src.calculator import add, subtract, divide
+
+      def test_add_positive():
+          assert add(2, 3) == 5
+
+      def test_add_negative():
+          assert add(-1, -1) == -2
+
+      def test_subtract():
+          assert subtract(10, 4) == 6
+
+      def test_divide_by_zero():
+          with pytest.raises(ValueError):
+              divide(1, 0)
+    src/benchmark_runner.py: |
+      import time
+      from typing import Callable, Dict
+
+      class BenchmarkRunner:
+          def __init__(self, warmup_rounds: int = 3):
+              self.warmup_rounds = warmup_rounds
+              self.results: Dict[str, float] = {}
+
+          def run(self, name: str, func: Callable, iterations: int = 100) -> float:
+              for _ in range(self.warmup_rounds):
+                  func()
+              start = time.perf_counter()
+              for _ in range(iterations):
+                  func()
+              elapsed = time.perf_counter() - start
+              self.results[name] = elapsed / iterations
+              return self.results[name]
+
+          def report(self) -> str:
+              lines = [f"{name}: {ms*1000:.3f}ms" for name, ms in self.results.items()]
+              return "\n".join(lines)
+    src/coverage_reporter.py: |
+      from typing import Dict, Set
+
+      class CoverageReporter:
+          def __init__(self):
+              self.covered_lines: Dict[str, Set[int]] = {}
+              self.total_lines: Dict[str, int] = {}
+
+          def record(self, filename: str, line: int) -> None:
+              self.covered_lines.setdefault(filename, set()).add(line)
+
+          def set_total(self, filename: str, total: int) -> None:
+              self.total_lines[filename] = total
+
+          def percentage(self, filename: str) -> float:
+              covered = len(self.covered_lines.get(filename, set()))
+              total = self.total_lines.get(filename, 1)
+              return (covered / total) * 100
+  commit_message: Update files
+fragments:
+- id: test_calculator_changed
+  selector:
+    path: tests/test_calculator.py
+- id: test_imports_calculator
+  selector:
+    anchor: from src.calculator import add, subtract, divide
+- id: test_add_positive
+  selector:
+    anchor: "def test_add_positive():"
+- id: calculator_add_def
+  selector:
+    path: src/calculator.py
+    anchor: def add(a, b)
+- id: calculator_divide_def
+  selector:
+    path: src/calculator.py
+    anchor: def divide(a, b)
+- id: no_benchmark_runner
+  selector:
+    path: src/benchmark_runner.py
+- id: no_coverage_reporter
+  selector:
+    path: src/coverage_reporter.py
+- id: no_benchmark_class
+  selector:
+    anchor: BenchmarkRunner
+- id: no_coverage_class
+  selector:
+    anchor: CoverageReporter
+oracle:
+  required:
+  - test_calculator_changed
+  - test_imports_calculator
+  - test_add_positive
+  - calculator_add_def
+  - calculator_divide_def
+  allowed: []
+  forbidden:
+  - no_benchmark_runner
+  - no_coverage_reporter
+  - no_benchmark_class
+  - no_coverage_class

@@ -1,0 +1,39 @@
+name: rb_a_class_moved_to_another_required_file_is_no_removal
+mode: impact
+source: fj#561
+tags: [other, moved, withdrawn]
+repo:
+  initial_files:
+    A.rb: |
+      class Foo
+        def bar
+          1
+        end
+      end
+    B.rb: |
+      class Other
+      end
+    U.rb: |
+      require_relative "A"
+      require_relative "B"
+
+      def h
+        Foo.new.bar
+      end
+  changed_files:
+    A.rb: |
+      # moved to B
+    B.rb: |
+      class Other
+      end
+
+      class Foo
+        def bar
+          1
+        end
+      end
+  commit_message: "move Foo"
+# A constant is global: the caller requires both files.
+expect:
+  exact: false
+  removed: []

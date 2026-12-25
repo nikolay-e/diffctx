@@ -1,0 +1,149 @@
+name: patterns_038_sequence
+tags:
+- lang:rust
+- change:bug_fix
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/healthcare/vital_monitor.rs: |
+      pub struct SpO2Monitor {
+          readings: Vec<f32>,
+          sample_window: usize,
+      }
+
+      impl SpO2Monitor {
+          pub fn new(sample_window: usize) -> Self {
+              Self { readings: Vec::new(), sample_window }
+          }
+
+          pub fn record(&mut self, value: f32) {
+              self.readings.push(value);
+              if self.readings.len() > self.sample_window {
+                  self.readings.remove(0);  // BUG: O(n) removal, should use VecDeque
+              }
+          }
+
+          pub fn average_spo2(&self) -> Option<f32> {
+              if self.readings.is_empty() {
+                  return None;
+              }
+              Some(self.readings.iter().sum::<f32>() / self.readings.len() as f32)
+          }
+
+          pub fn is_hypoxic(&self) -> bool {
+              self.average_spo2().map_or(false, |avg| avg < 94.0)
+          }
+      }
+    src/healthcare/alarm.rs: |
+      use crate::healthcare::vital_monitor::SpO2Monitor;
+
+      pub struct HypoxiaAlarm {
+          monitor: SpO2Monitor,
+          triggered: bool,
+      }
+
+      impl HypoxiaAlarm {
+          pub fn new(window: usize) -> Self {
+              Self { monitor: SpO2Monitor::new(window), triggered: false }
+          }
+
+          pub fn update(&mut self, spo2: f32) -> bool {
+              self.monitor.record(spo2);
+              self.triggered = self.monitor.is_hypoxic();
+              self.triggered
+          }
+      }
+    garbage/ecg_processor.rs: |
+      // GARBAGE_VIT_A = "ecg_processor_marker"
+    garbage/bp_monitor.rs: |
+      // GARBAGE_VIT_B = "bp_monitor_marker"
+    garbage/glucose_tracker.rs: |
+      // GARBAGE_VIT_C = "glucose_tracker_marker"
+  changed_files:
+    src/healthcare/vital_monitor.rs: |
+      use std::collections::VecDeque;
+
+      pub struct SpO2Monitor {
+          readings: VecDeque<f32>,
+          sample_window: usize,
+      }
+
+      impl SpO2Monitor {
+          pub fn new(sample_window: usize) -> Self {
+              Self { readings: VecDeque::new(), sample_window }
+          }
+
+          pub fn record(&mut self, value: f32) {
+              if self.readings.len() >= self.sample_window {
+                  self.readings.pop_front();
+              }
+              self.readings.push_back(value);
+          }
+
+          pub fn average_spo2(&self) -> Option<f32> {
+              if self.readings.is_empty() {
+                  return None;
+              }
+              Some(self.readings.iter().sum::<f32>() / self.readings.len() as f32)
+          }
+
+          pub fn is_hypoxic(&self) -> bool {
+              self.average_spo2().map_or(false, |avg| avg < 94.0)
+          }
+      }
+    src/healthcare/alarm.rs: |
+      use crate::healthcare::vital_monitor::SpO2Monitor;
+
+      pub struct HypoxiaAlarm {
+          monitor: SpO2Monitor,
+          triggered: bool,
+      }
+
+      impl HypoxiaAlarm {
+          pub fn new(window: usize) -> Self {
+              Self { monitor: SpO2Monitor::new(window), triggered: false }
+          }
+
+          pub fn update(&mut self, spo2: f32) -> bool {
+              self.monitor.record(spo2);
+              self.triggered = self.monitor.is_hypoxic();
+              self.triggered
+          }
+      }
+    garbage/ecg_processor.rs: |
+      // GARBAGE_VIT_A = "ecg_processor_marker"
+    garbage/bp_monitor.rs: |
+      // GARBAGE_VIT_B = "bp_monitor_marker"
+    garbage/glucose_tracker.rs: |
+      // GARBAGE_VIT_C = "glucose_tracker_marker"
+  commit_message: "fix: replace Vec with VecDeque in SpO2Monitor for O(1) window eviction"
+fragments:
+- id: record_fn
+  selector:
+    path: src/healthcare/vital_monitor.rs
+    anchor: "pub fn record"
+- id: alarm_update
+  selector:
+    path: src/healthcare/alarm.rs
+    anchor: "pub fn update"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_VIT_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_VIT_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_VIT_C
+oracle:
+  required:
+  - record_fn
+  allowed:
+  - alarm_update
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

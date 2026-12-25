@@ -1,0 +1,63 @@
+name: py_module_moved_below_half_similarity_with_an_edit_is_a_removal_and_an_addition
+mode: impact
+source: gh#1125
+issue_state: closed
+# Git sees a delete and a create here (under 50% similar), and `area` was edited on the
+# way, so no body pairs the two: the answer says the old definition is gone and the new
+# one is changed, never that it is the same one. What the answer still gets wrong is the
+# deleted module's "imported by pkg/report.py", a file this same diff rewrote to import
+# the new module; the oracle cannot read `deleted_modules[].importers`, so that part is
+# pinned in docs/limits.md and not here.
+tags: [python, moved, removed, lg-01, gh1125]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/shapes/__init__.py: ""
+    pkg/shapes/g.py: |
+      from .u import P
+      import os
+      import re
+      import json
+      import abc
+      import io
+
+      def area(r):
+          return P * r
+
+      def peri(r):
+          return 2 * P * r
+    pkg/report.py: |
+      from pkg.shapes.g import area
+
+
+      def report(r):
+          return area(r)
+  deleted_files: [pkg/shapes/g.py]
+  changed_files:
+    pkg/g.py: |
+      from pkg.u import P
+      import sys
+      import ast
+      import csv
+      import cmath
+      import glob
+
+      def area(r):
+          return P * r * r
+
+      def peri(r):
+          return 2 * P * r
+    pkg/u.py: |
+      P = 3
+    pkg/report.py: |
+      from pkg.g import area
+
+
+      def report(r):
+          return area(r)
+  commit_message: move
+expect:
+  exact: false
+  changed: ['pkg/g.py::area']
+  removed: [area]
+  contracts: [pkg/shapes/g.py]

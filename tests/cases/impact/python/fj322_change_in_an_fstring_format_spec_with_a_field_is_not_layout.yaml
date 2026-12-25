@@ -1,0 +1,26 @@
+name: fj322_change_in_an_fstring_format_spec_with_a_field_is_not_layout
+mode: impact
+source: fj#322
+issue_state: closed
+tags: [python, gh#931, fstring, format-spec, layout-only, absence-claim]
+repo:
+  initial_files:
+    app/table.py: |
+      def cell(v, w):
+          return f"{v:>{w}x}"
+    app/main.py: |
+      from app.table import cell
+
+
+      def run():
+          return cell(1, 4)
+  changed_files:
+    app/table.py: |
+      def cell(v, w):
+          return f"{v:>{w}d}"
+  commit_message: "table: decimal cells"
+expect:
+  exact: false
+  changed: [app/table.py::cell]
+  callers: {cell: [app/main.py::run]}
+  no_negative_claims: true

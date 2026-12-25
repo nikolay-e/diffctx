@@ -1,0 +1,34 @@
+name: py_a_module_variable_bound_once_keeps_its_caller_complete
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, rebinding, coverage]
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      handler = slow
+
+
+      def serve():
+          return handler()
+  changed_files:
+    app.py: |
+      def slow():
+          return 3
+
+
+      handler = slow
+
+
+      def serve():
+          return handler()
+  commit_message: "app: slow answers three"
+expect:
+  changed: [app.py::slow]
+  relations:
+    - {from: "app.py::handler", to: "app.py::slow", kind: reads, resolution: resolved}
+    - {from: "app.py::serve", to: "app.py::slow", kind: calls, resolution: resolved}

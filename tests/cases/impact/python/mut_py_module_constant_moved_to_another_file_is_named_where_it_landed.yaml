@@ -1,0 +1,35 @@
+name: mut_py_module_constant_moved_to_another_file_is_named_where_it_landed
+mode: impact
+source: synthetic
+tags: [python, move, constants]
+repo:
+  initial_files:
+    consts.py: |
+      LIMIT = 10
+      NAME = "x"
+
+
+      def run():
+          return LIMIT
+    use.py: |
+      from consts import run
+
+
+      def go():
+          return run()
+  changed_files:
+    consts.py: |
+      NAME = "x"
+
+
+      def run():
+          return 1
+    limits.py: |
+      LIMIT = 10
+  commit_message: Move LIMIT into its own module
+# A module-level constant has no class to stay in: moved verbatim to another file it is a
+# definition of that file, named there, not the same member shuffled inside its holder.
+expect:
+  exact: false
+  removed: []
+  changed: ['consts.py::run', 'limits.py::LIMIT']

@@ -1,0 +1,59 @@
+name: py_a_local_def_named_like_a_module_variable_keeps_its_caller_complete
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, rebinding, coverage]
+# Control: without `global` the nested `def handler` is no binding of the module's name.
+repo:
+  initial_files:
+    app.py: |
+      def slow():
+          return 1
+
+
+      from other import fast
+
+      handler = slow
+
+
+      def make():
+          def handler():
+              return fast()
+
+          return handler
+
+
+      def serve():
+          return handler()
+    other.py: |
+      def fast():
+          return 2
+  changed_files:
+    app.py: |
+      def slow():
+          return 3
+
+
+      from other import fast
+
+      handler = slow
+
+
+      def make():
+          def handler():
+              return fast()
+
+          return handler
+
+
+      def serve():
+          return handler()
+    other.py: |
+      def fast():
+          return 2
+  commit_message: "app: slow answers three"
+expect:
+  changed: [app.py::slow]
+  relations:
+    - {from: "app.py::handler", to: "app.py::slow", kind: reads, resolution: resolved}
+    - {from: "app.py::serve", to: "app.py::slow", kind: calls, resolution: resolved}

@@ -1,0 +1,152 @@
+name: internals_007_emoji_in_function_name
+tags:
+- lang:python
+- change:bug_fix
+- change:multi_file
+- context:test_file
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/queue/task_queue.py: |
+      from collections import deque
+      from src.queue.task import Task
+
+      class TaskQueue:
+          def __init__(self, max_size: int = 100) -> None:
+              self._queue: deque[Task] = deque()
+              self._max_size = max_size
+
+          def enqueue(self, task: Task) -> None:
+              # BUG: max_size not enforced; queue grows unbounded
+              self._queue.append(task)
+
+          def dequeue(self) -> Task | None:
+              return self._queue.popleft() if self._queue else None
+
+          def size(self) -> int:
+              return len(self._queue)
+    src/queue/task.py: |
+      from dataclasses import dataclass
+
+      @dataclass
+      class Task:
+          id: str
+          payload: str
+          priority: int = 0
+    tests/test_task_queue.py: |
+      from src.queue.task_queue import TaskQueue
+      from src.queue.task import Task
+
+      def test_enqueue_dequeue():
+          q = TaskQueue()
+          q.enqueue(Task("t1", "data"))
+          assert q.dequeue().id == "t1"
+
+      def test_empty_dequeue_returns_none():
+          q = TaskQueue()
+          assert q.dequeue() is None
+    garbage/scheduler.py: |
+      # GARBAGE_TSKQ_A = "scheduler_marker"
+      def schedule_at(cron: str) -> None:
+          pass
+    garbage/worker_pool.py: |
+      # GARBAGE_TSKQ_B = "worker_pool_marker"
+      class WorkerPool:
+          def start(self, n: int) -> None:
+              pass
+    garbage/dead_letter.py: |
+      # GARBAGE_TSKQ_C = "dead_letter_marker"
+      def move_to_dlq(task_id: str) -> None:
+          pass
+  changed_files:
+    src/queue/task_queue.py: |
+      from collections import deque
+      from src.queue.task import Task
+
+      class TaskQueue:
+          def __init__(self, max_size: int = 100) -> None:
+              self._queue: deque[Task] = deque()
+              self._max_size = max_size
+
+          def enqueue(self, task: Task) -> bool:
+              if len(self._queue) >= self._max_size:
+                  return False
+              self._queue.append(task)
+              return True
+
+          def dequeue(self) -> Task | None:
+              return self._queue.popleft() if self._queue else None
+
+          def size(self) -> int:
+              return len(self._queue)
+    src/queue/task.py: |
+      from dataclasses import dataclass
+
+      @dataclass
+      class Task:
+          id: str
+          payload: str
+          priority: int = 0
+    tests/test_task_queue.py: |
+      from src.queue.task_queue import TaskQueue
+      from src.queue.task import Task
+
+      def test_enqueue_dequeue():
+          q = TaskQueue()
+          q.enqueue(Task("t1", "data"))
+          assert q.dequeue().id == "t1"
+
+      def test_empty_dequeue_returns_none():
+          q = TaskQueue()
+          assert q.dequeue() is None
+
+      def test_enqueue_at_capacity_returns_false():
+          q = TaskQueue(max_size=2)
+          assert q.enqueue(Task("t1", "a")) is True
+          assert q.enqueue(Task("t2", "b")) is True
+          assert q.enqueue(Task("t3", "c")) is False
+          assert q.size() == 2
+    garbage/scheduler.py: |
+      # GARBAGE_TSKQ_A = "scheduler_marker"
+      def schedule_at(cron: str) -> None:
+          pass
+    garbage/worker_pool.py: |
+      # GARBAGE_TSKQ_B = "worker_pool_marker"
+      class WorkerPool:
+          def start(self, n: int) -> None:
+              pass
+    garbage/dead_letter.py: |
+      # GARBAGE_TSKQ_C = "dead_letter_marker"
+      def move_to_dlq(task_id: str) -> None:
+          pass
+  commit_message: "fix: enforce max_size in TaskQueue.enqueue, return False when full"
+fragments:
+- id: enqueue_cap_check
+  selector:
+    anchor: "if len(self._queue) >= self._max_size"
+- id: enqueue_returns_bool
+  selector:
+    anchor: "def enqueue(self, task: Task) -> bool"
+- id: test_capacity
+  selector:
+    anchor: "def test_enqueue_at_capacity_returns_false()"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_TSKQ_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_TSKQ_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_TSKQ_C
+oracle:
+  required:
+  - enqueue_cap_check
+  - enqueue_returns_bool
+  - test_capacity
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

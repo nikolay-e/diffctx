@@ -1,0 +1,164 @@
+name: json_010_renovate_config
+tags:
+- lang:java
+- change:signature
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/main/java/com/shop/inventory/ProductRepository.java: |
+      package com.shop.inventory;
+
+      import java.util.List;
+      import java.util.Optional;
+
+      public interface ProductRepository {
+          Optional<Product> findById(long id);
+          List<Product> findByCategory(String category);
+          void save(Product product);
+      }
+    src/main/java/com/shop/inventory/ProductService.java: |
+      package com.shop.inventory;
+
+      import java.util.List;
+      import java.util.Optional;
+
+      public class ProductService {
+          private final ProductRepository repository;
+
+          public ProductService(ProductRepository repository) {
+              this.repository = repository;
+          }
+
+          public Optional<Product> getProduct(long id) {
+              return repository.findById(id);
+          }
+
+          public List<Product> getByCategory(String category) {
+              return repository.findByCategory(category);
+          }
+      }
+    src/main/java/com/shop/inventory/Product.java: |
+      package com.shop.inventory;
+
+      public class Product {
+          private final long id;
+          private final String name;
+          private final String category;
+
+          public Product(long id, String name, String category) {
+              this.id = id;
+              this.name = name;
+              this.category = category;
+          }
+
+          public long getId() { return id; }
+          public String getName() { return name; }
+          public String getCategory() { return category; }
+      }
+    garbage/AuditLogger.java: |
+      // GARBAGE_RENV_A = "audit_logger_marker"
+    garbage/MetricsCollector.java: |
+      // GARBAGE_RENV_B = "metrics_collector_marker"
+    garbage/HealthCheck.java: |
+      // GARBAGE_RENV_C = "health_check_marker"
+  changed_files:
+    src/main/java/com/shop/inventory/ProductRepository.java: |
+      package com.shop.inventory;
+
+      import java.util.List;
+      import java.util.Optional;
+
+      public interface ProductRepository {
+          Optional<Product> findById(long id);
+          List<Product> findByCategory(String category, int page, int pageSize);
+          void save(Product product);
+          void delete(long id);
+      }
+    src/main/java/com/shop/inventory/ProductService.java: |
+      package com.shop.inventory;
+
+      import java.util.List;
+      import java.util.Optional;
+
+      public class ProductService {
+          private final ProductRepository repository;
+
+          public ProductService(ProductRepository repository) {
+              this.repository = repository;
+          }
+
+          public Optional<Product> getProduct(long id) {
+              return repository.findById(id);
+          }
+
+          public List<Product> getByCategoryPaged(String category, int page, int pageSize) {
+              return repository.findByCategory(category, page, pageSize);
+          }
+
+          public void removeProduct(long id) {
+              repository.delete(id);
+          }
+      }
+    src/main/java/com/shop/inventory/Product.java: |
+      package com.shop.inventory;
+
+      public class Product {
+          private final long id;
+          private final String name;
+          private final String category;
+
+          public Product(long id, String name, String category) {
+              this.id = id;
+              this.name = name;
+              this.category = category;
+          }
+
+          public long getId() { return id; }
+          public String getName() { return name; }
+          public String getCategory() { return category; }
+      }
+    garbage/AuditLogger.java: |
+      // GARBAGE_RENV_A = "audit_logger_marker"
+    garbage/MetricsCollector.java: |
+      // GARBAGE_RENV_B = "metrics_collector_marker"
+    garbage/HealthCheck.java: |
+      // GARBAGE_RENV_C = "health_check_marker"
+  commit_message: "feat: add paginated findByCategory and delete to ProductRepository"
+fragments:
+- id: paginated_signature
+  selector:
+    anchor: "List<Product> findByCategory(String category, int page, int pageSize)"
+- id: delete_signature
+  selector:
+    anchor: "void delete(long id)"
+- id: service_calls_paged
+  selector:
+    path: src/main/java/com/shop/inventory/ProductService.java
+    anchor: "getByCategoryPaged"
+- id: service_calls_delete
+  selector:
+    path: src/main/java/com/shop/inventory/ProductService.java
+    anchor: "removeProduct"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_RENV_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_RENV_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_RENV_C
+oracle:
+  required:
+  - paginated_signature
+  - delete_signature
+  - service_calls_paged
+  - service_calls_delete
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

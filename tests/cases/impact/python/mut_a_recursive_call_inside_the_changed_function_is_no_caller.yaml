@@ -1,0 +1,36 @@
+name: mut_a_recursive_call_inside_the_changed_function_is_no_caller
+mode: impact
+source: synthetic
+tags: [python, recursion, body-only]
+repo:
+  initial_files:
+    walk.py: |
+      def walk(node, depth):
+          limit = 3
+          if depth > limit:
+              return 0
+          total = 1
+          for child in node:
+              total += walk(child, depth + 1)
+          return total
+    app.py: |
+      from walk import walk
+
+
+      def run(tree):
+          return walk(tree, 0)
+  changed_files:
+    walk.py: |
+      def walk(node, depth):
+          limit = 4
+          if depth > limit:
+              return 0
+          total = 1
+          for child in node:
+              total += walk(child, depth + 1)
+          return total
+  commit_message: Raise the depth limit of the walk
+expect:
+  changed: ['walk.py::walk']
+  relations:
+  - {from: 'app.py::run', to: 'walk.py::walk', kind: calls, site: 5}

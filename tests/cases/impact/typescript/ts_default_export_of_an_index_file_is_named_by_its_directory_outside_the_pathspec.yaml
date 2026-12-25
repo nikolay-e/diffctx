@@ -1,0 +1,34 @@
+name: ts_default_export_of_an_index_file_is_named_by_its_directory_outside_the_pathspec
+mode: impact
+source: synthetic
+tags: [typescript, absence-claim, scope]
+repo:
+  initial_files:
+    app/package.json: |
+      {"name":"app","private":true}
+    app/widgets/index.ts: |
+      export default function (x: number): number {
+        return x + 1;
+      }
+    app/use.ts: |
+      const widgets = 1;
+      export const g = widgets;
+  changed_files:
+    app/widgets/index.ts: |
+      export default function (x: number): number {
+        return x + 2;
+      }
+  commit_message: Change the default export
+query:
+  args: ["app/widgets"]
+expect:
+  changed: [app/widgets/index.ts::default]
+  exact: false
+  coverage:
+    app/widgets/index.ts::default:
+      calls: partial
+  partial:
+    app/widgets/index.ts::default:
+      calls: outside_scope
+      reads: outside_scope
+  no_negative_claims: true

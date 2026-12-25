@@ -1,0 +1,25 @@
+name: ts_unexported_constant_is_no_read_of_a_like_named_property_elsewhere
+mode: impact
+source: gh#900
+tags: [typescript, private, untyped-receiver, decoy]
+repo:
+  initial_files:
+    tests/routes.spec.ts: |
+      import { readFileSync } from "node:fs";
+      const routes = readFileSync("s", "utf8").split("\n");
+      console.log(routes.length);
+    tools/cli.mjs: |
+      export function run(cfg) {
+        return cfg.routes.length;
+      }
+  changed_files:
+    tests/routes.spec.ts: |
+      import { readFileSync } from "node:fs";
+      const routes = readFileSync("z", "utf8").split("\n");
+      console.log(routes.length);
+  commit_message: Read the other list
+expect:
+  changed: ['tests/routes.spec.ts::routes']
+  decoys: {'tests/routes.spec.ts::routes': [tools/cli.mjs]}
+  relations:
+  - {from: tests/routes.spec.ts, to: 'tests/routes.spec.ts::routes', kind: reads, resolution: resolved}

@@ -1,0 +1,207 @@
+name: zig_003_error_set
+tags:
+- lang:rust
+- change:multi_file
+- change:refactor
+- context:import_chain
+- distance:2hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/storage/store.rs: |
+      use std::collections::HashMap;
+
+      pub struct KvStore {
+          data: HashMap<String, Vec<u8>>,
+      }
+
+      impl KvStore {
+          pub fn new() -> Self {
+              Self { data: HashMap::new() }
+          }
+
+          pub fn set(&mut self, key: &str, value: Vec<u8>) {
+              self.data.insert(key.to_string(), value);
+          }
+
+          pub fn get(&self, key: &str) -> Option<&Vec<u8>> {
+              self.data.get(key)
+          }
+
+          pub fn delete(&mut self, key: &str) -> bool {
+              self.data.remove(key).is_some()
+          }
+      }
+    src/cache/layer.rs: |
+      use crate::storage::store::KvStore;
+
+      pub struct CacheLayer {
+          store: KvStore,
+          max_entries: usize,
+      }
+
+      impl CacheLayer {
+          pub fn new(max_entries: usize) -> Self {
+              Self { store: KvStore::new(), max_entries }
+          }
+
+          pub fn put(&mut self, key: &str, value: Vec<u8>) {
+              self.store.set(key, value);
+          }
+
+          pub fn fetch(&self, key: &str) -> Option<&Vec<u8>> {
+              self.store.get(key)
+          }
+      }
+    src/api/session.rs: |
+      use crate::cache::layer::CacheLayer;
+
+      pub struct SessionManager {
+          cache: CacheLayer,
+      }
+
+      impl SessionManager {
+          pub fn new() -> Self {
+              Self { cache: CacheLayer::new(1000) }
+          }
+
+          pub fn store_session(&mut self, token: &str, data: Vec<u8>) {
+              self.cache.put(token, data);
+          }
+
+          pub fn load_session(&self, token: &str) -> Option<&Vec<u8>> {
+              self.cache.fetch(token)
+          }
+      }
+    garbage/telemetry.rs: |
+      // GARBAGE_ZIG003_A = "telemetry_span_marker"
+    garbage/encryption.rs: |
+      // GARBAGE_ZIG003_B = "aes_encryption_marker"
+    garbage/compression.rs: |
+      // GARBAGE_ZIG003_C = "lz4_compression_marker"
+  changed_files:
+    src/storage/store.rs: |
+      use std::collections::HashMap;
+
+      #[derive(Debug)]
+      pub enum StoreError {
+          KeyNotFound(String),
+          CapacityExceeded,
+      }
+
+      pub trait StorageBackend {
+          fn set(&mut self, key: &str, value: Vec<u8>) -> Result<(), StoreError>;
+          fn get(&self, key: &str) -> Result<&Vec<u8>, StoreError>;
+          fn delete(&mut self, key: &str) -> Result<(), StoreError>;
+      }
+
+      pub struct KvStore {
+          data: HashMap<String, Vec<u8>>,
+      }
+
+      impl KvStore {
+          pub fn new() -> Self {
+              Self { data: HashMap::new() }
+          }
+      }
+
+      impl StorageBackend for KvStore {
+          fn set(&mut self, key: &str, value: Vec<u8>) -> Result<(), StoreError> {
+              self.data.insert(key.to_string(), value);
+              Ok(())
+          }
+
+          fn get(&self, key: &str) -> Result<&Vec<u8>, StoreError> {
+              self.data.get(key).ok_or_else(|| StoreError::KeyNotFound(key.to_string()))
+          }
+
+          fn delete(&mut self, key: &str) -> Result<(), StoreError> {
+              self.data.remove(key).map(|_| ()).ok_or_else(|| StoreError::KeyNotFound(key.to_string()))
+          }
+      }
+    src/cache/layer.rs: |
+      use crate::storage::store::{StorageBackend, KvStore, StoreError};
+
+      pub struct CacheLayer<S: StorageBackend> {
+          store: S,
+          max_entries: usize,
+      }
+
+      impl CacheLayer<KvStore> {
+          pub fn new(max_entries: usize) -> Self {
+              Self { store: KvStore::new(), max_entries }
+          }
+      }
+
+      impl<S: StorageBackend> CacheLayer<S> {
+          pub fn put(&mut self, key: &str, value: Vec<u8>) -> Result<(), StoreError> {
+              self.store.set(key, value)
+          }
+
+          pub fn fetch(&self, key: &str) -> Result<&Vec<u8>, StoreError> {
+              self.store.get(key)
+          }
+      }
+    src/api/session.rs: |
+      use crate::cache::layer::CacheLayer;
+      use crate::storage::store::{KvStore, StoreError};
+
+      pub struct SessionManager {
+          cache: CacheLayer<KvStore>,
+      }
+
+      impl SessionManager {
+          pub fn new() -> Self {
+              Self { cache: CacheLayer::new(1000) }
+          }
+
+          pub fn store_session(&mut self, token: &str, data: Vec<u8>) -> Result<(), StoreError> {
+              self.cache.put(token, data)
+          }
+
+          pub fn load_session(&self, token: &str) -> Result<&Vec<u8>, StoreError> {
+              self.cache.fetch(token)
+          }
+      }
+    garbage/telemetry.rs: |
+      // GARBAGE_ZIG003_A = "telemetry_span_marker"
+    garbage/encryption.rs: |
+      // GARBAGE_ZIG003_B = "aes_encryption_marker"
+    garbage/compression.rs: |
+      // GARBAGE_ZIG003_C = "lz4_compression_marker"
+  commit_message: "refactor: introduce StorageBackend trait with Result-based API"
+fragments:
+- id: storage_backend_trait
+  selector:
+    anchor: "pub trait StorageBackend"
+- id: store_error_enum
+  selector:
+    anchor: "pub enum StoreError"
+- id: cache_uses_trait
+  selector:
+    path: src/cache/layer.rs
+    anchor: "use crate::storage::store::{StorageBackend, KvStore, StoreError}"
+- id: session_propagates_error
+  selector:
+    path: src/api/session.rs
+    anchor: "Result<(), StoreError>"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_ZIG003_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_ZIG003_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_ZIG003_C
+oracle:
+  required:
+  - storage_backend_trait
+  - store_error_enum
+  - cache_uses_trait
+  - session_propagates_error
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

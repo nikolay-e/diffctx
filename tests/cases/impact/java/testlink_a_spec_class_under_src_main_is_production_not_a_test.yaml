@@ -1,0 +1,53 @@
+name: testlink_a_spec_class_under_src_main_is_production_not_a_test
+mode: impact
+source: synthetic
+issue_state: open
+tags:
+- java
+- tests-reach
+- g6-3
+repo:
+  initial_files:
+    src/main/java/shop/RoleASpec.java: |
+      package shop;
+
+      public class RoleASpec {
+          public String check(String r) {
+              return r;
+          }
+      }
+    src/main/java/shop/Stats.java: |
+      package shop;
+
+      public class Stats {
+          public long count() {
+              return 1;
+          }
+      }
+    src/test/java/shop/StatsTest.java: |
+      package shop;
+
+      import org.junit.jupiter.api.Test;
+
+      public class StatsTest {
+          @Test
+          public void counts() {
+              new Stats().count();
+          }
+      }
+  changed_files:
+    src/main/java/shop/RoleASpec.java: |
+      package shop;
+
+      public class RoleASpec {
+          public String check(String r) {
+              return r + "!";
+          }
+      }
+  commit_message: change the production class named Spec
+expect:
+  changed:
+  - src/main/java/shop/RoleASpec.java::check
+  exact: false
+  untested:
+  - check

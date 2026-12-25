@@ -1,0 +1,32 @@
+name: gh638_new_manifest_missing_from_kustomization_is_not_flagged
+mode: impact
+source: gh#638
+issue_state: open
+tags: [config, kustomize, feature]
+repo:
+  initial_files:
+    k8s/apps/kustomization.yaml: |
+      resources:
+        - a.yaml
+        - b.yaml
+    k8s/apps/a.yaml: |
+      kind: ConfigMap
+      metadata:
+        name: a
+    k8s/apps/b.yaml: |
+      kind: ConfigMap
+      metadata:
+        name: b
+  changed_files:
+    k8s/apps/c.yaml: |
+      kind: ConfigMap
+      metadata:
+        name: c
+expect:
+  # Named limit (docs/limits.md, Kubernetes and Argo): a directory's files are not compared with the
+  # `resources` its kustomization lists, so `c.yaml` is not flagged as unlisted; the answer says the
+  # new file is not followed and names the textual search it ran.
+  exact: false
+  discloses: true
+  never_empty: true
+  no_negative_claims: true

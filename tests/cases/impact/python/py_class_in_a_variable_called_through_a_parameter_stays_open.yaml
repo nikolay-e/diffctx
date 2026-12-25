@@ -1,0 +1,40 @@
+name: py_class_in_a_variable_called_through_a_parameter_stays_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, class-as-value, alias, passes-as-value, absence-claim]
+# `kind = Cat; build(kind)` builds the class inside `build`: the row that names the
+# assignment is not the construction, so the construction stays an open route.
+repo:
+  initial_files:
+    main.py: |
+      class Cat:
+          def __init__(self):
+              pass
+
+
+      def build(kind):
+          return kind()
+
+
+      kind = Cat
+      build(kind)
+  changed_files:
+    main.py: |
+      class Cat:
+          def __init__(self):
+              self.lives = 9
+
+
+      def build(kind):
+          return kind()
+
+
+      kind = Cat
+      build(kind)
+  commit_message: "cat: nine lives"
+expect:
+  exact: false
+  coverage:
+    main.py::Cat:
+      calls: partial

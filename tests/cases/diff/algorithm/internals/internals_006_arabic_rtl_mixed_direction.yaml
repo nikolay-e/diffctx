@@ -1,0 +1,122 @@
+name: internals_006_arabic_rtl_mixed_direction
+tags:
+- lang:kotlin
+- change:bug_fix
+- change:single_file
+- context:test_file
+- distance:1hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/main/kotlin/streaming/StreamConsumer.kt: |
+      class StreamConsumer(private val maxRetries: Int) {
+          fun consume(topic: String): List<String> {
+              if (topic.isEmpty()) return emptyList()
+              return fetchMessages(topic)
+          }
+
+          private fun fetchMessages(topic: String): List<String> {
+              var attempt = 0
+              while (attempt < maxRetries) {
+                  try {
+                      return listOf("msg1", "msg2")
+                  } catch (e: Exception) {
+                      attempt++
+                  }
+              }
+              return emptyList()  // BUG: should throw after exhausting retries
+          }
+      }
+    src/test/kotlin/streaming/StreamConsumerTest.kt: |
+      import org.junit.Test
+      import kotlin.test.assertEquals
+      import kotlin.test.assertFailsWith
+
+      class StreamConsumerTest {
+          @Test fun consumesMessages() {
+              val consumer = StreamConsumer(3)
+              val msgs = consumer.consume("events")
+              assertEquals(2, msgs.size)
+          }
+
+          @Test fun emptyTopicReturnsEmpty() {
+              val consumer = StreamConsumer(3)
+              assertEquals(emptyList(), consumer.consume(""))
+          }
+      }
+    garbage/PaymentGateway.kt: |
+      // GARBAGE_INT006_A = "payment_gateway_marker"
+    garbage/AuthMiddleware.kt: |
+      // GARBAGE_INT006_B = "auth_middleware_marker"
+    garbage/OrderRepository.kt: |
+      // GARBAGE_INT006_C = "order_repository_marker"
+  changed_files:
+    src/main/kotlin/streaming/StreamConsumer.kt: |
+      class StreamConsumer(private val maxRetries: Int) {
+          fun consume(topic: String): List<String> {
+              if (topic.isEmpty()) return emptyList()
+              return fetchMessages(topic)
+          }
+
+          private fun fetchMessages(topic: String): List<String> {
+              var attempt = 0
+              while (attempt < maxRetries) {
+                  try {
+                      return listOf("msg1", "msg2")
+                  } catch (e: Exception) {
+                      attempt++
+                  }
+              }
+              throw RuntimeException("Failed to fetch from $topic after $maxRetries retries")
+          }
+      }
+    src/test/kotlin/streaming/StreamConsumerTest.kt: |
+      import org.junit.Test
+      import kotlin.test.assertEquals
+      import kotlin.test.assertFailsWith
+
+      class StreamConsumerTest {
+          @Test fun consumesMessages() {
+              val consumer = StreamConsumer(3)
+              val msgs = consumer.consume("events")
+              assertEquals(2, msgs.size)
+          }
+
+          @Test fun emptyTopicReturnsEmpty() {
+              val consumer = StreamConsumer(3)
+              assertEquals(emptyList(), consumer.consume(""))
+          }
+      }
+    garbage/PaymentGateway.kt: |
+      // GARBAGE_INT006_A = "payment_gateway_marker"
+    garbage/AuthMiddleware.kt: |
+      // GARBAGE_INT006_B = "auth_middleware_marker"
+    garbage/OrderRepository.kt: |
+      // GARBAGE_INT006_C = "order_repository_marker"
+  commit_message: "fix: throw RuntimeException after exhausting retries in StreamConsumer"
+fragments:
+- id: fetch_throw
+  selector:
+    path: src/main/kotlin/streaming/StreamConsumer.kt
+    anchor: "throw RuntimeException"
+- id: test_file
+  selector:
+    path: src/test/kotlin/streaming/StreamConsumerTest.kt
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_INT006_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_INT006_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_INT006_C
+oracle:
+  required:
+  - fetch_throw
+  - test_file
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

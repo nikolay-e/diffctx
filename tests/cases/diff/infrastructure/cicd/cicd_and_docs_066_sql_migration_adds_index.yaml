@@ -1,0 +1,172 @@
+name: cicd_and_docs_066_sql_migration_adds_index
+tags:
+- lang:python
+- lang:sql
+- change:single_file
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    migrations/001_create_products.sql: |
+      CREATE TABLE products (
+          id SERIAL PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          description TEXT,
+          category VARCHAR(100),
+          price DECIMAL(10, 2) NOT NULL,
+          stock_quantity INTEGER DEFAULT 0,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    migrations/001_create_users.sql: |
+      CREATE TABLE users (
+          id SERIAL PRIMARY KEY,
+          email VARCHAR(255) NOT NULL UNIQUE,
+          name VARCHAR(255) NOT NULL,
+          password_hash VARCHAR(255) NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    src/repositories/product_repository.py: |
+      from typing import List, Optional
+      from models.product import Product
+
+      class ProductRepository:
+          def find_by_category(self, category: str) -> List[Product]:
+              return self.db.query(
+                  "SELECT * FROM products WHERE category = %s ORDER BY name",
+                  [category]
+              )
+
+          def find_by_price_range(self, min_price: float, max_price: float) -> List[Product]:
+              return self.db.query(
+                  "SELECT * FROM products WHERE price BETWEEN %s AND %s",
+                  [min_price, max_price]
+              )
+
+          def search_by_name(self, query: str) -> List[Product]:
+              return self.db.query(
+                  "SELECT * FROM products WHERE name ILIKE %s",
+                  [f"%{query}%"]
+              )
+    src/repositories/user_repository.py: |
+      from typing import List, Optional
+      from models.user import User
+
+      class UserRepository:
+          def find_by_email(self, email: str) -> Optional[User]:
+              result = self.db.query(
+                  "SELECT * FROM users WHERE email = %s",
+                  [email]
+              )
+              return User(**result[0]) if result else None
+
+          def find_all(self) -> List[User]:
+              return self.db.query("SELECT * FROM users ORDER BY name")
+  changed_files:
+    migrations/001_create_products.sql: |
+      CREATE TABLE products (
+          id SERIAL PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          description TEXT,
+          category VARCHAR(100),
+          price DECIMAL(10, 2) NOT NULL,
+          stock_quantity INTEGER DEFAULT 0,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    migrations/001_create_users.sql: |
+      CREATE TABLE users (
+          id SERIAL PRIMARY KEY,
+          email VARCHAR(255) NOT NULL UNIQUE,
+          name VARCHAR(255) NOT NULL,
+          password_hash VARCHAR(255) NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    migrations/002_add_product_indexes.sql: |
+      -- Index for category filtering
+      CREATE INDEX idx_products_category ON products(category);
+
+      -- Index for price range queries
+      CREATE INDEX idx_products_price ON products(price);
+
+      -- Composite index for category + price filtering
+      CREATE INDEX idx_products_category_price ON products(category, price);
+
+      -- Full-text search index for product names
+      CREATE INDEX idx_products_name_search ON products
+          USING gin(to_tsvector('english', name));
+
+      -- Partial index for in-stock products only
+      CREATE INDEX idx_products_in_stock ON products(id)
+          WHERE stock_quantity > 0;
+    src/repositories/product_repository.py: |
+      from typing import List, Optional
+      from models.product import Product
+
+      class ProductRepository:
+          def find_by_category(self, category: str) -> List[Product]:
+              return self.db.query(
+                  "SELECT * FROM products WHERE category = %s ORDER BY name",
+                  [category]
+              )
+
+          def find_by_price_range(self, min_price: float, max_price: float) -> List[Product]:
+              return self.db.query(
+                  "SELECT * FROM products WHERE price BETWEEN %s AND %s",
+                  [min_price, max_price]
+              )
+
+          def search_by_name(self, query: str) -> List[Product]:
+              return self.db.query(
+                  "SELECT * FROM products WHERE name ILIKE %s",
+                  [f"%{query}%"]
+              )
+    src/repositories/user_repository.py: |
+      from typing import List, Optional
+      from models.user import User
+
+      class UserRepository:
+          def find_by_email(self, email: str) -> Optional[User]:
+              result = self.db.query(
+                  "SELECT * FROM users WHERE email = %s",
+                  [email]
+              )
+              return User(**result[0]) if result else None
+
+          def find_all(self) -> List[User]:
+              return self.db.query("SELECT * FROM users ORDER BY name")
+  commit_message: "db: add indexes for product category, price, and name queries"
+fragments:
+- id: index_migration
+  selector:
+    path: migrations/002_add_product_indexes.sql
+- id: category_index
+  selector:
+    anchor: CREATE INDEX idx_products_category ON products(category)
+- id: table_schema
+  selector:
+    path: migrations/001_create_products.sql
+    anchor: category VARCHAR(100)
+- id: product_queries
+  selector:
+    path: src/repositories/product_repository.py
+    anchor: WHERE category = %s ORDER BY name
+- id: no_users_table
+  selector:
+    path: migrations/001_create_users.sql
+    anchor: CREATE TABLE users
+- id: no_user_repository
+  selector:
+    path: src/repositories/user_repository.py
+    anchor: find_by_email
+oracle:
+  required:
+  - index_migration
+  - category_index
+  - table_schema
+  - product_queries
+  allowed: []
+  forbidden:
+  - no_users_table
+  - no_user_repository

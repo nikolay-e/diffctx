@@ -1,0 +1,92 @@
+name: yaml_009_api_versioning
+tags:
+- lang:kotlin
+- change:bug_fix
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/logistics/PackageRouter.kt: |
+      data class Package(val id: String, val weightKg: Double, val fragile: Boolean)
+      data class Route(val carrier: String, val estimatedDays: Int, val cost: Double)
+
+      class PackageRouter(private val routes: List<Route>) {
+          fun selectRoute(pkg: Package): Route {
+              val candidates = routes.filter { route ->
+                  // BUG: fragile packages should prefer slower, cheaper routes, not faster ones
+                  if (pkg.fragile) route.estimatedDays <= 2 else true
+              }
+              return candidates.minByOrNull { it.cost }
+                  ?: throw IllegalStateException("No route available for package ${pkg.id}")
+          }
+
+          fun estimateCost(pkg: Package): Double {
+              return selectRoute(pkg).cost * if (pkg.weightKg > 10) 1.2 else 1.0
+          }
+      }
+    garbage/WarehouseLayout.kt: |
+      // GARBAGE_PKG_A = "warehouse_layout_marker"
+    garbage/LabelPrinter.kt: |
+      // GARBAGE_PKG_B = "label_printer_marker"
+    garbage/TrackingNotifier.kt: |
+      // GARBAGE_PKG_C = "tracking_notifier_marker"
+    garbage/ReturnProcessor.kt: |
+      // GARBAGE_PKG_D = "return_processor_marker"
+  changed_files:
+    src/logistics/PackageRouter.kt: |
+      data class Package(val id: String, val weightKg: Double, val fragile: Boolean)
+      data class Route(val carrier: String, val estimatedDays: Int, val cost: Double)
+
+      class PackageRouter(private val routes: List<Route>) {
+          fun selectRoute(pkg: Package): Route {
+              val candidates = routes.filter { route ->
+                  if (pkg.fragile) route.estimatedDays >= 3 else true
+              }
+              return candidates.minByOrNull { it.cost }
+                  ?: throw IllegalStateException("No route available for package ${pkg.id}")
+          }
+
+          fun estimateCost(pkg: Package): Double {
+              return selectRoute(pkg).cost * if (pkg.weightKg > 10) 1.2 else 1.0
+          }
+      }
+    garbage/WarehouseLayout.kt: |
+      // GARBAGE_PKG_A = "warehouse_layout_marker"
+    garbage/LabelPrinter.kt: |
+      // GARBAGE_PKG_B = "label_printer_marker"
+    garbage/TrackingNotifier.kt: |
+      // GARBAGE_PKG_C = "tracking_notifier_marker"
+    garbage/ReturnProcessor.kt: |
+      // GARBAGE_PKG_D = "return_processor_marker"
+  commit_message: "fix: fragile packages must avoid fast routes to prevent rough handling"
+fragments:
+- id: select_route
+  selector:
+    anchor: "fun selectRoute(pkg: Package)"
+- id: estimate_cost
+  selector:
+    anchor: "fun estimateCost(pkg: Package)"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_PKG_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_PKG_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_PKG_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_PKG_D
+oracle:
+  required:
+  - select_route
+  allowed:
+  - estimate_cost
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

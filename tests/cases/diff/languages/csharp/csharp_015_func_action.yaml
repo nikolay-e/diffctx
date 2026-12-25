@@ -1,0 +1,94 @@
+name: csharp_015_func_action
+tags:
+- lang:julia
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/Heartrate.jl: |
+      module Heartrate
+
+      export HeartSample, classify_zone
+
+      struct HeartSample
+          bpm::Int
+          timestamp::Float64
+      end
+
+      function classify_zone(sample::HeartSample)::String
+          if sample.bpm < 60
+              return "rest"
+          elseif sample.bpm < 100
+              return "aerobic"
+          else
+              return "anaerobic"
+          end
+      end
+
+      end
+    garbage/CS015_metrics.jl: |
+      # CS015_GARBAGE_A = "metrics_marker"
+    garbage/CS015_alerts.jl: |
+      # CS015_GARBAGE_B = "alerts_marker"
+    garbage/CS015_storage.jl: |
+      # CS015_GARBAGE_C = "storage_marker"
+  changed_files:
+    src/Heartrate.jl: |
+      module Heartrate
+
+      export HeartSample, classify_zone, is_elevated
+
+      struct HeartSample
+          bpm::Int
+          timestamp::Float64
+      end
+
+      function classify_zone(sample::HeartSample)::String
+          if sample.bpm < 60
+              return "rest"
+          elseif sample.bpm < 100
+              return "aerobic"
+          else
+              return "anaerobic"
+          end
+      end
+
+      function is_elevated(sample::HeartSample, threshold::Int=100)::Bool
+          return sample.bpm >= threshold
+      end
+
+      end
+    garbage/CS015_metrics.jl: |
+      # CS015_GARBAGE_A = "metrics_marker"
+    garbage/CS015_alerts.jl: |
+      # CS015_GARBAGE_B = "alerts_marker"
+    garbage/CS015_storage.jl: |
+      # CS015_GARBAGE_C = "storage_marker"
+  commit_message: "feat: add is_elevated function to Heartrate module"
+fragments:
+- id: is_elevated_func
+  selector:
+    anchor: "function is_elevated(sample::HeartSample"
+- id: classify_zone_func
+  selector:
+    anchor: "function classify_zone(sample::HeartSample)"
+- id: no_garbage_a
+  selector:
+    anchor: CS015_GARBAGE_A
+- id: no_garbage_b
+  selector:
+    anchor: CS015_GARBAGE_B
+- id: no_garbage_c
+  selector:
+    anchor: CS015_GARBAGE_C
+oracle:
+  required:
+  - is_elevated_func
+  allowed:
+  - classify_zone_func
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

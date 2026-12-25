@@ -1,0 +1,86 @@
+name: py_a_cap_counts_the_definitions_a_runner_enters_before_it_drops_a_caller
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, budget, shedding, entry]
+query:
+  args: ["--budget", "560"]
+repo:
+  initial_files:
+    pkg/lib.py: |
+      def plain(x):
+          return x + 1
+    app/use_1.py: |
+      from pkg.lib import plain
+
+
+      def use_1(x):
+          return plain(x)
+    app/use_2.py: |
+      from pkg.lib import plain
+
+
+      def use_2(x):
+          return plain(x)
+    app/use_3.py: |
+      from pkg.lib import plain
+
+
+      def use_3(x):
+          return plain(x)
+    app/use_4.py: |
+      from pkg.lib import plain
+
+
+      def use_4(x):
+          return plain(x)
+    app/use_5.py: |
+      from pkg.lib import plain
+
+
+      def use_5(x):
+          return plain(x)
+    app/use_6.py: |
+      from pkg.lib import plain
+
+
+      def use_6(x):
+          return plain(x)
+    tests/test_lib.py: |
+      def test_alpha():
+          assert True
+
+
+      def test_beta():
+          assert True
+
+
+      def test_gamma():
+          assert True
+  changed_files:
+    pkg/lib.py: |
+      def plain(x):
+          return x + 2
+    tests/test_lib.py: |
+      def test_alpha():
+          assert 1 == 1
+
+
+      def test_beta():
+          assert 1 == 1
+
+
+      def test_gamma():
+          assert 1 == 1
+  commit_message: Change a function six modules call and the three tests a runner enters
+# The answer is three tests over the cap. Tests no caller reaches change no next step:
+# they are counted in the omitted line first, and every caller row stays.
+expect:
+  exact: false
+  relations:
+    - {from: app/use_1.py::use_1, to: pkg/lib.py::plain, kind: calls}
+    - {from: app/use_2.py::use_2, to: pkg/lib.py::plain, kind: calls}
+    - {from: app/use_3.py::use_3, to: pkg/lib.py::plain, kind: calls}
+    - {from: app/use_4.py::use_4, to: pkg/lib.py::plain, kind: calls}
+    - {from: app/use_5.py::use_5, to: pkg/lib.py::plain, kind: calls}
+    - {from: app/use_6.py::use_6, to: pkg/lib.py::plain, kind: calls}

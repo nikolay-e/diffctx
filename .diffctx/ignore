@@ -1,0 +1,43 @@
+# Tests and test artifacts
+.hypothesis
+.pytest_cache
+.coverage
+htmlcov
+*.yaml
+*.yml
+# CI is code: a workflow change must reach its own review (#289).
+!.github/workflows/*.yml
+# The YAML corpus is noise; the Python tests are the coverage a review needs.
+tests/cases
+# Build and cache
+/build
+dist
+*.egg-info
+.mypy_cache
+.ruff_cache
+__pycache__
+
+# Config files (not code)
+.gitignore
+.pre-commit-config.yaml
+.dockerignore
+renovate.json
+
+# Output files
+tree.yaml
+tree.json
+tree.md
+tree.txt
+.markdownlintignore
+
+# Other
+LICENSE.md
+README.md
+CLAUDE.md
+*.bbl
+*.bib
+*.tmp
+.claude
+test-repos
+.playwright-mcp
+.scores

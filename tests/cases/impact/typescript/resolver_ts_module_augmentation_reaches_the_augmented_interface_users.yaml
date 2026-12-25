@@ -1,0 +1,44 @@
+name: resolver_ts_module_augmentation_reaches_the_augmented_interface_users
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, module-augmentation, declaration-merging]
+repo:
+  initial_files:
+    package.json: |
+      {"name":"app","version":"1.0.0"}
+    tsconfig.json: |
+      {"compilerOptions":{"strict":true}}
+    src/core.ts: |
+      export interface Opts {
+        a: string;
+      }
+    src/aug.ts: |
+      import './core';
+
+      declare module './core' {
+        interface Opts {
+          extra: string;
+        }
+      }
+    src/plain.ts: |
+      import type { Opts } from './core';
+
+      export const p: Opts = { a: '1', extra: 'x' };
+  changed_files:
+    src/aug.ts: |
+      import './core';
+
+      declare module './core' {
+        interface Opts {
+          extra: number;
+        }
+      }
+  commit_message: change
+expect:
+  changed: ['src/aug.ts::Opts']
+  relations:
+  - {from: 'src/plain.ts::p', to: 'src/aug.ts::Opts', kind: type_use, resolution: candidate}
+  exact: false
+  never_empty: true
+  no_negative_claims: true

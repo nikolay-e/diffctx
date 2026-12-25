@@ -1,0 +1,234 @@
+name: php_007_magic_method
+tags:
+- lang:go
+- change:new_function
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    pkg/payment/processor.go: |
+      package payment
+
+      type Charge struct {
+          Amount   int64
+          Currency string
+          UserID   string
+      }
+
+      type Result struct {
+          TransactionID string
+          Success       bool
+      }
+
+      type Processor struct {
+          gateway Gateway
+      }
+
+      func NewProcessor(g Gateway) *Processor {
+          return &Processor{gateway: g}
+      }
+
+      func (p *Processor) Charge(c Charge) (Result, error) {
+          return p.gateway.Submit(c.Amount, c.Currency, c.UserID)
+      }
+    pkg/payment/gateway.go: |
+      package payment
+
+      type Gateway interface {
+          Submit(amount int64, currency, userID string) (Result, error)
+      }
+    internal/checkout/service.go: |
+      package checkout
+
+      import "pkg/payment"
+
+      type CheckoutService struct {
+          processor *payment.Processor
+      }
+
+      func NewCheckoutService(p *payment.Processor) *CheckoutService {
+          return &CheckoutService{processor: p}
+      }
+
+      func (s *CheckoutService) PlaceOrder(userID string, amount int64) (payment.Result, error) {
+          return s.processor.Charge(payment.Charge{
+              Amount:   amount,
+              Currency: "USD",
+              UserID:   userID,
+          })
+      }
+    internal/api/handler.go: |
+      package api
+
+      import "internal/checkout"
+
+      type OrderHandler struct {
+          checkout *checkout.CheckoutService
+      }
+
+      func NewOrderHandler(svc *checkout.CheckoutService) *OrderHandler {
+          return &OrderHandler{checkout: svc}
+      }
+
+      func (h *OrderHandler) HandleOrder(userID string, amount int64) error {
+          _, err := h.checkout.PlaceOrder(userID, amount)
+          return err
+      }
+    garbage/StreamLogger.go: |
+      package garbage
+
+      // GARBAGE_PHP007_A = "stream_logger_marker"
+
+      type StreamLogger struct{ Level string }
+    garbage/IoTConfig.go: |
+      package garbage
+
+      // GARBAGE_PHP007_B = "iot_config_marker"
+
+      type IoTConfig struct{ DeviceID string }
+    garbage/GameScore.go: |
+      package garbage
+
+      // GARBAGE_PHP007_C = "game_score_marker"
+
+      type GameScore struct{ Points int }
+  changed_files:
+    pkg/payment/processor.go: |
+      package payment
+
+      type Charge struct {
+          Amount   int64
+          Currency string
+          UserID   string
+      }
+
+      type Result struct {
+          TransactionID string
+          Success       bool
+      }
+
+      type Processor struct {
+          gateway Gateway
+      }
+
+      func NewProcessor(g Gateway) *Processor {
+          return &Processor{gateway: g}
+      }
+
+      func (p *Processor) Charge(c Charge) (Result, error) {
+          return p.gateway.Submit(c.Amount, c.Currency, c.UserID)
+      }
+
+      func (p *Processor) Refund(transactionID string) error {
+          return p.gateway.Refund(transactionID)
+      }
+    pkg/payment/gateway.go: |
+      package payment
+
+      type Gateway interface {
+          Submit(amount int64, currency, userID string) (Result, error)
+          Refund(transactionID string) error
+      }
+    internal/checkout/service.go: |
+      package checkout
+
+      import "pkg/payment"
+
+      type CheckoutService struct {
+          processor *payment.Processor
+      }
+
+      func NewCheckoutService(p *payment.Processor) *CheckoutService {
+          return &CheckoutService{processor: p}
+      }
+
+      func (s *CheckoutService) PlaceOrder(userID string, amount int64) (payment.Result, error) {
+          return s.processor.Charge(payment.Charge{
+              Amount:   amount,
+              Currency: "USD",
+              UserID:   userID,
+          })
+      }
+
+      func (s *CheckoutService) CancelOrder(transactionID string) error {
+          return s.processor.Refund(transactionID)
+      }
+    internal/api/handler.go: |
+      package api
+
+      import "internal/checkout"
+
+      type OrderHandler struct {
+          checkout *checkout.CheckoutService
+      }
+
+      func NewOrderHandler(svc *checkout.CheckoutService) *OrderHandler {
+          return &OrderHandler{checkout: svc}
+      }
+
+      func (h *OrderHandler) HandleOrder(userID string, amount int64) error {
+          _, err := h.checkout.PlaceOrder(userID, amount)
+          return err
+      }
+
+      func (h *OrderHandler) HandleCancellation(transactionID string) error {
+          return h.checkout.CancelOrder(transactionID)
+      }
+    garbage/StreamLogger.go: |
+      package garbage
+
+      // GARBAGE_PHP007_A = "stream_logger_marker"
+
+      type StreamLogger struct{ Level string }
+    garbage/IoTConfig.go: |
+      package garbage
+
+      // GARBAGE_PHP007_B = "iot_config_marker"
+
+      type IoTConfig struct{ DeviceID string }
+    garbage/GameScore.go: |
+      package garbage
+
+      // GARBAGE_PHP007_C = "game_score_marker"
+
+      type GameScore struct{ Points int }
+  commit_message: "feat: add Refund function to payment processor with 2-hop integration"
+fragments:
+- id: refund_processor
+  selector:
+    path: pkg/payment/processor.go
+    anchor: "func (p *Processor) Refund"
+- id: gateway_refund_iface
+  selector:
+    path: pkg/payment/gateway.go
+    anchor: "Refund(transactionID string) error"
+- id: checkout_cancel
+  selector:
+    path: internal/checkout/service.go
+    anchor: "func (s *CheckoutService) CancelOrder"
+- id: handler_cancellation
+  selector:
+    path: internal/api/handler.go
+    anchor: "func (h *OrderHandler) HandleCancellation"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_PHP007_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_PHP007_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_PHP007_C
+oracle:
+  required:
+  - refund_processor
+  - gateway_refund_iface
+  - checkout_cancel
+  allowed:
+  - handler_cancellation
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

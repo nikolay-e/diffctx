@@ -1,0 +1,189 @@
+name: rust_019_mod_rs_reexports
+tags:
+- lang:cpp
+- change:new_function
+- change:single_file
+- context:cross_module
+- distance:1hop
+- difficulty:easy
+repo:
+  initial_files:
+    include/infra/circuit_breaker.hpp: |
+      #pragma once
+      #include <chrono>
+      #include <functional>
+      #include <stdexcept>
+
+      namespace infra {
+
+      enum class CircuitState { CLOSED, OPEN, HALF_OPEN };
+
+      class CircuitBreaker {
+      public:
+          explicit CircuitBreaker(int failure_threshold, std::chrono::seconds reset_timeout);
+
+          template<typename Fn>
+          auto call(Fn&& fn) -> decltype(fn()) {
+              if (state_ == CircuitState::OPEN) {
+                  throw std::runtime_error("circuit open");
+              }
+              try {
+                  auto result = fn();
+                  on_success();
+                  return result;
+              } catch (...) {
+                  on_failure();
+                  throw;
+              }
+          }
+
+          CircuitState state() const { return state_; }
+
+      private:
+          void on_success();
+          void on_failure();
+
+          int failure_threshold_;
+          int failure_count_ = 0;
+          CircuitState state_ = CircuitState::CLOSED;
+          std::chrono::seconds reset_timeout_;
+      };
+
+      } // namespace infra
+    src/infra/http_client.cpp: |
+      #include "infra/circuit_breaker.hpp"
+      #include <string>
+
+      namespace infra {
+
+      class HttpClient {
+      public:
+          HttpClient(const std::string& base_url, CircuitBreaker* breaker)
+              : base_url_(base_url), breaker_(breaker) {}
+
+          std::string get(const std::string& path) {
+              return breaker_->call([&]() {
+                  return do_get(base_url_ + path);
+              });
+          }
+
+      private:
+          std::string do_get(const std::string& url);
+          std::string base_url_;
+          CircuitBreaker* breaker_;
+      };
+
+      } // namespace infra
+    garbage/metrics_collector.cpp: |
+      // GARBAGE_INF_A = "metrics_collector_marker"
+    garbage/config_store.cpp: |
+      // GARBAGE_INF_B = "config_store_marker"
+    garbage/event_bus.cpp: |
+      // GARBAGE_INF_C = "event_bus_marker"
+  changed_files:
+    include/infra/circuit_breaker.hpp: |
+      #pragma once
+      #include <chrono>
+      #include <functional>
+      #include <stdexcept>
+
+      namespace infra {
+
+      enum class CircuitState { CLOSED, OPEN, HALF_OPEN };
+
+      class CircuitBreaker {
+      public:
+          explicit CircuitBreaker(int failure_threshold, std::chrono::seconds reset_timeout);
+
+          template<typename Fn>
+          auto call(Fn&& fn) -> decltype(fn()) {
+              if (state_ == CircuitState::OPEN) {
+                  throw std::runtime_error("circuit open");
+              }
+              try {
+                  auto result = fn();
+                  on_success();
+                  return result;
+              } catch (...) {
+                  on_failure();
+                  throw;
+              }
+          }
+
+          CircuitState state() const { return state_; }
+          int failure_count() const { return failure_count_; }
+          void reset();
+
+      private:
+          void on_success();
+          void on_failure();
+
+          int failure_threshold_;
+          int failure_count_ = 0;
+          CircuitState state_ = CircuitState::CLOSED;
+          std::chrono::seconds reset_timeout_;
+      };
+
+      } // namespace infra
+    src/infra/http_client.cpp: |
+      #include "infra/circuit_breaker.hpp"
+      #include <string>
+
+      namespace infra {
+
+      class HttpClient {
+      public:
+          HttpClient(const std::string& base_url, CircuitBreaker* breaker)
+              : base_url_(base_url), breaker_(breaker) {}
+
+          std::string get(const std::string& path) {
+              return breaker_->call([&]() {
+                  return do_get(base_url_ + path);
+              });
+          }
+
+          void reset_breaker() {
+              breaker_->reset();
+          }
+
+      private:
+          std::string do_get(const std::string& url);
+          std::string base_url_;
+          CircuitBreaker* breaker_;
+      };
+
+      } // namespace infra
+    garbage/metrics_collector.cpp: |
+      // GARBAGE_INF_A = "metrics_collector_marker"
+    garbage/config_store.cpp: |
+      // GARBAGE_INF_B = "config_store_marker"
+    garbage/event_bus.cpp: |
+      // GARBAGE_INF_C = "event_bus_marker"
+  commit_message: "feat: add reset() and failure_count() to CircuitBreaker"
+fragments:
+- id: circuit_reset
+  selector:
+    path: include/infra/circuit_breaker.hpp
+    anchor: "void reset();"
+- id: http_reset_breaker
+  selector:
+    path: src/infra/http_client.cpp
+    anchor: "void reset_breaker"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_INF_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_INF_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_INF_C
+oracle:
+  required:
+  - circuit_reset
+  allowed:
+  - http_reset_breaker
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

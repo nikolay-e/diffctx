@@ -1,0 +1,42 @@
+name: testlink_script_loaded_by_path_is_a_test_link
+mode: impact
+source: gh#820
+tags: [python, tests-reach, g6-4, script]
+repo:
+  initial_files:
+    scripts/gate.py: |
+      def _find_cuts(text):
+          return [line for line in text.splitlines() if "[:" in line]
+
+
+      def check():
+          return _find_cuts("x = y[:10]")
+    tests/test_gate.py: |
+      import importlib.util
+      from pathlib import Path
+
+      SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "gate.py"
+
+
+      def test_gate_finds_cut():
+          spec = importlib.util.spec_from_file_location("gate", SCRIPT)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          assert module.check()
+  changed_files:
+    scripts/gate.py: |
+      def _find_cuts(text):
+          return [line for line in text.splitlines() if "[:" in line.strip()]
+
+
+      def check():
+          return _find_cuts("x = y[:10]")
+  commit_message: strip lines before looking for cuts
+expect:
+  exact: false
+  # The test loads the script by the path it spells and calls it: the script's
+  # definitions are run by it, with no line that starts a program.
+  not_untested:
+  - _find_cuts
+  tested_by:
+    scripts/gate.py::check: tests/test_gate.py

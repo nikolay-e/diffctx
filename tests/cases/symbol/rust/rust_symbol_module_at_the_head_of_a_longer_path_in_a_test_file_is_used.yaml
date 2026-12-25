@@ -1,0 +1,33 @@
+name: rust_symbol_module_at_the_head_of_a_longer_path_in_a_test_file_is_used
+mode: symbol
+source: synthetic
+tags: [rust, module, qualified-path, tests]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub fn unrelated() {}
+    tests/old.rs: |
+      mod support;
+
+      #[test]
+      fn old() {
+          support::classes::in_shard(2);
+      }
+    tests/support/mod.rs: |
+      pub mod classes;
+    tests/support/classes.rs: |
+      pub fn in_shard(x: i32) -> bool {
+          x > 0
+      }
+  commit_message: init
+query:
+  symbol: support
+expect:
+  definitions: [tests/old.rs::support]
+  relations:
+    - {from: tests/old.rs::old, to: tests/old.rs::support, kind: reads, resolution: resolved, site: 5}

@@ -1,0 +1,42 @@
+name: py_a_class_rebound_to_a_function_is_not_what_a_later_call_builds
+mode: impact
+source: synthetic
+tags: [python, rebound]
+repo:
+  initial_files:
+    api.py: |
+      def make(x):
+          return x
+
+
+      class build:
+          pass
+
+
+      build = make
+
+
+      def go():
+          return build(1)
+  changed_files:
+    api.py: |
+      def make(x):
+          return x + 1
+
+
+      class build:
+          pass
+
+
+      build = make
+
+
+      def go():
+          return build(1)
+  commit_message: change
+# `build` was a class and is `make` when `go` runs: the call reaches `make`.
+expect:
+  changed: ['api.py::make']
+  relations:
+  - {from: 'api.py::go', to: 'api.py::make', kind: calls}
+  - {from: 'api.py::build', to: 'api.py::make', kind: reads, site: 9}

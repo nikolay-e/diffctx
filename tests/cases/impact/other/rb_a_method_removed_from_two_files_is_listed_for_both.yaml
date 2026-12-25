@@ -1,0 +1,51 @@
+name: rb_a_method_removed_from_two_files_is_listed_for_both
+mode: impact
+source: fj#563
+tags: [other, removed, withdrawn]
+repo:
+  initial_files:
+    a.rb: |
+      class A
+        def launch
+          1
+        end
+
+        def x
+          2
+        end
+      end
+    b.rb: |
+      class B
+        def launch
+          3
+        end
+
+        def y
+          2
+        end
+      end
+    c.rb: |
+      require_relative "a"
+      require_relative "b"
+
+      def go
+        B.new.launch
+      end
+  changed_files:
+    a.rb: |
+      class A
+        def x
+          2
+        end
+      end
+    b.rb: |
+      class B
+        def y
+          2
+        end
+      end
+  commit_message: "drop launch"
+# One name leaves two classes; the caller uses the second.
+expect:
+  exact: false
+  removed: [a.rb::launch, b.rb::launch]

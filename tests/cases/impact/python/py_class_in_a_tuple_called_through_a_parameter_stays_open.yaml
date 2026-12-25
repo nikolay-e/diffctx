@@ -1,0 +1,41 @@
+name: py_class_in_a_tuple_called_through_a_parameter_stays_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, class-as-value, passes-as-value, absence-claim]
+# `make(kind)` builds whatever class the loop hands it: the tuple holds `Plain`, so a
+# change to its constructor reaches `make`, which no row names. The answer must say
+# the construction is not fully traced, never that nothing else builds it.
+repo:
+  initial_files:
+    main.py: |
+      class Plain:
+          def __init__(self):
+              pass
+
+
+      def make(kind):
+          return kind()
+
+
+      for kind in (Plain, dict):
+          make(kind)
+  changed_files:
+    main.py: |
+      class Plain:
+          def __init__(self):
+              self.ready = True
+
+
+      def make(kind):
+          return kind()
+
+
+      for kind in (Plain, dict):
+          make(kind)
+  commit_message: "plain: ready on construction"
+expect:
+  exact: false
+  coverage:
+    main.py::Plain:
+      calls: partial

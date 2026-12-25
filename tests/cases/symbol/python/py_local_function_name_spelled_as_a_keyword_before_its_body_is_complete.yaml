@@ -1,0 +1,27 @@
+name: py_local_function_name_spelled_as_a_keyword_before_its_body_is_complete
+mode: symbol
+source: synthetic
+tags: [python, nested-function, local-of-definition, coverage, scope]
+# A keyword argument named `helper` ahead of `outer` is a spelling of the name outside the body
+# the local lives in: another name, never an unexplained use of the local.
+repo:
+  initial_files:
+    main.py: |
+      configure(helper=1)
+
+
+      def outer():
+          def helper():
+              return 1
+
+          return helper()
+  commit_message: init
+query:
+  symbol: helper
+expect:
+  exact: false
+  definitions: [main.py::helper]
+  relations:
+    - {from: main.py::outer, to: main.py::helper, kind: calls, resolution: resolved, site: 8}
+  coverage:
+    main.py::helper: {calls: complete, reads: complete}

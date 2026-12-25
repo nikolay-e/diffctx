@@ -1,0 +1,24 @@
+name: ts_utf16_caller_file_is_not_read_so_the_answer_says_so
+mode: impact
+source: synthetic
+tags: [typescript, encoding, utf16, false-absence]
+repo:
+  initial_files:
+    src/lib.ts: |
+      export function helper(x: number): number {
+        return x + 1;
+      }
+    src/app.ts: "i\0m\0p\0o\0r\0t\0 \0{\0 \0h\0e\0l\0p\0e\0r\0 \0}\0 \0f\0r\0o\0m\0 \0\"\0.\0/\0l\0i\0b\0\"\
+      \0;\0\n\0\n\0e\0x\0p\0o\0r\0t\0 \0f\0u\0n\0c\0t\0i\0o\0n\0 \0r\0u\0n\0(\0)\0:\0 \0n\0u\0m\
+      \0b\0e\0r\0 \0{\0\n\0 \0 \0r\0e\0t\0u\0r\0n\0 \0h\0e\0l\0p\0e\0r\0(\02\0)\0;\0\n\0}\0\n\0"
+  changed_files:
+    src/lib.ts: |
+      export function helper(x: number): number {
+        return x + 2;
+      }
+  commit_message: helper adds two
+expect:
+  exact: false
+  changed: ['src/lib.ts::helper']
+  discloses: true
+  no_negative_claims: true

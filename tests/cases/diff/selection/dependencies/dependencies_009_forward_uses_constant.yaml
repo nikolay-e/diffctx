@@ -1,0 +1,238 @@
+name: dependencies_009_forward_uses_constant
+tags:
+- lang:python
+- change:single_file
+- change:new_function
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    constants.py: |
+      MIN_PASSWORD_LENGTH = 8
+      MAX_PASSWORD_LENGTH = 128
+      PASSWORD_SPECIAL_CHARS = "!@#$%^&*"
+      MAX_LOGIN_ATTEMPTS = 5
+      SESSION_TIMEOUT_SECONDS = 3600
+    validator.py: |
+      def validate():
+          pass
+    auth/session.py: |
+      from constants import SESSION_TIMEOUT_SECONDS
+
+      class SessionManager:
+          def __init__(self):
+              self.timeout = SESSION_TIMEOUT_SECONDS
+              self.sessions = {}
+
+          def create_session(self, user_id: int) -> str:
+              import hashlib
+              token = hashlib.sha256(str(user_id).encode()).hexdigest()
+              self.sessions[token] = {"user_id": user_id, "timeout": self.timeout}
+              return token
+    auth/lockout.py: |
+      from constants import MAX_LOGIN_ATTEMPTS, SESSION_TIMEOUT_SECONDS
+
+      class LoginLockout:
+          def __init__(self):
+              self.attempts = {}
+              self.max_attempts = MAX_LOGIN_ATTEMPTS
+
+          def record_failure(self, user_id: int) -> bool:
+              self.attempts[user_id] = self.attempts.get(user_id, 0) + 1
+              return self.attempts[user_id] >= self.max_attempts
+
+          def is_locked(self, user_id: int) -> bool:
+              return self.attempts.get(user_id, 0) >= MAX_LOGIN_ATTEMPTS
+    config/password_policy.py: |
+      MIN_PASSWORD_LENGTH = 12
+      MAX_PASSWORD_LENGTH = 64
+      PASSWORD_SPECIAL_CHARS = "!@#$%^&*()_+-=[]{}|"
+      MINIMUM_ENTROPY = 3.5
+
+      def validate(password: str) -> dict:
+          errors = []
+          if len(password) < MIN_PASSWORD_LENGTH:
+              errors.append("too short")
+          return {"valid": len(errors) == 0, "errors": errors}
+    utils/geology.py: |
+      def mohs_hardness(mineral: str) -> float:
+          scale = {"talc": 1, "gypsum": 2, "quartz": 7, "diamond": 10}
+          return scale.get(mineral, 5.0)
+
+      def rock_density(mass: float, volume: float) -> float:
+          return mass / volume if volume > 0 else 0.0
+
+      class MineralSample:
+          def __init__(self, name: str, hardness: float):
+              self.name = name
+              self.hardness = hardness
+    utils/knitting.py: |
+      def yarn_needed(width_cm: float, length_cm: float, gauge: float) -> float:
+          return width_cm * length_cm * gauge * 0.01
+
+      def stitch_count(width_cm: float, gauge_per_cm: float) -> int:
+          return int(width_cm * gauge_per_cm)
+
+      class KnittingPattern:
+          def __init__(self, name: str):
+              self.name = name
+              self.rows = []
+
+          def add_row(self, instructions: str) -> None:
+              self.rows.append(instructions)
+  changed_files:
+    constants.py: |
+      MIN_PASSWORD_LENGTH = 8
+      MAX_PASSWORD_LENGTH = 128
+      PASSWORD_SPECIAL_CHARS = "!@#$%^&*"
+      MAX_LOGIN_ATTEMPTS = 5
+      SESSION_TIMEOUT_SECONDS = 3600
+    validator.py: |
+      from constants import MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, PASSWORD_SPECIAL_CHARS
+
+      def validate(password: str) -> dict:
+          errors = []
+          if len(password) < MIN_PASSWORD_LENGTH:
+              errors.append(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+          if len(password) > MAX_PASSWORD_LENGTH:
+              errors.append(f"Password must be at most {MAX_PASSWORD_LENGTH} characters")
+          if not any(c in PASSWORD_SPECIAL_CHARS for c in password):
+              errors.append("Password must contain a special character")
+          return {"valid": len(errors) == 0, "errors": errors}
+    auth/session.py: |
+      from constants import SESSION_TIMEOUT_SECONDS
+
+      class SessionManager:
+          def __init__(self):
+              self.timeout = SESSION_TIMEOUT_SECONDS
+              self.sessions = {}
+
+          def create_session(self, user_id: int) -> str:
+              import hashlib
+              token = hashlib.sha256(str(user_id).encode()).hexdigest()
+              self.sessions[token] = {"user_id": user_id, "timeout": self.timeout}
+              return token
+    auth/lockout.py: |
+      from constants import MAX_LOGIN_ATTEMPTS, SESSION_TIMEOUT_SECONDS
+
+      class LoginLockout:
+          def __init__(self):
+              self.attempts = {}
+              self.max_attempts = MAX_LOGIN_ATTEMPTS
+
+          def record_failure(self, user_id: int) -> bool:
+              self.attempts[user_id] = self.attempts.get(user_id, 0) + 1
+              return self.attempts[user_id] >= self.max_attempts
+
+          def is_locked(self, user_id: int) -> bool:
+              return self.attempts.get(user_id, 0) >= MAX_LOGIN_ATTEMPTS
+    config/password_policy.py: |
+      MIN_PASSWORD_LENGTH = 12
+      MAX_PASSWORD_LENGTH = 64
+      PASSWORD_SPECIAL_CHARS = "!@#$%^&*()_+-=[]{}|"
+      MINIMUM_ENTROPY = 3.5
+
+      def validate(password: str) -> dict:
+          errors = []
+          if len(password) < MIN_PASSWORD_LENGTH:
+              errors.append("too short")
+          return {"valid": len(errors) == 0, "errors": errors}
+    utils/geology.py: |
+      def mohs_hardness(mineral: str) -> float:
+          scale = {"talc": 1, "gypsum": 2, "quartz": 7, "diamond": 10}
+          return scale.get(mineral, 5.0)
+
+      def rock_density(mass: float, volume: float) -> float:
+          return mass / volume if volume > 0 else 0.0
+
+      class MineralSample:
+          def __init__(self, name: str, hardness: float):
+              self.name = name
+              self.hardness = hardness
+    utils/knitting.py: |
+      def yarn_needed(width_cm: float, length_cm: float, gauge: float) -> float:
+          return width_cm * length_cm * gauge * 0.01
+
+      def stitch_count(width_cm: float, gauge_per_cm: float) -> int:
+          return int(width_cm * gauge_per_cm)
+
+      class KnittingPattern:
+          def __init__(self, name: str):
+              self.name = name
+              self.rows = []
+
+          def add_row(self, instructions: str) -> None:
+              self.rows.append(instructions)
+  commit_message: Update files
+fragments:
+- id: validator_import
+  selector:
+    path: validator.py
+    anchor: from constants import MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, PASSWORD_SPECIAL_CHARS
+- id: validator_function
+  selector:
+    path: validator.py
+    anchor: "def validate(password: str) -> dict:"
+- id: validator_min_check
+  selector:
+    path: validator.py
+    anchor: len(password) < MIN_PASSWORD_LENGTH
+- id: validator_max_check
+  selector:
+    path: validator.py
+    anchor: len(password) > MAX_PASSWORD_LENGTH
+- id: validator_special_check
+  selector:
+    path: validator.py
+    anchor: PASSWORD_SPECIAL_CHARS
+- id: constants_min_def
+  selector:
+    path: constants.py
+    anchor: MIN_PASSWORD_LENGTH = 8
+- id: no_lockout
+  selector:
+    path: auth/lockout.py
+- id: no_password_policy
+  selector:
+    path: config/password_policy.py
+- id: no_session
+  selector:
+    path: auth/session.py
+- id: no_geology
+  selector:
+    path: utils/geology.py
+- id: no_knitting
+  selector:
+    path: utils/knitting.py
+- id: no_mohs_hardness
+  selector:
+    anchor: mohs_hardness
+- id: no_yarn_needed
+  selector:
+    anchor: yarn_needed
+- id: no_lockout_class
+  selector:
+    anchor: LoginLockout
+- id: no_policy_entropy
+  selector:
+    anchor: MINIMUM_ENTROPY
+oracle:
+  required:
+  - validator_import
+  - validator_function
+  - validator_min_check
+  - validator_max_check
+  - validator_special_check
+  - constants_min_def
+  allowed: []
+  forbidden:
+  - no_lockout
+  - no_password_policy
+  - no_session
+  - no_geology
+  - no_knitting
+  - no_mohs_hardness
+  - no_yarn_needed
+  - no_lockout_class
+  - no_policy_entropy

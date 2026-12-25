@@ -1,0 +1,41 @@
+name: resolver_py_module_type_receiver_is_a_gap_not_external
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, annotations, receiver, candidate]
+repo:
+  initial_files:
+    engine.py: |
+      def compute(x):
+          return x + 1
+    client.py: |
+      import engine
+      from types import ModuleType
+
+
+      def apply(m: ModuleType):
+          return m.compute(1)
+
+
+      def run():
+          return apply(engine)
+    known.py: |
+      from engine import compute
+
+
+      def obvious():
+          return compute(1)
+  changed_files:
+    engine.py: |
+      def compute(x):
+          return x + 2
+  commit_message: change
+expect:
+  changed: ['engine.py::compute']
+  relations:
+    - {from: 'known.py::obvious', to: 'engine.py::compute', kind: calls, resolution: resolved, site: 5}
+  discloses: true
+  never_empty: true
+  partial:
+    engine.py::compute:
+      calls: unlanded

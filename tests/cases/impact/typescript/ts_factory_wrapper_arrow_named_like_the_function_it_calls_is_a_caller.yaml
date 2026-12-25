@@ -1,0 +1,48 @@
+name: ts_factory_wrapper_arrow_named_like_the_function_it_calls_is_a_caller
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, factory-return, bare-name, coverage]
+repo:
+  initial_files:
+    src/store.ts: |
+      export type Db = { run(query: string): string[]; close(): void };
+
+      export function searchVec(db: Db, query: string): string[] {
+        return db.run(query);
+      }
+
+      export function createStore(db: Db) {
+        return {
+          searchVec: (query: string) => searchVec(db, query),
+          close: () => db.close(),
+        };
+      }
+  changed_files:
+    src/store.ts: |
+      export type Db = { run(query: string): string[]; close(): void };
+
+      export function searchVec(db: Db, query: string): string[] {
+        return db.run(query.trim());
+      }
+
+      export function createStore(db: Db) {
+        return {
+          searchVec: (query: string) => searchVec(db, query),
+          close: () => db.close(),
+        };
+      }
+  commit_message: "store: trim the vector query"
+# The wrapper `searchVec` of the object `createStore` returns is no name in scope: the bare
+# `searchVec` in its arrow is the module's function, so the wrapper is a caller and the
+# function's list of callers is not a stated-complete empty one.
+expect:
+  exact: false
+  changed: [src/store.ts::searchVec]
+  relations:
+    - from: "src/store.ts::createStore.searchVec"
+      to: "src/store.ts::searchVec"
+      kind: calls
+      resolution: resolved
+      site: 9
+  coverage: {src/store.ts::searchVec: {calls: complete}}

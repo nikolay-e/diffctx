@@ -1,0 +1,33 @@
+name: py_a_name_defined_twice_means_its_last_definition
+mode: impact
+source: synthetic
+tags: [python, rebound]
+repo:
+  initial_files:
+    api.py: |
+      def send(x):
+          return x
+
+
+      def send(x):
+          return x + 1
+    use.py: |
+      from api import send
+
+
+      def go():
+          return send(1)
+  changed_files:
+    api.py: |
+      def send(x):
+          return x
+
+
+      def send(x):
+          return x + 2
+  commit_message: change
+# The second `def` rebinds the name: every importer calls it, and the first is dead.
+expect:
+  changed: ['api.py::send']
+  relations:
+  - {from: 'use.py::go', to: 'api.py::send', kind: calls, resolution: resolved}

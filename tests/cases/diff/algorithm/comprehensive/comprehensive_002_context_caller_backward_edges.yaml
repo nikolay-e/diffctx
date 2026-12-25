@@ -1,0 +1,209 @@
+name: comprehensive_002_context_caller_backward_edges
+tags:
+- lang:python
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/core.py: |
+      from typing import List
+
+      def core_function(values: List[int]) -> int:
+          return 42
+
+      def secondary_helper(x: int) -> int:
+          return x * x
+
+      def format_output(result: int) -> str:
+          return f"Result: {result}"
+    src/caller_a.py: |
+      from src.core import core_function, format_output
+
+      def use_core_a(data):
+          result = core_function(data)
+          return format_output(result + 1)
+
+      def prepare_data_a(raw_input):
+          cleaned = [int(x) for x in raw_input if x.isdigit()]
+          return cleaned
+    src/caller_b.py: |
+      from src.core import core_function, secondary_helper
+
+      def use_core_b(data):
+          base = core_function(data)
+          multiplied = secondary_helper(base)
+          return multiplied * 2
+
+      def validate_input_b(data):
+          return all(isinstance(x, int) for x in data)
+    src/unrelated_module.py: |
+      import os
+
+      def read_environment_variable(key):
+          return os.environ.get(key, "default")
+
+      def build_connection_string(host, port, db):
+          return f"postgresql://{host}:{port}/{db}"
+    src/rate_limiter.py: |
+      from typing import Dict
+      import time
+
+      class TokenBucketLimiter:
+          def __init__(self, capacity: int, refill_rate: float):
+              self.capacity = capacity
+              self.refill_rate = refill_rate
+              self.tokens: Dict[str, float] = {}
+
+          def allow_request(self, client_id: str) -> bool:
+              current = self.tokens.get(client_id, self.capacity)
+              if current > 0:
+                  self.tokens[client_id] = current - 1
+                  return True
+              return False
+    src/circuit_breaker.py: |
+      import time
+
+      class CircuitBreaker:
+          FAILURE_THRESHOLD = 5
+          RECOVERY_TIMEOUT = 30
+
+          def __init__(self):
+              self.failure_count = 0
+              self.state = "closed"
+              self.last_failure_time = 0.0
+
+          def record_failure(self):
+              self.failure_count += 1
+              if self.failure_count >= self.FAILURE_THRESHOLD:
+                  self.state = "open"
+                  self.last_failure_time = time.time()
+  changed_files:
+    src/core.py: |
+      from typing import List
+
+      def core_function(values: List[int]) -> int:
+          if not values:
+              return 0
+          total = sum(values)
+          return total // len(values)
+
+      def secondary_helper(x: int) -> int:
+          return x * x
+
+      def format_output(result: int) -> str:
+          return f"Result: {result}"
+    src/caller_a.py: |
+      from src.core import core_function, format_output
+
+      def use_core_a(data):
+          result = core_function(data)
+          return format_output(result + 1)
+
+      def prepare_data_a(raw_input):
+          cleaned = [int(x) for x in raw_input if x.isdigit()]
+          return cleaned
+    src/caller_b.py: |
+      from src.core import core_function, secondary_helper
+
+      def use_core_b(data):
+          base = core_function(data)
+          multiplied = secondary_helper(base)
+          return multiplied * 2
+
+      def validate_input_b(data):
+          return all(isinstance(x, int) for x in data)
+    src/unrelated_module.py: |
+      import os
+
+      def read_environment_variable(key):
+          return os.environ.get(key, "default")
+
+      def build_connection_string(host, port, db):
+          return f"postgresql://{host}:{port}/{db}"
+    src/rate_limiter.py: |
+      from typing import Dict
+      import time
+
+      class TokenBucketLimiter:
+          def __init__(self, capacity: int, refill_rate: float):
+              self.capacity = capacity
+              self.refill_rate = refill_rate
+              self.tokens: Dict[str, float] = {}
+
+          def allow_request(self, client_id: str) -> bool:
+              current = self.tokens.get(client_id, self.capacity)
+              if current > 0:
+                  self.tokens[client_id] = current - 1
+                  return True
+              return False
+    src/circuit_breaker.py: |
+      import time
+
+      class CircuitBreaker:
+          FAILURE_THRESHOLD = 5
+          RECOVERY_TIMEOUT = 30
+
+          def __init__(self):
+              self.failure_count = 0
+              self.state = "closed"
+              self.last_failure_time = 0.0
+
+          def record_failure(self):
+              self.failure_count += 1
+              if self.failure_count >= self.FAILURE_THRESHOLD:
+                  self.state = "open"
+                  self.last_failure_time = time.time()
+  commit_message: Update files
+fragments:
+- id: core_function_changed
+  selector:
+    path: src/core.py
+- id: core_function_empty_check
+  selector:
+    anchor: "if not values:"
+- id: caller_a_uses_core_function
+  selector:
+    path: src/caller_a.py
+    anchor: result = core_function(data)
+- id: caller_b_uses_core_function
+  selector:
+    path: src/caller_b.py
+    anchor: base = core_function(data)
+- id: no_unrelated_module
+  selector:
+    path: src/unrelated_module.py
+- id: no_rate_limiter
+  selector:
+    path: src/rate_limiter.py
+- id: no_circuit_breaker
+  selector:
+    path: src/circuit_breaker.py
+- id: no_environment_variable
+  selector:
+    anchor: read_environment_variable
+- id: no_connection_string
+  selector:
+    anchor: build_connection_string
+- id: no_token_bucket
+  selector:
+    anchor: TokenBucketLimiter
+- id: no_circuit_state
+  selector:
+    anchor: FAILURE_THRESHOLD
+oracle:
+  required:
+  - core_function_changed
+  - core_function_empty_check
+  - caller_a_uses_core_function
+  - caller_b_uses_core_function
+  allowed: []
+  forbidden:
+  - no_unrelated_module
+  - no_rate_limiter
+  - no_circuit_breaker
+  - no_environment_variable
+  - no_connection_string
+  - no_token_bucket
+  - no_circuit_state

@@ -1,0 +1,28 @@
+name: dockerfile_build_argument_is_read_by_its_own_file_only
+mode: impact
+source: fj#338
+tags: [dockerfile, scope]
+repo:
+  initial_files:
+    f/Dockerfile: |
+      FROM alpine:3 AS b
+      ARG GO_SUM=1
+      RUN echo "$GO_SUM"
+    k/Dockerfile: |
+      FROM alpine:3 AS b
+      ARG GO_SUM=1
+      RUN echo "$GO_SUM"
+    k/Dockerfile.x: |
+      FROM alpine:3
+      RUN echo "$GO_SUM" 2>&1
+  changed_files:
+    f/Dockerfile: |
+      FROM alpine:3 AS b
+      ARG GO_SUM=2
+      RUN echo "$GO_SUM"
+  commit_message: Raise the sum
+expect:
+  changed: ['f/Dockerfile::b.GO_SUM']
+  decoys: {'f/Dockerfile::b.GO_SUM': [k/Dockerfile, k/Dockerfile.x]}
+  relations:
+  - {from: f/Dockerfile, to: 'f/Dockerfile::b.GO_SUM', kind: reads, resolution: resolved}

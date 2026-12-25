@@ -1,0 +1,81 @@
+name: py_symbol_under_a_small_budget_counts_the_callers_it_omits
+mode: symbol
+source: synthetic
+issue_state: closed
+tags: [python, budget, symbol-block]
+repo:
+  initial_files:
+    shop/pricing.py: |
+      def shape(x):
+          return {"n": x}
+    shop/user0.py: |
+      from shop.pricing import shape
+
+
+      def build0():
+          return shape(0)
+    shop/user1.py: |
+      from shop.pricing import shape
+
+
+      def build1():
+          return shape(1)
+    shop/user2.py: |
+      from shop.pricing import shape
+
+
+      def build2():
+          return shape(2)
+    shop/user3.py: |
+      from shop.pricing import shape
+
+
+      def build3():
+          return shape(3)
+    shop/user4.py: |
+      from shop.pricing import shape
+
+
+      def build4():
+          return shape(4)
+    shop/user5.py: |
+      from shop.pricing import shape
+
+
+      def build5():
+          return shape(5)
+    shop/user6.py: |
+      from shop.pricing import shape
+
+
+      def build6():
+          return shape(6)
+    shop/user7.py: |
+      from shop.pricing import shape
+
+
+      def build7():
+          return shape(7)
+    shop/user8.py: |
+      from shop.pricing import shape
+
+
+      def build8():
+          return shape(8)
+  commit_message: init
+query:
+  symbol: shape
+  args: ["--budget", "120"]
+expect:
+  # Named limit (docs/limits.md, symbol block cap, LG-P6): a small budget lists the callers that
+  # fit and counts the rest as omitted ("7 weaker caller(s) omitted to stay under 120 tokens; a
+  # larger budget lists them"). The count itself is pinned by crates/diffctx-native/tests/
+  # budget_contract.rs; this case pins that the caller that fits is still listed resolved.
+  exact: false
+  definitions: [shop/pricing.py::shape]
+  relations:
+  - from: shop/user0.py::build0
+    to: shop/pricing.py::shape
+    kind: calls
+    resolution: resolved
+    site: 5

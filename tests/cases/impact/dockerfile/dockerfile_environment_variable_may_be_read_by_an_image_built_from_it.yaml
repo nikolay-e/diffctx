@@ -1,0 +1,24 @@
+name: dockerfile_environment_variable_may_be_read_by_an_image_built_from_it
+mode: impact
+source: fj#338
+tags: [dockerfile, scope]
+repo:
+  initial_files:
+    base/Dockerfile: |
+      FROM alpine:3
+      ENV APP_HOME=/srv
+    app/Dockerfile: |
+      FROM acme/base:1
+      WORKDIR $APP_HOME
+  changed_files:
+    base/Dockerfile: |
+      FROM alpine:3
+      ENV APP_HOME=/opt
+  commit_message: Move the home
+expect:
+  changed: ['base/Dockerfile::0.APP_HOME']
+  discloses: true
+  exact: false
+  partial:
+    base/Dockerfile::0.APP_HOME:
+      reads: unlanded

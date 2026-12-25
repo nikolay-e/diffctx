@@ -1,0 +1,31 @@
+name: textual_ffi_ctypes_beside_a_known_caller
+mode: impact
+source: synthetic
+tags: [python, ffi, ctypes, word-scan, false-absence]
+repo:
+  initial_files:
+    native/native.c: |
+      int nt_cents_sum(int a, int b) { return a + b; }
+    native/total.c: |
+      int nt_cents_sum(int a, int b);
+
+      int total(void) { return nt_cents_sum(1, 2); }
+    py/native.py: |
+      import ctypes
+
+      lib = ctypes.CDLL("libnative.so")
+
+
+      def add(a, b):
+          return lib.nt_cents_sum(a, b)
+  changed_files:
+    native/native.c: |
+      int nt_cents_sum(int a, int b) { return a + b + 1; }
+  commit_message: "native: the sum adds one"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: native/total.c::total, to: native/native.c::nt_cents_sum, kind: calls, resolution: resolved}
+    - {from: py/native.py, to: native/native.c::nt_cents_sum, kind: calls, resolution: unresolved}

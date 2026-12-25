@@ -1,0 +1,54 @@
+name: s3_fj215_go_linkname_to_a_method_is_not_bound
+mode: impact
+source: fj#215
+issue_state: open
+tags: [go, linkname, binding-limit]
+# Named limit (docs/limits.md, Go): `//go:linkname localRun example.com/app/lib.(*T).Run` names a
+# method, and the directive's target is found by function name only. The method keeps the generic
+# "calls through an interface are not traced" hedge: no caller is stated and the coverage stays open.
+repo:
+  initial_files:
+    go.mod: |
+      module example.com/app
+
+      go 1.22
+    lib/lib.go: |
+      package lib
+
+      type T struct{}
+
+      func (t *T) Run() int { return 1 }
+    app/app.go: |
+      package app
+
+      import (
+          _ "unsafe"
+
+          _ "example.com/app/lib"
+      )
+
+      //go:linkname localRun example.com/app/lib.(*T).Run
+      func localRun() int
+
+      func Use() int { return localRun() }
+  changed_files:
+    lib/lib.go: |
+      package lib
+
+      type T struct{}
+
+      func (t *T) Run() int { return 2 }
+  commit_message: "lib: Run returns 2"
+expect:
+  exact: true
+  changed: [lib/lib.go::Run]
+  callers:
+    Run: []
+  unknowns:
+    Run: overridable
+  discloses: true
+  no_negative_claims: true
+  partial:
+    lib/lib.go::Run:
+      calls: not_traced
+      reads: not_traced

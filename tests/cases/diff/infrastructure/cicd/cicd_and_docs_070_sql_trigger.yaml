@@ -1,0 +1,203 @@
+name: cicd_and_docs_070_sql_trigger
+tags:
+- lang:python
+- lang:sql
+- change:single_file
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    sql/triggers/audit_trigger.sql: |
+      CREATE OR REPLACE FUNCTION audit_trigger_func()
+      RETURNS TRIGGER AS $$
+      BEGIN
+          INSERT INTO audit_log (table_name, operation, old_data, new_data, created_at)
+          VALUES (TG_TABLE_NAME, TG_OP, row_to_json(OLD), row_to_json(NEW), NOW());
+          RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER users_audit
+      AFTER INSERT OR UPDATE OR DELETE ON users
+      FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
+    sql/triggers/updated_at_trigger.sql: |
+      CREATE OR REPLACE FUNCTION update_timestamp()
+      RETURNS TRIGGER AS $$
+      BEGIN
+          NEW.updated_at = NOW();
+          RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER products_updated_at
+      BEFORE UPDATE ON products
+      FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+    src/services/user_service.py: |
+      from typing import Optional
+      from models.user import User
+
+      class UserService:
+          def __init__(self, db):
+              self.db = db
+
+          def update_user(self, user_id: int, name: str) -> Optional[User]:
+              self.db.execute(
+                  "UPDATE users SET name = %s WHERE id = %s",
+                  [name, user_id]
+              )
+              return self.get_user(user_id)
+
+          def get_user(self, user_id: int) -> Optional[User]:
+              result = self.db.query(
+                  "SELECT * FROM users WHERE id = %s",
+                  [user_id]
+              )
+              return User(**result[0]) if result else None
+    src/services/product_service.py: |
+      from typing import List
+      from models.product import Product
+
+      class ProductService:
+          def __init__(self, db):
+              self.db = db
+
+          def update_price(self, product_id: int, new_price: float) -> None:
+              self.db.execute(
+                  "UPDATE products SET price = %s WHERE id = %s",
+                  [new_price, product_id]
+              )
+  changed_files:
+    sql/triggers/audit_trigger.sql: |
+      CREATE OR REPLACE FUNCTION audit_trigger_func()
+      RETURNS TRIGGER AS $$
+      DECLARE
+          v_user_id INTEGER;
+          v_client_ip TEXT;
+          v_changed_fields JSONB;
+      BEGIN
+          -- Get session context
+          v_user_id := current_setting('app.current_user_id', TRUE)::INTEGER;
+          v_client_ip := current_setting('app.client_ip', TRUE);
+
+          -- Calculate changed fields for UPDATE
+          IF TG_OP = 'UPDATE' THEN
+              SELECT jsonb_object_agg(key, value)
+              INTO v_changed_fields
+              FROM jsonb_each(to_jsonb(NEW))
+              WHERE to_jsonb(NEW) -> key IS DISTINCT FROM to_jsonb(OLD) -> key;
+          END IF;
+
+          INSERT INTO audit_log (
+              table_name,
+              record_id,
+              operation,
+              old_data,
+              new_data,
+              changed_fields,
+              user_id,
+              ip_address,
+              created_at
+          )
+          VALUES (
+              TG_TABLE_NAME,
+              COALESCE(NEW.id, OLD.id),
+              TG_OP,
+              CASE WHEN TG_OP != 'INSERT' THEN row_to_json(OLD) END,
+              CASE WHEN TG_OP != 'DELETE' THEN row_to_json(NEW) END,
+              v_changed_fields,
+              v_user_id,
+              v_client_ip,
+              NOW()
+          );
+
+          RETURN COALESCE(NEW, OLD);
+      END;
+      $$ LANGUAGE plpgsql SECURITY DEFINER;
+
+      CREATE TRIGGER users_audit
+      AFTER INSERT OR UPDATE OR DELETE ON users
+      FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
+
+      CREATE TRIGGER orders_audit
+      AFTER INSERT OR UPDATE OR DELETE ON orders
+      FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
+
+      CREATE TRIGGER products_audit
+      AFTER INSERT OR UPDATE OR DELETE ON products
+      FOR EACH ROW EXECUTE FUNCTION audit_trigger_func();
+    sql/triggers/updated_at_trigger.sql: |
+      CREATE OR REPLACE FUNCTION update_timestamp()
+      RETURNS TRIGGER AS $$
+      BEGIN
+          NEW.updated_at = NOW();
+          RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER products_updated_at
+      BEFORE UPDATE ON products
+      FOR EACH ROW EXECUTE FUNCTION update_timestamp();
+    src/services/user_service.py: |
+      from typing import Optional
+      from models.user import User
+
+      class UserService:
+          def __init__(self, db):
+              self.db = db
+
+          def update_user(self, user_id: int, name: str) -> Optional[User]:
+              self.db.execute(
+                  "UPDATE users SET name = %s WHERE id = %s",
+                  [name, user_id]
+              )
+              return self.get_user(user_id)
+
+          def get_user(self, user_id: int) -> Optional[User]:
+              result = self.db.query(
+                  "SELECT * FROM users WHERE id = %s",
+                  [user_id]
+              )
+              return User(**result[0]) if result else None
+    src/services/product_service.py: |
+      from typing import List
+      from models.product import Product
+
+      class ProductService:
+          def __init__(self, db):
+              self.db = db
+
+          def update_price(self, product_id: int, new_price: float) -> None:
+              self.db.execute(
+                  "UPDATE products SET price = %s WHERE id = %s",
+                  [new_price, product_id]
+              )
+  commit_message: "db: enhance audit trigger with session context and changed fields tracking"
+fragments:
+- id: trigger_changed
+  selector:
+    path: sql/triggers/audit_trigger.sql
+- id: session_context
+  selector:
+    anchor: v_user_id INTEGER
+- id: audited_user_operations
+  selector:
+    path: src/services/user_service.py
+    anchor: UPDATE users SET name
+- id: no_updated_at_trigger
+  selector:
+    path: sql/triggers/updated_at_trigger.sql
+    anchor: update_timestamp
+- id: no_product_service
+  selector:
+    path: src/services/product_service.py
+    anchor: ProductService
+oracle:
+  required:
+  - trigger_changed
+  - session_context
+  - audited_user_operations
+  allowed: []
+  forbidden:
+  - no_updated_at_trigger
+  - no_product_service

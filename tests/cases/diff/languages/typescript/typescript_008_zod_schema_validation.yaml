@@ -1,0 +1,296 @@
+name: typescript_008_zod_schema_validation
+tags:
+- lang:typescript
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/schemas/common.ts: |
+      import { z } from 'zod';
+
+      export const uuidSchema = z.string().uuid();
+      export const emailSchema = z.string().email();
+      export const dateSchema = z.coerce.date();
+
+      export const addressSchema = z.object({
+        street: z.string().min(1),
+        city: z.string().min(1),
+        state: z.string().length(2),
+        postalCode: z.string().regex(/^\d{5}$/),
+        country: z.string().length(2).default('US'),
+      });
+
+      export const moneySchema = z.object({
+        amount: z.number().nonnegative(),
+        currency: z.enum(['USD', 'EUR', 'GBP']),
+      });
+
+      export type Address = z.infer<typeof addressSchema>;
+      export type Money = z.infer<typeof moneySchema>;
+    src/schemas/user.ts: |
+      import { z } from 'zod';
+      import { uuidSchema, emailSchema, addressSchema } from './common';
+
+      export const userRoleSchema = z.enum(['admin', 'user', 'guest']);
+
+      export const userSchema = z.object({
+        id: uuidSchema,
+        email: emailSchema,
+        firstName: z.string().min(1).max(50),
+        lastName: z.string().min(1).max(50),
+        role: userRoleSchema,
+        address: addressSchema.optional(),
+      });
+
+      export type UserRole = z.infer<typeof userRoleSchema>;
+      export type User = z.infer<typeof userSchema>;
+    src/schemas/order.ts: |
+      console.log('placeholder');
+    src/unrelated/billing.ts: |
+      import { z } from 'zod';
+
+      export const TAX_RATES = {
+        US: 0.08,
+        CA: 0.13,
+        UK: 0.20,
+      } as const;
+
+      export const billingPeriodSchema = z.enum(['monthly', 'yearly']);
+
+      export class BillingCalculator {
+        calculateSubtotal(items: Array<{ quantity: number; unitPrice: number }>): number {
+          return items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+        }
+
+        calculateTax(subtotal: number, countryCode: keyof typeof TAX_RATES): number {
+          const rate = TAX_RATES[countryCode] || 0;
+          return Number((subtotal * rate).toFixed(2));
+        }
+      }
+
+      export const billingCalculator = new BillingCalculator();
+    src/unrelated/reports.ts: |
+      import { z } from 'zod';
+
+      export const reportTypeSchema = z.enum(['sales', 'inventory', 'financial']);
+
+      export interface ReportResult {
+        id: string;
+        type: z.infer<typeof reportTypeSchema>;
+        generatedAt: Date;
+        data: unknown;
+      }
+
+      export class ReportGenerator {
+        async generate(type: string): Promise<ReportResult> {
+          return {
+            id: 'report_' + Date.now(),
+            type: type as z.infer<typeof reportTypeSchema>,
+            generatedAt: new Date(),
+            data: [],
+          };
+        }
+      }
+
+      export const reportGenerator = new ReportGenerator();
+  changed_files:
+    src/schemas/common.ts: |
+      import { z } from 'zod';
+
+      export const uuidSchema = z.string().uuid();
+      export const emailSchema = z.string().email();
+      export const dateSchema = z.coerce.date();
+
+      export const addressSchema = z.object({
+        street: z.string().min(1),
+        city: z.string().min(1),
+        state: z.string().length(2),
+        postalCode: z.string().regex(/^\d{5}$/),
+        country: z.string().length(2).default('US'),
+      });
+
+      export const moneySchema = z.object({
+        amount: z.number().nonnegative(),
+        currency: z.enum(['USD', 'EUR', 'GBP']),
+      });
+
+      export type Address = z.infer<typeof addressSchema>;
+      export type Money = z.infer<typeof moneySchema>;
+    src/schemas/user.ts: |
+      import { z } from 'zod';
+      import { uuidSchema, emailSchema, addressSchema } from './common';
+
+      export const userRoleSchema = z.enum(['admin', 'user', 'guest']);
+
+      export const userSchema = z.object({
+        id: uuidSchema,
+        email: emailSchema,
+        firstName: z.string().min(1).max(50),
+        lastName: z.string().min(1).max(50),
+        role: userRoleSchema,
+        address: addressSchema.optional(),
+      });
+
+      export type UserRole = z.infer<typeof userRoleSchema>;
+      export type User = z.infer<typeof userSchema>;
+    src/schemas/order.ts: |
+      import { z } from 'zod';
+      import { uuidSchema, dateSchema, addressSchema, moneySchema } from './common';
+      import { userSchema } from './user';
+
+      export const orderStatusSchema = z.enum([
+        'pending',
+        'confirmed',
+        'shipped',
+        'delivered',
+        'cancelled',
+      ]);
+
+      export const orderLineItemSchema = z.object({
+        id: uuidSchema,
+        description: z.string().min(1),
+        quantity: z.number().positive(),
+        unitPrice: z.number().nonnegative(),
+        total: z.number().nonnegative(),
+      });
+
+      export const orderSchema = z.object({
+        id: uuidSchema,
+        status: orderStatusSchema,
+        customer: z.object({
+          name: z.string().min(1),
+          email: z.string().email(),
+          billingAddress: addressSchema,
+        }),
+        lineItems: z.array(orderLineItemSchema).min(1),
+        subtotal: moneySchema,
+        total: moneySchema,
+        createdAt: dateSchema,
+      });
+
+      export type OrderStatus = z.infer<typeof orderStatusSchema>;
+      export type OrderLineItem = z.infer<typeof orderLineItemSchema>;
+      export type Order = z.infer<typeof orderSchema>;
+
+      export function validateOrder(data: unknown): { success: true; data: Order } | { success: false; errors: z.ZodError } {
+        const result = orderSchema.safeParse(data);
+        if (result.success) {
+          return { success: true, data: result.data };
+        }
+        return { success: false, errors: result.error };
+      }
+
+      export function calculateOrderTotals(lineItems: OrderLineItem[], currency: 'USD' | 'EUR' | 'GBP') {
+        const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
+        return {
+          subtotal: { amount: subtotal, currency },
+          total: { amount: subtotal, currency },
+        };
+      }
+    src/unrelated/billing.ts: |
+      import { z } from 'zod';
+
+      export const TAX_RATES = {
+        US: 0.08,
+        CA: 0.13,
+        UK: 0.20,
+      } as const;
+
+      export const billingPeriodSchema = z.enum(['monthly', 'yearly']);
+
+      export class BillingCalculator {
+        calculateSubtotal(items: Array<{ quantity: number; unitPrice: number }>): number {
+          return items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+        }
+
+        calculateTax(subtotal: number, countryCode: keyof typeof TAX_RATES): number {
+          const rate = TAX_RATES[countryCode] || 0;
+          return Number((subtotal * rate).toFixed(2));
+        }
+      }
+
+      export const billingCalculator = new BillingCalculator();
+    src/unrelated/reports.ts: |
+      import { z } from 'zod';
+
+      export const reportTypeSchema = z.enum(['sales', 'inventory', 'financial']);
+
+      export interface ReportResult {
+        id: string;
+        type: z.infer<typeof reportTypeSchema>;
+        generatedAt: Date;
+        data: unknown;
+      }
+
+      export class ReportGenerator {
+        async generate(type: string): Promise<ReportResult> {
+          return {
+            id: 'report_' + Date.now(),
+            type: type as z.infer<typeof reportTypeSchema>,
+            generatedAt: new Date(),
+            data: [],
+          };
+        }
+      }
+
+      export const reportGenerator = new ReportGenerator();
+  commit_message: Update files
+fragments:
+- id: order_file
+  selector:
+    path: src/schemas/order.ts
+- id: order_status_schema
+  selector:
+    anchor: orderStatusSchema = z.enum([
+- id: order_line_item_schema
+  selector:
+    anchor: orderLineItemSchema = z.object({
+- id: common_address_schema
+  selector:
+    path: src/schemas/common.ts
+    anchor: addressSchema = z.object({
+- id: common_money_schema
+  selector:
+    path: src/schemas/common.ts
+    anchor: moneySchema = z.object({
+- id: common_uuid_schema
+  selector:
+    path: src/schemas/common.ts
+    anchor: uuidSchema = z.string().uuid()
+- id: user_schema_import
+  selector:
+    path: src/schemas/user.ts
+    anchor: userSchema = z.object({
+- id: no_billing_calculator
+  selector:
+    path: src/unrelated/billing.ts
+    anchor: class BillingCalculator {
+- id: no_billing_tax_rates
+  selector:
+    path: src/unrelated/billing.ts
+    anchor: TAX_RATES =
+- id: no_report_generator
+  selector:
+    path: src/unrelated/reports.ts
+    anchor: class ReportGenerator {
+- id: no_report_type_schema
+  selector:
+    path: src/unrelated/reports.ts
+    anchor: reportTypeSchema = z.enum(
+oracle:
+  required:
+  - order_file
+  - order_status_schema
+  - order_line_item_schema
+  - common_address_schema
+  - common_money_schema
+  - common_uuid_schema
+  - user_schema_import
+  allowed: []
+  forbidden:
+  - no_billing_calculator
+  - no_billing_tax_rates
+  - no_report_generator
+  - no_report_type_schema

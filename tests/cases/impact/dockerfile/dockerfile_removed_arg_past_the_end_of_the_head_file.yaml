@@ -1,0 +1,22 @@
+name: dockerfile_removed_arg_past_the_end_of_the_head_file
+mode: impact
+source: synthetic
+tags: [dockerfile, scope, removal]
+repo:
+  initial_files:
+    a/Dockerfile: |
+      FROM alpine:3
+      RUN echo one two three four five six seven
+      ARG TOOL_VERSION=1
+    b/Dockerfile: |
+      FROM alpine:3
+      RUN echo $TOOL_VERSION
+  changed_files:
+    a/Dockerfile: |
+      FROM alpine:3
+  commit_message: Drop the last build argument
+expect:
+  changed: ['a/Dockerfile::0.TOOL_VERSION', 'a/Dockerfile::0']
+  removed: ['a/Dockerfile::0.TOOL_VERSION']
+  decoys:
+    a/Dockerfile::0.TOOL_VERSION: [b/Dockerfile]

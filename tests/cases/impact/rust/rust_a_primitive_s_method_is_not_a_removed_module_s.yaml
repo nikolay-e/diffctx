@@ -1,0 +1,32 @@
+name: rust_a_primitive_s_method_is_not_a_removed_module_s
+mode: impact
+source: fj#566
+tags: [rust, removed, primitive]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "p"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub mod c;
+      pub mod str;
+    src/str.rs: |
+      pub fn from_utf8(b: &[u8]) -> usize {
+          b.len()
+      }
+    src/c.rs: |
+      pub fn run(b: &[u8]) -> bool {
+          str::from_utf8(b).is_ok()
+      }
+  changed_files:
+    src/lib.rs: |
+      pub mod c;
+  deleted_files: [src/str.rs]
+  commit_message: "drop the str module"
+# `c` never imported the module: its `str` is the primitive, before and after.
+expect:
+  removed: [str]
+  unknowns: {}
+  relations: []

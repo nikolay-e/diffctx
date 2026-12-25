@@ -1,0 +1,339 @@
+name: go_001_import_package_source
+tags:
+- lang:go
+- change:single_file
+- change:new_function
+- change:signature
+- context:same_file
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    internal/utils/helpers.go: |
+      package utils
+
+      import (
+          "strings"
+          "unicode"
+      )
+
+      type StringFormatter struct {
+          prefix string
+          suffix string
+      }
+
+      func NewStringFormatter(prefix, suffix string) *StringFormatter {
+          return &StringFormatter{prefix: prefix, suffix: suffix}
+      }
+
+      func (f *StringFormatter) Format(s string) string {
+          return f.prefix + s + f.suffix
+      }
+
+      func (f *StringFormatter) FormatTrimmed(s string) string {
+          return f.prefix + strings.TrimSpace(s) + f.suffix
+      }
+
+      func FormatString(s string) string {
+          return "[" + s + "]"
+      }
+
+      func TitleCase(s string) string {
+          words := strings.Fields(s)
+          for i, w := range words {
+              if len(w) > 0 {
+                  runes := []rune(w)
+                  runes[0] = unicode.ToUpper(runes[0])
+                  words[i] = string(runes)
+              }
+          }
+          return strings.Join(words, " ")
+      }
+
+      func Slugify(s string) string {
+          s = strings.ToLower(s)
+          s = strings.ReplaceAll(s, " ", "-")
+          return s
+      }
+    internal/utils/validators.go: |
+      package utils
+
+      import (
+          "regexp"
+          "strings"
+      )
+
+      var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+
+      func ValidateEmail(email string) bool {
+          return emailRegex.MatchString(email)
+      }
+
+      func ValidateNonEmpty(s string) bool {
+          return strings.TrimSpace(s) != ""
+      }
+    cmd/main.go: |
+      package main
+
+      import (
+          "fmt"
+          "mymodule/internal/utils"
+      )
+
+      func main() {
+          formatter := utils.NewStringFormatter("<<", ">>")
+          result := formatter.Format("hello")
+          fmt.Println(result)
+
+          simple := utils.FormatString("world")
+          fmt.Println(simple)
+      }
+    internal/metrics/collector.go: |
+      package metrics
+
+      import "sync"
+
+      type MetricsCollector struct {
+          mu      sync.RWMutex
+          metrics map[string]int64
+      }
+
+      func NewMetricsCollector() *MetricsCollector {
+          return &MetricsCollector{
+              metrics: make(map[string]int64),
+          }
+      }
+
+      func (c *MetricsCollector) Increment(name string) {
+          c.mu.Lock()
+          defer c.mu.Unlock()
+          c.metrics[name]++
+      }
+
+      func (c *MetricsCollector) Get(name string) int64 {
+          c.mu.RLock()
+          defer c.mu.RUnlock()
+          return c.metrics[name]
+      }
+    internal/telemetry/tracer.go: |
+      package telemetry
+
+      import "context"
+
+      type Span struct {
+          name  string
+          start int64
+      }
+
+      type Tracer struct {
+          enabled bool
+          spans   []Span
+      }
+
+      func NewTracer(enabled bool) *Tracer {
+          return &Tracer{enabled: enabled}
+      }
+
+      func (t *Tracer) StartSpan(ctx context.Context, name string) context.Context {
+          if !t.enabled {
+              return ctx
+          }
+          return ctx
+      }
+  changed_files:
+    internal/utils/helpers.go: |
+      package utils
+
+      import (
+          "strings"
+          "unicode"
+      )
+
+      type StringFormatter struct {
+          prefix    string
+          suffix    string
+          uppercase bool
+      }
+
+      func NewStringFormatter(prefix, suffix string) *StringFormatter {
+          return &StringFormatter{prefix: prefix, suffix: suffix, uppercase: false}
+      }
+
+      func NewUppercaseFormatter(prefix, suffix string) *StringFormatter {
+          return &StringFormatter{prefix: prefix, suffix: suffix, uppercase: true}
+      }
+
+      func (f *StringFormatter) Format(s string) string {
+          if f.uppercase {
+              s = strings.ToUpper(s)
+          }
+          return f.prefix + s + f.suffix
+      }
+
+      func (f *StringFormatter) FormatTrimmed(s string) string {
+          return f.prefix + strings.TrimSpace(s) + f.suffix
+      }
+
+      func FormatString(s string) string {
+          return "[[" + s + "]]"
+      }
+
+      func TrimString(s string) string {
+          return strings.TrimSpace(s)
+      }
+
+      func TitleCase(s string) string {
+          words := strings.Fields(s)
+          for i, w := range words {
+              if len(w) > 0 {
+                  runes := []rune(w)
+                  runes[0] = unicode.ToUpper(runes[0])
+                  words[i] = string(runes)
+              }
+          }
+          return strings.Join(words, " ")
+      }
+
+      func Slugify(s string) string {
+          s = strings.ToLower(s)
+          s = strings.ReplaceAll(s, " ", "-")
+          return s
+      }
+
+      func CamelToSnake(s string) string {
+          var result strings.Builder
+          for i, r := range s {
+              if unicode.IsUpper(r) && i > 0 {
+                  result.WriteRune('_')
+              }
+              result.WriteRune(unicode.ToLower(r))
+          }
+          return result.String()
+      }
+    internal/utils/validators.go: |
+      package utils
+
+      import (
+          "regexp"
+          "strings"
+      )
+
+      var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+
+      func ValidateEmail(email string) bool {
+          return emailRegex.MatchString(email)
+      }
+
+      func ValidateNonEmpty(s string) bool {
+          return strings.TrimSpace(s) != ""
+      }
+    cmd/main.go: |
+      package main
+
+      import (
+          "fmt"
+          "mymodule/internal/utils"
+      )
+
+      func main() {
+          formatter := utils.NewStringFormatter("<<", ">>")
+          result := formatter.Format("hello")
+          fmt.Println(result)
+
+          simple := utils.FormatString("world")
+          fmt.Println(simple)
+      }
+    internal/metrics/collector.go: |
+      package metrics
+
+      import "sync"
+
+      type MetricsCollector struct {
+          mu      sync.RWMutex
+          metrics map[string]int64
+      }
+
+      func NewMetricsCollector() *MetricsCollector {
+          return &MetricsCollector{
+              metrics: make(map[string]int64),
+          }
+      }
+
+      func (c *MetricsCollector) Increment(name string) {
+          c.mu.Lock()
+          defer c.mu.Unlock()
+          c.metrics[name]++
+      }
+
+      func (c *MetricsCollector) Get(name string) int64 {
+          c.mu.RLock()
+          defer c.mu.RUnlock()
+          return c.metrics[name]
+      }
+    internal/telemetry/tracer.go: |
+      package telemetry
+
+      import "context"
+
+      type Span struct {
+          name  string
+          start int64
+      }
+
+      type Tracer struct {
+          enabled bool
+          spans   []Span
+      }
+
+      func NewTracer(enabled bool) *Tracer {
+          return &Tracer{enabled: enabled}
+      }
+
+      func (t *Tracer) StartSpan(ctx context.Context, name string) context.Context {
+          if !t.enabled {
+              return ctx
+          }
+          return ctx
+      }
+  commit_message: "refactor(utils): add uppercase formatting and expand string helpers"
+fragments:
+- id: changed_helpers
+  selector:
+    path: internal/utils/helpers.go
+- id: new_uppercase_formatter
+  selector:
+    anchor: func NewUppercaseFormatter(prefix, suffix string) *StringFormatter {
+- id: format_uppercase_branch
+  selector:
+    anchor: if f.uppercase {
+- id: caller_main_format
+  selector:
+    anchor: formatter := utils.NewStringFormatter("<<", ">>")
+- id: caller_main_format_string
+  selector:
+    anchor: simple := utils.FormatString("world")
+- id: unrelated_metrics_collector
+  selector:
+    anchor: func (c *MetricsCollector) Increment(name string) {
+- id: unrelated_tracer
+  selector:
+    anchor: func (t *Tracer) StartSpan(ctx context.Context, name string) context.Context {
+- id: unrelated_collector_file
+  selector:
+    anchor: collector.go
+- id: unrelated_tracer_file
+  selector:
+    anchor: tracer.go
+oracle:
+  required:
+  - changed_helpers
+  - new_uppercase_formatter
+  - format_uppercase_branch
+  - caller_main_format
+  - caller_main_format_string
+  allowed: []
+  forbidden:
+  - unrelated_metrics_collector
+  - unrelated_tracer
+  - unrelated_collector_file
+  - unrelated_tracer_file

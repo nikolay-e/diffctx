@@ -1,0 +1,259 @@
+name: go_006_go_mod_require
+tags:
+- lang:go
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:trivial
+repo:
+  initial_files:
+    go.mod: |
+      module myproject
+
+      go 1.21
+
+      require (
+          github.com/gin-gonic/gin v1.9.0
+          github.com/go-playground/validator/v10 v10.14.0
+          go.uber.org/zap v1.24.0
+      )
+    internal/server/server.go: |
+      package server
+
+      import (
+          "github.com/gin-gonic/gin"
+          "go.uber.org/zap"
+      )
+
+      type Server struct {
+          router *gin.Engine
+          logger *zap.Logger
+      }
+
+      func NewServer(logger *zap.Logger) *Server {
+          r := gin.Default()
+          return &Server{router: r, logger: logger}
+      }
+
+      func (s *Server) Run(addr string) error {
+          s.logger.Info("Starting server", zap.String("addr", addr))
+          return s.router.Run(addr)
+      }
+
+      func (s *Server) SetupRoutes() {
+          s.router.GET("/health", s.healthCheck)
+          s.router.GET("/api/v1/users", s.listUsers)
+          s.router.POST("/api/v1/users", s.createUser)
+      }
+
+      func (s *Server) healthCheck(c *gin.Context) {
+          c.JSON(200, gin.H{"status": "ok"})
+      }
+
+      func (s *Server) listUsers(c *gin.Context) {
+          c.JSON(200, gin.H{"users": []string{}})
+      }
+
+      func (s *Server) createUser(c *gin.Context) {
+          c.JSON(201, gin.H{"id": 1})
+      }
+    cmd/main.go: |
+      package main
+
+      import (
+          "myproject/internal/server"
+          "go.uber.org/zap"
+      )
+
+      func main() {
+          logger, _ := zap.NewProduction()
+          defer logger.Sync()
+
+          srv := server.NewServer(logger)
+          srv.SetupRoutes()
+          srv.Run(":8080")
+      }
+    internal/config/env.go: |
+      package config
+
+      import "os"
+
+      type AppConfig struct {
+          Port        string
+          Environment string
+          LogLevel    string
+      }
+
+      func LoadFromEnv() *AppConfig {
+          return &AppConfig{
+              Port:        getEnvOrDefault("PORT", "8080"),
+              Environment: getEnvOrDefault("APP_ENV", "development"),
+              LogLevel:    getEnvOrDefault("LOG_LEVEL", "info"),
+          }
+      }
+
+      func getEnvOrDefault(key, fallback string) string {
+          if val := os.Getenv(key); val != "" {
+              return val
+          }
+          return fallback
+      }
+    internal/middleware/cors.go: |
+      package middleware
+
+      import "github.com/gin-gonic/gin"
+
+      func CORSMiddleware() gin.HandlerFunc {
+          return func(c *gin.Context) {
+              c.Header("Access-Control-Allow-Origin", "*")
+              c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+              c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+              if c.Request.Method == "OPTIONS" {
+                  c.AbortWithStatus(204)
+                  return
+              }
+              c.Next()
+          }
+      }
+  changed_files:
+    go.mod: |
+      module myproject
+
+      go 1.21
+
+      require (
+          github.com/gin-gonic/gin v1.9.0
+          github.com/go-playground/validator/v10 v10.14.0
+          github.com/redis/go-redis/v9 v9.0.0
+          github.com/jackc/pgx/v5 v5.4.0
+          go.uber.org/zap v1.24.0
+          golang.org/x/sync v0.3.0
+      )
+    internal/server/server.go: |
+      package server
+
+      import (
+          "github.com/gin-gonic/gin"
+          "go.uber.org/zap"
+      )
+
+      type Server struct {
+          router *gin.Engine
+          logger *zap.Logger
+      }
+
+      func NewServer(logger *zap.Logger) *Server {
+          r := gin.Default()
+          return &Server{router: r, logger: logger}
+      }
+
+      func (s *Server) Run(addr string) error {
+          s.logger.Info("Starting server", zap.String("addr", addr))
+          return s.router.Run(addr)
+      }
+
+      func (s *Server) SetupRoutes() {
+          s.router.GET("/health", s.healthCheck)
+          s.router.GET("/api/v1/users", s.listUsers)
+          s.router.POST("/api/v1/users", s.createUser)
+      }
+
+      func (s *Server) healthCheck(c *gin.Context) {
+          c.JSON(200, gin.H{"status": "ok"})
+      }
+
+      func (s *Server) listUsers(c *gin.Context) {
+          c.JSON(200, gin.H{"users": []string{}})
+      }
+
+      func (s *Server) createUser(c *gin.Context) {
+          c.JSON(201, gin.H{"id": 1})
+      }
+    cmd/main.go: |
+      package main
+
+      import (
+          "myproject/internal/server"
+          "go.uber.org/zap"
+      )
+
+      func main() {
+          logger, _ := zap.NewProduction()
+          defer logger.Sync()
+
+          srv := server.NewServer(logger)
+          srv.SetupRoutes()
+          srv.Run(":8080")
+      }
+    internal/config/env.go: |
+      package config
+
+      import "os"
+
+      type AppConfig struct {
+          Port        string
+          Environment string
+          LogLevel    string
+      }
+
+      func LoadFromEnv() *AppConfig {
+          return &AppConfig{
+              Port:        getEnvOrDefault("PORT", "8080"),
+              Environment: getEnvOrDefault("APP_ENV", "development"),
+              LogLevel:    getEnvOrDefault("LOG_LEVEL", "info"),
+          }
+      }
+
+      func getEnvOrDefault(key, fallback string) string {
+          if val := os.Getenv(key); val != "" {
+              return val
+          }
+          return fallback
+      }
+    internal/middleware/cors.go: |
+      package middleware
+
+      import "github.com/gin-gonic/gin"
+
+      func CORSMiddleware() gin.HandlerFunc {
+          return func(c *gin.Context) {
+              c.Header("Access-Control-Allow-Origin", "*")
+              c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+              c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+              if c.Request.Method == "OPTIONS" {
+                  c.AbortWithStatus(204)
+                  return
+              }
+              c.Next()
+          }
+      }
+  commit_message: "chore(deps): add redis, pgx, and sync dependencies"
+fragments:
+- id: changed_go_mod
+  selector:
+    path: go.mod
+- id: new_redis_dep
+  selector:
+    anchor: github.com/redis/go-redis/v9 v9.0.0
+- id: new_pgx_dep
+  selector:
+    anchor: github.com/jackc/pgx/v5 v5.4.0
+- id: unrelated_config_env
+  selector:
+    anchor: func LoadFromEnv() *AppConfig {
+- id: unrelated_cors_middleware
+  selector:
+    anchor: func CORSMiddleware() gin.HandlerFunc {
+- id: unrelated_server_routes
+  selector:
+    anchor: func (s *Server) SetupRoutes() {
+oracle:
+  required:
+  - changed_go_mod
+  - new_redis_dep
+  - new_pgx_dep
+  allowed: []
+  forbidden:
+  - unrelated_config_env
+  - unrelated_cors_middleware
+  - unrelated_server_routes

@@ -1,0 +1,46 @@
+name: web_pseudo_class_rule_is_named_by_the_class_it_styles
+mode: impact
+source: fj#404
+issue_state: open
+tags:
+- web
+- css
+- astro
+- classes
+repo:
+  initial_files:
+    src/layouts/Base.astro: |
+      <a class="btn">Go</a>
+      <a class="tab">Tab</a>
+    src/layouts/Other.astro: |
+      <a class="hover">Other</a>
+      <a class="active">Other</a>
+    src/styles/global.css: |
+      .btn:hover { color: blue; }
+      .tab:not(.active) { color: blue; }
+  changed_files:
+    src/styles/global.css: |
+      .btn:hover { color: red; }
+      .tab:not(.active) { color: red; }
+  commit_message: Change a pseudo-class rule
+expect:
+  changed:
+  - src/styles/global.css::btn
+  - src/styles/global.css::tab
+  relations:
+  - from: src/layouts/Base.astro
+    to: src/styles/global.css::btn
+    kind: reads
+    resolution: resolved
+    site: 1
+  - from: src/layouts/Base.astro
+    to: src/styles/global.css::tab
+    kind: reads
+    resolution: resolved
+    site: 2
+  exact: true
+  decoys:
+    src/styles/global.css::btn:
+    - src/layouts/Other.astro
+    src/styles/global.css::tab:
+    - src/layouts/Other.astro

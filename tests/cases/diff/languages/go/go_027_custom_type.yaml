@@ -1,0 +1,376 @@
+name: go_027_custom_type
+tags:
+- lang:go
+- change:single_file
+- change:new_function
+- change:signature
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    internal/domain/types.go: |
+      package domain
+
+      import "time"
+
+      type UserID int64
+      type OrderID int64
+      type ProductID int64
+
+      type Status string
+
+      const (
+          StatusPending   Status = "pending"
+          StatusActive    Status = "active"
+          StatusCompleted Status = "completed"
+          StatusCancelled Status = "cancelled"
+      )
+
+      func (s Status) IsActive() bool {
+          return s == StatusActive
+      }
+
+      func (s Status) IsFinal() bool {
+          return s == StatusCompleted || s == StatusCancelled
+      }
+
+      type Priority int
+
+      const (
+          PriorityLow    Priority = 1
+          PriorityMedium Priority = 2
+          PriorityHigh   Priority = 3
+          PriorityCritical Priority = 4
+      )
+
+      type Money struct {
+          Amount   int64
+          Currency string
+      }
+
+      type DateRange struct {
+          Start time.Time
+          End   time.Time
+      }
+
+      func (d DateRange) Contains(t time.Time) bool {
+          return !t.Before(d.Start) && !t.After(d.End)
+      }
+    internal/domain/service.go: |
+      package domain
+
+      func GetUserStatus(id int) string {
+          return "unknown"
+      }
+
+      func GetOrderPriority(id int) int {
+          return 0
+      }
+    internal/domain/events.go: |
+      package domain
+
+      import "time"
+
+      type EventKind string
+
+      const (
+          EventKindCreated EventKind = "created"
+          EventKindUpdated EventKind = "updated"
+          EventKindDeleted EventKind = "deleted"
+      )
+
+      type DomainEvent struct {
+          Kind      EventKind
+          Entity    string
+          Timestamp time.Time
+      }
+
+      func NewEvent(kind EventKind, entity string) DomainEvent {
+          return DomainEvent{
+              Kind:      kind,
+              Entity:    entity,
+              Timestamp: time.Now(),
+          }
+      }
+  changed_files:
+    internal/domain/types.go: |
+      package domain
+
+      import "time"
+
+      type UserID int64
+      type OrderID int64
+      type ProductID int64
+
+      type Status string
+
+      const (
+          StatusPending   Status = "pending"
+          StatusActive    Status = "active"
+          StatusCompleted Status = "completed"
+          StatusCancelled Status = "cancelled"
+      )
+
+      func (s Status) IsActive() bool {
+          return s == StatusActive
+      }
+
+      func (s Status) IsFinal() bool {
+          return s == StatusCompleted || s == StatusCancelled
+      }
+
+      type Priority int
+
+      const (
+          PriorityLow    Priority = 1
+          PriorityMedium Priority = 2
+          PriorityHigh   Priority = 3
+          PriorityCritical Priority = 4
+      )
+
+      type Money struct {
+          Amount   int64
+          Currency string
+      }
+
+      type DateRange struct {
+          Start time.Time
+          End   time.Time
+      }
+
+      func (d DateRange) Contains(t time.Time) bool {
+          return !t.Before(d.Start) && !t.After(d.End)
+      }
+    internal/domain/service.go: |
+      package domain
+
+      import (
+          "errors"
+          "fmt"
+          "time"
+      )
+
+      var (
+          ErrUserNotFound    = errors.New("user not found")
+          ErrOrderNotFound   = errors.New("order not found")
+          ErrInvalidStatus   = errors.New("invalid status transition")
+          ErrInvalidPriority = errors.New("invalid priority")
+      )
+
+      type UserStatusService struct {
+          statuses map[UserID]Status
+      }
+
+      func NewUserStatusService() *UserStatusService {
+          return &UserStatusService{
+              statuses: make(map[UserID]Status),
+          }
+      }
+
+      func (s *UserStatusService) GetStatus(id UserID) (Status, error) {
+          status, ok := s.statuses[id]
+          if !ok {
+              return "", ErrUserNotFound
+          }
+          return status, nil
+      }
+
+      func (s *UserStatusService) SetStatus(id UserID, status Status) error {
+          if !status.IsValid() {
+              return ErrInvalidStatus
+          }
+          s.statuses[id] = status
+          return nil
+      }
+
+      func (s Status) IsValid() bool {
+          switch s {
+          case StatusPending, StatusActive, StatusCompleted, StatusCancelled:
+              return true
+          }
+          return false
+      }
+
+      func (s Status) CanTransitionTo(target Status) bool {
+          transitions := map[Status][]Status{
+              StatusPending:   {StatusActive, StatusCancelled},
+              StatusActive:    {StatusCompleted, StatusCancelled},
+              StatusCompleted: {},
+              StatusCancelled: {},
+          }
+          allowed, ok := transitions[s]
+          if !ok {
+              return false
+          }
+          for _, t := range allowed {
+              if t == target {
+                  return true
+              }
+          }
+          return false
+      }
+
+      type OrderService struct {
+          priorities map[OrderID]Priority
+          statuses   map[OrderID]Status
+      }
+
+      func NewOrderService() *OrderService {
+          return &OrderService{
+              priorities: make(map[OrderID]Priority),
+              statuses:   make(map[OrderID]Status),
+          }
+      }
+
+      func (s *OrderService) GetPriority(id OrderID) (Priority, error) {
+          priority, ok := s.priorities[id]
+          if !ok {
+              return 0, ErrOrderNotFound
+          }
+          return priority, nil
+      }
+
+      func (s *OrderService) SetPriority(id OrderID, priority Priority) error {
+          if !priority.IsValid() {
+              return ErrInvalidPriority
+          }
+          s.priorities[id] = priority
+          return nil
+      }
+
+      func (p Priority) IsValid() bool {
+          return p >= PriorityLow && p <= PriorityCritical
+      }
+
+      func (p Priority) String() string {
+          switch p {
+          case PriorityLow:
+              return "low"
+          case PriorityMedium:
+              return "medium"
+          case PriorityHigh:
+              return "high"
+          case PriorityCritical:
+              return "critical"
+          default:
+              return "unknown"
+          }
+      }
+
+      func (p Priority) Urgency() time.Duration {
+          switch p {
+          case PriorityCritical:
+              return 1 * time.Hour
+          case PriorityHigh:
+              return 4 * time.Hour
+          case PriorityMedium:
+              return 24 * time.Hour
+          default:
+              return 72 * time.Hour
+          }
+      }
+
+      func NewMoney(amount int64, currency string) Money {
+          return Money{Amount: amount, Currency: currency}
+      }
+
+      func (m Money) Add(other Money) (Money, error) {
+          if m.Currency != other.Currency {
+              return Money{}, fmt.Errorf("currency mismatch: %s vs %s", m.Currency, other.Currency)
+          }
+          return Money{Amount: m.Amount + other.Amount, Currency: m.Currency}, nil
+      }
+
+      func (m Money) Subtract(other Money) (Money, error) {
+          if m.Currency != other.Currency {
+              return Money{}, fmt.Errorf("currency mismatch: %s vs %s", m.Currency, other.Currency)
+          }
+          return Money{Amount: m.Amount - other.Amount, Currency: m.Currency}, nil
+      }
+
+      func (m Money) Multiply(factor int64) Money {
+          return Money{Amount: m.Amount * factor, Currency: m.Currency}
+      }
+
+      func (m Money) String() string {
+          return fmt.Sprintf("%d.%02d %s", m.Amount/100, m.Amount%100, m.Currency)
+      }
+
+      func (m Money) IsPositive() bool {
+          return m.Amount > 0
+      }
+
+      func (m Money) IsZero() bool {
+          return m.Amount == 0
+      }
+    internal/domain/events.go: |
+      package domain
+
+      import "time"
+
+      type EventKind string
+
+      const (
+          EventKindCreated EventKind = "created"
+          EventKindUpdated EventKind = "updated"
+          EventKindDeleted EventKind = "deleted"
+      )
+
+      type DomainEvent struct {
+          Kind      EventKind
+          Entity    string
+          Timestamp time.Time
+      }
+
+      func NewEvent(kind EventKind, entity string) DomainEvent {
+          return DomainEvent{
+              Kind:      kind,
+              Entity:    entity,
+              Timestamp: time.Now(),
+          }
+      }
+  commit_message: Update files
+fragments:
+- id: service_file
+  selector:
+    path: internal/domain/service.go
+- id: service_uses_user_id_type
+  selector:
+    anchor: statuses map[UserID]Status
+- id: service_uses_priority_type
+  selector:
+    anchor: priorities map[OrderID]Priority
+- id: types_user_id
+  selector:
+    path: internal/domain/types.go
+    anchor: type UserID int64
+- id: types_status_constants
+  selector:
+    anchor: StatusPending   Status = "pending"
+- id: types_priority_constants
+  selector:
+    anchor: PriorityLow    Priority = 1
+- id: types_money_struct
+  selector:
+    anchor: type Money struct {
+- id: no_events_kind
+  selector:
+    path: internal/domain/events.go
+    anchor: type EventKind string
+- id: no_events_constructor
+  selector:
+    anchor: func NewEvent(kind EventKind, entity string) DomainEvent {
+oracle:
+  required:
+  - service_file
+  - service_uses_user_id_type
+  - service_uses_priority_type
+  - types_user_id
+  - types_status_constants
+  - types_priority_constants
+  - types_money_struct
+  allowed: []
+  forbidden:
+  - no_events_kind
+  - no_events_constructor

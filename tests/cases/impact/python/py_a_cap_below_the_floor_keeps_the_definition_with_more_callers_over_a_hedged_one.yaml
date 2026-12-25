@@ -1,0 +1,88 @@
+name: py_a_cap_below_the_floor_keeps_the_definition_with_more_callers_over_a_hedged_one
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, budget, shedding]
+query:
+  args: ["--budget", "1"]
+repo:
+  initial_files:
+    pkg/base.py: |
+      class Base:
+          def __init__(self):
+              pass
+
+
+      class Child(Base):
+          def __init__(self):
+              pass
+
+
+      def duplicate(obj):
+          return type(obj)()
+
+
+      def plain(x):
+          return x + 1
+    app/use_1.py: |
+      from pkg.base import plain
+
+
+      def use_1(x):
+          return plain(x)
+    app/use_2.py: |
+      from pkg.base import plain
+
+
+      def use_2(x):
+          return plain(x)
+    app/use_3.py: |
+      from pkg.base import plain
+
+
+      def use_3(x):
+          return plain(x)
+    app/use_4.py: |
+      from pkg.base import plain
+
+
+      def use_4(x):
+          return plain(x)
+    app/use_5.py: |
+      from pkg.base import plain
+
+
+      def use_5(x):
+          return plain(x)
+    app/make.py: |
+      from pkg.base import Child, duplicate
+
+
+      def make():
+          return duplicate(Child())
+  changed_files:
+    pkg/base.py: |
+      class Base:
+          def __init__(self):
+              pass
+
+
+      class Child(Base):
+          def __init__(self):
+              self.x = 1
+
+
+      def duplicate(obj):
+          return type(obj)()
+
+
+      def plain(x):
+          return x + 2
+  commit_message: Change a function five modules call and a class a dynamic type call may build
+# No cap fits the answer: a definition goes whole once it has one row left, and the
+# one with the fewest callers goes first, hedged or not. `plain` has five callers and
+# keeps its strongest; `Child` has one caller and a hedge, and goes into the omitted line.
+expect:
+  exact: false
+  relations:
+    - {from: app/use_1.py::use_1, to: pkg/base.py::plain, kind: calls}

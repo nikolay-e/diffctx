@@ -1,0 +1,186 @@
+name: comprehensive_019_quality_pytest_fixture
+tags:
+- lang:python
+- change:single_file
+- change:new_function
+- change:signature
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/models.py: |
+      class User:
+          def __init__(self, name, email):
+              self.name = name
+              self.email = email
+
+          def display_name(self):
+              return f"{self.name} <{self.email}>"
+
+          def is_valid(self):
+              return "@" in self.email and len(self.name) > 0
+
+          def to_dict(self):
+              return {"name": self.name, "email": self.email}
+    tests/test_models.py: |
+      def test_placeholder():
+          pass
+
+      def test_another():
+          pass
+    src/fixture_factory.py: |
+      import random
+      import string
+      from typing import Dict
+
+      class FixtureFactory:
+          def __init__(self, seed: int = 42):
+              self.rng = random.Random(seed)
+
+          def random_string(self, length: int = 10) -> str:
+              return ''.join(self.rng.choices(string.ascii_lowercase, k=length))
+
+          def random_email(self) -> str:
+              name = self.random_string(8)
+              domain = self.random_string(5)
+              return f"{name}@{domain}.com"
+
+          def random_dict(self, keys: int = 3) -> Dict[str, str]:
+              return {self.random_string(5): self.random_string(8) for _ in range(keys)}
+    src/snapshot_manager.py: |
+      import json
+      from pathlib import Path
+
+      class SnapshotManager:
+          def __init__(self, snapshot_dir: str = "snapshots"):
+              self.snapshot_dir = Path(snapshot_dir)
+
+          def save(self, name: str, data: dict) -> None:
+              path = self.snapshot_dir / f"{name}.json"
+              path.write_text(json.dumps(data, indent=2))
+
+          def load(self, name: str) -> dict:
+              path = self.snapshot_dir / f"{name}.json"
+              return json.loads(path.read_text())
+
+          def compare(self, name: str, data: dict) -> bool:
+              existing = self.load(name)
+              return existing == data
+  changed_files:
+    src/models.py: |
+      class User:
+          def __init__(self, name, email):
+              self.name = name
+              self.email = email
+
+          def display_name(self):
+              return f"{self.name} <{self.email}>"
+
+          def is_valid(self):
+              return "@" in self.email and len(self.name) > 0
+
+          def to_dict(self):
+              return {"name": self.name, "email": self.email}
+    tests/test_models.py: |
+      import pytest
+      from src.models import User
+
+      @pytest.fixture
+      def sample_user():
+          return User("Alice", "alice@example.com")
+
+      @pytest.fixture
+      def admin_user():
+          return User("Admin", "admin@example.com")
+
+      def test_display_name(sample_user):
+          assert sample_user.display_name() == "Alice <alice@example.com>"
+
+      def test_is_valid(sample_user):
+          assert sample_user.is_valid() is True
+
+      def test_to_dict(sample_user):
+          assert sample_user.to_dict() == {"name": "Alice", "email": "alice@example.com"}
+    src/fixture_factory.py: |
+      import random
+      import string
+      from typing import Dict
+
+      class FixtureFactory:
+          def __init__(self, seed: int = 42):
+              self.rng = random.Random(seed)
+
+          def random_string(self, length: int = 10) -> str:
+              return ''.join(self.rng.choices(string.ascii_lowercase, k=length))
+
+          def random_email(self) -> str:
+              name = self.random_string(8)
+              domain = self.random_string(5)
+              return f"{name}@{domain}.com"
+
+          def random_dict(self, keys: int = 3) -> Dict[str, str]:
+              return {self.random_string(5): self.random_string(8) for _ in range(keys)}
+    src/snapshot_manager.py: |
+      import json
+      from pathlib import Path
+
+      class SnapshotManager:
+          def __init__(self, snapshot_dir: str = "snapshots"):
+              self.snapshot_dir = Path(snapshot_dir)
+
+          def save(self, name: str, data: dict) -> None:
+              path = self.snapshot_dir / f"{name}.json"
+              path.write_text(json.dumps(data, indent=2))
+
+          def load(self, name: str) -> dict:
+              path = self.snapshot_dir / f"{name}.json"
+              return json.loads(path.read_text())
+
+          def compare(self, name: str, data: dict) -> bool:
+              existing = self.load(name)
+              return existing == data
+  commit_message: Update files
+fragments:
+- id: test_models_changed
+  selector:
+    path: tests/test_models.py
+- id: test_imports_user
+  selector:
+    anchor: from src.models import User
+- id: test_fixture_decorator
+  selector:
+    anchor: "@pytest.fixture"
+- id: user_class_def
+  selector:
+    path: src/models.py
+    anchor: "class User:"
+- id: user_display_name
+  selector:
+    path: src/models.py
+    anchor: def display_name(self)
+- id: no_fixture_factory
+  selector:
+    path: src/fixture_factory.py
+- id: no_snapshot_manager
+  selector:
+    path: src/snapshot_manager.py
+- id: no_fixture_factory_class
+  selector:
+    anchor: FixtureFactory
+- id: no_snapshot_class
+  selector:
+    anchor: SnapshotManager
+oracle:
+  required:
+  - test_models_changed
+  - test_imports_user
+  - test_fixture_decorator
+  - user_class_def
+  - user_display_name
+  allowed: []
+  forbidden:
+  - no_fixture_factory
+  - no_snapshot_manager
+  - no_fixture_factory_class
+  - no_snapshot_class

@@ -1,0 +1,39 @@
+name: rust_symbol_module_on_the_path_of_a_use_list_is_used_once
+mode: symbol
+source: synthetic
+tags: [rust, module, use-path, coverage]
+# One `use` of several names goes through the module once.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      mod support;
+
+      use support::classes::{Cell, Row};
+
+      pub fn old() -> u32 {
+          let cell = Cell;
+          Row { id: 1 }.id
+      }
+    src/support/mod.rs: |
+      pub mod classes;
+    src/support/classes.rs: |
+      pub struct Row {
+          pub id: u32,
+      }
+      pub struct Cell;
+      pub fn in_shard(x: u32) -> bool {
+          x > 0
+      }
+  commit_message: init
+query:
+  symbol: support
+expect:
+  exact: true
+  definitions: [src/lib.rs::support]
+  relations:
+    - {from: src/lib.rs::old, to: src/lib.rs::support, kind: reads, resolution: resolved, site: 6}

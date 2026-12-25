@@ -1,0 +1,250 @@
+name: csharp_003_async_await
+tags:
+- lang:go
+- change:bug_fix
+- context:import_chain
+- distance:3hop+
+- difficulty:easy
+repo:
+  initial_files:
+    pkg/util/retry.go: |
+      package util
+
+      import "time"
+
+      func Retry(attempts int, delay time.Duration, fn func() error) error {
+          for i := 0; i < attempts; i++ {
+              if err := fn(); err == nil {
+                  return nil
+              }
+              if i < attempts-1 {
+                  time.Sleep(delay)
+              }
+          }
+          return nil  // BUG: should return last error, not nil
+      }
+    pkg/http/client.go: |
+      package http
+
+      import (
+          "pkg/util"
+          "time"
+      )
+
+      type Client struct {
+          baseURL string
+      }
+
+      func NewClient(baseURL string) *Client {
+          return &Client{baseURL: baseURL}
+      }
+
+      func (c *Client) Get(path string) (string, error) {
+          var result string
+          err := util.Retry(3, 500*time.Millisecond, func() error {
+              result = "response"
+              return nil
+          })
+          return result, err
+      }
+    internal/gateway/upstream.go: |
+      package gateway
+
+      import "pkg/http"
+
+      type Upstream struct {
+          client *http.Client
+      }
+
+      func NewUpstream(baseURL string) *Upstream {
+          return &Upstream{client: http.NewClient(baseURL)}
+      }
+
+      func (u *Upstream) Fetch(path string) (string, error) {
+          return u.client.Get(path)
+      }
+    internal/service/proxy_service.go: |
+      package service
+
+      import "internal/gateway"
+
+      type ProxyService struct {
+          upstream *gateway.Upstream
+      }
+
+      func NewProxyService(u *gateway.Upstream) *ProxyService {
+          return &ProxyService{upstream: u}
+      }
+
+      func (s *ProxyService) Proxy(path string) (string, error) {
+          return s.upstream.Fetch(path)
+      }
+    garbage/GameLobby.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_A = "game_lobby_marker"
+
+      type GameLobby struct{ MaxPlayers int }
+    garbage/PaymentConfirmation.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_B = "payment_confirmation_marker"
+
+      type PaymentConfirmation struct{ TxID string }
+    garbage/IoTHealthCheck.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_C = "iot_health_check_marker"
+
+      type IoTHealthCheck struct{ Interval int }
+    garbage/StreamSegment.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_D = "stream_segment_marker"
+
+      type StreamSegment struct{ Duration float64 }
+  changed_files:
+    pkg/util/retry.go: |
+      package util
+
+      import (
+          "errors"
+          "time"
+      )
+
+      func Retry(attempts int, delay time.Duration, fn func() error) error {
+          var lastErr error
+          for i := 0; i < attempts; i++ {
+              if err := fn(); err == nil {
+                  return nil
+              } else {
+                  lastErr = err
+              }
+              if i < attempts-1 {
+                  time.Sleep(delay)
+              }
+          }
+          return errors.Join(errors.New("retry exhausted"), lastErr)
+      }
+    pkg/http/client.go: |
+      package http
+
+      import (
+          "pkg/util"
+          "time"
+      )
+
+      type Client struct {
+          baseURL string
+      }
+
+      func NewClient(baseURL string) *Client {
+          return &Client{baseURL: baseURL}
+      }
+
+      func (c *Client) Get(path string) (string, error) {
+          var result string
+          err := util.Retry(3, 500*time.Millisecond, func() error {
+              result = "response"
+              return nil
+          })
+          return result, err
+      }
+    internal/gateway/upstream.go: |
+      package gateway
+
+      import "pkg/http"
+
+      type Upstream struct {
+          client *http.Client
+      }
+
+      func NewUpstream(baseURL string) *Upstream {
+          return &Upstream{client: http.NewClient(baseURL)}
+      }
+
+      func (u *Upstream) Fetch(path string) (string, error) {
+          return u.client.Get(path)
+      }
+    internal/service/proxy_service.go: |
+      package service
+
+      import "internal/gateway"
+
+      type ProxyService struct {
+          upstream *gateway.Upstream
+      }
+
+      func NewProxyService(u *gateway.Upstream) *ProxyService {
+          return &ProxyService{upstream: u}
+      }
+
+      func (s *ProxyService) Proxy(path string) (string, error) {
+          return s.upstream.Fetch(path)
+      }
+    garbage/GameLobby.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_A = "game_lobby_marker"
+
+      type GameLobby struct{ MaxPlayers int }
+    garbage/PaymentConfirmation.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_B = "payment_confirmation_marker"
+
+      type PaymentConfirmation struct{ TxID string }
+    garbage/IoTHealthCheck.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_C = "iot_health_check_marker"
+
+      type IoTHealthCheck struct{ Interval int }
+    garbage/StreamSegment.go: |
+      package garbage
+
+      // GARBAGE_CSHAR003_D = "stream_segment_marker"
+
+      type StreamSegment struct{ Duration float64 }
+  commit_message: "fix: return last error from Retry instead of nil on exhaustion"
+fragments:
+- id: last_err_var
+  selector:
+    path: pkg/util/retry.go
+    anchor: "var lastErr error"
+- id: return_last_err
+  selector:
+    path: pkg/util/retry.go
+    anchor: "return errors.Join(errors.New(\"retry exhausted\")"
+- id: http_client_get
+  selector:
+    path: pkg/http/client.go
+    anchor: "func (c *Client) Get"
+- id: upstream_fetch
+  selector:
+    path: internal/gateway/upstream.go
+    anchor: "func (u *Upstream) Fetch"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_CSHAR003_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_CSHAR003_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_CSHAR003_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_CSHAR003_D
+oracle:
+  required:
+  - last_err_var
+  - return_last_err
+  - http_client_get
+  allowed:
+  - upstream_fetch
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

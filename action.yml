@@ -1,0 +1,279 @@
+# action.yml
+name: diffctx LLM Diff Context
+description: >-
+  Select the minimal code context needed to understand a git diff.
+author: Nikolay Eremeev
+
+branding:
+  icon: crosshair
+  color: purple
+
+inputs:
+  path:
+    description: Directory to analyze, relative to the workspace.
+    required: false
+    default: '.'
+
+  diff-range:
+    description: >-
+      Git range for `diffctx --diff`, e.g. `main..HEAD` or `<base>..<head>`.
+      Left empty it resolves to the pull request base..head on pull_request
+      events and to `HEAD~1..HEAD` everywhere else.
+    required: false
+    default: ''
+
+  budget:
+    description: >-
+      Token budget (`--budget`): empty = auto, `N` = fixed cap, `-1` =
+      unlimited, `0` = strict-zero floor.
+    required: false
+    default: ''
+
+  scoring:
+    description: >-
+      Scoring mode (`--scoring`): `ego` = bounded expansion around the changed
+      nodes, `ppr` = Personalized PageRank, `bm25` = lexical retrieval,
+      `rrf` = reciprocal-rank fusion of `ego` and `bm25`, `pit` = the same
+      fusion on score percentiles.
+    required: false
+    default: ego
+
+  tau:
+    description: >-
+      Relevance threshold for full fragment content (`--tau`; defaults to the
+      engine's calibrated value); lower keeps more surrounding context.
+    required: false
+    default: ''
+
+  alpha:
+    description: >-
+      PPR damping (`--alpha`, default 0.60); only affects `scoring: ppr`.
+    required: false
+    default: ''
+
+  full:
+    description: >-
+      Emit every fragment of the changed files and no related code (`--full`);
+      ignores budget, tau, alpha and scoring.
+    required: false
+    default: 'false'
+
+  format:
+    description: >-
+      Output format (`--format`): `md`, `yaml`, `json` or `txt`
+      (`md` or `json` with `mode: impact`).
+    required: false
+    default: md
+
+  mode:
+    description: >-
+      Output mode (`--mode`): `pack` = context with source bodies, `locate` =
+      ranked navigation list (JSON), `impact` = what the change reaches outside
+      its diff — callers, the tests guarding them, cross-commit overlap — under
+      2k tokens.
+    required: false
+    default: pack
+
+  output-path:
+    description: >-
+      Where to write the context. Empty writes to
+      `$RUNNER_TEMP/diffctx-context.<ext>` so the analyzed working tree stays
+      clean.
+    required: false
+    default: ''
+
+  timeout:
+    description: >-
+      Wall-clock deadline in seconds for the analysis (`--timeout`, default
+      300); on expiry diffctx aborts instead of hanging.
+    required: false
+    default: ''
+
+  fail-on-empty:
+    description: >-
+      Fail the step when diffctx finds no semantic context (CLI exit code 4)
+      instead of only reporting it through the `empty` output.
+    required: false
+    default: 'false'
+
+  diffctx-version:
+    description: >-
+      Exact diffctx release installed from PyPI. A prerelease tag of this Action
+      installs the last stable release unless this names the prerelease.
+    required: false
+    default: 2.0.1
+  python-version:
+    description: Python interpreter used for the isolated diffctx install.
+    required: false
+    # 3.13: diffctx 1.16.0's `--output-file` needs os.fchmod, which Windows
+    # Python only gained in 3.13.
+    default: '3.13'
+
+outputs:
+  context-file:
+    description: Absolute path of the written context file.
+    value: ${{ steps.context.outputs.context-file }}
+
+  token-count:
+    description: Exact o200k_base token count of the context file.
+    value: ${{ steps.context.outputs.token-count }}
+
+  byte-size:
+    description: Size of the context file in bytes.
+    value: ${{ steps.context.outputs.byte-size }}
+
+  diff-range:
+    description: Git range that was actually analyzed.
+    value: ${{ steps.context.outputs.diff-range }}
+
+  empty:
+    description: '`true` when diffctx found no semantic context for the range.'
+    value: ${{ steps.context.outputs.empty }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    # A dedicated venv rather than pipx: the pinned wheel must be importable by
+    # an interpreter this action controls, so the token count is produced by the
+    # very tokenizer that enforced the budget. It also keeps diffctx out of the
+    # consumer's own Python environment.
+    - name: Install diffctx
+      id: install
+      shell: bash
+      env:
+        DIFFCTX_VERSION: ${{ inputs.diffctx-version }}
+      run: |
+        set -euo pipefail
+        venv="${RUNNER_TEMP}/diffctx-venv"
+        python -m venv "$venv"
+        bin="$venv/bin"
+        if [ -d "$venv/Scripts" ]; then bin="$venv/Scripts"; fi
+        "$bin/python" -m pip install --quiet --disable-pip-version-check \
+          "diffctx==${DIFFCTX_VERSION}"
+        "$bin/diffctx" --version
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
+    - name: Build diff context
+      id: context
+      shell: bash
+      env:
+        BIN: ${{ steps.install.outputs.bin }}
+        IN_PATH: ${{ inputs.path }}
+        IN_RANGE: ${{ inputs.diff-range }}
+        IN_BUDGET: ${{ inputs.budget }}
+        IN_SCORING: ${{ inputs.scoring }}
+        IN_TAU: ${{ inputs.tau }}
+        IN_ALPHA: ${{ inputs.alpha }}
+        IN_FULL: ${{ inputs.full }}
+        IN_FORMAT: ${{ inputs.format }}
+        IN_MODE: ${{ inputs.mode }}
+        IN_OUTPUT_PATH: ${{ inputs.output-path }}
+        IN_TIMEOUT: ${{ inputs.timeout }}
+        IN_FAIL_ON_EMPTY: ${{ inputs.fail-on-empty }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+
+        range="$IN_RANGE"
+        if [ -z "$range" ]; then
+          if [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
+            range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          else
+            range="HEAD~1..HEAD"
+          fi
+        fi
+
+        # actions/checkout's default is depth 1: neither the pull request's
+        # base nor HEAD~1 is present, and diffctx exits 3 on the missing
+        # revision. Fetch what the auto-resolved range needs instead of making
+        # every consumer discover fetch-depth. A caller-supplied range is left
+        # alone: nothing here can know which commits it names.
+        shallow=$(git -C "$IN_PATH" rev-parse --is-shallow-repository 2>/dev/null || echo false)
+        if [ "$shallow" = "true" ] && [ -z "$IN_RANGE" ]; then
+          if [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
+            git -C "$IN_PATH" fetch --quiet --no-tags --depth=1 origin "$PR_BASE_SHA" "$PR_HEAD_SHA"
+            # diffctx measures a range from where its head forked off the
+            # base (#485): deepen both sides until git can name that commit.
+            for _ in 1 2 3 4 5 6 7 8; do
+              git -C "$IN_PATH" merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA" >/dev/null 2>&1 && break
+              git -C "$IN_PATH" fetch --quiet --no-tags --deepen=64 origin "$PR_BASE_SHA" "$PR_HEAD_SHA"
+            done
+            git -C "$IN_PATH" merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA" >/dev/null 2>&1 ||
+              echo "::warning::no fork point within 512 commits: $range compares two trees," \
+                "so base-branch commits after the fork read as part of this PR"
+          else
+            git -C "$IN_PATH" fetch --quiet --no-tags --deepen=1 origin
+          fi
+          echo "::notice::shallow checkout: fetched the endpoints of $range"
+        fi
+
+        case "$IN_FORMAT" in
+          md | yaml | json | txt) ext="$IN_FORMAT" ;;
+          *)
+            echo "::error::unsupported format '$IN_FORMAT' (md, yaml, json, txt)"
+            exit 2
+            ;;
+        esac
+        case "$IN_MODE" in
+          pack | locate | impact) ;;
+          *)
+            echo "::error::unsupported mode '$IN_MODE' (pack, locate, impact)"
+            exit 2
+            ;;
+        esac
+
+        out="$IN_OUTPUT_PATH"
+        if [ -z "$out" ]; then
+          out="${RUNNER_TEMP}/diffctx-context.${ext}"
+        fi
+        mkdir -p "$(dirname "$out")"
+
+        args=("$IN_PATH" --diff "$range" --mode "$IN_MODE")
+        args+=(--format "$IN_FORMAT" --output-file "$out")
+        if [ "$IN_FULL" = "true" ]; then
+          args+=(--full)
+        else
+          args+=(--scoring "$IN_SCORING")
+          if [ -n "$IN_BUDGET" ]; then args+=(--budget "$IN_BUDGET"); fi
+          if [ -n "$IN_TAU" ]; then args+=(--tau "$IN_TAU"); fi
+          if [ -n "$IN_ALPHA" ]; then args+=(--alpha "$IN_ALPHA"); fi
+        fi
+        if [ -n "$IN_TIMEOUT" ]; then args+=(--timeout "$IN_TIMEOUT"); fi
+
+        status=0
+        "$BIN/diffctx" "${args[@]}" || status=$?
+
+        empty=false
+        if [ "$status" -eq 4 ]; then
+          empty=true
+        elif [ "$status" -ne 0 ]; then
+          exit "$status"
+        fi
+
+        # Python names the file: on Windows bash's `pwd` yields /d/a/..., a
+        # path the JavaScript actions consuming `context-file` cannot open.
+        counter='import sys, pathlib; from diffctx._diffctx import count_tokens;'
+        counter=$counter'p = pathlib.Path(sys.argv[1]).resolve(); data = p.read_bytes();'
+        counter=$counter'print(p, count_tokens(data.decode("utf-8")), len(data), sep="\n")'
+        { read -r abs_out; read -r tokens; read -r size; } < <("$BIN/python" -c "$counter" "$out" | tr -d '\r')
+
+        {
+          echo "context-file=$abs_out"
+          echo "token-count=$tokens"
+          echo "byte-size=$size"
+          echo "diff-range=$range"
+          echo "empty=$empty"
+        } >>"$GITHUB_OUTPUT"
+
+        echo "::notice::diffctx selected $tokens tokens ($size bytes) for $range"
+
+        if [ "$empty" = "true" ] && [ "$IN_FAIL_ON_EMPTY" = "true" ]; then
+          echo "::error::diffctx found no semantic context for $range"
+          exit 4
+        fi

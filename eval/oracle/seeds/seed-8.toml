@@ -1,0 +1,114 @@
+# Seed set 8 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 752071215
+# (one draw of the operating system's CSPRNG on 2026-12-09). Pins read with `git ls-remote <url> HEAD` on 2026-12-09;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+# kotlin is short, 0 repositories: two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 752071215
+
+[[repo]]
+name = "HKUDS--nanobot"
+url = "https://github.com/HKUDS/nanobot.git"
+language = "python"
+license = "MIT"
+sha = "806d4d4550b1c4780fa7757557e02deefa14bc2a"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "alirezarezvani--claude-skills"
+url = "https://github.com/alirezarezvani/claude-skills.git"
+language = "python"
+license = "MIT"
+sha = "40b19f35dbeb989f87fae219f700cbc7af635a61"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "browser-use--browser-use"
+url = "https://github.com/browser-use/browser-use.git"
+language = "python"
+license = "MIT"
+sha = "8ced75f8f0816c9ffdada6ac51840b038bc2d0b2"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "react-grid-layout--react-grid-layout"
+url = "https://github.com/react-grid-layout/react-grid-layout.git"
+language = "typescript"
+license = "MIT"
+sha = "0952c56b4f2ece0fb788caccbf2db281d541664f"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "codex-team--editor.js"
+url = "https://github.com/codex-team/editor.js.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "d45c1b1ffd2dcf277fb1199949aad2673433dc39"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "ChromeDevTools--chrome-devtools-mcp"
+url = "https://github.com/ChromeDevTools/chrome-devtools-mcp.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "df9c2410fd016eb67514afb07f5b2d8c548b6cc7"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "BurntSushi--ripgrep"
+url = "https://github.com/BurntSushi/ripgrep.git"
+language = "rust"
+license = "Unlicense"
+sha = "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "DioxusLabs--dioxus"
+url = "https://github.com/DioxusLabs/dioxus.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "db54dff31d768eb3af007cdd50a3380f1b25b10a"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "go-pg--pg"
+url = "https://github.com/go-pg/pg.git"
+language = "go"
+license = "BSD-2-Clause"
+sha = "b919bbb74858ecd5616be6acd72a306ad6f6fa55"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "duke-git--lancet"
+url = "https://github.com/duke-git/lancet.git"
+language = "go"
+license = "MIT"
+sha = "976dd9eadf74e91ec11193170a3faaef387eba5f"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "cloudwego--kitex"
+url = "https://github.com/cloudwego/kitex.git"
+language = "go"
+license = "Apache-2.0"
+sha = "7cbec7025a4edcb81b428915fe3e46a858ae1de4"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "dromara--RuoYi-Vue-Plus"
+url = "https://github.com/dromara/RuoYi-Vue-Plus.git"
+language = "java"
+license = "MIT"
+sha = "835246ebeb7b70ee9b5c9b8dd20c935f736be4d2"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "jenkinsci--configuration-as-code-plugin"
+url = "https://github.com/jenkinsci/configuration-as-code-plugin.git"
+language = "java"
+license = "MIT"
+sha = "19094c26f825e6c3b71ecb9dc056f0300bc34171"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "alibaba--canal"
+url = "https://github.com/alibaba/canal.git"
+language = "java"
+license = "Apache-2.0"
+sha = "310882cb09ec9bf0fe55f41fc5b539a2a373e609"  # pragma: allowlist secret gitleaks:allow

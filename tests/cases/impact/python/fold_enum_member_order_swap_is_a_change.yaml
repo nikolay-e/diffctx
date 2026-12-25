@@ -1,0 +1,32 @@
+name: fold_enum_member_order_swap_is_a_change
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, fold, enum, member-order, layout]
+repo:
+  initial_files:
+    c.py: |
+      import enum
+
+
+      class Color(enum.Enum):
+          RED = enum.auto()
+          BLUE = enum.auto()
+    use.py: |
+      from c import Color
+
+      print(Color.RED.value)
+  changed_files:
+    c.py: |
+      import enum
+
+
+      class Color(enum.Enum):
+          BLUE = enum.auto()
+          RED = enum.auto()
+  commit_message: "BLUE first"
+expect:
+  exact: false
+  # `enum.auto()` numbers the members by their place.
+  changed: [c.py::Color]
+  not_folded: [use.py]

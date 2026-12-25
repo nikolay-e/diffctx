@@ -1,0 +1,43 @@
+name: java_a_public_method_made_private_is_a_contract
+mode: impact
+source: gh#913
+issue_state: open
+tags: [java, contract, public-surface]
+repo:
+  initial_files:
+    Cart.java: |
+      public class Cart {
+          public int total() {
+              return 1;
+          }
+      }
+    Report.java: |
+      public class Report {
+          int summary(Cart cart) {
+              return cart.total() + 1;
+          }
+      }
+    Basket.java: |
+      public class Basket {
+          private int count() {
+              return 3;
+          }
+      }
+  changed_files:
+    Cart.java: |
+      public class Cart {
+          private int total() {
+              return 1;
+          }
+      }
+    Basket.java: |
+      public class Basket {
+          protected int count() {
+              return 3;
+          }
+      }
+  commit_message: "cart: keep the total to itself"
+expect:
+  exact: false
+  contracts: [Cart.java]
+  not_contracts: [Basket.java]

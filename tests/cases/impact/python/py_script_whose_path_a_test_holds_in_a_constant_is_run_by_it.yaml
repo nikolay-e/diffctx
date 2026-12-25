@@ -1,0 +1,71 @@
+name: py_script_whose_path_a_test_holds_in_a_constant_is_run_by_it
+mode: impact
+source: gh#535
+issue_state: open
+tags: [python, script, shebang, tests]
+repo:
+  initial_files:
+    tools/adder: |
+      #!/usr/bin/env python3
+      import sys
+
+
+      def total(a, b):
+          return a + b
+
+
+      if __name__ == "__main__":
+          print(total(int(sys.argv[1]), int(sys.argv[2])))
+    tools/halver: |
+      #!/usr/bin/env python3
+      import sys
+
+
+      def half(a):
+          return a / 2
+
+
+      if __name__ == "__main__":
+          print(half(int(sys.argv[1])))
+    tools/test_tools.py: |
+      import pathlib
+      import subprocess
+
+      ADDER = pathlib.Path(__file__).parent / "adder"
+      HALVER = pathlib.Path(__file__).parent / "halver"
+
+
+      def test_adds():
+          assert subprocess.run([ADDER, "1", "2"], capture_output=True).stdout == b"3\n"
+
+
+      def test_halver_is_shipped():
+          assert HALVER.exists()
+  changed_files:
+    tools/adder: |
+      #!/usr/bin/env python3
+      import sys
+
+
+      def total(a, b):
+          return b + a
+
+
+      if __name__ == "__main__":
+          print(total(int(sys.argv[1]), int(sys.argv[2])))
+    tools/halver: |
+      #!/usr/bin/env python3
+      import sys
+
+
+      def half(a):
+          return a // 2
+
+
+      if __name__ == "__main__":
+          print(half(int(sys.argv[1])))
+  commit_message: Swap the operands and halve to a whole number
+expect:
+  changed: [total, half]
+  entry_tested: [total]
+  not_untested: [total]

@@ -1,0 +1,144 @@
+name: patterns_037_retry
+tags:
+- lang:elixir
+- change:new_function
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    lib/payments/ledger.ex: |
+      defmodule Payments.Ledger do
+        defstruct [:account_id, :balance, :entries]
+
+        def debit(%__MODULE__{balance: bal} = ledger, amount) when amount > 0 and bal >= amount do
+          entry = %{type: :debit, amount: amount, ts: DateTime.utc_now()}
+          {:ok, %{ledger | balance: bal - amount, entries: [entry | ledger.entries]}}
+        end
+        def debit(_, _), do: {:error, :invalid_debit}
+
+        def credit(%__MODULE__{balance: bal} = ledger, amount) when amount > 0 do
+          entry = %{type: :credit, amount: amount, ts: DateTime.utc_now()}
+          {:ok, %{ledger | balance: bal + amount, entries: [entry | ledger.entries]}}
+        end
+        def credit(_, _), do: {:error, :invalid_credit}
+      end
+    lib/payments/transaction_service.ex: |
+      defmodule Payments.TransactionService do
+        alias Payments.Ledger
+
+        def transfer(from_ledger, to_ledger, amount) do
+          with {:ok, debited} <- Ledger.debit(from_ledger, amount),
+               {:ok, credited} <- Ledger.credit(to_ledger, amount) do
+            {:ok, {debited, credited}}
+          end
+        end
+      end
+    lib/payments/reconciliation.ex: |
+      defmodule Payments.Reconciliation do
+        alias Payments.TransactionService
+
+        def reconcile_batch(transfers) do
+          Enum.map(transfers, fn {from, to, amount} ->
+            TransactionService.transfer(from, to, amount)
+          end)
+        end
+      end
+    garbage/Compliance.ex: |
+      # GARBAGE_PAY_A = "compliance_marker"
+    garbage/FraudDetection.ex: |
+      # GARBAGE_PAY_B = "fraud_detection_marker"
+    garbage/FeeCalculator.ex: |
+      # GARBAGE_PAY_C = "fee_calculator_marker"
+    garbage/Settlement.ex: |
+      # GARBAGE_PAY_D = "settlement_marker"
+  changed_files:
+    lib/payments/ledger.ex: |
+      defmodule Payments.Ledger do
+        defstruct [:account_id, :balance, :entries]
+
+        def debit(%__MODULE__{balance: bal} = ledger, amount) when amount > 0 and bal >= amount do
+          entry = %{type: :debit, amount: amount, ts: DateTime.utc_now()}
+          {:ok, %{ledger | balance: bal - amount, entries: [entry | ledger.entries]}}
+        end
+        def debit(_, _), do: {:error, :invalid_debit}
+
+        def credit(%__MODULE__{balance: bal} = ledger, amount) when amount > 0 do
+          entry = %{type: :credit, amount: amount, ts: DateTime.utc_now()}
+          {:ok, %{ledger | balance: bal + amount, entries: [entry | ledger.entries]}}
+        end
+        def credit(_, _), do: {:error, :invalid_credit}
+
+        def entry_count(%__MODULE__{entries: entries}), do: length(entries)
+
+        def total_debited(%__MODULE__{entries: entries}) do
+          entries
+          |> Enum.filter(&(&1.type == :debit))
+          |> Enum.reduce(0, &(&1.amount + &2))
+        end
+      end
+    lib/payments/transaction_service.ex: |
+      defmodule Payments.TransactionService do
+        alias Payments.Ledger
+
+        def transfer(from_ledger, to_ledger, amount) do
+          with {:ok, debited} <- Ledger.debit(from_ledger, amount),
+               {:ok, credited} <- Ledger.credit(to_ledger, amount) do
+            {:ok, {debited, credited}}
+          end
+        end
+      end
+    lib/payments/reconciliation.ex: |
+      defmodule Payments.Reconciliation do
+        alias Payments.TransactionService
+
+        def reconcile_batch(transfers) do
+          Enum.map(transfers, fn {from, to, amount} ->
+            TransactionService.transfer(from, to, amount)
+          end)
+        end
+      end
+    garbage/Compliance.ex: |
+      # GARBAGE_PAY_A = "compliance_marker"
+    garbage/FraudDetection.ex: |
+      # GARBAGE_PAY_B = "fraud_detection_marker"
+    garbage/FeeCalculator.ex: |
+      # GARBAGE_PAY_C = "fee_calculator_marker"
+    garbage/Settlement.ex: |
+      # GARBAGE_PAY_D = "settlement_marker"
+  commit_message: "feat: add entry_count and total_debited to Payments.Ledger"
+fragments:
+- id: entry_count
+  selector:
+    anchor: "def entry_count"
+- id: total_debited
+  selector:
+    anchor: "def total_debited"
+- id: transaction_service_transfer
+  selector:
+    path: lib/payments/transaction_service.ex
+    anchor: "def transfer"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_PAY_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_PAY_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_PAY_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_PAY_D
+oracle:
+  required:
+  - entry_count
+  - total_debited
+  allowed:
+  - transaction_service_transfer
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

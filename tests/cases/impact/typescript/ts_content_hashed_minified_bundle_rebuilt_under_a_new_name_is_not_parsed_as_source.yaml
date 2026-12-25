@@ -1,0 +1,47 @@
+name: ts_content_hashed_minified_bundle_rebuilt_under_a_new_name_is_not_parsed_as_source
+mode: impact
+source: gh#1120
+issue_state: open
+# One line per file, rebuilt under a new content hash: the answer lists every function
+# of the new bundle as a changed definition (418 in the real build output) and runs
+# until the hook's deadline. A minified build output is one item, not source.
+tags: [typescript, minified, generated, lg-01, gh1120]
+repo:
+  initial_files:
+    site/assets/app.Ab12Cd34.js: "\
+      function f0(e,t){return e*0+t}function f1(e,t){return e*1+t}function f2(e,t){return e*2+t}\
+      function f3(e,t){return e*3+t}function f4(e,t){return e*4+t}function f5(e,t){return e*5+t}\
+      function f6(e,t){return e*6+t}function f7(e,t){return e*7+t}function f8(e,t){return e*8+t}\
+      function f9(e,t){return e*9+t}function f10(e,t){return e*10+t}function f11(e,t){return e*1\
+      1+t}function f12(e,t){return e*12+t}function f13(e,t){return e*13+t}function f14(e,t){retu\
+      rn e*14+t}function f15(e,t){return e*15+t}function f16(e,t){return e*16+t}function f17(e,t\
+      ){return e*17+t}function f18(e,t){return e*18+t}function f19(e,t){return e*19+t}function f\
+      20(e,t){return e*20+t}function f21(e,t){return e*21+t}function f22(e,t){return e*22+t}func\
+      tion f23(e,t){return e*23+t}function f24(e,t){return e*24+t}function f25(e,t){return e*25+\
+      t}function f26(e,t){return e*26+t}function f27(e,t){return e*27+t}function f28(e,t){return\
+      \ e*28+t}function f29(e,t){return e*29+t}function f30(e,t){return e*30+t}function f31(e,t){\
+      return e*31+t}function f32(e,t){return e*32+t}function f33(e,t){return e*33+t}function f34\
+      (e,t){return e*34+t}function f35(e,t){return e*35+t}function f36(e,t){return e*36+t}functi\
+      on f37(e,t){return e*37+t}function f38(e,t){return e*38+t}function f39(e,t){return e*39+t}\
+      export{f3 as render,f7 as hydrate};\n"
+  deleted_files: [site/assets/app.Ab12Cd34.js]
+  changed_files:
+    site/assets/app.Ef56Gh78.js: "\
+      function f0(e,t){return e*1+t}function f1(e,t){return e*2+t}function f2(e,t){return e*3+t}\
+      function f3(e,t){return e*4+t}function f4(e,t){return e*5+t}function f5(e,t){return e*6+t}\
+      function f6(e,t){return e*7+t}function f7(e,t){return e*8+t}function f8(e,t){return e*9+t}\
+      function f9(e,t){return e*10+t}function f10(e,t){return e*11+t}function f11(e,t){return e*\
+      12+t}function f12(e,t){return e*13+t}function f13(e,t){return e*14+t}function f14(e,t){ret\
+      urn e*15+t}function f15(e,t){return e*16+t}function f16(e,t){return e*17+t}function f17(e,\
+      t){return e*18+t}function f18(e,t){return e*19+t}function f19(e,t){return e*20+t}function \
+      f20(e,t){return e*21+t}function f21(e,t){return e*22+t}function f22(e,t){return e*23+t}fun\
+      ction f23(e,t){return e*24+t}function f24(e,t){return e*25+t}function f25(e,t){return e*26\
+      +t}function f26(e,t){return e*27+t}function f27(e,t){return e*28+t}function f28(e,t){retur\
+      n e*29+t}function f29(e,t){return e*30+t}function f30(e,t){return e*31+t}function f31(e,t)\
+      {return e*32+t}function f32(e,t){return e*33+t}function f33(e,t){return e*34+t}function f3\
+      4(e,t){return e*35+t}function f35(e,t){return e*36+t}function f36(e,t){return e*37+t}funct\
+      ion f37(e,t){return e*38+t}function f38(e,t){return e*39+t}function f39(e,t){return e*40+t\
+      }export{f3 as render,f7 as hydrate};\n"
+  commit_message: rebuild
+expect:
+  changed: []

@@ -1,0 +1,214 @@
+name: comprehensive_004_context_multi_file_selects_related
+tags:
+- lang:python
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/models/user.py: |
+      class User:
+          def __init__(self, name, email, role="viewer"):
+              self.name = name
+              self.email = email
+              self.role = role
+
+          def validate(self):
+              return len(self.name) > 0 and "@" in self.email
+
+          def is_admin(self):
+              return self.role == "admin"
+
+          def display_name(self):
+              return f"{self.name} ({self.role})"
+    src/services/auth.py: |
+      from src.models.user import User
+
+      def authenticate(username, password):
+          user = User(username, f"{username}@example.com")
+          if user.validate():
+              return check_password(password)
+          return False
+
+      def check_password(password):
+          return len(password) >= 8
+
+      def generate_session_token(user):
+          return f"token_{user.name}_{user.role}"
+    src/api/routes.py: |
+      from src.services.auth import authenticate
+
+      def login_endpoint(request):
+          result = authenticate(request.username, request.password)
+          return {"success": result}
+
+      def logout_endpoint(request):
+          return {"success": True, "message": "Logged out"}
+
+      def health_check():
+          return {"status": "ok", "version": "1.0.0"}
+    src/notifications/email_sender.py: |
+      from typing import List
+
+      class EmailSender:
+          def __init__(self, smtp_host: str, smtp_port: int):
+              self.smtp_host = smtp_host
+              self.smtp_port = smtp_port
+
+          def send(self, to: str, subject: str, body: str) -> bool:
+              return True
+
+          def send_bulk(self, recipients: List[str], subject: str, body: str) -> int:
+              sent = 0
+              for recipient in recipients:
+                  if self.send(recipient, subject, body):
+                      sent += 1
+              return sent
+    src/audit/logger.py: |
+      import json
+      from datetime import datetime
+
+      class AuditLogger:
+          def __init__(self, log_file: str = "audit.log"):
+              self.log_file = log_file
+
+          def log_event(self, event_type: str, details: dict) -> None:
+              entry = {
+                  "timestamp": datetime.utcnow().isoformat(),
+                  "type": event_type,
+                  "details": details,
+              }
+              print(json.dumps(entry))
+
+          def log_login_attempt(self, username: str, success: bool) -> None:
+              self.log_event("login", {"username": username, "success": success})
+  changed_files:
+    src/models/user.py: |
+      class User:
+          def __init__(self, name, email, role="viewer"):
+              self.name = name
+              self.email = email
+              self.role = role
+
+          def validate(self):
+              return len(self.name) > 0 and "@" in self.email
+
+          def is_admin(self):
+              return self.role == "admin"
+
+          def display_name(self):
+              return f"{self.name} ({self.role})"
+    src/services/auth.py: |
+      from src.models.user import User
+
+      def authenticate(username, password):
+          user = User(username, f"{username}@example.com")
+          if not user.validate():
+              raise ValueError("Invalid username")
+          if not check_password(password):
+              raise ValueError("Invalid password")
+          return True
+
+      def check_password(password):
+          has_upper = any(c.isupper() for c in password)
+          has_digit = any(c.isdigit() for c in password)
+          return len(password) >= 8 and has_upper and has_digit
+
+      def generate_session_token(user):
+          return f"token_{user.name}_{user.role}"
+    src/api/routes.py: |
+      from src.services.auth import authenticate
+
+      def login_endpoint(request):
+          result = authenticate(request.username, request.password)
+          return {"success": result}
+
+      def logout_endpoint(request):
+          return {"success": True, "message": "Logged out"}
+
+      def health_check():
+          return {"status": "ok", "version": "1.0.0"}
+    src/notifications/email_sender.py: |
+      from typing import List
+
+      class EmailSender:
+          def __init__(self, smtp_host: str, smtp_port: int):
+              self.smtp_host = smtp_host
+              self.smtp_port = smtp_port
+
+          def send(self, to: str, subject: str, body: str) -> bool:
+              return True
+
+          def send_bulk(self, recipients: List[str], subject: str, body: str) -> int:
+              sent = 0
+              for recipient in recipients:
+                  if self.send(recipient, subject, body):
+                      sent += 1
+              return sent
+    src/audit/logger.py: |
+      import json
+      from datetime import datetime
+
+      class AuditLogger:
+          def __init__(self, log_file: str = "audit.log"):
+              self.log_file = log_file
+
+          def log_event(self, event_type: str, details: dict) -> None:
+              entry = {
+                  "timestamp": datetime.utcnow().isoformat(),
+                  "type": event_type,
+                  "details": details,
+              }
+              print(json.dumps(entry))
+
+          def log_login_attempt(self, username: str, success: bool) -> None:
+              self.log_event("login", {"username": username, "success": success})
+  commit_message: Update files
+fragments:
+- id: auth_changed
+  selector:
+    path: src/services/auth.py
+- id: auth_validate_check
+  selector:
+    anchor: "if not user.validate():"
+- id: auth_password_strength
+  selector:
+    anchor: has_upper = any(c.isupper() for c in password)
+- id: user_model_validate
+  selector:
+    path: src/models/user.py
+    anchor: "def validate(self):"
+- id: routes_calls_authenticate
+  selector:
+    path: src/api/routes.py
+    anchor: result = authenticate(request.username, request.password)
+- id: no_email_sender
+  selector:
+    path: src/notifications/email_sender.py
+- id: no_audit_logger
+  selector:
+    path: src/audit/logger.py
+- id: no_smtp_host
+  selector:
+    anchor: smtp_host
+- id: no_log_event
+  selector:
+    anchor: log_event
+- id: no_send_bulk
+  selector:
+    anchor: send_bulk
+oracle:
+  required:
+  - auth_changed
+  - auth_validate_check
+  - auth_password_strength
+  - user_model_validate
+  - routes_calls_authenticate
+  allowed: []
+  forbidden:
+  - no_email_sender
+  - no_audit_logger
+  - no_smtp_host
+  - no_log_event
+  - no_send_bulk

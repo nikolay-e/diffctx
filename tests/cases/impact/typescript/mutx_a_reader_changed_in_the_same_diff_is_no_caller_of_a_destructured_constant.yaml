@@ -1,0 +1,33 @@
+name: mutx_a_reader_changed_in_the_same_diff_is_no_caller_of_a_destructured_constant
+mode: impact
+source: synthetic
+tags: [typescript, also-changed, destructuring]
+repo:
+  initial_files:
+    conf.ts: |
+      export const [first, second] = [1, 2];
+    app.ts: |
+      import { first } from './conf';
+
+      export function wait(): number {
+        return 2 + first;
+      }
+  changed_files:
+    conf.ts: |
+      export const [first, second] = [3, 2];
+    app.ts: |
+      import { first } from './conf';
+
+      export function wait(): number {
+        return 3 + first;
+      }
+  commit_message: "conf: first is three, wait adds three"
+expect:
+  exact: false
+  # `first` has no definition fragment of its own (a destructured binding), so
+  # its uses are judged per cell. Its only reader, `wait`, changed in the same
+  # diff: it is reported as also changed, never as a caller outside the diff,
+  # so nothing outside the diff depends on the change and the answer is empty
+  # (a `never_empty` would claim the reader a caller).
+  callers: {first: []}
+  decoys: {first: [app.ts]}

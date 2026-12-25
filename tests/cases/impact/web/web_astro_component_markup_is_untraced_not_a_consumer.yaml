@@ -1,0 +1,43 @@
+name: web_astro_component_markup_is_untraced_not_a_consumer
+mode: impact
+source: gh#597
+issue_state: open
+tags:
+- web
+- astro
+- imports
+repo:
+  initial_files:
+    src/components/Index.astro: |
+      ---
+      const { items } = Astro.props;
+      ---
+      <ul>{items.map((i) => <li>{i}</li>)}</ul>
+    src/pages/index.astro: |
+      ---
+      import Index from "../components/Index.astro";
+      ---
+      <Index items={[]} />
+    src/pages/about.astro: |
+      ---
+      ---
+      <p>about</p>
+  changed_files:
+    src/components/Index.astro: |
+      ---
+      const { items } = Astro.props;
+      ---
+      <ol>{items.map((i) => <li>{i}</li>)}</ol>
+  commit_message: Change web astro component import is a consumer
+expect:
+  # Named limit (docs/limits.md, Astro): a markup-only edit of a component sits outside any
+  # definition, so the pages that import it are not consumers of the change; the answer lists the
+  # lines as changed code whose effect is not traced.
+  outside: ["src/components/Index.astro:4"]
+  discloses: true
+  never_empty: true
+  no_negative_claims: true
+  exact: true
+  decoys:
+    src/components/Index.astro:
+    - src/pages/about.astro

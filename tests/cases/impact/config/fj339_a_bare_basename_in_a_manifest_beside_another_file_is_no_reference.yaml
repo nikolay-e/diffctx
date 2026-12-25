@@ -1,0 +1,32 @@
+name: fj339_a_bare_basename_in_a_manifest_beside_another_file_is_no_reference
+mode: impact
+source: fj#339
+issue_state: open
+tags:
+- config
+- named-by
+- decoy
+- basename
+- yaml
+repo:
+  initial_files:
+    a/kustomization.yaml: |
+      resources:
+        - site/index.html
+    a/site/index.html: |
+      <!doctype html><title>model</title>
+    b/manifest.yaml: |
+      name: Chat
+      display: standalone
+      start_url: index.html
+    b/index.html: |
+      <!doctype html><title>chat</title>
+  changed_files:
+    a/site/index.html: |
+      <!doctype html><title>security model</title>
+  commit_message: Retitle the page
+expect:
+  named_by:
+  - a/kustomization.yaml
+  not_named_by:
+  - b/manifest.yaml

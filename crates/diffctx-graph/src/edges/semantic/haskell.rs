@@ -1,0 +1,172 @@
+use std::path::Path;
+
+use regex::Regex;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::LazyLock;
+
+use diffctx_base::types::{Fragment, FragmentId};
+use diffctx_config::config::weights::EDGE_WEIGHTS;
+
+use super::super::EdgeDict;
+use super::super::base::{
+    self, EdgeBuilder, FragmentIndex, add_edges_from_ids, discover_by_refs, link_by_name,
+};
+
+fn is_haskell_file(path: &Path) -> bool {
+    base::has_ext(path, &[".hs", ".lhs"])
+}
+
+static IMPORT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+(?:qualified\s+)?([A-Z][\w.]+)").unwrap());
+static MODULE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*module\s+([A-Z][\w.]+)").unwrap());
+static DATA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:data|newtype|type)\s+([A-Z]\w+)").unwrap());
+static CLASS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*class\s+(?:.*?=>\s*)?([A-Z]\w+)").unwrap());
+static INSTANCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*instance\s+.*?\b([A-Z]\w+)\s+([A-Z]\w+)").unwrap());
+static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
+static FUNC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^([a-z_]\w*)\s*::").unwrap());
+static CALL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([a-z_]\w+)\b").unwrap());
+
+static HASKELL_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
+    base::kw(concat!(
+        "module where import qualified as hiding data newtype type class instance deriving if then ",
+        "else case of let in do return where forall foreign default infixl infixr infix otherwise ",
+        "undefined error show read map filter foldl foldr head tail null length print putStrLn ",
+        "getLine main IO Maybe Just Nothing Either Left Right True False Bool Int Integer Float ",
+        "Double Char String ",
+    ))
+});
+fn extract_imports(content: &str) -> FxHashSet<String> {
+    base::captures1(&IMPORT_RE, content).collect()
+}
+
+fn extract_modules(content: &str) -> FxHashSet<String> {
+    base::captures1(&MODULE_RE, content).collect()
+}
+
+fn extract_defines(content: &str) -> FxHashSet<String> {
+    let mut defs = FxHashSet::default();
+    defs.extend(base::captures1(&DATA_RE, content));
+    defs.extend(base::captures1(&CLASS_RE, content));
+    defs.extend(base::captures1(&FUNC_RE, content));
+    defs
+}
+
+fn extract_instance_refs(content: &str) -> Vec<(String, String)> {
+    INSTANCE_RE
+        .captures_iter(content)
+        .map(|c| (c[1].to_string(), c[2].to_string()))
+        .collect()
+}
+
+fn extract_type_refs(content: &str) -> FxHashSet<String> {
+    base::captures1(&TYPE_REF_RE, content)
+        .filter(|n| !HASKELL_KEYWORDS.contains(n.as_str()))
+        .collect()
+}
+
+fn extract_calls(content: &str) -> FxHashSet<String> {
+    base::captures1(&CALL_RE, content)
+        .filter(|n| !HASKELL_KEYWORDS.contains(n.as_str()))
+        .collect()
+}
+
+pub(crate) struct HaskellEdgeBuilder;
+
+impl EdgeBuilder for HaskellEdgeBuilder {
+    fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
+        let Some(hs_frags) = base::frags_where(fragments, |f| is_haskell_file(Path::new(f.path())))
+        else {
+            return FxHashMap::default();
+        };
+
+        let import_weight = EDGE_WEIGHTS["haskell_import"].forward;
+        let type_weight = EDGE_WEIGHTS["haskell_type"].forward;
+        let fn_weight = EDGE_WEIGHTS["haskell_fn"].forward;
+        let instance_weight = EDGE_WEIGHTS["haskell_instance"].forward;
+        let reverse_factor = EDGE_WEIGHTS["haskell_import"].reverse_factor;
+
+        let idx = FragmentIndex::new(fragments, repo_root);
+
+        let mut name_to_defs: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
+        let mut frag_defines: FxHashMap<FragmentId, FxHashSet<String>> = FxHashMap::default();
+        let mut module_to_frags: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
+
+        for f in &hs_frags {
+            let defs = extract_defines(&f.content);
+            for name in &defs {
+                name_to_defs
+                    .entry(name.clone())
+                    .or_default()
+                    .push(f.id.clone());
+            }
+            frag_defines.insert(f.id.clone(), defs);
+
+            let modules = extract_modules(&f.content);
+            for m in &modules {
+                module_to_frags
+                    .entry(m.clone())
+                    .or_default()
+                    .push(f.id.clone());
+            }
+        }
+
+        let mut edges: EdgeDict = FxHashMap::default();
+
+        for f in &hs_frags {
+            let self_defs = frag_defines.get(&f.id).cloned().unwrap_or_default();
+
+            let imports = extract_imports(&f.content);
+            for imp in &imports {
+                if let Some(targets) = module_to_frags.get(imp) {
+                    add_edges_from_ids(&mut edges, &f.id, targets, import_weight, reverse_factor);
+                }
+                link_by_name(&f.id, imp, &idx, &mut edges, import_weight, reverse_factor);
+            }
+
+            let instances = extract_instance_refs(&f.content);
+            for (class_name, type_name) in &instances {
+                for name in [class_name, type_name] {
+                    if let Some(dst_ids) = name_to_defs.get(name) {
+                        add_edges_from_ids(
+                            &mut edges,
+                            &f.id,
+                            dst_ids,
+                            instance_weight,
+                            reverse_factor,
+                        );
+                    }
+                }
+            }
+
+            let type_refs = extract_type_refs(&f.content);
+            for name in &type_refs {
+                if self_defs.contains(name) {
+                    continue;
+                }
+                if let Some(dst_ids) = name_to_defs.get(name) {
+                    add_edges_from_ids(&mut edges, &f.id, dst_ids, type_weight, reverse_factor);
+                }
+            }
+
+            let calls = extract_calls(&f.content);
+            for name in &calls {
+                if self_defs.contains(name) {
+                    continue;
+                }
+                if let Some(dst_ids) = name_to_defs.get(name) {
+                    add_edges_from_ids(&mut edges, &f.id, dst_ids, fn_weight, reverse_factor);
+                }
+            }
+        }
+
+        edges
+    }
+
+    discover_by_refs!(is_haskell_file, |c| extract_imports(c)
+        .into_iter()
+        .chain(extract_modules(c)));
+}

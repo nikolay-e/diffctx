@@ -1,0 +1,37 @@
+name: mut_top_level_function_is_possibly_read_through_its_file_facade_from_java
+mode: impact
+source: synthetic
+tags: [kotlin, java, jvm, neighbour-language, textual-use]
+repo:
+  initial_files:
+    src/Pricing.kt: |
+      package shop
+
+      fun roundedTotal(amount: Int): Int {
+          return amount
+      }
+    src/Checkout.java: |
+      package shop;
+
+      class Checkout {
+          Object facade() {
+              return PricingKt.other(1);
+          }
+      }
+  changed_files:
+    src/Pricing.kt: |
+      package shop
+
+      fun roundedTotal(amount: Int): Int {
+          return amount + 1
+      }
+  commit_message: "pricing: round up by one"
+expect:
+  changed: [src/Pricing.kt::roundedTotal]
+  exact: false
+  coverage:
+    src/Pricing.kt::roundedTotal:
+      reads: partial
+  partial:
+    src/Pricing.kt::roundedTotal:
+      reads: unlanded

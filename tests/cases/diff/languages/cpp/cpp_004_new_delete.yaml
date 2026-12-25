@@ -1,0 +1,453 @@
+name: cpp_004_new_delete
+tags:
+- lang:cpp
+- change:single_file
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    include/entity/user.hpp: |
+      #pragma once
+      #include <string>
+      #include <vector>
+      #include <chrono>
+
+      namespace app::entity {
+
+      enum class UserRole {
+          Guest,
+          Member,
+          Moderator,
+          Admin
+      };
+
+      struct UserPreferences {
+          bool darkMode = false;
+          bool emailNotifications = true;
+          std::string language = "en";
+          int fontSize = 14;
+      };
+
+      class User {
+      public:
+          User(const std::string& name, const std::string& email)
+              : name_(name)
+              , email_(email)
+              , createdAt_(std::chrono::system_clock::now())
+              , role_(UserRole::Guest) {}
+
+          User(const std::string& name, const std::string& email, UserRole role)
+              : name_(name)
+              , email_(email)
+              , createdAt_(std::chrono::system_clock::now())
+              , role_(role) {}
+
+          ~User() = default;
+
+          const std::string& name() const { return name_; }
+          const std::string& email() const { return email_; }
+          UserRole role() const { return role_; }
+
+          void setRole(UserRole role) { role_ = role; }
+          void setPreferences(const UserPreferences& prefs) { preferences_ = prefs; }
+          const UserPreferences& preferences() const { return preferences_; }
+
+          void addTag(const std::string& tag) { tags_.push_back(tag); }
+          const std::vector<std::string>& tags() const { return tags_; }
+
+      private:
+          std::string name_;
+          std::string email_;
+          std::chrono::system_clock::time_point createdAt_;
+          UserRole role_;
+          UserPreferences preferences_;
+          std::vector<std::string> tags_;
+      };
+
+      }
+    include/network/tcp_socket.hpp: |
+      #pragma once
+      #include <cstddef>
+
+      namespace app::network {
+
+      enum class SocketState {
+          Disconnected,
+          Connecting,
+          Connected,
+          Error
+      };
+
+      class TcpSocket {
+      public:
+          bool connect(const char* host, int port) {
+              return false;
+          }
+
+          int send(const char* data, size_t length) {
+              return 0;
+          }
+
+          int receive(char* buffer, size_t maxLength) {
+              return 0;
+          }
+
+          void close() {
+          }
+
+      private:
+          SocketState state_ = SocketState::Disconnected;
+          char buffer_[4096];
+      };
+
+      }
+    src/persistence/database_connection.cpp: |
+      #include <string>
+
+      namespace app::persistence {
+
+      struct ConnectionConfig {
+          std::string host;
+          int port;
+          std::string database;
+          std::string username;
+          std::string password;
+      };
+
+      class DatabaseConnection {
+      public:
+          bool connect(const ConnectionConfig& config) {
+              return false;
+          }
+
+          void executeQuery(const std::string& sql) {
+          }
+
+          void disconnect() {
+          }
+      };
+
+      }
+    src/main.cpp: |
+      int main() { return 0; }
+  changed_files:
+    include/entity/user.hpp: |
+      #pragma once
+      #include <string>
+      #include <vector>
+      #include <chrono>
+
+      namespace app::entity {
+
+      enum class UserRole {
+          Guest,
+          Member,
+          Moderator,
+          Admin
+      };
+
+      struct UserPreferences {
+          bool darkMode = false;
+          bool emailNotifications = true;
+          std::string language = "en";
+          int fontSize = 14;
+      };
+
+      class User {
+      public:
+          User(const std::string& name, const std::string& email)
+              : name_(name)
+              , email_(email)
+              , createdAt_(std::chrono::system_clock::now())
+              , role_(UserRole::Guest) {}
+
+          User(const std::string& name, const std::string& email, UserRole role)
+              : name_(name)
+              , email_(email)
+              , createdAt_(std::chrono::system_clock::now())
+              , role_(role) {}
+
+          ~User() = default;
+
+          const std::string& name() const { return name_; }
+          const std::string& email() const { return email_; }
+          UserRole role() const { return role_; }
+
+          void setRole(UserRole role) { role_ = role; }
+          void setPreferences(const UserPreferences& prefs) { preferences_ = prefs; }
+          const UserPreferences& preferences() const { return preferences_; }
+
+          void addTag(const std::string& tag) { tags_.push_back(tag); }
+          const std::vector<std::string>& tags() const { return tags_; }
+
+      private:
+          std::string name_;
+          std::string email_;
+          std::chrono::system_clock::time_point createdAt_;
+          UserRole role_;
+          UserPreferences preferences_;
+          std::vector<std::string> tags_;
+      };
+
+      }
+    include/network/tcp_socket.hpp: |
+      #pragma once
+      #include <cstddef>
+
+      namespace app::network {
+
+      enum class SocketState {
+          Disconnected,
+          Connecting,
+          Connected,
+          Error
+      };
+
+      class TcpSocket {
+      public:
+          bool connect(const char* host, int port) {
+              return false;
+          }
+
+          int send(const char* data, size_t length) {
+              return 0;
+          }
+
+          int receive(char* buffer, size_t maxLength) {
+              return 0;
+          }
+
+          void close() {
+          }
+
+      private:
+          SocketState state_ = SocketState::Disconnected;
+          char buffer_[4096];
+      };
+
+      }
+    src/persistence/database_connection.cpp: |
+      #include <string>
+
+      namespace app::persistence {
+
+      struct ConnectionConfig {
+          std::string host;
+          int port;
+          std::string database;
+          std::string username;
+          std::string password;
+      };
+
+      class DatabaseConnection {
+      public:
+          bool connect(const ConnectionConfig& config) {
+              return false;
+          }
+
+          void executeQuery(const std::string& sql) {
+          }
+
+          void disconnect() {
+          }
+      };
+
+      }
+    src/main.cpp: |
+      #include "entity/user.hpp"
+      #include <iostream>
+      #include <vector>
+      #include <algorithm>
+
+      namespace app::service {
+
+      class UserRepository {
+      public:
+          UserRepository() = default;
+
+          ~UserRepository() {
+              clear();
+          }
+
+          entity::User* createUser(const std::string& name, const std::string& email) {
+              entity::User* user = new entity::User(name, email);
+              users_.push_back(user);
+              return user;
+          }
+
+          entity::User* createAdmin(const std::string& name, const std::string& email) {
+              entity::User* user = new entity::User(name, email, entity::UserRole::Admin);
+              users_.push_back(user);
+              return user;
+          }
+
+          void deleteUser(entity::User* user) {
+              auto it = std::find(users_.begin(), users_.end(), user);
+              if (it != users_.end()) {
+                  delete *it;
+                  users_.erase(it);
+              }
+          }
+
+          entity::User* findByEmail(const std::string& email) const {
+              for (auto* user : users_) {
+                  if (user->email() == email) {
+                      return user;
+                  }
+              }
+              return nullptr;
+          }
+
+          std::vector<entity::User*> findByRole(entity::UserRole role) const {
+              std::vector<entity::User*> result;
+              for (auto* user : users_) {
+                  if (user->role() == role) {
+                      result.push_back(user);
+                  }
+              }
+              return result;
+          }
+
+          void clear() {
+              for (auto* user : users_) {
+                  delete user;
+              }
+              users_.clear();
+          }
+
+          size_t count() const { return users_.size(); }
+
+      private:
+          std::vector<entity::User*> users_;
+      };
+
+      class UserService {
+      public:
+          explicit UserService(UserRepository& repo)
+              : repository_(repo) {}
+
+          entity::User* registerUser(const std::string& name, const std::string& email) {
+              if (repository_.findByEmail(email)) {
+                  return nullptr;
+              }
+              return repository_.createUser(name, email);
+          }
+
+          bool promoteToAdmin(const std::string& email) {
+              entity::User* user = repository_.findByEmail(email);
+              if (user) {
+                  user->setRole(entity::UserRole::Admin);
+                  return true;
+              }
+              return false;
+          }
+
+      private:
+          UserRepository& repository_;
+      };
+
+      }
+
+      int main() {
+          app::service::UserRepository repository;
+          app::service::UserService service(repository);
+
+          auto* alice = service.registerUser("Alice", "alice@example.com");
+          auto* bob = service.registerUser("Bob", "bob@example.com");
+
+          if (alice) {
+              alice->addTag("premium");
+              app::entity::UserPreferences prefs;
+              prefs.darkMode = true;
+              alice->setPreferences(prefs);
+          }
+
+          service.promoteToAdmin("alice@example.com");
+
+          std::cout << "Total users: " << repository.count() << "\n";
+
+          auto admins = repository.findByRole(app::entity::UserRole::Admin);
+          std::cout << "Admin count: " << admins.size() << "\n";
+
+          repository.deleteUser(bob);
+          std::cout << "After deletion: " << repository.count() << "\n";
+
+          return 0;
+      }
+  commit_message: Update files
+fragments:
+- id: main_user_repository
+  selector:
+    path: src/main.cpp
+    anchor: "class UserRepository {"
+- id: main_create_user_new
+  selector:
+    path: src/main.cpp
+    anchor: "entity::User* user = new entity::User(name, email)"
+- id: main_create_admin_new
+  selector:
+    path: src/main.cpp
+    anchor: "new entity::User(name, email, entity::UserRole::Admin)"
+- id: main_delete_user
+  selector:
+    path: src/main.cpp
+    anchor: "delete *it"
+- id: main_user_service
+  selector:
+    path: src/main.cpp
+    anchor: "class UserService {"
+- id: user_class_definition
+  selector:
+    path: include/entity/user.hpp
+    anchor: "class User {"
+- id: user_role_enum
+  selector:
+    path: include/entity/user.hpp
+    anchor: "enum class UserRole {"
+- id: user_constructor
+  selector:
+    path: include/entity/user.hpp
+    anchor: "User(const std::string& name, const std::string& email)"
+- id: user_set_role
+  selector:
+    path: include/entity/user.hpp
+    anchor: "void setRole(UserRole role)"
+- id: user_preferences_struct
+  selector:
+    path: include/entity/user.hpp
+    anchor: "struct UserPreferences {"
+- id: no_tcp_socket_class
+  selector:
+    path: include/network/tcp_socket.hpp
+    anchor: "class TcpSocket {"
+- id: no_tcp_socket_connect
+  selector:
+    path: include/network/tcp_socket.hpp
+    anchor: "bool connect(const char* host, int port)"
+- id: no_database_connection
+  selector:
+    path: src/persistence/database_connection.cpp
+    anchor: "class DatabaseConnection {"
+- id: no_connection_config
+  selector:
+    path: src/persistence/database_connection.cpp
+    anchor: "struct ConnectionConfig {"
+oracle:
+  required:
+  - main_user_repository
+  - main_create_user_new
+  - main_create_admin_new
+  - main_delete_user
+  - main_user_service
+  - user_class_definition
+  - user_role_enum
+  - user_constructor
+  - user_set_role
+  - user_preferences_struct
+  allowed: []
+  forbidden:
+  - no_tcp_socket_class
+  - no_tcp_socket_connect
+  - no_database_connection
+  - no_connection_config

@@ -1,0 +1,44 @@
+name: py_verbatim_move_that_leaves_a_module_call_behind_beside_a_same_named_local_is_a_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [python, moved, removed, silent-loss]
+repo:
+  initial_files:
+    a.py: |
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+
+
+      A = 1
+    b.py: |
+      B = 1
+    u.py: |
+      import a
+
+
+      def run():
+          parse = {r for r in a.parse("x")}
+          return parse
+  changed_files:
+    a.py: |
+      A = 1
+    b.py: |
+      B = 1
+
+
+      def parse(s):
+          n = 0
+          for _ in s:
+              n += 1
+          return n
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: [a.py::parse]
+  relations:
+    - {from: u.py::run, to: a.py::parse, kind: calls}
+  never_empty: true

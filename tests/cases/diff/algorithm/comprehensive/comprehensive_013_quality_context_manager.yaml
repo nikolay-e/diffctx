@@ -1,0 +1,186 @@
+name: comprehensive_013_quality_context_manager
+tags:
+- lang:python
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/managers.py: |
+      class DatabaseConnection:
+          def __init__(self, connection_string="localhost:5432"):
+              self.connection_string = connection_string
+              self.conn = None
+
+          def __enter__(self):
+              self.conn = f"connected:{self.connection_string}"
+              return self
+
+          def __exit__(self, exc_type, exc_val, exc_tb):
+              self.conn = None
+              return False
+
+          def query(self, sql):
+              if not self.conn:
+                  raise RuntimeError("Not connected")
+              return f"Result of {sql}"
+
+          def execute(self, sql, params=None):
+              if not self.conn:
+                  raise RuntimeError("Not connected")
+              return True
+    src/main.py: |
+      data = None
+
+      def get_config():
+          return {"host": "localhost", "port": 5432}
+
+      def format_results(raw_data):
+          return [str(item) for item in raw_data]
+    src/session_store.py: |
+      from typing import Dict, Optional
+
+      class SessionStore:
+          def __init__(self, backend: str = "memory"):
+              self.backend = backend
+              self.sessions: Dict[str, dict] = {}
+
+          def create(self, session_id: str, data: dict) -> None:
+              self.sessions[session_id] = data
+
+          def get(self, session_id: str) -> Optional[dict]:
+              return self.sessions.get(session_id)
+
+          def delete(self, session_id: str) -> bool:
+              return self.sessions.pop(session_id, None) is not None
+    src/token_bucket.py: |
+      import time
+
+      class TokenBucket:
+          def __init__(self, capacity: int, refill_rate: float):
+              self.capacity = capacity
+              self.refill_rate = refill_rate
+              self.tokens = float(capacity)
+              self.last_refill = time.time()
+
+          def consume(self, count: int = 1) -> bool:
+              self._refill()
+              if self.tokens >= count:
+                  self.tokens -= count
+                  return True
+              return False
+
+          def _refill(self) -> None:
+              now = time.time()
+              elapsed = now - self.last_refill
+              self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate)
+              self.last_refill = now
+  changed_files:
+    src/managers.py: |
+      class DatabaseConnection:
+          def __init__(self, connection_string="localhost:5432"):
+              self.connection_string = connection_string
+              self.conn = None
+
+          def __enter__(self):
+              self.conn = f"connected:{self.connection_string}"
+              return self
+
+          def __exit__(self, exc_type, exc_val, exc_tb):
+              self.conn = None
+              return False
+
+          def query(self, sql):
+              if not self.conn:
+                  raise RuntimeError("Not connected")
+              return f"Result of {sql}"
+
+          def execute(self, sql, params=None):
+              if not self.conn:
+                  raise RuntimeError("Not connected")
+              return True
+    src/main.py: |
+      from src.managers import DatabaseConnection
+
+      with DatabaseConnection() as db:
+          data = db.query("SELECT * FROM users")
+
+      def get_config():
+          return {"host": "localhost", "port": 5432}
+
+      def format_results(raw_data):
+          return [str(item) for item in raw_data]
+    src/session_store.py: |
+      from typing import Dict, Optional
+
+      class SessionStore:
+          def __init__(self, backend: str = "memory"):
+              self.backend = backend
+              self.sessions: Dict[str, dict] = {}
+
+          def create(self, session_id: str, data: dict) -> None:
+              self.sessions[session_id] = data
+
+          def get(self, session_id: str) -> Optional[dict]:
+              return self.sessions.get(session_id)
+
+          def delete(self, session_id: str) -> bool:
+              return self.sessions.pop(session_id, None) is not None
+    src/token_bucket.py: |
+      import time
+
+      class TokenBucket:
+          def __init__(self, capacity: int, refill_rate: float):
+              self.capacity = capacity
+              self.refill_rate = refill_rate
+              self.tokens = float(capacity)
+              self.last_refill = time.time()
+
+          def consume(self, count: int = 1) -> bool:
+              self._refill()
+              if self.tokens >= count:
+                  self.tokens -= count
+                  return True
+              return False
+
+          def _refill(self) -> None:
+              now = time.time()
+              elapsed = now - self.last_refill
+              self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate)
+              self.last_refill = now
+  commit_message: Update files
+fragments:
+- id: main_changed
+  selector:
+    path: src/main.py
+- id: main_imports_db_connection
+  selector:
+    anchor: from src.managers import DatabaseConnection
+- id: db_connection_class
+  selector:
+    path: src/managers.py
+    anchor: "class DatabaseConnection:"
+- id: no_session_store
+  selector:
+    path: src/session_store.py
+- id: no_token_bucket
+  selector:
+    path: src/token_bucket.py
+- id: no_session_class
+  selector:
+    anchor: SessionStore
+- id: no_token_class
+  selector:
+    anchor: TokenBucket
+oracle:
+  required:
+  - main_changed
+  - main_imports_db_connection
+  - db_connection_class
+  allowed: []
+  forbidden:
+  - no_session_store
+  - no_token_bucket
+  - no_session_class
+  - no_token_class

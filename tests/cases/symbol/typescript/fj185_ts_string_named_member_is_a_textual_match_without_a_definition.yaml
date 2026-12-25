@@ -1,0 +1,29 @@
+name: fj185_ts_string_named_member_is_a_textual_match_without_a_definition
+mode: symbol
+source: fj#185
+issue_state: open
+tags: [typescript, quoting, string-named-member, textual]
+repo:
+  initial_files:
+    src/a.ts: |
+      export class A {
+        'do-it'(): number {
+          return 1;
+        }
+      }
+    src/use.ts: |
+      import { A } from "./a";
+
+      export function run() {
+        return new A()['do-it']();
+      }
+  commit_message: String-named member
+query:
+  symbol: do-it
+expect:
+  # Named limit (docs/limits.md, TypeScript, fj#185): a member named by a string literal is no
+  # definition of its name for `--symbol`, though an impact run on a change to it resolves the
+  # caller. The answer says "no definition found" and names the two files that spell the name
+  # as a textual match. The case asserts that the answer is not empty: the
+  # TypeScript resolver corpus judges every relation to a bare name against a definition.
+  never_empty: true

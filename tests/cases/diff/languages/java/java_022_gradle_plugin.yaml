@@ -1,0 +1,305 @@
+name: java_022_gradle_plugin
+tags:
+- lang:java
+- change:single_file
+- context:test_file
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    build.gradle: |
+      plugins {
+          id 'java'
+          id 'org.springframework.boot' version '3.2.0'
+      }
+
+      group = 'com.example'
+      version = '1.0.0'
+
+      java {
+          sourceCompatibility = JavaVersion.VERSION_17
+          targetCompatibility = JavaVersion.VERSION_17
+      }
+
+      repositories {
+          mavenCentral()
+      }
+
+      dependencies {
+          implementation 'org.springframework.boot:spring-boot-starter-web'
+      }
+
+      test {
+          useJUnitPlatform()
+      }
+    src/main/java/com/example/webapp/WebApplication.java: |
+      package com.example.webapp;
+
+      import org.springframework.boot.SpringApplication;
+      import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+      @SpringBootApplication
+      public class WebApplication {
+          public static void main(String[] args) {
+              SpringApplication.run(WebApplication.class, args);
+          }
+      }
+    src/main/java/com/example/webapp/controller/IndexController.java: |
+      package com.example.webapp.controller;
+
+      import org.springframework.web.bind.annotation.GetMapping;
+      import org.springframework.web.bind.annotation.RestController;
+
+      @RestController
+      public class IndexController {
+          @GetMapping("/")
+          public String index() {
+              return "Welcome to the web application";
+          }
+      }
+    src/main/java/com/example/webapp/health/HealthIndicator.java: |
+      package com.example.webapp.health;
+
+      import org.springframework.boot.actuate.health.Health;
+      import org.springframework.boot.actuate.health.AbstractHealthIndicator;
+      import org.springframework.stereotype.Component;
+
+      @Component
+      public class HealthIndicator extends AbstractHealthIndicator {
+          @Override
+          protected void doHealthCheck(Health.Builder builder) throws Exception {
+              builder.up()
+                  .withDetail("app", "running")
+                  .withDetail("version", "1.0.0");
+          }
+      }
+    src/test/java/com/example/webapp/WebApplicationTest.java: |
+      package com.example.webapp;
+
+      import org.junit.jupiter.api.Test;
+      import org.springframework.boot.test.context.SpringBootTest;
+
+      @SpringBootTest
+      class WebApplicationTest {
+          @Test
+          void contextLoads() {
+          }
+      }
+    src/main/java/com/example/webapp/config/SecurityConfig.java: |
+      package com.example.webapp.config;
+
+      import org.springframework.context.annotation.Bean;
+      import org.springframework.context.annotation.Configuration;
+
+      @Configuration
+      public class SecurityConfig {
+          @Bean
+          public String corsFilter() {
+              return "permissive";
+          }
+      }
+    src/main/java/com/example/webapp/service/NotificationService.java: |
+      package com.example.webapp.service;
+
+      import org.springframework.stereotype.Service;
+
+      @Service
+      public class NotificationService {
+          public void sendEmail(String to, String subject, String body) {
+              System.out.println("Sending email to " + to);
+          }
+
+          public void sendPush(String userId, String message) {
+              System.out.println("Push to " + userId);
+          }
+      }
+  changed_files:
+    build.gradle: |
+      plugins {
+          id 'java'
+          id 'org.springframework.boot' version '3.2.0'
+          id 'io.spring.dependency-management' version '1.1.4'
+          id 'jacoco'
+      }
+
+      group = 'com.example'
+      version = '1.0.0'
+
+      java {
+          sourceCompatibility = JavaVersion.VERSION_17
+          targetCompatibility = JavaVersion.VERSION_17
+      }
+
+      repositories {
+          mavenCentral()
+      }
+
+      dependencies {
+          implementation 'org.springframework.boot:spring-boot-starter-web'
+          implementation 'org.springframework.boot:spring-boot-starter-actuator'
+          testImplementation 'org.springframework.boot:spring-boot-starter-test'
+      }
+
+      test {
+          useJUnitPlatform()
+          finalizedBy jacocoTestReport
+      }
+
+      jacoco {
+          toolVersion = "0.8.11"
+      }
+
+      jacocoTestReport {
+          dependsOn test
+          reports {
+              xml.required = true
+              html.required = true
+          }
+      }
+    src/main/java/com/example/webapp/WebApplication.java: |
+      package com.example.webapp;
+
+      import org.springframework.boot.SpringApplication;
+      import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+      @SpringBootApplication
+      public class WebApplication {
+          public static void main(String[] args) {
+              SpringApplication.run(WebApplication.class, args);
+          }
+      }
+    src/main/java/com/example/webapp/controller/IndexController.java: |
+      package com.example.webapp.controller;
+
+      import org.springframework.web.bind.annotation.GetMapping;
+      import org.springframework.web.bind.annotation.RestController;
+
+      @RestController
+      public class IndexController {
+          @GetMapping("/")
+          public String index() {
+              return "Welcome to the web application";
+          }
+      }
+    src/main/java/com/example/webapp/health/HealthIndicator.java: |
+      package com.example.webapp.health;
+
+      import org.springframework.boot.actuate.health.Health;
+      import org.springframework.boot.actuate.health.AbstractHealthIndicator;
+      import org.springframework.stereotype.Component;
+
+      @Component
+      public class HealthIndicator extends AbstractHealthIndicator {
+          @Override
+          protected void doHealthCheck(Health.Builder builder) throws Exception {
+              builder.up()
+                  .withDetail("app", "running")
+                  .withDetail("version", "1.0.0");
+          }
+      }
+    src/test/java/com/example/webapp/WebApplicationTest.java: |
+      package com.example.webapp;
+
+      import org.junit.jupiter.api.Test;
+      import org.springframework.boot.test.context.SpringBootTest;
+
+      @SpringBootTest
+      class WebApplicationTest {
+          @Test
+          void contextLoads() {
+          }
+      }
+    src/main/java/com/example/webapp/config/SecurityConfig.java: |
+      package com.example.webapp.config;
+
+      import org.springframework.context.annotation.Bean;
+      import org.springframework.context.annotation.Configuration;
+
+      @Configuration
+      public class SecurityConfig {
+          @Bean
+          public String corsFilter() {
+              return "permissive";
+          }
+      }
+    src/main/java/com/example/webapp/service/NotificationService.java: |
+      package com.example.webapp.service;
+
+      import org.springframework.stereotype.Service;
+
+      @Service
+      public class NotificationService {
+          public void sendEmail(String to, String subject, String body) {
+              System.out.println("Sending email to " + to);
+          }
+
+          public void sendPush(String userId, String message) {
+              System.out.println("Push to " + userId);
+          }
+      }
+  commit_message: Update files
+fragments:
+- id: gradle_dependency_management_plugin
+  selector:
+    path: build.gradle
+    anchor: "id 'io.spring.dependency-management' version '1.1.4'"
+- id: gradle_jacoco_plugin
+  selector:
+    path: build.gradle
+    anchor: "id 'jacoco'"
+- id: gradle_actuator_dep
+  selector:
+    path: build.gradle
+    anchor: spring-boot-starter-actuator
+- id: gradle_test_dep
+  selector:
+    path: build.gradle
+    anchor: spring-boot-starter-test
+- id: gradle_jacoco_finalize
+  selector:
+    path: build.gradle
+    anchor: finalizedBy jacocoTestReport
+- id: health_indicator_actuate_import
+  selector:
+    path: src/main/java/com/example/webapp/health/HealthIndicator.java
+    anchor: "import org.springframework.boot.actuate.health.Health"
+- id: health_indicator_class
+  selector:
+    path: src/main/java/com/example/webapp/health/HealthIndicator.java
+    anchor: extends AbstractHealthIndicator
+- id: test_class_spring_boot_test
+  selector:
+    path: src/test/java/com/example/webapp/WebApplicationTest.java
+    anchor: "@SpringBootTest"
+- id: no_index_controller
+  selector:
+    path: src/main/java/com/example/webapp/controller/IndexController.java
+    anchor: "Welcome to the web application"
+- id: no_web_application_main
+  selector:
+    path: src/main/java/com/example/webapp/WebApplication.java
+    anchor: SpringApplication.run
+- id: no_security_config
+  selector:
+    path: src/main/java/com/example/webapp/config/SecurityConfig.java
+    anchor: corsFilter
+- id: no_notification_service
+  selector:
+    path: src/main/java/com/example/webapp/service/NotificationService.java
+    anchor: sendEmail
+oracle:
+  required:
+  - gradle_dependency_management_plugin
+  - gradle_jacoco_plugin
+  - gradle_actuator_dep
+  - gradle_test_dep
+  - gradle_jacoco_finalize
+  - health_indicator_actuate_import
+  - health_indicator_class
+  - test_class_spring_boot_test
+  allowed: []
+  forbidden:
+  - no_index_controller
+  - no_web_application_main
+  - no_security_config
+  - no_notification_service

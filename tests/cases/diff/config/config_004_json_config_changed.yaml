@@ -1,0 +1,293 @@
+name: config_004_json_config_changed
+tags:
+- lang:python
+- change:single_file
+- change:config
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    settings.json: |
+      {
+        "server": {
+          "host": "0.0.0.0",
+          "port": 8080,
+          "maxConnections": 100,
+          "timeout": 30,
+          "keepAlive": true
+        },
+        "cors": {
+          "allowedOrigins": ["https://app.example.com"],
+          "allowCredentials": true
+        },
+        "rateLimit": {
+          "windowMs": 60000,
+          "maxRequests": 100
+        }
+      }
+    server.py: |
+      import json
+      from typing import Any
+
+
+      def load_settings(path: str = "settings.json") -> dict[str, Any]:
+          with open(path) as f:
+              return json.load(f)
+
+
+      def create_server_config() -> dict[str, Any]:
+          settings = load_settings()
+          server = settings["server"]
+          return {
+              "host": server["host"],
+              "port": server["port"],
+              "max_connections": server["maxConnections"],
+              "timeout": server["timeout"],
+              "keep_alive": server["keepAlive"],
+          }
+
+
+      def get_cors_config() -> dict[str, Any]:
+          settings = load_settings()
+          return settings["cors"]
+
+
+      def get_rate_limit_config() -> dict[str, Any]:
+          settings = load_settings()
+          return settings["rateLimit"]
+
+
+      def start_server():
+          config = create_server_config()
+          cors = get_cors_config()
+          return {"server": config, "cors": cors}
+    middleware.py: |
+      from server import get_rate_limit_config, get_cors_config
+
+
+      def apply_rate_limiting(request):
+          config = get_rate_limit_config()
+          max_requests = config["maxRequests"]
+          window_ms = config["windowMs"]
+          return {"allowed": True, "limit": max_requests, "window": window_ms}
+
+
+      def apply_cors(request):
+          config = get_cors_config()
+          origins = config["allowedOrigins"]
+          return {"origins": origins, "credentials": config["allowCredentials"]}
+    uploads/handler.py: |
+      import os
+      from typing import BinaryIO
+
+
+      ALLOWED_EXTENSIONS = {".jpg", ".png", ".gif", ".pdf", ".docx"}
+      MAX_FILE_SIZE_MB = 10
+
+
+      def upload_file(filename: str, content: BinaryIO, upload_dir: str = "uploads") -> str:
+          ext = os.path.splitext(filename)[1].lower()
+          if ext not in ALLOWED_EXTENSIONS:
+              raise ValueError(f"Extension {ext} not allowed")
+          return os.path.join(upload_dir, filename)
+
+
+      def validate_file_size(content: bytes, max_mb: int = MAX_FILE_SIZE_MB) -> bool:
+          return len(content) <= max_mb * 1024 * 1024
+    scheduler/tasks.py: |
+      from datetime import datetime, timedelta
+      from typing import Callable, Optional
+
+
+      class TaskScheduler:
+          def __init__(self):
+              self.tasks: list[dict] = []
+
+          def add_task(self, name: str, interval_seconds: int, handler: Optional[Callable] = None):
+              self.tasks.append({
+                  "name": name,
+                  "interval": interval_seconds,
+                  "handler": handler,
+                  "last_run": None,
+              })
+
+          def run_pending(self) -> list[str]:
+              now = datetime.utcnow()
+              executed = []
+              for task in self.tasks:
+                  if task["last_run"] is None or (now - task["last_run"]).total_seconds() >= task["interval"]:
+                      if task["handler"]:
+                          task["handler"]()
+                      task["last_run"] = now
+                      executed.append(task["name"])
+              return executed
+  changed_files:
+    settings.json: |
+      {
+        "server": {
+          "host": "0.0.0.0",
+          "port": 8080,
+          "maxConnections": 200,
+          "timeout": 60,
+          "keepAlive": true
+        },
+        "cors": {
+          "allowedOrigins": ["https://app.example.com", "https://admin.example.com"],
+          "allowCredentials": true
+        },
+        "rateLimit": {
+          "windowMs": 60000,
+          "maxRequests": 200
+        }
+      }
+    server.py: |
+      import json
+      from typing import Any
+
+
+      def load_settings(path: str = "settings.json") -> dict[str, Any]:
+          with open(path) as f:
+              return json.load(f)
+
+
+      def create_server_config() -> dict[str, Any]:
+          settings = load_settings()
+          server = settings["server"]
+          return {
+              "host": server["host"],
+              "port": server["port"],
+              "max_connections": server["maxConnections"],
+              "timeout": server["timeout"],
+              "keep_alive": server["keepAlive"],
+          }
+
+
+      def get_cors_config() -> dict[str, Any]:
+          settings = load_settings()
+          return settings["cors"]
+
+
+      def get_rate_limit_config() -> dict[str, Any]:
+          settings = load_settings()
+          return settings["rateLimit"]
+
+
+      def start_server():
+          config = create_server_config()
+          cors = get_cors_config()
+          return {"server": config, "cors": cors}
+    middleware.py: |
+      from server import get_rate_limit_config, get_cors_config
+
+
+      def apply_rate_limiting(request):
+          config = get_rate_limit_config()
+          max_requests = config["maxRequests"]
+          window_ms = config["windowMs"]
+          return {"allowed": True, "limit": max_requests, "window": window_ms}
+
+
+      def apply_cors(request):
+          config = get_cors_config()
+          origins = config["allowedOrigins"]
+          return {"origins": origins, "credentials": config["allowCredentials"]}
+    uploads/handler.py: |
+      import os
+      from typing import BinaryIO
+
+
+      ALLOWED_EXTENSIONS = {".jpg", ".png", ".gif", ".pdf", ".docx"}
+      MAX_FILE_SIZE_MB = 10
+
+
+      def upload_file(filename: str, content: BinaryIO, upload_dir: str = "uploads") -> str:
+          ext = os.path.splitext(filename)[1].lower()
+          if ext not in ALLOWED_EXTENSIONS:
+              raise ValueError(f"Extension {ext} not allowed")
+          return os.path.join(upload_dir, filename)
+
+
+      def validate_file_size(content: bytes, max_mb: int = MAX_FILE_SIZE_MB) -> bool:
+          return len(content) <= max_mb * 1024 * 1024
+    scheduler/tasks.py: |
+      from datetime import datetime, timedelta
+      from typing import Callable, Optional
+
+
+      class TaskScheduler:
+          def __init__(self):
+              self.tasks: list[dict] = []
+
+          def add_task(self, name: str, interval_seconds: int, handler: Optional[Callable] = None):
+              self.tasks.append({
+                  "name": name,
+                  "interval": interval_seconds,
+                  "handler": handler,
+                  "last_run": None,
+              })
+
+          def run_pending(self) -> list[str]:
+              now = datetime.utcnow()
+              executed = []
+              for task in self.tasks:
+                  if task["last_run"] is None or (now - task["last_run"]).total_seconds() >= task["interval"]:
+                      if task["handler"]:
+                          task["handler"]()
+                      task["last_run"] = now
+                      executed.append(task["name"])
+              return executed
+  commit_message: Update files
+fragments:
+- id: settings_file
+  selector:
+    path: settings.json
+- id: max_connections_bumped
+  selector:
+    anchor: '"maxConnections": 200'
+- id: admin_origin_added
+  selector:
+    anchor: admin.example.com
+- id: server_config_reader
+  selector:
+    path: server.py
+    anchor: 'server["maxConnections"]'
+- id: cors_config_reader
+  selector:
+    path: server.py
+    anchor: 'settings["cors"]'
+- id: rate_limit_middleware
+  selector:
+    path: middleware.py
+    anchor: 'config["maxRequests"]'
+- id: cors_middleware
+  selector:
+    path: middleware.py
+    anchor: 'config["allowedOrigins"]'
+- id: no_uploads
+  selector:
+    path: uploads/handler.py
+- id: no_scheduler
+  selector:
+    path: scheduler/tasks.py
+- id: no_upload_file
+  selector:
+    anchor: ALLOWED_EXTENSIONS
+- id: no_task_scheduler
+  selector:
+    anchor: TaskScheduler
+oracle:
+  required:
+  - settings_file
+  - max_connections_bumped
+  - admin_origin_added
+  - server_config_reader
+  - cors_config_reader
+  - rate_limit_middleware
+  - cors_middleware
+  allowed: []
+  forbidden:
+  - no_uploads
+  - no_scheduler
+  - no_upload_file
+  - no_task_scheduler

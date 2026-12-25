@@ -1,0 +1,39 @@
+name: py_class_built_by_type_with_three_arguments_is_a_hedge
+mode: impact
+source: synthetic
+tags: [python, pycg, hedge, coverage]
+repo:
+  initial_files:
+    main.py: |
+      def greet(self):
+          pass
+
+
+      class Base:
+          def __init__(self):
+              pass
+
+
+      Dynamic = type("Dynamic", (Base,), {"greet": greet})
+      Dynamic().greet()
+  changed_files:
+    main.py: |
+      def greet(self):
+          return 1
+
+
+      class Base:
+          def __init__(self):
+              pass
+
+
+      Dynamic = type("Dynamic", (Base,), {"greet": greet})
+      Dynamic().greet()
+  commit_message: "main: change the callee"
+expect:
+  # `type("Dynamic", (Base,), {"greet": greet})` builds a class whose method is `greet`: `Dynamic().greet()` is a gap.
+  never_empty: true
+  discloses: true
+  partial:
+    main.py::greet:
+      calls: unlanded

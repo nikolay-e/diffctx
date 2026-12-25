@@ -1,0 +1,32 @@
+name: swift_a_bare_name_across_directories_of_the_unnamed_module_is_a_candidate
+mode: impact
+source: gh#1123
+issue_state: closed
+# Two top-level directories of the unnamed module may be two build units: the bare name
+# in the other one is a candidate. The edit is to the function's body, so the function
+# itself is the changed definition.
+tags: [swift, bare-name, build-unit]
+repo:
+  initial_files:
+    tool/main.swift: |
+      func spawn() -> Int {
+          return 1
+      }
+    ios/App/View.swift: |
+      func start() {
+          spawn()
+      }
+  changed_files:
+    tool/main.swift: |
+      func spawn() -> Int {
+          return 2
+      }
+  commit_message: "tool: a spawn returns two"
+expect:
+  exact: false
+  relations:
+    - from: "ios/App/View.swift::start"
+      to: "tool/main.swift::spawn"
+      kind: calls
+      resolution: candidate
+      site: 2

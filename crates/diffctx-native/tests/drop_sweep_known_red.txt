@@ -1,0 +1,8 @@
+# What the drop sweep (drop_sweep.rs) finds red today on the cap and fault axes, one per line:
+#   cap:<case> | <reason>              a_cap_is_never_silent
+#   fault:<file>:<fn> | <reason>       a_forced_fault_never_leaves_a_false_claim
+# A row that fails nothing fails the run, so a row cannot outlive its fix. The release gate
+# is an empty file. A case's own false claim has no row here, a parked case's included:
+# known_below_threshold.txt holds its score, never a false claim. Fill it from a
+# report: run with DIFFCTX_DROP_IGNORE_RED=1 and DIFFCTX_DROP_REPORT=<file>, which gets one
+# `<case> | <finding>` line per red case.

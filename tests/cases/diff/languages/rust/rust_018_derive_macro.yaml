@@ -1,0 +1,112 @@
+name: rust_018_derive_macro
+tags:
+- lang:kotlin
+- change:bug_fix
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/cloud/ResourceQuota.kt: |
+      data class ResourceRequest(val cpu: Int, val memoryMb: Int, val gpuCount: Int)
+      data class QuotaLimit(val maxCpu: Int, val maxMemoryMb: Int, val maxGpu: Int)
+
+      class ResourceQuota(private val limit: QuotaLimit) {
+          private var usedCpu = 0
+          private var usedMemory = 0
+          private var usedGpu = 0
+
+          fun canAllocate(req: ResourceRequest): Boolean {
+              // BUG: checks limit not remaining capacity
+              return req.cpu <= limit.maxCpu &&
+                     req.memoryMb <= limit.maxMemoryMb &&
+                     req.gpuCount <= limit.maxGpu
+          }
+
+          fun allocate(req: ResourceRequest) {
+              usedCpu += req.cpu
+              usedMemory += req.memoryMb
+              usedGpu += req.gpuCount
+          }
+
+          fun release(req: ResourceRequest) {
+              usedCpu -= req.cpu
+              usedMemory -= req.memoryMb
+              usedGpu -= req.gpuCount
+          }
+      }
+    garbage/ClusterAutoscaler.kt: |
+      // GARBAGE_CLO_A = "cluster_autoscaler_marker"
+    garbage/NodeSelector.kt: |
+      // GARBAGE_CLO_B = "node_selector_marker"
+    garbage/PodScheduler.kt: |
+      // GARBAGE_CLO_C = "pod_scheduler_marker"
+    garbage/VolumeManager.kt: |
+      // GARBAGE_CLO_D = "volume_manager_marker"
+  changed_files:
+    src/cloud/ResourceQuota.kt: |
+      data class ResourceRequest(val cpu: Int, val memoryMb: Int, val gpuCount: Int)
+      data class QuotaLimit(val maxCpu: Int, val maxMemoryMb: Int, val maxGpu: Int)
+
+      class ResourceQuota(private val limit: QuotaLimit) {
+          private var usedCpu = 0
+          private var usedMemory = 0
+          private var usedGpu = 0
+
+          fun canAllocate(req: ResourceRequest): Boolean {
+              return req.cpu <= (limit.maxCpu - usedCpu) &&
+                     req.memoryMb <= (limit.maxMemoryMb - usedMemory) &&
+                     req.gpuCount <= (limit.maxGpu - usedGpu)
+          }
+
+          fun allocate(req: ResourceRequest) {
+              usedCpu += req.cpu
+              usedMemory += req.memoryMb
+              usedGpu += req.gpuCount
+          }
+
+          fun release(req: ResourceRequest) {
+              usedCpu -= req.cpu
+              usedMemory -= req.memoryMb
+              usedGpu -= req.gpuCount
+          }
+      }
+    garbage/ClusterAutoscaler.kt: |
+      // GARBAGE_CLO_A = "cluster_autoscaler_marker"
+    garbage/NodeSelector.kt: |
+      // GARBAGE_CLO_B = "node_selector_marker"
+    garbage/PodScheduler.kt: |
+      // GARBAGE_CLO_C = "pod_scheduler_marker"
+    garbage/VolumeManager.kt: |
+      // GARBAGE_CLO_D = "volume_manager_marker"
+  commit_message: "fix: check remaining capacity not total limit in ResourceQuota.canAllocate"
+fragments:
+- id: can_allocate
+  selector:
+    anchor: "fun canAllocate(req: ResourceRequest)"
+- id: allocate
+  selector:
+    anchor: "fun allocate(req: ResourceRequest)"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_CLO_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_CLO_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_CLO_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_CLO_D
+oracle:
+  required:
+  - can_allocate
+  allowed:
+  - allocate
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d

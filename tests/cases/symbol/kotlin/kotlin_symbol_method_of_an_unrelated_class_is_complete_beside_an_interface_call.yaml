@@ -1,0 +1,54 @@
+name: kotlin_symbol_method_of_an_unrelated_class_is_complete_beside_an_interface_call
+mode: symbol
+source: synthetic
+tags: [kotlin, dispatch, interface, false-hedge]
+repo:
+  initial_files:
+    a/Repo.kt: |
+      package a
+
+      interface Repo {
+          fun find(): Int
+      }
+    a/Sql.kt: |
+      package a
+
+      class Sql : Repo {
+          override fun find(): Int = 1
+      }
+    a/Use.kt: |
+      package a
+
+      fun viaInterface(r: Repo): Int = r.find()
+    b/Index.kt: |
+      package b
+
+      class Index { fun find(): Int = 2 }
+query:
+  symbol: find
+expect:
+  definitions:
+    - a/Repo.kt::Repo.find
+    - a/Sql.kt::Sql.find
+    - b/Index.kt::Index.find
+  relations:
+    - from: a/Use.kt::viaInterface
+      to: a/Repo.kt::Repo.find
+      kind: calls
+      resolution: resolved
+      site: 3
+    - from: a/Sql.kt::Sql.find
+      to: a/Repo.kt::Repo.find
+      kind: overrides
+      resolution: resolved
+      site: 4
+    - from: a/Use.kt::viaInterface
+      to: a/Sql.kt::Sql.find
+      kind: calls
+      resolution: candidate
+      site: 3
+  # The call is typed `Repo`: Sql's override may run. `Index.find` belongs to a class
+  # outside Repo's hierarchy, so the call is no use of it and it carries no hedge.
+  partial:
+    a/Sql.kt::Sql.find:
+      calls: [not_traced]

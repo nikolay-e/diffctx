@@ -1,0 +1,41 @@
+name: mut_class_member_outside_the_pathspec_is_not_named_by_its_kotlin_file_facade
+mode: impact
+source: synthetic
+tags: [kotlin, java, jvm, neighbour-language, absence-claim, scope]
+# `PricingKt` is the file facade of a top-level declaration of Pricing.kt, never of
+# the member `total` of its class: a file outside the pathspec that only spells the
+# facade (here in a comment) is no file that could name `total`, so no outside_scope
+# gap stands and the search of the pathspec is whole.
+repo:
+  initial_files:
+    kt/src/Pricing.kt: |
+      package shop
+
+      class Pricing {
+          fun total(amount: Int): Int {
+              return amount
+          }
+      }
+    java/src/Checkout.java: |
+      package shop;
+
+      class Checkout {
+          // PricingKt
+          int other() {
+              return 1;
+          }
+      }
+  changed_files:
+    kt/src/Pricing.kt: |
+      package shop
+
+      class Pricing {
+          fun total(amount: Int): Int {
+              return amount + 1
+          }
+      }
+  commit_message: "pricing: round up by one"
+query:
+  args: ["kt"]
+expect:
+  changed: [kt/src/Pricing.kt::total]

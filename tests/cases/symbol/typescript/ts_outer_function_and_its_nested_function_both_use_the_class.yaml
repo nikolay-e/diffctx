@@ -1,0 +1,26 @@
+name: ts_outer_function_and_its_nested_function_both_use_the_class
+mode: symbol
+source: synthetic
+issue_state: open
+tags: [typescript, symbol, nested, container]
+# The signature of `outer` names Widget and so does its local function: two users, two
+# rows. The nested one hid the outer one while the answer called itself complete.
+repo:
+  initial_files:
+    mod.ts: |
+      export class Widget {}
+
+      export function outer(xs: Widget[]): number {
+        function key(item: Widget): number {
+          return 1;
+        }
+        return key(xs[0]);
+      }
+  commit_message: init
+query:
+  symbol: Widget
+expect:
+  definitions: [mod.ts::Widget]
+  relations:
+    - {from: mod.ts::outer, to: mod.ts::Widget, kind: type_use, site: 3}
+    - {from: mod.ts::outer.key, to: mod.ts::Widget, kind: type_use, site: 4}

@@ -1,0 +1,45 @@
+name: py_a_class_and_its_constructor_edited_in_layout_only_is_listed_and_a_public_contract
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, merge, layout, public-api, mutation-kill]
+repo:
+  initial_files:
+    base.py: |
+      class Base:
+          pass
+
+
+      class Other:
+          pass
+    cfg.py: |
+      from base import Base
+
+
+      class Cfg(Base):
+          def __init__(self):
+              pass
+    use.py: |
+      from cfg import Cfg
+
+
+      def make():
+          return Cfg()
+  changed_files:
+    cfg.py: |
+      from base import Other
+
+
+      class Cfg(Other):
+          def __init__(self):
+              pass  # one
+  commit_message: "cfg: rebase onto Other, comment in the constructor"
+# The class is reported for its own edit (the base class: a signature change, a public
+# contract) and for the constructor's comment-only edit, which is layout. The two reports
+# are one row: the constructor's layout flag must not fold the class away (`&&` of the two
+# flags) and its flag-less report must not erase the contract (`|=` of the api flags).
+expect:
+  changed: [cfg.py::Cfg]
+  relations:
+    - {from: use.py::make, to: cfg.py::Cfg, kind: instantiates, resolution: resolved, site: 5}
+  contracts: [cfg.py]

@@ -1,0 +1,125 @@
+name: rust_033_clone_trait
+tags:
+- lang:kotlin
+- change:bug_fix
+- change:single_file
+- context:test_file
+- distance:1hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/main/kotlin/iot/ThresholdChecker.kt: |
+      class ThresholdChecker(private val warnThreshold: Double, private val critThreshold: Double) {
+          enum class Status { OK, WARN, CRITICAL }
+
+          fun check(value: Double): Status {
+              if (value >= critThreshold) return Status.CRITICAL
+              if (value >= warnThreshold) return Status.WARN
+              return Status.OK  // BUG: negative values should also warn
+          }
+
+          fun message(value: Double): String {
+              return when (check(value)) {
+                  Status.CRITICAL -> "CRITICAL: $value exceeds $critThreshold"
+                  Status.WARN -> "WARN: $value exceeds $warnThreshold"
+                  Status.OK -> "OK: $value"
+              }
+          }
+      }
+    src/test/kotlin/iot/ThresholdCheckerTest.kt: |
+      import org.junit.Test
+      import kotlin.test.assertEquals
+
+      class ThresholdCheckerTest {
+          private val checker = ThresholdChecker(70.0, 90.0)
+
+          @Test fun criticalAboveThreshold() {
+              assertEquals(ThresholdChecker.Status.CRITICAL, checker.check(95.0))
+          }
+
+          @Test fun warnBetweenThresholds() {
+              assertEquals(ThresholdChecker.Status.WARN, checker.check(75.0))
+          }
+
+          @Test fun okBelowWarn() {
+              assertEquals(ThresholdChecker.Status.OK, checker.check(50.0))
+          }
+      }
+    garbage/EcommerceSearchIndex.kt: |
+      // GARBAGE_RUST033_A = "ecommerce_search_index_marker"
+    garbage/GameAchievementTracker.kt: |
+      // GARBAGE_RUST033_B = "game_achievement_tracker_marker"
+    garbage/PaymentFraudDetector.kt: |
+      // GARBAGE_RUST033_C = "payment_fraud_detector_marker"
+  changed_files:
+    src/main/kotlin/iot/ThresholdChecker.kt: |
+      class ThresholdChecker(private val warnThreshold: Double, private val critThreshold: Double) {
+          enum class Status { OK, WARN, CRITICAL }
+
+          fun check(value: Double): Status {
+              if (value < 0) return Status.WARN
+              if (value >= critThreshold) return Status.CRITICAL
+              if (value >= warnThreshold) return Status.WARN
+              return Status.OK
+          }
+
+          fun message(value: Double): String {
+              return when (check(value)) {
+                  Status.CRITICAL -> "CRITICAL: $value exceeds $critThreshold"
+                  Status.WARN -> "WARN: $value exceeds $warnThreshold"
+                  Status.OK -> "OK: $value"
+              }
+          }
+      }
+    src/test/kotlin/iot/ThresholdCheckerTest.kt: |
+      import org.junit.Test
+      import kotlin.test.assertEquals
+
+      class ThresholdCheckerTest {
+          private val checker = ThresholdChecker(70.0, 90.0)
+
+          @Test fun criticalAboveThreshold() {
+              assertEquals(ThresholdChecker.Status.CRITICAL, checker.check(95.0))
+          }
+
+          @Test fun warnBetweenThresholds() {
+              assertEquals(ThresholdChecker.Status.WARN, checker.check(75.0))
+          }
+
+          @Test fun okBelowWarn() {
+              assertEquals(ThresholdChecker.Status.OK, checker.check(50.0))
+          }
+      }
+    garbage/EcommerceSearchIndex.kt: |
+      // GARBAGE_RUST033_A = "ecommerce_search_index_marker"
+    garbage/GameAchievementTracker.kt: |
+      // GARBAGE_RUST033_B = "game_achievement_tracker_marker"
+    garbage/PaymentFraudDetector.kt: |
+      // GARBAGE_RUST033_C = "payment_fraud_detector_marker"
+  commit_message: "fix: treat negative sensor values as WARN in ThresholdChecker"
+fragments:
+- id: check_negative
+  selector:
+    path: src/main/kotlin/iot/ThresholdChecker.kt
+    anchor: "if (value < 0) return Status.WARN"
+- id: test_file
+  selector:
+    path: src/test/kotlin/iot/ThresholdCheckerTest.kt
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_RUST033_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_RUST033_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_RUST033_C
+oracle:
+  required:
+  - check_negative
+  - test_file
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

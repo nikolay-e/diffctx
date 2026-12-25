@@ -1,0 +1,203 @@
+name: rust_037_arc_rc_shared_ownership
+tags:
+- lang:java
+- change:multi_file
+- change:new_function
+- context:test_file
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/main/java/com/auth/token/TokenService.java: |
+      package com.auth.token;
+
+      import java.util.HashMap;
+      import java.util.Map;
+      import java.util.UUID;
+
+      public class TokenService {
+          private final Map<String, String> tokens = new HashMap<>();
+
+          public String issue(String userId) {
+              String token = UUID.randomUUID().toString();
+              tokens.put(token, userId);
+              return token;
+          }
+
+          public boolean isValid(String token) {
+              return tokens.containsKey(token);
+          }
+      }
+    src/main/java/com/auth/token/TokenClaims.java: |
+      package com.auth.token;
+
+      public class TokenClaims {
+          public final String userId;
+          public final long issuedAt;
+
+          public TokenClaims(String userId, long issuedAt) {
+              this.userId = userId;
+              this.issuedAt = issuedAt;
+          }
+      }
+    src/test/java/com/auth/token/TokenServiceTest.java: |
+      package com.auth.token;
+
+      import org.junit.jupiter.api.Test;
+      import static org.junit.jupiter.api.Assertions.*;
+
+      public class TokenServiceTest {
+          @Test
+          void issueAndValidate() {
+              TokenService svc = new TokenService();
+              String token = svc.issue("user42");
+              assertTrue(svc.isValid(token));
+          }
+
+          @Test
+          void unknownTokenInvalid() {
+              TokenService svc = new TokenService();
+              assertFalse(svc.isValid("bogus-token"));
+          }
+      }
+    garbage/PasswordHasher.java: |
+      // GARBAGE_JTOK_A = "hasher_marker"
+      public class PasswordHasher {
+          public String hash(String plain) { return "hashed:" + plain; }
+      }
+    garbage/OtpSender.java: |
+      // GARBAGE_JTOK_B = "otp_marker"
+      public class OtpSender {
+          public void send(String phone, String code) {}
+      }
+    garbage/SessionStore.java: |
+      // GARBAGE_JTOK_C = "session_marker"
+      public class SessionStore {
+          public void put(String key, Object val) {}
+      }
+  changed_files:
+    src/main/java/com/auth/token/TokenService.java: |
+      package com.auth.token;
+
+      import java.util.HashMap;
+      import java.util.Map;
+      import java.util.Optional;
+      import java.util.UUID;
+
+      public class TokenService {
+          private final Map<String, String> tokens = new HashMap<>();
+
+          public String issue(String userId) {
+              String token = UUID.randomUUID().toString();
+              tokens.put(token, userId);
+              return token;
+          }
+
+          public boolean isValid(String token) {
+              return tokens.containsKey(token);
+          }
+
+          public Optional<String> resolve(String token) {
+              return Optional.ofNullable(tokens.get(token));
+          }
+
+          public void revoke(String token) {
+              tokens.remove(token);
+          }
+      }
+    src/main/java/com/auth/token/TokenClaims.java: |
+      package com.auth.token;
+
+      public class TokenClaims {
+          public final String userId;
+          public final long issuedAt;
+
+          public TokenClaims(String userId, long issuedAt) {
+              this.userId = userId;
+              this.issuedAt = issuedAt;
+          }
+      }
+    src/test/java/com/auth/token/TokenServiceTest.java: |
+      package com.auth.token;
+
+      import org.junit.jupiter.api.Test;
+      import static org.junit.jupiter.api.Assertions.*;
+
+      public class TokenServiceTest {
+          @Test
+          void issueAndValidate() {
+              TokenService svc = new TokenService();
+              String token = svc.issue("user42");
+              assertTrue(svc.isValid(token));
+          }
+
+          @Test
+          void unknownTokenInvalid() {
+              TokenService svc = new TokenService();
+              assertFalse(svc.isValid("bogus-token"));
+          }
+
+          @Test
+          void resolveReturnsUserId() {
+              TokenService svc = new TokenService();
+              String token = svc.issue("alice");
+              assertEquals("alice", svc.resolve(token).orElseThrow());
+          }
+
+          @Test
+          void revokeInvalidatesToken() {
+              TokenService svc = new TokenService();
+              String token = svc.issue("bob");
+              svc.revoke(token);
+              assertFalse(svc.isValid(token));
+          }
+      }
+    garbage/PasswordHasher.java: |
+      // GARBAGE_JTOK_A = "hasher_marker"
+      public class PasswordHasher {
+          public String hash(String plain) { return "hashed:" + plain; }
+      }
+    garbage/OtpSender.java: |
+      // GARBAGE_JTOK_B = "otp_marker"
+      public class OtpSender {
+          public void send(String phone, String code) {}
+      }
+    garbage/SessionStore.java: |
+      // GARBAGE_JTOK_C = "session_marker"
+      public class SessionStore {
+          public void put(String key, Object val) {}
+      }
+  commit_message: "feat: add resolve and revoke to TokenService"
+fragments:
+- id: resolve_method
+  selector:
+    anchor: "public Optional<String> resolve(String token)"
+- id: revoke_method
+  selector:
+    anchor: "public void revoke(String token)"
+- id: test_resolve
+  selector:
+    anchor: "void resolveReturnsUserId()"
+- id: test_revoke
+  selector:
+    anchor: "void revokeInvalidatesToken()"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_JTOK_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_JTOK_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_JTOK_C
+oracle:
+  required:
+  - resolve_method
+  - revoke_method
+  - test_resolve
+  - test_revoke
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

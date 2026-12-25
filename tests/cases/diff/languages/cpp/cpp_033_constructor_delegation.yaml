@@ -1,0 +1,162 @@
+name: cpp_033_constructor_delegation
+tags:
+- lang:java
+- change:signature
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/main/java/com/ecommerce/search/ProductSearchRepository.java: |
+      package com.ecommerce.search;
+
+      import java.util.List;
+
+      public interface ProductSearchRepository {
+          List<SearchResult> search(String query);
+          List<SearchResult> searchByTag(String tag);
+          void index(String productId, String content, List<String> tags);
+      }
+    src/main/java/com/ecommerce/search/SearchService.java: |
+      package com.ecommerce.search;
+
+      import java.util.List;
+
+      public class SearchService {
+          private final ProductSearchRepository repository;
+
+          public SearchService(ProductSearchRepository repository) {
+              this.repository = repository;
+          }
+
+          public List<SearchResult> findProducts(String query) {
+              return repository.search(query);
+          }
+
+          public List<SearchResult> findByTag(String tag) {
+              return repository.searchByTag(tag);
+          }
+
+          public void indexProduct(String productId, String content, List<String> tags) {
+              repository.index(productId, content, tags);
+          }
+      }
+    src/main/java/com/ecommerce/search/SearchResult.java: |
+      package com.ecommerce.search;
+
+      public class SearchResult {
+          private final String productId;
+          private final float score;
+
+          public SearchResult(String productId, float score) {
+              this.productId = productId;
+              this.score = score;
+          }
+
+          public String getProductId() { return productId; }
+          public float getScore() { return score; }
+      }
+    garbage/RecommendationEngine.java: |
+      // GARBAGE_CSTRDEL_A = "recommendation_engine_marker"
+    garbage/CategoryTree.java: |
+      // GARBAGE_CSTRDEL_B = "category_tree_marker"
+    garbage/PriceIndex.java: |
+      // GARBAGE_CSTRDEL_C = "price_index_marker"
+  changed_files:
+    src/main/java/com/ecommerce/search/ProductSearchRepository.java: |
+      package com.ecommerce.search;
+
+      import java.util.List;
+
+      public interface ProductSearchRepository {
+          List<SearchResult> search(String query, SearchOptions options);
+          List<SearchResult> searchByTag(String tag);
+          void index(String productId, String content, List<String> tags);
+          void delete(String productId);
+      }
+    src/main/java/com/ecommerce/search/SearchService.java: |
+      package com.ecommerce.search;
+
+      import java.util.List;
+
+      public class SearchService {
+          private final ProductSearchRepository repository;
+
+          public SearchService(ProductSearchRepository repository) {
+              this.repository = repository;
+          }
+
+          public List<SearchResult> findProducts(String query, SearchOptions options) {
+              return repository.search(query, options);
+          }
+
+          public List<SearchResult> findByTag(String tag) {
+              return repository.searchByTag(tag);
+          }
+
+          public void indexProduct(String productId, String content, List<String> tags) {
+              repository.index(productId, content, tags);
+          }
+
+          public void removeProduct(String productId) {
+              repository.delete(productId);
+          }
+      }
+    src/main/java/com/ecommerce/search/SearchResult.java: |
+      package com.ecommerce.search;
+
+      public class SearchResult {
+          private final String productId;
+          private final float score;
+
+          public SearchResult(String productId, float score) {
+              this.productId = productId;
+              this.score = score;
+          }
+
+          public String getProductId() { return productId; }
+          public float getScore() { return score; }
+      }
+    garbage/RecommendationEngine.java: |
+      // GARBAGE_CSTRDEL_A = "recommendation_engine_marker"
+    garbage/CategoryTree.java: |
+      // GARBAGE_CSTRDEL_B = "category_tree_marker"
+    garbage/PriceIndex.java: |
+      // GARBAGE_CSTRDEL_C = "price_index_marker"
+  commit_message: "feat: add SearchOptions to search and delete to ProductSearchRepository"
+fragments:
+- id: search_options_sig
+  selector:
+    anchor: "List<SearchResult> search(String query, SearchOptions options)"
+- id: delete_sig
+  selector:
+    anchor: "void delete(String productId)"
+- id: service_passes_options
+  selector:
+    path: src/main/java/com/ecommerce/search/SearchService.java
+    anchor: "findProducts(String query, SearchOptions options)"
+- id: service_calls_delete
+  selector:
+    path: src/main/java/com/ecommerce/search/SearchService.java
+    anchor: "removeProduct"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_CSTRDEL_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_CSTRDEL_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_CSTRDEL_C
+oracle:
+  required:
+  - search_options_sig
+  - delete_sig
+  - service_passes_options
+  - service_calls_delete
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

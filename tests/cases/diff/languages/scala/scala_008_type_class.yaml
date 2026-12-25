@@ -1,0 +1,319 @@
+name: scala_008_type_class
+tags:
+- lang:java
+- change:multi_file
+- change:new_function
+- context:test_file
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/main/java/com/api/ratelimit/RateLimiter.java: |
+      package com.api.ratelimit;
+
+      import java.time.Instant;
+      import java.util.concurrent.ConcurrentHashMap;
+      import java.util.concurrent.atomic.AtomicInteger;
+
+      public class RateLimiter {
+          private final int maxRequests;
+          private final long windowSeconds;
+          private final ConcurrentHashMap<String, WindowState> states = new ConcurrentHashMap<>();
+
+          public RateLimiter(int maxRequests, long windowSeconds) {
+              this.maxRequests = maxRequests;
+              this.windowSeconds = windowSeconds;
+          }
+
+          public boolean allowRequest(String clientId) {
+              long now = Instant.now().getEpochSecond();
+              WindowState state = states.computeIfAbsent(clientId, k -> new WindowState(now));
+              synchronized (state) {
+                  if (now - state.windowStart >= windowSeconds) {
+                      state.windowStart = now;
+                      state.count.set(0);
+                  }
+                  return state.count.incrementAndGet() <= maxRequests;
+              }
+          }
+
+          private static class WindowState {
+              long windowStart;
+              AtomicInteger count = new AtomicInteger(0);
+              WindowState(long start) { this.windowStart = start; }
+          }
+      }
+    src/main/java/com/api/ratelimit/RateLimitPolicy.java: |
+      package com.api.ratelimit;
+
+      public class RateLimitPolicy {
+          private final String clientId;
+          private final int maxRequests;
+          private final long windowSeconds;
+
+          public RateLimitPolicy(String clientId, int maxRequests, long windowSeconds) {
+              this.clientId = clientId;
+              this.maxRequests = maxRequests;
+              this.windowSeconds = windowSeconds;
+          }
+
+          public String getClientId() { return clientId; }
+          public int getMaxRequests() { return maxRequests; }
+          public long getWindowSeconds() { return windowSeconds; }
+      }
+    src/test/java/com/api/ratelimit/RateLimiterTest.java: |
+      package com.api.ratelimit;
+
+      import org.junit.jupiter.api.Test;
+      import static org.junit.jupiter.api.Assertions.*;
+
+      class RateLimiterTest {
+          @Test
+          void allowRequest_withinLimit_returnsTrue() {
+              RateLimiter limiter = new RateLimiter(5, 60);
+              for (int i = 0; i < 5; i++) {
+                  assertTrue(limiter.allowRequest("client1"));
+              }
+          }
+
+          @Test
+          void allowRequest_exceedsLimit_returnsFalse() {
+              RateLimiter limiter = new RateLimiter(2, 60);
+              limiter.allowRequest("client1");
+              limiter.allowRequest("client1");
+              assertFalse(limiter.allowRequest("client1"));
+          }
+
+          @Test
+          void allowRequest_differentClients_independentCounters() {
+              RateLimiter limiter = new RateLimiter(1, 60);
+              assertTrue(limiter.allowRequest("clientA"));
+              assertTrue(limiter.allowRequest("clientB"));
+              assertFalse(limiter.allowRequest("clientA"));
+          }
+      }
+    src/main/java/com/api/auth/TokenValidator.java: |
+      package com.api.auth;
+
+      // GARBAGE_SC8_A = "token_validator_unrelated"
+      public class TokenValidator {
+          public boolean validate(String token) {
+              return token != null && !token.isEmpty();
+          }
+      }
+    src/main/java/com/api/cache/ResponseCache.java: |
+      package com.api.cache;
+
+      // GARBAGE_SC8_B = "response_cache_unrelated"
+      public class ResponseCache {
+          public String get(String key) { return null; }
+          public void put(String key, String value) {}
+      }
+    src/main/java/com/api/logging/RequestLogger.java: |
+      package com.api.logging;
+
+      // GARBAGE_SC8_C = "request_logger_unrelated"
+      public class RequestLogger {
+          public void log(String method, String path, int status) {}
+      }
+  changed_files:
+    src/main/java/com/api/ratelimit/RateLimiter.java: |
+      package com.api.ratelimit;
+
+      import java.time.Instant;
+      import java.util.concurrent.ConcurrentHashMap;
+      import java.util.concurrent.atomic.AtomicInteger;
+
+      public class RateLimiter {
+          private final int maxRequests;
+          private final long windowSeconds;
+          private final ConcurrentHashMap<String, WindowState> states = new ConcurrentHashMap<>();
+
+          public RateLimiter(int maxRequests, long windowSeconds) {
+              this.maxRequests = maxRequests;
+              this.windowSeconds = windowSeconds;
+          }
+
+          public boolean allowRequest(String clientId) {
+              long now = Instant.now().getEpochSecond();
+              WindowState state = states.computeIfAbsent(clientId, k -> new WindowState(now));
+              synchronized (state) {
+                  if (now - state.windowStart >= windowSeconds) {
+                      state.windowStart = now;
+                      state.count.set(0);
+                  }
+                  return state.count.incrementAndGet() <= maxRequests;
+              }
+          }
+
+          public RateLimitStatus getStatus(String clientId) {
+              WindowState state = states.get(clientId);
+              if (state == null) {
+                  return new RateLimitStatus(maxRequests, 0, windowSeconds);
+              }
+              synchronized (state) {
+                  int used = state.count.get();
+                  int remaining = Math.max(0, maxRequests - used);
+                  return new RateLimitStatus(maxRequests, remaining, windowSeconds);
+              }
+          }
+
+          public void resetClient(String clientId) {
+              states.remove(clientId);
+          }
+
+          private static class WindowState {
+              long windowStart;
+              AtomicInteger count = new AtomicInteger(0);
+              WindowState(long start) { this.windowStart = start; }
+          }
+      }
+    src/main/java/com/api/ratelimit/RateLimitStatus.java: |
+      package com.api.ratelimit;
+
+      public class RateLimitStatus {
+          private final int limit;
+          private final int remaining;
+          private final long windowSeconds;
+
+          public RateLimitStatus(int limit, int remaining, long windowSeconds) {
+              this.limit = limit;
+              this.remaining = remaining;
+              this.windowSeconds = windowSeconds;
+          }
+
+          public int getLimit() { return limit; }
+          public int getRemaining() { return remaining; }
+          public long getWindowSeconds() { return windowSeconds; }
+      }
+    src/main/java/com/api/ratelimit/RateLimitPolicy.java: |
+      package com.api.ratelimit;
+
+      public class RateLimitPolicy {
+          private final String clientId;
+          private final int maxRequests;
+          private final long windowSeconds;
+
+          public RateLimitPolicy(String clientId, int maxRequests, long windowSeconds) {
+              this.clientId = clientId;
+              this.maxRequests = maxRequests;
+              this.windowSeconds = windowSeconds;
+          }
+
+          public String getClientId() { return clientId; }
+          public int getMaxRequests() { return maxRequests; }
+          public long getWindowSeconds() { return windowSeconds; }
+      }
+    src/test/java/com/api/ratelimit/RateLimiterTest.java: |
+      package com.api.ratelimit;
+
+      import org.junit.jupiter.api.Test;
+      import static org.junit.jupiter.api.Assertions.*;
+
+      class RateLimiterTest {
+          @Test
+          void allowRequest_withinLimit_returnsTrue() {
+              RateLimiter limiter = new RateLimiter(5, 60);
+              for (int i = 0; i < 5; i++) {
+                  assertTrue(limiter.allowRequest("client1"));
+              }
+          }
+
+          @Test
+          void allowRequest_exceedsLimit_returnsFalse() {
+              RateLimiter limiter = new RateLimiter(2, 60);
+              limiter.allowRequest("client1");
+              limiter.allowRequest("client1");
+              assertFalse(limiter.allowRequest("client1"));
+          }
+
+          @Test
+          void allowRequest_differentClients_independentCounters() {
+              RateLimiter limiter = new RateLimiter(1, 60);
+              assertTrue(limiter.allowRequest("clientA"));
+              assertTrue(limiter.allowRequest("clientB"));
+              assertFalse(limiter.allowRequest("clientA"));
+          }
+
+          @Test
+          void getStatus_afterRequests_returnsCorrectRemaining() {
+              RateLimiter limiter = new RateLimiter(10, 60);
+              limiter.allowRequest("client1");
+              limiter.allowRequest("client1");
+              limiter.allowRequest("client1");
+              RateLimitStatus status = limiter.getStatus("client1");
+              assertEquals(10, status.getLimit());
+              assertEquals(7, status.getRemaining());
+          }
+
+          @Test
+          void resetClient_clearsState() {
+              RateLimiter limiter = new RateLimiter(1, 60);
+              limiter.allowRequest("client1");
+              assertFalse(limiter.allowRequest("client1"));
+              limiter.resetClient("client1");
+              assertTrue(limiter.allowRequest("client1"));
+          }
+      }
+    src/main/java/com/api/auth/TokenValidator.java: |
+      package com.api.auth;
+
+      // GARBAGE_SC8_A = "token_validator_unrelated"
+      public class TokenValidator {
+          public boolean validate(String token) {
+              return token != null && !token.isEmpty();
+          }
+      }
+    src/main/java/com/api/cache/ResponseCache.java: |
+      package com.api.cache;
+
+      // GARBAGE_SC8_B = "response_cache_unrelated"
+      public class ResponseCache {
+          public String get(String key) { return null; }
+          public void put(String key, String value) {}
+      }
+    src/main/java/com/api/logging/RequestLogger.java: |
+      package com.api.logging;
+
+      // GARBAGE_SC8_C = "request_logger_unrelated"
+      public class RequestLogger {
+          public void log(String method, String path, int status) {}
+      }
+  commit_message: "feat: add getStatus and resetClient to RateLimiter with RateLimitStatus DTO"
+fragments:
+- id: get_status_method
+  selector:
+    path: src/main/java/com/api/ratelimit/RateLimiter.java
+    anchor: "public RateLimitStatus getStatus"
+- id: reset_client_method
+  selector:
+    path: src/main/java/com/api/ratelimit/RateLimiter.java
+    anchor: "public void resetClient"
+- id: test_get_status
+  selector:
+    path: src/test/java/com/api/ratelimit/RateLimiterTest.java
+    anchor: "getStatus_afterRequests_returnsCorrectRemaining"
+- id: test_reset_client
+  selector:
+    path: src/test/java/com/api/ratelimit/RateLimiterTest.java
+    anchor: "resetClient_clearsState"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_SC8_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_SC8_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_SC8_C
+oracle:
+  required:
+  - get_status_method
+  - reset_client_method
+  - test_get_status
+  - test_reset_client
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

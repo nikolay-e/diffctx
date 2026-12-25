@@ -1,0 +1,41 @@
+name: c_verbatim_move_between_translation_units_is_no_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [c, moved, decoy]
+# C's top-level names are one namespace for the program: the header still declares it.
+repo:
+  initial_files:
+    x.h: |
+      int parse(const char *s);
+    a.c: |
+      #include "x.h"
+      int parse(const char *s) {
+        int n = 0;
+        while (*s++) n++;
+        return n;
+      }
+      int a = 1;
+    b.c: |
+      #include "x.h"
+      int b = 1;
+    u.c: |
+      #include "x.h"
+      int run(void) { return parse("x"); }
+  changed_files:
+    a.c: |
+      #include "x.h"
+      int a = 1;
+    b.c: |
+      #include "x.h"
+      int b = 1;
+      int parse(const char *s) {
+        int n = 0;
+        while (*s++) n++;
+        return n;
+      }
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: []
+  never_empty: true

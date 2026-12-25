@@ -1,0 +1,102 @@
+name: php_012_constructor_promotion
+tags:
+- lang:julia
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/SpO2.jl: |
+      module SpO2
+
+      export SpO2Reading, classify_saturation
+
+      struct SpO2Reading
+          percent::Float64
+          timestamp::Int
+      end
+
+      function classify_saturation(r::SpO2Reading)::String
+          if r.percent >= 95.0
+              return "normal"
+          elseif r.percent >= 90.0
+              return "mild_hypoxia"
+          else
+              return "severe_hypoxia"
+          end
+      end
+
+      end
+    garbage/PHP012_device.jl: |
+      # PHP012_GARBAGE_A = "device_marker"
+    garbage/PHP012_alert.jl: |
+      # PHP012_GARBAGE_B = "alert_marker"
+    garbage/PHP012_sync.jl: |
+      # PHP012_GARBAGE_C = "sync_marker"
+  changed_files:
+    src/SpO2.jl: |
+      module SpO2
+
+      export SpO2Reading, classify_saturation, trend
+
+      struct SpO2Reading
+          percent::Float64
+          timestamp::Int
+      end
+
+      function classify_saturation(r::SpO2Reading)::String
+          if r.percent >= 95.0
+              return "normal"
+          elseif r.percent >= 90.0
+              return "mild_hypoxia"
+          else
+              return "severe_hypoxia"
+          end
+      end
+
+      function trend(readings::Vector{SpO2Reading})::String
+          length(readings) < 2 && return "insufficient_data"
+          delta = readings[end].percent - readings[1].percent
+          if delta > 1.0
+              return "improving"
+          elseif delta < -1.0
+              return "declining"
+          else
+              return "stable"
+          end
+      end
+
+      end
+    garbage/PHP012_device.jl: |
+      # PHP012_GARBAGE_A = "device_marker"
+    garbage/PHP012_alert.jl: |
+      # PHP012_GARBAGE_B = "alert_marker"
+    garbage/PHP012_sync.jl: |
+      # PHP012_GARBAGE_C = "sync_marker"
+  commit_message: "feat: add trend function to SpO2 module"
+fragments:
+- id: trend_func
+  selector:
+    anchor: "function trend(readings::Vector{SpO2Reading})"
+- id: classify_saturation_func
+  selector:
+    anchor: "function classify_saturation(r::SpO2Reading)"
+- id: no_garbage_a
+  selector:
+    anchor: PHP012_GARBAGE_A
+- id: no_garbage_b
+  selector:
+    anchor: PHP012_GARBAGE_B
+- id: no_garbage_c
+  selector:
+    anchor: PHP012_GARBAGE_C
+oracle:
+  required:
+  - trend_func
+  allowed:
+  - classify_saturation_func
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

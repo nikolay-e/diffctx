@@ -1,0 +1,156 @@
+name: zig_002_build_zig
+tags:
+- lang:rust
+- change:bug_fix
+- context:import_chain
+- distance:1hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/crypto/hasher.rs: |
+      use std::collections::hash_map::DefaultHasher;
+      use std::hash::{Hash, Hasher};
+
+      pub struct TokenHasher {
+          secret: String,
+      }
+
+      impl TokenHasher {
+          pub fn new(secret: &str) -> Self {
+              Self { secret: secret.to_string() }
+          }
+
+          pub fn hash_token(&self, token: &str) -> u64 {
+              let mut h = DefaultHasher::new();
+              token.hash(&mut h);
+              h.finish()
+          }
+
+          pub fn verify(&self, token: &str, expected_hash: u64) -> bool {
+              self.hash_token(token) == expected_hash
+          }
+      }
+    src/auth/session_store.rs: |
+      use crate::crypto::hasher::TokenHasher;
+      use std::collections::HashMap;
+
+      pub struct SessionStore {
+          hasher: TokenHasher,
+          sessions: HashMap<u64, String>,
+      }
+
+      impl SessionStore {
+          pub fn new(secret: &str) -> Self {
+              Self {
+                  hasher: TokenHasher::new(secret),
+                  sessions: HashMap::new(),
+              }
+          }
+
+          pub fn create_session(&mut self, token: &str, user_id: &str) {
+              let hash = self.hasher.hash_token(token);
+              self.sessions.insert(hash, user_id.to_string());
+          }
+
+          pub fn get_user(&self, token: &str) -> Option<&String> {
+              let hash = self.hasher.hash_token(token);
+              self.sessions.get(&hash)
+          }
+      }
+    garbage/rate_limiter.rs: |
+      // GARBAGE_ZIG002_A = "token_bucket_marker"
+    garbage/audit_log.rs: |
+      // GARBAGE_ZIG002_B = "audit_log_marker"
+    garbage/cors.rs: |
+      // GARBAGE_ZIG002_C = "cors_middleware_marker"
+  changed_files:
+    src/crypto/hasher.rs: |
+      use std::collections::hash_map::DefaultHasher;
+      use std::hash::{Hash, Hasher};
+
+      pub struct TokenHasher {
+          secret: String,
+      }
+
+      impl TokenHasher {
+          pub fn new(secret: &str) -> Self {
+              Self { secret: secret.to_string() }
+          }
+
+          pub fn hash_token(&self, token: &str) -> u64 {
+              let mut h = DefaultHasher::new();
+              let combined = format!("{}:{}", self.secret, token);
+              combined.hash(&mut h);
+              h.finish()
+          }
+
+          pub fn verify(&self, token: &str, expected_hash: u64) -> bool {
+              self.hash_token(token) == expected_hash
+          }
+      }
+    src/auth/session_store.rs: |
+      use crate::crypto::hasher::TokenHasher;
+      use std::collections::HashMap;
+
+      pub struct SessionStore {
+          hasher: TokenHasher,
+          sessions: HashMap<u64, String>,
+      }
+
+      impl SessionStore {
+          pub fn new(secret: &str) -> Self {
+              Self {
+                  hasher: TokenHasher::new(secret),
+                  sessions: HashMap::new(),
+              }
+          }
+
+          pub fn create_session(&mut self, token: &str, user_id: &str) {
+              let hash = self.hasher.hash_token(token);
+              self.sessions.insert(hash, user_id.to_string());
+          }
+
+          pub fn get_user(&self, token: &str) -> Option<&String> {
+              let hash = self.hasher.hash_token(token);
+              self.sessions.get(&hash)
+          }
+      }
+    garbage/rate_limiter.rs: |
+      // GARBAGE_ZIG002_A = "token_bucket_marker"
+    garbage/audit_log.rs: |
+      // GARBAGE_ZIG002_B = "audit_log_marker"
+    garbage/cors.rs: |
+      // GARBAGE_ZIG002_C = "cors_middleware_marker"
+  commit_message: "fix: include secret in hash_token to prevent token forgery"
+fragments:
+- id: secret_in_hash
+  selector:
+    path: src/crypto/hasher.rs
+    anchor: 'let combined = format!("{}:{}", self.secret, token)'
+- id: session_store_calls_hasher
+  selector:
+    path: src/auth/session_store.rs
+    anchor: "use crate::crypto::hasher::TokenHasher"
+- id: create_session_context
+  selector:
+    path: src/auth/session_store.rs
+    anchor: "let hash = self.hasher.hash_token(token)"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_ZIG002_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_ZIG002_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_ZIG002_C
+oracle:
+  required:
+  - secret_in_hash
+  - session_store_calls_hasher
+  - create_session_context
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

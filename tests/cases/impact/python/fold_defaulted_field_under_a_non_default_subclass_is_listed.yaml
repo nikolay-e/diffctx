@@ -1,0 +1,41 @@
+name: fold_defaulted_field_under_a_non_default_subclass_is_listed
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, dataclass, subclass, false-clean]
+repo:
+  initial_files:
+    pkg/__init__.py: ""
+    pkg/c.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class P:
+          x: int
+    app/use.py: |
+      from dataclasses import dataclass
+
+      from pkg.c import P
+
+
+      @dataclass
+      class Q(P):
+          z: int
+  changed_files:
+    pkg/c.py: |
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class P:
+          x: int
+          y: int = 0
+  commit_message: "P gains a defaulted field"
+expect:
+  exact: false
+  # Constructor calls still work, but a dataclass subclass that adds a
+  # non-default field raises TypeError at import: the subclass is no call
+  # that the defaults keep working.
+  changed: [pkg/c.py::P]
+  not_folded: [app/use.py]

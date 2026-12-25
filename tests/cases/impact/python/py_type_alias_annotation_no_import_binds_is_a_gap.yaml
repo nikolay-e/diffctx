@@ -1,0 +1,33 @@
+name: py_type_alias_annotation_no_import_binds_is_a_gap
+mode: impact
+source: fj#313
+issue_state: open
+tags: [python, type-alias, annotation, unbound-name, absence-claim]
+repo:
+  initial_files:
+    aliases.py: |
+      from typing import Callable, TypeAlias
+
+      Handler: TypeAlias = Callable[[int], int]
+    boxed.py: |
+      class Box:
+          h: Handler
+    plain.py: |
+      def run(h: Handler) -> int:
+          return h(1)
+  changed_files:
+    aliases.py: |
+      from typing import Callable, TypeAlias
+
+      Handler: TypeAlias = Callable[[int], str]
+  commit_message: "aliases: a handler returns a string"
+# Two files annotate with the alias's name and import nothing, so no binding
+# reaches it: a module may be star-imported or injected into them at run time.
+# The annotations are type uses the binding model cannot place, never an exact
+# count that leaves them out.
+expect:
+  changed: [aliases.py::Handler]
+  partial:
+    aliases.py::Handler:
+      reads: unlanded
+  never_empty: true

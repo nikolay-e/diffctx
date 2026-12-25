@@ -1,0 +1,45 @@
+name: gh482_dict_key_reader_is_a_textual_match_of_the_function_of_that_name
+mode: symbol
+source: gh#482
+issue_state: open
+tags:
+- python
+- javascript
+- symbol
+- dict-key
+repo:
+  initial_files:
+    app/audio.py: |
+      def tone(freq):
+          return freq * 2
+    app/verdict.py: |
+      def verdict(score):
+          return {"label": "low", "tone": "bad" if score < 3 else "good"}
+    app/view.py: |
+      def colour(score):
+          return score.get("verdict", {}).get("tone")
+
+
+      def css(v):
+          return v["tone"]
+    web/badge.js: |
+      export function badge(s) {
+        return `<span class="${s.verdict?.tone}">${s.verdict.label}</span>`;
+      }
+  commit_message: init
+query:
+  symbol: tone
+expect:
+  # Named limit (docs/limits.md, Python, gh#482): a dict key or JSON field read ("tone") is no
+  # symbol kind, so `--symbol tone` answers the function of that name. The Python files that
+  # spell the key are named as textual matches and the coverage holds 2 files unread; no row
+  # calls them readers of the key, and the answer does not say none exist. The JS file that
+  # reads `.tone` is not named at all (rc.2); the answer's hedge is the unread-file count.
+  exact: false
+  discloses: true
+  definitions:
+  - app/audio.py::tone
+  partial:
+    app/audio.py::tone:
+      calls: unaccounted
+      reads: unaccounted

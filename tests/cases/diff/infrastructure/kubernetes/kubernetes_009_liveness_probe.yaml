@@ -1,0 +1,286 @@
+name: kubernetes_009_liveness_probe
+tags:
+- lang:python
+- change:single_file
+- change:config
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/health.py: |
+      from fastapi import FastAPI, Response
+      from datetime import datetime
+      import psutil
+
+      app = FastAPI()
+
+      @app.get("/health")
+      def health():
+          return {
+              "status": "healthy",
+              "timestamp": datetime.utcnow().isoformat(),
+              "uptime_seconds": psutil.boot_time()
+          }
+
+      @app.get("/ready")
+      def ready():
+          return {"ready": True}
+
+      @app.get("/live")
+      def live():
+          return {"alive": True}
+    k8s/apps/api/deployment.yaml: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api-server
+        namespace: production
+        labels:
+          app: api-server
+          tier: backend
+      spec:
+        replicas: 3
+        selector:
+          matchLabels:
+            app: api-server
+        template:
+          metadata:
+            labels:
+              app: api-server
+              tier: backend
+          spec:
+            containers:
+            - name: api
+              image: api-server:v1.0.0
+              ports:
+              - containerPort: 8080
+                name: http
+              - containerPort: 9090
+                name: metrics
+              resources:
+                requests:
+                  memory: "256Mi"
+                  cpu: "250m"
+                limits:
+                  memory: "512Mi"
+                  cpu: "500m"
+    k8s/apps/api/service.yaml: |
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: api-server
+        namespace: production
+      spec:
+        selector:
+          app: api-server
+        ports:
+        - name: http
+          port: 80
+          targetPort: 8080
+    k8s/apps/api/hpa.yaml: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: api-server-hpa
+        namespace: production
+      spec:
+        scaleTargetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: api-server
+        minReplicas: 3
+        maxReplicas: 15
+        metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+    k8s/monitoring/alerting-rules.yaml: |
+      apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+        name: pod-health-alerts
+        namespace: monitoring
+      spec:
+        groups:
+        - name: pod-health
+          rules:
+          - alert: PodNotReady
+            expr: kube_pod_status_ready{condition="true"} == 0
+            for: 5m
+            labels:
+              severity: warning
+          - alert: PodCrashLooping
+            expr: rate(kube_pod_container_status_restarts_total[15m]) > 0
+            for: 5m
+            labels:
+              severity: critical
+  changed_files:
+    src/health.py: |
+      from fastapi import FastAPI, Response
+      from datetime import datetime
+      import psutil
+
+      app = FastAPI()
+
+      @app.get("/health")
+      def health():
+          return {
+              "status": "healthy",
+              "timestamp": datetime.utcnow().isoformat(),
+              "uptime_seconds": psutil.boot_time()
+          }
+
+      @app.get("/ready")
+      def ready():
+          return {"ready": True}
+
+      @app.get("/live")
+      def live():
+          return {"alive": True}
+    k8s/apps/api/deployment.yaml: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api-server
+        namespace: production
+        labels:
+          app: api-server
+          tier: backend
+      spec:
+        replicas: 3
+        selector:
+          matchLabels:
+            app: api-server
+        template:
+          metadata:
+            labels:
+              app: api-server
+              tier: backend
+          spec:
+            containers:
+            - name: api
+              image: api-server:v1.0.0
+              ports:
+              - containerPort: 8080
+                name: http
+              - containerPort: 9090
+                name: metrics
+              livenessProbe:
+                httpGet:
+                  path: /live
+                  port: 8080
+                initialDelaySeconds: 30
+                periodSeconds: 10
+                timeoutSeconds: 5
+                failureThreshold: 3
+                successThreshold: 1
+              resources:
+                requests:
+                  memory: "256Mi"
+                  cpu: "250m"
+                limits:
+                  memory: "512Mi"
+                  cpu: "500m"
+    k8s/apps/api/service.yaml: |
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: api-server
+        namespace: production
+      spec:
+        selector:
+          app: api-server
+        ports:
+        - name: http
+          port: 80
+          targetPort: 8080
+    k8s/apps/api/hpa.yaml: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: api-server-hpa
+        namespace: production
+      spec:
+        scaleTargetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: api-server
+        minReplicas: 3
+        maxReplicas: 15
+        metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+    k8s/monitoring/alerting-rules.yaml: |
+      apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+        name: pod-health-alerts
+        namespace: monitoring
+      spec:
+        groups:
+        - name: pod-health
+          rules:
+          - alert: PodNotReady
+            expr: kube_pod_status_ready{condition="true"} == 0
+            for: 5m
+            labels:
+              severity: warning
+          - alert: PodCrashLooping
+            expr: rate(kube_pod_container_status_restarts_total[15m]) > 0
+            for: 5m
+            labels:
+              severity: critical
+  commit_message: Update files
+fragments:
+- id: liveness_probe
+  selector:
+    path: k8s/apps/api/deployment.yaml
+    anchor: 'livenessProbe:'
+- id: probe_path_live
+  selector:
+    path: k8s/apps/api/deployment.yaml
+    anchor: 'path: /live'
+- id: probe_initial_delay
+  selector:
+    path: k8s/apps/api/deployment.yaml
+    anchor: 'initialDelaySeconds: 30'
+- id: probe_failure_threshold
+  selector:
+    path: k8s/apps/api/deployment.yaml
+    anchor: 'failureThreshold: 3'
+- id: health_live_endpoint
+  selector:
+    path: src/health.py
+    anchor: 'def live():'
+- id: no_hpa
+  selector:
+    path: k8s/apps/api/hpa.yaml
+    anchor: api-server-hpa
+- id: no_alerting_rules
+  selector:
+    path: k8s/monitoring/alerting-rules.yaml
+    anchor: pod-health-alerts
+- id: no_api_service
+  selector:
+    path: k8s/apps/api/service.yaml
+    anchor: 'targetPort: 8080'
+oracle:
+  required:
+  - liveness_probe
+  - probe_path_live
+  - probe_initial_delay
+  - probe_failure_threshold
+  - health_live_endpoint
+  allowed: []
+  forbidden:
+  - no_hpa
+  - no_alerting_rules
+  - no_api_service

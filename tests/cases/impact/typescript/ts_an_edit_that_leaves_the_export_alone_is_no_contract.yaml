@@ -1,0 +1,50 @@
+name: ts_an_edit_that_leaves_the_export_alone_is_no_contract
+mode: impact
+source: gh#913
+issue_state: open
+tags: [typescript, contract, public-surface]
+repo:
+  initial_files:
+    cart.ts: |
+      export function total() {
+        return 1;
+      }
+    fees.ts: |
+      function fee() {
+        return 2;
+      }
+
+      export function charged() {
+        return fee();
+      }
+    basket.ts: |
+      export class Basket {
+        private count() {
+          return 3;
+        }
+      }
+  changed_files:
+    cart.ts: |
+      export function total() {
+        return 10;
+      }
+    fees.ts: |
+      function fee(rate = 1) {
+        return 2 * rate;
+      }
+
+      export function charged() {
+        return fee();
+      }
+    basket.ts: |
+      export class Basket {
+        protected count() {
+          return 3;
+        }
+      }
+  commit_message: "cart: new numbers"
+# A body edit of an export, a signature edit of a function never exported and a
+# member that goes from one non-public visibility to another move no surface.
+expect:
+  exact: false
+  not_contracts: [cart.ts, fees.ts, basket.ts]

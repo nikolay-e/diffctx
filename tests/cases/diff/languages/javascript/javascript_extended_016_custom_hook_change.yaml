@@ -1,0 +1,157 @@
+name: javascript_extended_016_custom_hook_change
+tags:
+- lang:typescript
+- change:single_file
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    hooks/useCounter.ts: |
+      import { useState } from 'react';
+
+      export function useCounter(initial = 0) {
+          const [count, setCount] = useState(initial);
+          const increment = () => setCount(c => c + 1);
+          const decrement = () => setCount(c => c - 1);
+          return { count, increment, decrement };
+      }
+    components/Counter.tsx: |
+      import { useCounter } from '../hooks/useCounter';
+
+      export function Counter() {
+          const { count, increment, decrement } = useCounter(0);
+          return (
+              <div>
+                  <span>{count}</span>
+                  <button onClick={increment}>+</button>
+                  <button onClick={decrement}>-</button>
+              </div>
+          );
+      }
+    hooks/useLocalStorage.ts: |
+      import { useState, useEffect } from 'react';
+
+      export function useLocalStorage<T>(key: string, initialValue: T) {
+          const [value, setValue] = useState<T>(() => {
+              const stored = localStorage.getItem(key);
+              return stored ? JSON.parse(stored) : initialValue;
+          });
+
+          useEffect(() => {
+              localStorage.setItem(key, JSON.stringify(value));
+          }, [key, value]);
+
+          return [value, setValue] as const;
+      }
+    components/CounterDisplay.tsx: |
+      interface CounterDisplayProps {
+          value: number;
+          label?: string;
+      }
+
+      export function CounterDisplay({ value, label = 'Count' }: CounterDisplayProps) {
+          return (
+              <div className="counter-display">
+                  <span className="label">{label}:</span>
+                  <span className="value">{value}</span>
+              </div>
+          );
+      }
+  changed_files:
+    hooks/useCounter.ts: |
+      import { useState, useCallback } from 'react';
+
+      export function useCounter(initial = 0, step = 1) {
+          const [count, setCount] = useState(initial);
+          const increment = useCallback(() => setCount(c => c + step), [step]);
+          const decrement = useCallback(() => setCount(c => c - step), [step]);
+          const reset = useCallback(() => setCount(initial), [initial]);
+          return { count, increment, decrement, reset };
+      }
+    components/Counter.tsx: |
+      import { useCounter } from '../hooks/useCounter';
+
+      export function Counter() {
+          const { count, increment, decrement } = useCounter(0);
+          return (
+              <div>
+                  <span>{count}</span>
+                  <button onClick={increment}>+</button>
+                  <button onClick={decrement}>-</button>
+              </div>
+          );
+      }
+    hooks/useLocalStorage.ts: |
+      import { useState, useEffect } from 'react';
+
+      export function useLocalStorage<T>(key: string, initialValue: T) {
+          const [value, setValue] = useState<T>(() => {
+              const stored = localStorage.getItem(key);
+              return stored ? JSON.parse(stored) : initialValue;
+          });
+
+          useEffect(() => {
+              localStorage.setItem(key, JSON.stringify(value));
+          }, [key, value]);
+
+          return [value, setValue] as const;
+      }
+    components/CounterDisplay.tsx: |
+      interface CounterDisplayProps {
+          value: number;
+          label?: string;
+      }
+
+      export function CounterDisplay({ value, label = 'Count' }: CounterDisplayProps) {
+          return (
+              <div className="counter-display">
+                  <span className="label">{label}:</span>
+                  <span className="value">{value}</span>
+              </div>
+          );
+      }
+  commit_message: Update files
+fragments:
+- id: usecounter_hook
+  selector:
+    path: hooks/useCounter.ts
+    anchor: "export function useCounter(initial = 0, step = 1)"
+- id: usecounter_useCallback
+  selector:
+    path: hooks/useCounter.ts
+    anchor: useCallback
+- id: usecounter_reset
+  selector:
+    path: hooks/useCounter.ts
+    anchor: "const reset = useCallback"
+- id: counter_imports_hook
+  selector:
+    any_of:
+    - path: components/Counter.tsx
+      anchor: "import { useCounter } from '../hooks/useCounter'"
+    - path: components/Counter.tsx
+      anchor: "const { count, increment, decrement } = useCounter(0);"
+- id: counter_uses_hook
+  selector:
+    path: components/Counter.tsx
+    anchor: "useCounter(0)"
+- id: uselocalstorage_hook
+  selector:
+    path: hooks/useLocalStorage.ts
+    anchor: useLocalStorage
+- id: counter_display_component
+  selector:
+    path: components/CounterDisplay.tsx
+    anchor: CounterDisplay
+oracle:
+  required:
+  - usecounter_hook
+  - usecounter_useCallback
+  - usecounter_reset
+  - counter_imports_hook
+  allowed:
+  - counter_uses_hook
+  forbidden:
+  - uselocalstorage_hook
+  - counter_display_component

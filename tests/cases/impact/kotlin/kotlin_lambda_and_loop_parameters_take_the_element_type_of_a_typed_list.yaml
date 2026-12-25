@@ -1,0 +1,84 @@
+name: kotlin_lambda_and_loop_parameters_take_the_element_type_of_a_typed_list
+mode: impact
+source: synthetic
+tags: [kotlin, receiver, lambda, loop, decoy]
+repo:
+  initial_files:
+    src/main/kotlin/shop/Cart.kt: |
+      package shop
+
+      class Cart {
+          val total: Int = 1
+      }
+    src/main/kotlin/shop/Receipt.kt: |
+      package shop
+
+      class Receipt {
+          val total: Int = 5
+      }
+    src/main/kotlin/shop/Checkout.kt: |
+      package shop
+
+      fun implicitIt(carts: List<Cart>): List<Int> = carts.map { it.total }
+
+      fun named(carts: List<Cart>): List<Int> = carts.map { c -> c.total }
+
+      fun loop(carts: List<Cart>): Int {
+          var sum = 0
+          for (c in carts) {
+              sum += c.total
+          }
+          return sum
+      }
+
+      fun chained(carts: List<Cart>): List<Int> = carts.filter { it.total > 0 }.map { 1 }
+
+      fun local(): Int {
+          val carts: List<Cart> = emptyList()
+          return carts.sumOf { it.total }
+      }
+    src/main/kotlin/shop/Archive.kt: |
+      package shop
+
+      fun archived(receipts: List<Receipt>): List<Int> = receipts.map { it.total }
+  changed_files:
+    src/main/kotlin/shop/Cart.kt: |
+      package shop
+
+      class Cart {
+          val total: Int = 2
+      }
+  commit_message: "Cart.total is 2"
+expect:
+  changed: [src/main/kotlin/shop/Cart.kt::Cart.total]
+  relations:
+    - from: "src/main/kotlin/shop/Checkout.kt::implicitIt"
+      to: "src/main/kotlin/shop/Cart.kt::Cart.total"
+      kind: reads
+      resolution: resolved
+      site: 3
+    - from: "src/main/kotlin/shop/Checkout.kt::named"
+      to: "src/main/kotlin/shop/Cart.kt::Cart.total"
+      kind: reads
+      resolution: resolved
+      site: 5
+    - from: "src/main/kotlin/shop/Checkout.kt::loop"
+      to: "src/main/kotlin/shop/Cart.kt::Cart.total"
+      kind: reads
+      resolution: resolved
+      site: 10
+    - from: "src/main/kotlin/shop/Checkout.kt::chained"
+      to: "src/main/kotlin/shop/Cart.kt::Cart.total"
+      kind: reads
+      resolution: resolved
+      site: 15
+    - from: "src/main/kotlin/shop/Checkout.kt::local"
+      to: "src/main/kotlin/shop/Cart.kt::Cart.total"
+      kind: reads
+      resolution: resolved
+      site: 19
+  exact: true
+  decoys:
+    src/main/kotlin/shop/Cart.kt::Cart.total:
+      - src/main/kotlin/shop/Receipt.kt
+      - src/main/kotlin/shop/Archive.kt

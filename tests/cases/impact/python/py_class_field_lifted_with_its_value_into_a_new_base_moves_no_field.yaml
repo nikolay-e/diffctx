@@ -1,0 +1,36 @@
+name: py_class_field_lifted_with_its_value_into_a_new_base_moves_no_field
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, fields, inheritance, moved]
+repo:
+  initial_files:
+    models.py: |
+      class Item:
+          retries = 3
+          label = "x"
+    service.py: |
+      from models import Item
+
+
+      def show(item: Item):
+          return item.retries
+  changed_files:
+    models.py: |
+      class _Base:
+          retries = 3
+
+
+      class Item(_Base):
+          label = "x"
+  commit_message: "models: lift retries into a base"
+# A field with a value that changed class and nothing else is the same field
+# (the diff pairs it by body as a move): the classes are what changed, the
+# field has no row of its own, and nothing is removed. Item.retries is still
+# read through Item. With `exact`, a field row or a reader of it fails.
+expect:
+  exact: true
+  removed: []
+  changed: [models.py::Item, models.py::_Base]
+  callers:
+    "models.py::Item": [service.py]

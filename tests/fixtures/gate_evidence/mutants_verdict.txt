@@ -1,0 +1,4 @@
+| package | survivors of the fast suites | caught | missed | timeout | unviable | unjudged |
+|---|---|---|---|---|---|---|
+| answer | 728 | 601 | 122 | 5 | 0 | 0 |
+| occurrence | 208 | 119 | 81 | 8 | 0 | 0 |

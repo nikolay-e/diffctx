@@ -1,0 +1,185 @@
+name: cpp_032_virtual_inheritance
+tags:
+- lang:php
+- change:bug_fix
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/Auth/PasswordPolicy.php: |
+      <?php
+      namespace App\Auth;
+
+      class PasswordPolicy
+      {
+          private int $minLength;
+          private bool $requireUppercase;
+          private bool $requireDigit;
+          private bool $requireSymbol;
+
+          public function __construct(
+              int $minLength = 8,
+              bool $requireUppercase = true,
+              bool $requireDigit = true,
+              bool $requireSymbol = false
+          ) {
+              $this->minLength = $minLength;
+              $this->requireUppercase = $requireUppercase;
+              $this->requireDigit = $requireDigit;
+              $this->requireSymbol = $requireSymbol;
+          }
+
+          public function validate(string $password): array
+          {
+              $errors = [];
+
+              if (strlen($password) < $this->minLength) {
+                  $errors[] = "Password must be at least {$this->minLength} characters";
+              }
+
+              if ($this->requireUppercase && !preg_match('/[A-Z]/', $password)) {
+                  $errors[] = "Password must contain an uppercase letter";
+              }
+
+              if ($this->requireDigit && !preg_match('/[0-9]/', $password)) {
+                  $errors[] = "Password must contain a digit";
+              }
+
+              if ($this->requireSymbol && !preg_match('/[^a-zA-Z0-9]/', $password)) {
+                  $errors[] = "Password must contain a symbol";
+              }
+
+              return $errors;
+          }
+
+          public function isValid(string $password): bool
+          {
+              return empty($this->validate($password));
+          }
+      }
+    src/Auth/TokenService.php: |
+      <?php
+      namespace App\Auth;
+
+      class TokenService
+      {
+          public function generate(string $userId): string
+          {
+              return bin2hex(random_bytes(32)) . ':' . $userId;
+          }
+      }
+    garbage/RoleManager.php: |
+      <?php
+      // GARBAGE_VIRTINHRT_A = "role_manager_marker"
+    garbage/OAuthProvider.php: |
+      <?php
+      // GARBAGE_VIRTINHRT_B = "oauth_provider_marker"
+    garbage/MfaEnforcer.php: |
+      <?php
+      // GARBAGE_VIRTINHRT_C = "mfa_enforcer_marker"
+  changed_files:
+    src/Auth/PasswordPolicy.php: |
+      <?php
+      namespace App\Auth;
+
+      class PasswordPolicy
+      {
+          private int $minLength;
+          private bool $requireUppercase;
+          private bool $requireDigit;
+          private bool $requireSymbol;
+
+          public function __construct(
+              int $minLength = 8,
+              bool $requireUppercase = true,
+              bool $requireDigit = true,
+              bool $requireSymbol = false
+          ) {
+              $this->minLength = max(1, $minLength);
+              $this->requireUppercase = $requireUppercase;
+              $this->requireDigit = $requireDigit;
+              $this->requireSymbol = $requireSymbol;
+          }
+
+          public function validate(string $password): array
+          {
+              $errors = [];
+
+              if (strlen($password) < $this->minLength) {
+                  $errors[] = "Password must be at least {$this->minLength} characters";
+              }
+
+              if ($this->requireUppercase && !preg_match('/[A-Z]/', $password)) {
+                  $errors[] = "Password must contain an uppercase letter";
+              }
+
+              if ($this->requireDigit && !preg_match('/[0-9]/', $password)) {
+                  $errors[] = "Password must contain a digit";
+              }
+
+              if ($this->requireSymbol && !preg_match('/[\W_]/', $password)) {
+                  $errors[] = "Password must contain a symbol";
+              }
+
+              return $errors;
+          }
+
+          public function isValid(string $password): bool
+          {
+              return empty($this->validate($password));
+          }
+      }
+    src/Auth/TokenService.php: |
+      <?php
+      namespace App\Auth;
+
+      class TokenService
+      {
+          public function generate(string $userId): string
+          {
+              return bin2hex(random_bytes(32)) . ':' . $userId;
+          }
+      }
+    garbage/RoleManager.php: |
+      <?php
+      // GARBAGE_VIRTINHRT_A = "role_manager_marker"
+    garbage/OAuthProvider.php: |
+      <?php
+      // GARBAGE_VIRTINHRT_B = "oauth_provider_marker"
+    garbage/MfaEnforcer.php: |
+      <?php
+      // GARBAGE_VIRTINHRT_C = "mfa_enforcer_marker"
+  commit_message: "fix: clamp minLength to 1 and fix symbol regex to include underscore"
+fragments:
+- id: min_length_clamp
+  selector:
+    path: src/Auth/PasswordPolicy.php
+    anchor: "$this->minLength = max(1, $minLength)"
+- id: symbol_regex_fix
+  selector:
+    path: src/Auth/PasswordPolicy.php
+    anchor: "preg_match('/[\\W_]/', $password)"
+- id: no_token_service
+  selector:
+    path: src/Auth/TokenService.php
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_VIRTINHRT_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_VIRTINHRT_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_VIRTINHRT_C
+oracle:
+  required:
+  - min_length_clamp
+  - symbol_regex_fix
+  allowed: []
+  forbidden:
+  - no_token_service
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

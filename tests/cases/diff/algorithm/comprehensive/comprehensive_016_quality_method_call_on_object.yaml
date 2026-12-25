@@ -1,0 +1,179 @@
+name: comprehensive_016_quality_method_call_on_object
+tags:
+- lang:python
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/service.py: |
+      class DataService:
+          def __init__(self, connection_url="localhost"):
+              self.connection_url = connection_url
+              self.connected = False
+
+          def connect(self):
+              self.connected = True
+
+          def process(self, data):
+              return data.upper()
+
+          def disconnect(self):
+              self.connected = False
+
+          def health_check(self):
+              return self.connected
+    src/main.py: |
+      def run():
+          pass
+
+      def get_service_config():
+          return {"url": "localhost", "timeout": 30}
+
+      def log_activity(action, details):
+          print(f"[{action}] {details}")
+    src/event_bus.py: |
+      from typing import Callable, Dict, List
+
+      class EventBus:
+          def __init__(self):
+              self.handlers: Dict[str, List[Callable]] = {}
+
+          def subscribe(self, event: str, handler: Callable) -> None:
+              self.handlers.setdefault(event, []).append(handler)
+
+          def publish(self, event: str, data: dict) -> None:
+              for handler in self.handlers.get(event, []):
+                  handler(data)
+
+          def unsubscribe(self, event: str, handler: Callable) -> None:
+              if event in self.handlers:
+                  self.handlers[event] = [h for h in self.handlers[event] if h != handler]
+    src/schema_registry.py: |
+      from typing import Dict, Optional
+
+      class SchemaRegistry:
+          def __init__(self):
+              self.schemas: Dict[str, dict] = {}
+              self.versions: Dict[str, int] = {}
+
+          def register(self, name: str, schema: dict) -> int:
+              version = self.versions.get(name, 0) + 1
+              self.schemas[f"{name}:v{version}"] = schema
+              self.versions[name] = version
+              return version
+
+          def get_latest(self, name: str) -> Optional[dict]:
+              version = self.versions.get(name)
+              if version is None:
+                  return None
+              return self.schemas.get(f"{name}:v{version}")
+  changed_files:
+    src/service.py: |
+      class DataService:
+          def __init__(self, connection_url="localhost"):
+              self.connection_url = connection_url
+              self.connected = False
+
+          def connect(self):
+              self.connected = True
+
+          def process(self, data):
+              return data.upper()
+
+          def disconnect(self):
+              self.connected = False
+
+          def health_check(self):
+              return self.connected
+    src/main.py: |
+      from src.service import DataService
+
+      def run():
+          svc = DataService()
+          svc.connect()
+          result = svc.process("hello")
+          svc.disconnect()
+          return result
+
+      def get_service_config():
+          return {"url": "localhost", "timeout": 30}
+
+      def log_activity(action, details):
+          print(f"[{action}] {details}")
+    src/event_bus.py: |
+      from typing import Callable, Dict, List
+
+      class EventBus:
+          def __init__(self):
+              self.handlers: Dict[str, List[Callable]] = {}
+
+          def subscribe(self, event: str, handler: Callable) -> None:
+              self.handlers.setdefault(event, []).append(handler)
+
+          def publish(self, event: str, data: dict) -> None:
+              for handler in self.handlers.get(event, []):
+                  handler(data)
+
+          def unsubscribe(self, event: str, handler: Callable) -> None:
+              if event in self.handlers:
+                  self.handlers[event] = [h for h in self.handlers[event] if h != handler]
+    src/schema_registry.py: |
+      from typing import Dict, Optional
+
+      class SchemaRegistry:
+          def __init__(self):
+              self.schemas: Dict[str, dict] = {}
+              self.versions: Dict[str, int] = {}
+
+          def register(self, name: str, schema: dict) -> int:
+              version = self.versions.get(name, 0) + 1
+              self.schemas[f"{name}:v{version}"] = schema
+              self.versions[name] = version
+              return version
+
+          def get_latest(self, name: str) -> Optional[dict]:
+              version = self.versions.get(name)
+              if version is None:
+                  return None
+              return self.schemas.get(f"{name}:v{version}")
+  commit_message: Update files
+fragments:
+- id: main_changed
+  selector:
+    path: src/main.py
+- id: main_imports_service
+  selector:
+    anchor: from src.service import DataService
+- id: main_creates_service
+  selector:
+    anchor: svc = DataService()
+- id: service_class_def
+  selector:
+    path: src/service.py
+    anchor: "class DataService:"
+- id: no_event_bus
+  selector:
+    path: src/event_bus.py
+- id: no_schema_registry
+  selector:
+    path: src/schema_registry.py
+- id: no_event_bus_class
+  selector:
+    anchor: EventBus
+- id: no_schema_class
+  selector:
+    anchor: SchemaRegistry
+oracle:
+  required:
+  - main_changed
+  - main_imports_service
+  - main_creates_service
+  - service_class_def
+  allowed: []
+  forbidden:
+  - no_event_bus
+  - no_schema_registry
+  - no_event_bus_class
+  - no_schema_class

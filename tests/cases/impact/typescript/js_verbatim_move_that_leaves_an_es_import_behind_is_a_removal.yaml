@@ -1,0 +1,36 @@
+name: js_verbatim_move_that_leaves_an_es_import_behind_is_a_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [javascript, moved, removed, silent-loss]
+repo:
+  initial_files:
+    a.js: |
+      export function parse(s) {
+        let n = 0
+        n++
+        return n
+      }
+      export const A = 1
+    b.js: |
+      export const B = 1
+    u.js: |
+      import { parse } from "./a.js"
+      export const run = () => parse(1)
+  changed_files:
+    a.js: |
+      export const A = 1
+    b.js: |
+      export const B = 1
+      export function parse(s) {
+        let n = 0
+        n++
+        return n
+      }
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: [a.js::parse]
+  relations:
+    - {from: u.js::run, to: a.js::parse, kind: calls}
+  never_empty: true

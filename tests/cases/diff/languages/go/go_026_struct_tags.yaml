@@ -1,0 +1,244 @@
+name: go_026_struct_tags
+tags:
+- lang:go
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    internal/api/models.go: |
+      package api
+
+      type User struct {
+          ID   int
+          Name string
+      }
+
+      type Product struct {
+          ID    int
+          Name  string
+          Price float64
+      }
+
+      type Order struct {
+          ID        int
+          UserID    int
+          ProductID int
+          Quantity  int
+      }
+    internal/api/handlers.go: |
+      package api
+
+      import (
+          "encoding/json"
+          "net/http"
+      )
+
+      func SerializeUser(w http.ResponseWriter, u *User) error {
+          return json.NewEncoder(w).Encode(u)
+      }
+
+      func SerializeProduct(w http.ResponseWriter, p *Product) error {
+          return json.NewEncoder(w).Encode(p)
+      }
+    internal/api/middleware.go: |
+      package api
+
+      import (
+          "log"
+          "net/http"
+          "time"
+      )
+
+      func RequestLogger(next http.Handler) http.Handler {
+          return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+              start := time.Now()
+              next.ServeHTTP(w, r)
+              log.Printf("%s %s %v", r.Method, r.URL.Path, time.Since(start))
+          })
+      }
+
+      func ContentTypeJSON(next http.Handler) http.Handler {
+          return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+              w.Header().Set("Content-Type", "application/json")
+              next.ServeHTTP(w, r)
+          })
+      }
+  changed_files:
+    internal/api/models.go: |
+      package api
+
+      import (
+          "time"
+      )
+
+      type UserRole string
+
+      const (
+          UserRoleAdmin     UserRole = "admin"
+          UserRoleModerator UserRole = "moderator"
+          UserRoleUser      UserRole = "user"
+          UserRoleGuest     UserRole = "guest"
+      )
+
+      type User struct {
+          ID          int64     `json:"id" db:"id" gorm:"primaryKey;autoIncrement"`
+          ExternalID  string    `json:"external_id" db:"external_id" gorm:"uniqueIndex;size:36"`
+          Name        string    `json:"name" db:"full_name" gorm:"column:full_name;size:255" validate:"required,min=2,max=100"`
+          Email       string    `json:"email,omitempty" db:"email" gorm:"uniqueIndex;size:255" validate:"required,email"`
+          Phone       string    `json:"phone,omitempty" db:"phone_number" gorm:"column:phone_number;size:20" validate:"omitempty,e164"`
+          Role        UserRole  `json:"role" db:"role" gorm:"type:varchar(20);default:'user'" validate:"required,oneof=admin moderator user guest"`
+          IsActive    bool      `json:"is_active" db:"is_active" gorm:"default:true"`
+          Preferences string    `json:"-" db:"preferences" gorm:"type:jsonb"`
+          CreatedAt   time.Time `json:"created_at" db:"created_at" gorm:"autoCreateTime"`
+          UpdatedAt   time.Time `json:"updated_at" db:"updated_at" gorm:"autoUpdateTime"`
+      }
+
+      func (User) TableName() string {
+          return "users"
+      }
+
+      type Product struct {
+          ID          int64   `json:"id" db:"id" gorm:"primaryKey;autoIncrement"`
+          SKU         string  `json:"sku" db:"sku" gorm:"uniqueIndex;size:50" validate:"required,alphanum,min=3,max=50"`
+          Name        string  `json:"name" db:"name" gorm:"size:255;index" validate:"required,min=2,max=200"`
+          Description string  `json:"description,omitempty" db:"description" gorm:"type:text"`
+          Price       float64 `json:"price" db:"price" gorm:"type:decimal(10,2);check:price >= 0" validate:"required,gte=0"`
+          Currency    string  `json:"currency" db:"currency" gorm:"size:3;default:'USD'" validate:"required,iso4217"`
+          Stock       int     `json:"stock" db:"stock_quantity" gorm:"column:stock_quantity;default:0;check:stock_quantity >= 0" validate:"gte=0"`
+          Weight      float64 `json:"weight_kg,omitempty" db:"weight" gorm:"type:decimal(8,3)" validate:"omitempty,gte=0"`
+          CategoryID  *int64  `json:"category_id,omitempty" db:"category_id" gorm:"index"`
+          IsPublished bool    `json:"is_published" db:"is_published" gorm:"default:false;index"`
+          Metadata    string  `json:"-" db:"metadata" gorm:"type:jsonb;default:'{}'"`
+          CreatedAt   time.Time `json:"created_at" db:"created_at" gorm:"autoCreateTime"`
+          UpdatedAt   time.Time `json:"updated_at" db:"updated_at" gorm:"autoUpdateTime"`
+      }
+
+      func (Product) TableName() string {
+          return "products"
+      }
+
+      type OrderStatus string
+
+      const (
+          OrderStatusPending    OrderStatus = "pending"
+          OrderStatusProcessing OrderStatus = "processing"
+          OrderStatusShipped    OrderStatus = "shipped"
+          OrderStatusDelivered  OrderStatus = "delivered"
+          OrderStatusCancelled  OrderStatus = "cancelled"
+      )
+
+      type Order struct {
+          ID            int64       `json:"id" db:"id" gorm:"primaryKey;autoIncrement"`
+          OrderNumber   string      `json:"order_number" db:"order_number" gorm:"uniqueIndex;size:20" validate:"required"`
+          UserID        int64       `json:"user_id" db:"user_id" gorm:"index;not null" validate:"required"`
+          Status        OrderStatus `json:"status" db:"status" gorm:"type:varchar(20);default:'pending';index" validate:"required,oneof=pending processing shipped delivered cancelled"`
+          Subtotal      float64     `json:"subtotal" db:"subtotal" gorm:"type:decimal(12,2);not null" validate:"required,gte=0"`
+          Tax           float64     `json:"tax" db:"tax" gorm:"type:decimal(10,2);default:0" validate:"gte=0"`
+          ShippingCost  float64     `json:"shipping_cost" db:"shipping_cost" gorm:"type:decimal(10,2);default:0" validate:"gte=0"`
+          Total         float64     `json:"total" db:"total" gorm:"type:decimal(12,2);not null" validate:"required,gte=0"`
+          Currency      string      `json:"currency" db:"currency" gorm:"size:3;default:'USD'" validate:"required,iso4217"`
+          ShippingAddr  string      `json:"shipping_address" db:"shipping_address" gorm:"type:jsonb;not null" validate:"required"`
+          BillingAddr   string      `json:"billing_address,omitempty" db:"billing_address" gorm:"type:jsonb"`
+          Notes         string      `json:"notes,omitempty" db:"notes" gorm:"type:text"`
+          PaymentMethod string      `json:"payment_method" db:"payment_method" gorm:"size:50" validate:"required"`
+          PaidAt        *time.Time  `json:"paid_at,omitempty" db:"paid_at"`
+          ShippedAt     *time.Time  `json:"shipped_at,omitempty" db:"shipped_at"`
+          DeliveredAt   *time.Time  `json:"delivered_at,omitempty" db:"delivered_at"`
+          CreatedAt     time.Time   `json:"created_at" db:"created_at" gorm:"autoCreateTime;index"`
+          UpdatedAt     time.Time   `json:"updated_at" db:"updated_at" gorm:"autoUpdateTime"`
+      }
+
+      func (Order) TableName() string {
+          return "orders"
+      }
+
+      type OrderItem struct {
+          ID        int64   `json:"id" db:"id" gorm:"primaryKey;autoIncrement"`
+          OrderID   int64   `json:"order_id" db:"order_id" gorm:"index;not null" validate:"required"`
+          ProductID int64   `json:"product_id" db:"product_id" gorm:"index;not null" validate:"required"`
+          SKU       string  `json:"sku" db:"sku" gorm:"size:50;not null"`
+          Name      string  `json:"name" db:"product_name" gorm:"column:product_name;size:255;not null"`
+          Quantity  int     `json:"quantity" db:"quantity" gorm:"not null;check:quantity > 0" validate:"required,gte=1"`
+          UnitPrice float64 `json:"unit_price" db:"unit_price" gorm:"type:decimal(10,2);not null" validate:"required,gte=0"`
+          Total     float64 `json:"total" db:"total" gorm:"type:decimal(12,2);not null" validate:"required,gte=0"`
+      }
+
+      func (OrderItem) TableName() string {
+          return "order_items"
+      }
+    internal/api/handlers.go: |
+      package api
+
+      import (
+          "encoding/json"
+          "net/http"
+      )
+
+      func SerializeUser(w http.ResponseWriter, u *User) error {
+          return json.NewEncoder(w).Encode(u)
+      }
+
+      func SerializeProduct(w http.ResponseWriter, p *Product) error {
+          return json.NewEncoder(w).Encode(p)
+      }
+    internal/api/middleware.go: |
+      package api
+
+      import (
+          "log"
+          "net/http"
+          "time"
+      )
+
+      func RequestLogger(next http.Handler) http.Handler {
+          return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+              start := time.Now()
+              next.ServeHTTP(w, r)
+              log.Printf("%s %s %v", r.Method, r.URL.Path, time.Since(start))
+          })
+      }
+
+      func ContentTypeJSON(next http.Handler) http.Handler {
+          return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+              w.Header().Set("Content-Type", "application/json")
+              next.ServeHTTP(w, r)
+          })
+      }
+  commit_message: Update files
+fragments:
+- id: models_file
+  selector:
+    path: internal/api/models.go
+- id: user_role_enum
+  selector:
+    anchor: UserRoleAdmin     UserRole = "admin"
+- id: user_json_tags
+  selector:
+    anchor: ID          int64     `json:"id" db:"id" gorm:"primaryKey;autoIncrement"`
+- id: handler_serializes_user
+  selector:
+    path: internal/api/handlers.go
+    anchor: func SerializeUser(w http.ResponseWriter, u *User) error {
+- id: handler_serializes_product
+  selector:
+    anchor: func SerializeProduct(w http.ResponseWriter, p *Product) error {
+- id: no_middleware_logger
+  selector:
+    path: internal/api/middleware.go
+    anchor: func RequestLogger(next http.Handler) http.Handler {
+- id: no_middleware_content_type
+  selector:
+    anchor: func ContentTypeJSON(next http.Handler) http.Handler {
+oracle:
+  required:
+  - models_file
+  - user_role_enum
+  - user_json_tags
+  - handler_serializes_user
+  - handler_serializes_product
+  allowed: []
+  forbidden:
+  - no_middleware_logger
+  - no_middleware_content_type

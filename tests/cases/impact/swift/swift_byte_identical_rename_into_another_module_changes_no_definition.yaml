@@ -1,0 +1,35 @@
+name: swift_byte_identical_rename_into_another_module_changes_no_definition
+mode: impact
+source: gh#593
+issue_state: open
+tags: [swift, rename, decoy]
+repo:
+  initial_files:
+    Sources/Sync/Registry.swift: |
+      public enum Registry {
+          public static let item1 = Item(id: "1", label: "Label 1")
+          public static let item2 = Item(id: "2", label: "Label 2")
+          public static let item3 = Item(id: "3", label: "Label 3")
+          public static let item4 = Item(id: "4", label: "Label 4")
+      }
+      public struct Item {
+          public let id: String
+          public let label: String
+      }
+    Sources/Core/Core.swift: |
+      public struct Core {}
+    Sources/App/Show.swift: |
+      import Sync
+
+      func show() -> String { Registry.item1.label }
+  renamed_files:
+    Sources/Sync/Registry.swift: Sources/Core/Registry.swift
+  changed_files:
+    Sources/App/Show.swift: |
+      import Core
+
+      func show() -> String { Registry.item1.label }
+  commit_message: Move the registry to Core
+expect:
+  changed: []
+  removed: []

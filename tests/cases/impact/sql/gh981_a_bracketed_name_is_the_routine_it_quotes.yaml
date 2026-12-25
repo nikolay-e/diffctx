@@ -1,0 +1,26 @@
+name: gh981_a_bracketed_name_is_the_routine_it_quotes
+mode: impact
+source: gh#981
+tags: [sql, quoting, missed-caller]
+repo:
+  initial_files:
+    sql/fn.sql: |
+      CREATE FUNCTION [dbo].[calc_total]() RETURNS int AS BEGIN RETURN 1 END;
+    sql/report.sql: |
+      SELECT dbo.calc_total();
+    sql/array.sql: |
+      SELECT totals[calc_total] FROM plain;
+  changed_files:
+    sql/fn.sql: |
+      CREATE FUNCTION [dbo].[calc_total]() RETURNS int AS BEGIN RETURN 2 END;
+  commit_message: total is two
+expect:
+  relations:
+    - {from: sql/report.sql, to: "sql/fn.sql::dbo.calc_total", kind: calls, resolution: resolved, site: 1}
+  decoys:
+    "sql/fn.sql::dbo.calc_total": [sql/array.sql]
+  # The bare `calc_total` in array.sql is neither a call nor a relation to a reader that
+  # knows no dialect: Oracle calls a routine without arguments by its bare name, so the
+  # word is a use it cannot settle, and the answer keeps it open (not a caller: the decoy).
+  partial:
+    "sql/fn.sql::dbo.calc_total": {calls: unlanded, reads: unlanded}

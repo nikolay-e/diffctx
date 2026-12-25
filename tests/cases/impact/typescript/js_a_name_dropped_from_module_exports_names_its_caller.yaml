@@ -1,0 +1,42 @@
+name: js_a_name_dropped_from_module_exports_names_its_caller
+mode: impact
+source: fj#571
+tags: [typescript, commonjs, withdrawn]
+repo:
+  initial_files:
+    a.js: |
+      function fee() {
+        return 1;
+      }
+      function total() {
+        return 2;
+      }
+      module.exports = {
+        fee,
+        total,
+      };
+    u.js: |
+      const { fee } = require("./a");
+
+      function go() {
+        return fee();
+      }
+      module.exports = go;
+  changed_files:
+    a.js: |
+      function fee() {
+        return 1;
+      }
+      function total() {
+        return 2;
+      }
+      module.exports = {
+        total,
+      };
+  commit_message: "a: keep the fee to itself"
+# fee is still defined; the module object no longer carries it.
+# The caller still reads its own constant, so the call is a candidate.
+expect:
+  contracts: [a.js]
+  relations:
+    - {from: u.js::go, to: a.js::fee, kind: calls, resolution: candidate, site: 4}

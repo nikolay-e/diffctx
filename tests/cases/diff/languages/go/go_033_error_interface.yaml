@@ -1,0 +1,380 @@
+name: go_033_error_interface
+tags:
+- lang:go
+- change:single_file
+- change:new_function
+- change:signature
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    internal/errors/sentinel.go: |
+      package errors
+
+      import "errors"
+
+      var (
+          ErrNotFound      = errors.New("not found")
+          ErrPermission    = errors.New("permission denied")
+          ErrInvalid       = errors.New("invalid input")
+          ErrTimeout       = errors.New("operation timeout")
+          ErrConflict      = errors.New("resource conflict")
+          ErrUnavailable   = errors.New("service unavailable")
+      )
+
+      func IsRetryable(err error) bool {
+          return errors.Is(err, ErrTimeout) || errors.Is(err, ErrUnavailable)
+      }
+    internal/errors/codes.go: |
+      package errors
+
+      type ErrorCode int
+
+      const (
+          CodeUnknown ErrorCode = iota
+          CodeNotFound
+          CodePermission
+          CodeInvalid
+          CodeTimeout
+          CodeConflict
+          CodeUnavailable
+          CodeInternal
+      )
+
+      func (c ErrorCode) String() string {
+          switch c {
+          case CodeNotFound:
+              return "NOT_FOUND"
+          case CodePermission:
+              return "PERMISSION_DENIED"
+          case CodeInvalid:
+              return "INVALID_INPUT"
+          case CodeTimeout:
+              return "TIMEOUT"
+          case CodeConflict:
+              return "CONFLICT"
+          case CodeUnavailable:
+              return "UNAVAILABLE"
+          case CodeInternal:
+              return "INTERNAL"
+          default:
+              return "UNKNOWN"
+          }
+      }
+    internal/service/service.go: |
+      package service
+
+      func Find(id int) (interface{}, error) {
+          return nil, nil
+      }
+    internal/errors/format.go: |
+      package errors
+
+      import (
+          "fmt"
+          "strings"
+      )
+
+      func FormatError(err error) string {
+          if err == nil {
+              return ""
+          }
+          return strings.TrimSpace(fmt.Sprintf("error: %v", err))
+      }
+
+      func FormatChain(errs []error) string {
+          parts := make([]string, 0, len(errs))
+          for _, err := range errs {
+              if err != nil {
+                  parts = append(parts, err.Error())
+              }
+          }
+          return strings.Join(parts, " -> ")
+      }
+  changed_files:
+    internal/errors/sentinel.go: |
+      package errors
+
+      import (
+          "errors"
+          "fmt"
+          "net/http"
+          "runtime"
+          "strings"
+          "time"
+      )
+
+      var (
+          ErrNotFound      = errors.New("not found")
+          ErrPermission    = errors.New("permission denied")
+          ErrInvalid       = errors.New("invalid input")
+          ErrTimeout       = errors.New("operation timeout")
+          ErrConflict      = errors.New("resource conflict")
+          ErrUnavailable   = errors.New("service unavailable")
+          ErrUnauthorized  = errors.New("unauthorized")
+          ErrRateLimited   = errors.New("rate limited")
+      )
+
+      func IsRetryable(err error) bool {
+          return errors.Is(err, ErrTimeout) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrRateLimited)
+      }
+
+      func IsClientError(err error) bool {
+          return errors.Is(err, ErrNotFound) || errors.Is(err, ErrPermission) ||
+              errors.Is(err, ErrInvalid) || errors.Is(err, ErrUnauthorized)
+      }
+
+      type AppError struct {
+          Code       ErrorCode
+          Message    string
+          Err        error
+          Details    map[string]interface{}
+          Stack      string
+          Timestamp  time.Time
+          RequestID  string
+          Operation  string
+      }
+
+      func (e *AppError) Error() string {
+          if e.Err != nil {
+              return fmt.Sprintf("[%s] %s: %v", e.Code, e.Message, e.Err)
+          }
+          return fmt.Sprintf("[%s] %s", e.Code, e.Message)
+      }
+
+      func (e *AppError) Unwrap() error {
+          return e.Err
+      }
+
+      func (e *AppError) Is(target error) bool {
+          t, ok := target.(*AppError)
+          if !ok {
+              return false
+          }
+          return e.Code == t.Code
+      }
+
+      func (e *AppError) WithDetails(key string, value interface{}) *AppError {
+          if e.Details == nil {
+              e.Details = make(map[string]interface{})
+          }
+          e.Details[key] = value
+          return e
+      }
+
+      func (e *AppError) WithRequestID(id string) *AppError {
+          e.RequestID = id
+          return e
+      }
+
+      func (e *AppError) WithOperation(op string) *AppError {
+          e.Operation = op
+          return e
+      }
+
+      func (e *AppError) HTTPStatus() int {
+          switch e.Code {
+          case CodeNotFound:
+              return http.StatusNotFound
+          case CodePermission:
+              return http.StatusForbidden
+          case CodeInvalid:
+              return http.StatusBadRequest
+          case CodeTimeout:
+              return http.StatusGatewayTimeout
+          case CodeConflict:
+              return http.StatusConflict
+          case CodeUnavailable:
+              return http.StatusServiceUnavailable
+          case CodeInternal:
+              return http.StatusInternalServerError
+          default:
+              return http.StatusInternalServerError
+          }
+      }
+
+      func captureStack() string {
+          var pcs [32]uintptr
+          n := runtime.Callers(3, pcs[:])
+          frames := runtime.CallersFrames(pcs[:n])
+          var b strings.Builder
+          for {
+              frame, more := frames.Next()
+              fmt.Fprintf(&b, "%s\n\t%s:%d\n", frame.Function, frame.File, frame.Line)
+              if !more {
+                  break
+              }
+          }
+          return b.String()
+      }
+
+      func NewAppError(code ErrorCode, message string, err error) *AppError {
+          return &AppError{
+              Code:      code,
+              Message:   message,
+              Err:       err,
+              Timestamp: time.Now(),
+              Stack:     captureStack(),
+          }
+      }
+
+      func NewNotFoundError(resource string, id interface{}) *AppError {
+          return NewAppError(CodeNotFound, fmt.Sprintf("%s not found: %v", resource, id), ErrNotFound)
+      }
+
+      func NewValidationError(field string, reason string) *AppError {
+          return NewAppError(CodeInvalid, fmt.Sprintf("validation failed for %s: %s", field, reason), ErrInvalid)
+      }
+
+      func NewPermissionError(action, resource string) *AppError {
+          return NewAppError(CodePermission, fmt.Sprintf("permission denied: %s on %s", action, resource), ErrPermission)
+      }
+
+      func NewTimeoutError(operation string, duration time.Duration) *AppError {
+          return NewAppError(CodeTimeout, fmt.Sprintf("%s timed out after %v", operation, duration), ErrTimeout)
+      }
+
+      func NewConflictError(resource string, reason string) *AppError {
+          return NewAppError(CodeConflict, fmt.Sprintf("conflict on %s: %s", resource, reason), ErrConflict)
+      }
+
+      func NewInternalError(message string, err error) *AppError {
+          return NewAppError(CodeInternal, message, err)
+      }
+
+      func Wrap(err error, message string) *AppError {
+          if appErr, ok := err.(*AppError); ok {
+              return &AppError{
+                  Code:      appErr.Code,
+                  Message:   message + ": " + appErr.Message,
+                  Err:       appErr.Err,
+                  Details:   appErr.Details,
+                  Stack:     appErr.Stack,
+                  Timestamp: appErr.Timestamp,
+              }
+          }
+          return NewAppError(CodeInternal, message, err)
+      }
+
+      func GetCode(err error) ErrorCode {
+          var appErr *AppError
+          if errors.As(err, &appErr) {
+              return appErr.Code
+          }
+          return CodeUnknown
+      }
+
+      func GetHTTPStatus(err error) int {
+          var appErr *AppError
+          if errors.As(err, &appErr) {
+              return appErr.HTTPStatus()
+          }
+          return http.StatusInternalServerError
+      }
+    internal/errors/codes.go: |
+      package errors
+
+      type ErrorCode int
+
+      const (
+          CodeUnknown ErrorCode = iota
+          CodeNotFound
+          CodePermission
+          CodeInvalid
+          CodeTimeout
+          CodeConflict
+          CodeUnavailable
+          CodeInternal
+      )
+
+      func (c ErrorCode) String() string {
+          switch c {
+          case CodeNotFound:
+              return "NOT_FOUND"
+          case CodePermission:
+              return "PERMISSION_DENIED"
+          case CodeInvalid:
+              return "INVALID_INPUT"
+          case CodeTimeout:
+              return "TIMEOUT"
+          case CodeConflict:
+              return "CONFLICT"
+          case CodeUnavailable:
+              return "UNAVAILABLE"
+          case CodeInternal:
+              return "INTERNAL"
+          default:
+              return "UNKNOWN"
+          }
+      }
+    internal/service/service.go: |
+      package service
+
+      func Find(id int) (interface{}, error) {
+          return nil, nil
+      }
+    internal/errors/format.go: |
+      package errors
+
+      import (
+          "fmt"
+          "strings"
+      )
+
+      func FormatError(err error) string {
+          if err == nil {
+              return ""
+          }
+          return strings.TrimSpace(fmt.Sprintf("error: %v", err))
+      }
+
+      func FormatChain(errs []error) string {
+          parts := make([]string, 0, len(errs))
+          for _, err := range errs {
+              if err != nil {
+                  parts = append(parts, err.Error())
+              }
+          }
+          return strings.Join(parts, " -> ")
+      }
+  commit_message: Update files
+fragments:
+- id: sentinel_file
+  selector:
+    path: internal/errors/sentinel.go
+- id: app_error_uses_error_code
+  selector:
+    anchor: Code       ErrorCode
+- id: is_client_error_func
+  selector:
+    anchor: func IsClientError(err error) bool {
+- id: codes_error_code_type
+  selector:
+    path: internal/errors/codes.go
+    anchor: type ErrorCode int
+- id: codes_constants
+  selector:
+    anchor: CodeNotFound
+- id: codes_string_method
+  selector:
+    anchor: func (c ErrorCode) String() string {
+- id: no_format_error
+  selector:
+    path: internal/errors/format.go
+    anchor: func FormatError(err error) string {
+- id: no_format_chain
+  selector:
+    anchor: func FormatChain(errs []error) string {
+oracle:
+  required:
+  - sentinel_file
+  - app_error_uses_error_code
+  - is_client_error_func
+  - codes_error_code_type
+  - codes_constants
+  - codes_string_method
+  allowed: []
+  forbidden:
+  - no_format_error
+  - no_format_chain

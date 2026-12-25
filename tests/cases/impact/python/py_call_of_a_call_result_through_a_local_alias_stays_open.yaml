@@ -1,0 +1,40 @@
+name: py_call_of_a_call_result_through_a_local_alias_stays_open
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, ext, pycg, alias, returned-function, absence-claim]
+# `func` returns `return_func` through the local `a`, so `a()()` at module level calls it.
+# The only row is the assignment inside `func`: the call is not named.
+repo:
+  initial_files:
+    main.py: |
+      def return_func():
+          pass
+
+
+      def func():
+          a = return_func
+          return a
+
+
+      a = func
+      a()()
+  changed_files:
+    main.py: |
+      def return_func():
+          return 1
+
+
+      def func():
+          a = return_func
+          return a
+
+
+      a = func
+      a()()
+  commit_message: "return_func: return a value"
+expect:
+  exact: false
+  coverage:
+    main.py::return_func:
+      calls: partial

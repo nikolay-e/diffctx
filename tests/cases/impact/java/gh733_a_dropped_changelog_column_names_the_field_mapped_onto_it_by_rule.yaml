@@ -1,0 +1,51 @@
+name: gh733_a_dropped_changelog_column_names_the_field_mapped_onto_it_by_rule
+mode: impact
+source: gh#733
+issue_state: open
+tags: [java, sql, config, keys, decoy]
+repo:
+  initial_files:
+    src/main/java/ex/Customer.java: |
+      package ex;
+
+      import jakarta.persistence.Entity;
+      import jakarta.persistence.Table;
+
+      @Entity
+      @Table(name = "customers")
+      public class Customer {
+          private String displayName;
+          private String city;
+      }
+    src/main/java/ex/Supplier.java: |
+      package ex;
+
+      import jakarta.persistence.Entity;
+
+      @Entity
+      public class Supplier {
+          private String displayName;
+      }
+    src/main/resources/db/001.xml: |
+      <databaseChangeLog>
+          <changeSet id="1" author="a">
+              <createTable tableName="customers">
+                  <column name="display_name" type="varchar(200)"/>
+                  <column name="city" type="varchar(80)"/>
+              </createTable>
+              <createTable tableName="supplier">
+                  <column name="display_name" type="varchar(200)"/>
+              </createTable>
+          </changeSet>
+      </databaseChangeLog>
+  changed_files:
+    src/main/resources/db/002.xml: |
+      <databaseChangeLog>
+          <changeSet id="2" author="a">
+              <dropColumn tableName="customers" columnName="display_name"/>
+          </changeSet>
+      </databaseChangeLog>
+expect:
+  named_by: [src/main/java/ex/Customer.java]
+  not_named_by: [src/main/java/ex/Supplier.java]
+  no_negative_claims: true

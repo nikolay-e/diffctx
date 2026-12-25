@@ -1,0 +1,40 @@
+name: fj392_a_uv_run_script_without_an_extension_is_python
+mode: impact
+source: fj#392
+tags: [python, shebang, false-unread]
+repo:
+  initial_files:
+    bin/tool: |
+      #!/usr/bin/env -S uv run --script
+      # /// script
+      # dependencies = []
+      # ///
+      def total(x):
+          return x
+
+
+      def main():
+          print(total(1))
+
+
+      main()
+  changed_files:
+    bin/tool: |
+      #!/usr/bin/env -S uv run --script
+      # /// script
+      # dependencies = []
+      # ///
+      def total(x):
+          return x + 1
+
+
+      def main():
+          print(total(1))
+
+
+      main()
+  commit_message: total adds one
+expect:
+  discloses: false
+  relations:
+    - {from: "bin/tool::main", to: "bin/tool::total", kind: calls, resolution: resolved, site: 10}

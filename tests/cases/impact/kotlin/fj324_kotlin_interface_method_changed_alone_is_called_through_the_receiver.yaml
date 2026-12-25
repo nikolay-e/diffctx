@@ -1,0 +1,66 @@
+name: fj324_kotlin_interface_method_changed_alone_is_called_through_the_receiver
+mode: impact
+source: fj#324
+issue_state: closed
+tags: [kotlin, interface-dispatch, contracts, tests-reach]
+repo:
+  initial_files:
+    src/main/kotlin/p/OrderService.kt: |
+      package p
+
+      interface OrderService {
+          fun find(id: String): String
+      }
+    src/main/kotlin/p/OrderServiceImpl.kt: |
+      package p
+
+      class OrderServiceImpl : OrderService {
+          override fun find(id: String): String = id
+      }
+    src/main/kotlin/p/Api.kt: |
+      package p
+
+      class Api(private val service: OrderService) {
+          fun get(id: String): Int = service.find(id).length
+      }
+
+      fun lookup(service: OrderService, id: String): Int {
+          return service.find(id).length
+      }
+    src/test/kotlin/p/ApiTest.kt: |
+      package p
+
+      import org.junit.jupiter.api.Test
+
+      class ApiTest {
+          @Test
+          fun gets() {
+              lookup(OrderServiceImpl(), "1")
+          }
+      }
+  changed_files:
+    src/main/kotlin/p/OrderService.kt: |
+      package p
+
+      interface OrderService {
+          fun find(id: String): List<String>
+      }
+  commit_message: "orders: the interface answers a list"
+expect:
+  exact: false
+  changed:
+    - src/main/kotlin/p/OrderService.kt::OrderService.find
+  relations:
+    - from: src/main/kotlin/p/Api.kt::Api.get
+      to: src/main/kotlin/p/OrderService.kt::OrderService.find
+      kind: calls
+      resolution: resolved
+    - from: src/main/kotlin/p/Api.kt::lookup
+      to: src/main/kotlin/p/OrderService.kt::OrderService.find
+      kind: calls
+      resolution: resolved
+    - from: src/test/kotlin/p/ApiTest.kt
+      to: src/main/kotlin/p/Api.kt::lookup
+      kind: tests_reach
+  contracts:
+    - src/main/kotlin/p/OrderService.kt

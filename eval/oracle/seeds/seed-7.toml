@@ -1,0 +1,114 @@
+# Seed set 7 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 1494275277
+# (one draw of the operating system's CSPRNG on 2026-12-09). Pins read with `git ls-remote <url> HEAD` on 2026-12-09;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+# kotlin is short, 0 repositories: two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 1494275277
+
+[[repo]]
+name = "Graphify-Labs--graphify"
+url = "https://github.com/Graphify-Labs/graphify.git"
+language = "python"
+license = "Apache-2.0"
+sha = "10e7522ede1b4ddd1421bdc6c710988dfe9bc35a"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "virattt--ai-hedge-fund"
+url = "https://github.com/virattt/ai-hedge-fund.git"
+language = "python"
+license = "MIT"
+sha = "4b9a91e472baa05fe7c6fed0804fee8370b2fdb0"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "locustio--locust"
+url = "https://github.com/locustio/locust.git"
+language = "python"
+license = "MIT"
+sha = "ecaf8a3b39ff2c30e084481f0023897eb85bc82b"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "EveryInc--compound-engineering-plugin"
+url = "https://github.com/EveryInc/compound-engineering-plugin.git"
+language = "typescript"
+license = "MIT"
+sha = "ae7c28d916447db080e7ad173e8a5778ac4eb39a"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "vadimdemedes--ink"
+url = "https://github.com/vadimdemedes/ink.git"
+language = "typescript"
+license = "MIT"
+sha = "011b1d1eea07ef16cfd0c2c8e1e8ef45ef03f098"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "musistudio--claude-code-router"
+url = "https://github.com/musistudio/claude-code-router.git"
+language = "typescript"
+license = "MIT"
+sha = "6b6ca0cbc47398fb95d55cf01cc5734d45da1130"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "herdrdev--herdr"
+url = "https://github.com/herdrdev/herdr.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "fc0f99a5c54e40e60270c4f91c20ebaef03bb924"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "gleam-lang--gleam"
+url = "https://github.com/gleam-lang/gleam.git"
+language = "rust"
+license = "Apache-2.0"
+sha = "ef7d751d1105bf264ede59c803aeb978263334e7"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "bfenetworks--bfe"
+url = "https://github.com/bfenetworks/bfe.git"
+language = "go"
+license = "Apache-2.0"
+sha = "289a7c046259a8fd4b019b7cc596f18e5c86a56d"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "halfrost--LeetCode-Go"
+url = "https://github.com/halfrost/LeetCode-Go.git"
+language = "go"
+license = "MIT"
+sha = "1dde49c8ab37a08f21a4fb249d7bd90af4a9c58e"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "dromara--carbon"
+url = "https://github.com/dromara/carbon.git"
+language = "go"
+license = "MIT"
+sha = "df2834d969a0416f553bd0254ac3f42504af00d3"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "spring-io--initializr"
+url = "https://github.com/spring-io/initializr.git"
+language = "java"
+license = "Apache-2.0"
+sha = "f5016362d39dbb9227b735d0380aa26a5f9b474c"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "nageoffer--ragent"
+url = "https://github.com/nageoffer/ragent.git"
+language = "java"
+license = "Apache-2.0"
+sha = "8d089e103d9e69aaba950c55b8332134260ca384"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "spring-io--start.spring.io"
+url = "https://github.com/spring-io/start.spring.io.git"
+language = "java"
+license = "Apache-2.0"
+sha = "647fe05e17e533aa49215417f4e08cc764bcc44c"  # pragma: allowlist secret gitleaks:allow

@@ -1,0 +1,47 @@
+name: testlink_route_table_holder_run_does_not_link_a_page_two_hops_away
+mode: impact
+source: gh#530
+tags: [typescript, react, playwright, tests-reach, g6-4, decoy]
+repo:
+  initial_files:
+    src/router.tsx: |
+      import { createBrowserRouter } from 'react-router-dom';
+      import { AlbumsPage } from './pages/AlbumsPage';
+      import { ArtistsPage } from './pages/ArtistsPage';
+
+      export const router = createBrowserRouter([
+        { path: '/albums', element: <AlbumsPage /> },
+        { path: '/artists', element: <ArtistsPage /> },
+      ]);
+    src/pages/AlbumsPage.tsx: |
+      export function AlbumsPage() {
+        return <h1>Albums</h1>;
+      }
+    src/pages/ArtistsPage.tsx: |
+      export function ArtistsPage() {
+        return <h1>Artists</h1>;
+      }
+    tests/e2e/albums.spec.ts: |
+      import { test } from '@playwright/test';
+
+      test('visits the albums', async ({ page }) => {
+        await page.goto('/albums');
+      });
+  changed_files:
+    src/pages/AlbumsPage.tsx: |
+      export function AlbumsPage() {
+        return <h1>All albums</h1>;
+      }
+    src/pages/ArtistsPage.tsx: |
+      export function ArtistsPage() {
+        return <h1>All artists</h1>;
+      }
+  commit_message: Reword the albums and artists headings
+expect:
+  exact: false
+  # The spec visits /albums only: the router table's run is the table's, and
+  # proves nothing of the page it lists at /artists.
+  not_untested:
+  - AlbumsPage
+  untested:
+  - ArtistsPage

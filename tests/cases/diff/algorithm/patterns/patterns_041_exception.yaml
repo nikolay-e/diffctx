@@ -1,0 +1,224 @@
+name: patterns_041_exception
+tags:
+- lang:java
+- change:multi_file
+- change:refactor
+- context:cross_module
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/main/java/com/devops/DeploymentService.java: |
+      package com.devops;
+
+      import java.util.Map;
+
+      public class DeploymentService {
+          private final ArtifactRegistry registry;
+
+          public DeploymentService(ArtifactRegistry registry) {
+              this.registry = registry;
+          }
+
+          public void deploy(String appName, String version, String environment) {
+              if (appName == null || appName.isBlank()) {
+                  throw new IllegalArgumentException("App name required");
+              }
+              if (version == null || version.isBlank()) {
+                  throw new IllegalArgumentException("Version required");
+              }
+              if (!isValidEnvironment(environment)) {
+                  throw new IllegalArgumentException("Invalid environment: " + environment);
+              }
+              Artifact artifact = registry.find(appName, version);
+              System.out.println("Deploying " + appName + ":" + version + " to " + environment);
+          }
+
+          private boolean isValidEnvironment(String env) {
+              return "staging".equals(env) || "production".equals(env);
+          }
+      }
+    src/main/java/com/devops/RollbackService.java: |
+      package com.devops;
+
+      public class RollbackService {
+          private final ArtifactRegistry registry;
+
+          public RollbackService(ArtifactRegistry registry) {
+              this.registry = registry;
+          }
+
+          public void rollback(String appName, String targetVersion, String environment) {
+              if (appName == null || appName.isBlank()) {
+                  throw new IllegalArgumentException("App name required");
+              }
+              if (!isValidEnvironment(environment)) {
+                  throw new IllegalArgumentException("Invalid environment: " + environment);
+              }
+              Artifact artifact = registry.find(appName, targetVersion);
+              System.out.println("Rolling back " + appName + " to " + targetVersion);
+          }
+
+          private boolean isValidEnvironment(String env) {
+              return "staging".equals(env) || "production".equals(env);
+          }
+      }
+    src/main/java/com/devops/ArtifactRegistry.java: |
+      package com.devops;
+
+      public interface ArtifactRegistry {
+          Artifact find(String appName, String version);
+      }
+    src/main/java/com/devops/Artifact.java: |
+      package com.devops;
+
+      public class Artifact {
+          private final String name;
+          private final String version;
+
+          public Artifact(String name, String version) {
+              this.name = name;
+              this.version = version;
+          }
+
+          public String getName() { return name; }
+          public String getVersion() { return version; }
+      }
+    garbage/MonitoringAgent.java: |
+      // GARBAGE_PATT41_MON_A = "monitoring_agent_marker"
+    garbage/AlertManager.java: |
+      // GARBAGE_PATT41_ALERT_B = "alert_manager_marker"
+    garbage/SecretRotator.java: |
+      // GARBAGE_PATT41_SECRET_C = "secret_rotator_marker"
+  changed_files:
+    src/main/java/com/devops/DeploymentService.java: |
+      package com.devops;
+
+      import com.devops.validation.DeploymentValidator;
+
+      public class DeploymentService {
+          private final ArtifactRegistry registry;
+          private final DeploymentValidator validator;
+
+          public DeploymentService(ArtifactRegistry registry, DeploymentValidator validator) {
+              this.registry = registry;
+              this.validator = validator;
+          }
+
+          public void deploy(String appName, String version, String environment) {
+              validator.validate(appName, version, environment);
+              Artifact artifact = registry.find(appName, version);
+              System.out.println("Deploying " + appName + ":" + version + " to " + environment);
+          }
+      }
+    src/main/java/com/devops/RollbackService.java: |
+      package com.devops;
+
+      import com.devops.validation.DeploymentValidator;
+
+      public class RollbackService {
+          private final ArtifactRegistry registry;
+          private final DeploymentValidator validator;
+
+          public RollbackService(ArtifactRegistry registry, DeploymentValidator validator) {
+              this.registry = registry;
+              this.validator = validator;
+          }
+
+          public void rollback(String appName, String targetVersion, String environment) {
+              validator.validate(appName, targetVersion, environment);
+              Artifact artifact = registry.find(appName, targetVersion);
+              System.out.println("Rolling back " + appName + " to " + targetVersion);
+          }
+      }
+    src/main/java/com/devops/validation/DeploymentValidator.java: |
+      package com.devops.validation;
+
+      public class DeploymentValidator {
+          public void validate(String appName, String version, String environment) {
+              if (appName == null || appName.isBlank()) {
+                  throw new IllegalArgumentException("App name required");
+              }
+              if (version == null || version.isBlank()) {
+                  throw new IllegalArgumentException("Version required");
+              }
+              if (!"staging".equals(environment) && !"production".equals(environment)) {
+                  throw new IllegalArgumentException("Invalid environment: " + environment);
+              }
+          }
+      }
+    src/main/java/com/devops/ArtifactRegistry.java: |
+      package com.devops;
+
+      public interface ArtifactRegistry {
+          Artifact find(String appName, String version);
+      }
+    src/main/java/com/devops/Artifact.java: |
+      package com.devops;
+
+      public class Artifact {
+          private final String name;
+          private final String version;
+
+          public Artifact(String name, String version) {
+              this.name = name;
+              this.version = version;
+          }
+
+          public String getName() { return name; }
+          public String getVersion() { return version; }
+      }
+    garbage/MonitoringAgent.java: |
+      // GARBAGE_PATT41_MON_A = "monitoring_agent_marker"
+    garbage/AlertManager.java: |
+      // GARBAGE_PATT41_ALERT_B = "alert_manager_marker"
+    garbage/SecretRotator.java: |
+      // GARBAGE_PATT41_SECRET_C = "secret_rotator_marker"
+  commit_message: "refactor: extract DeploymentValidator used by DeploymentService and RollbackService"
+fragments:
+- id: deploy_validator_field
+  selector:
+    path: src/main/java/com/devops/DeploymentService.java
+    anchor: "private final DeploymentValidator validator;"
+- id: deploy_validate_call
+  selector:
+    path: src/main/java/com/devops/DeploymentService.java
+    anchor: "validator.validate(appName, version, environment);"
+- id: rollback_uses_validator
+  selector:
+    path: src/main/java/com/devops/RollbackService.java
+    anchor: "import com.devops.validation.DeploymentValidator;"
+- id: validator_class
+  selector:
+    path: src/main/java/com/devops/validation/DeploymentValidator.java
+    anchor: "public class DeploymentValidator {"
+- id: validator_validate_method
+  selector:
+    path: src/main/java/com/devops/validation/DeploymentValidator.java
+    anchor: "public void validate(String appName, String version, String environment) {"
+- id: unrelated_artifact
+  selector:
+    path: src/main/java/com/devops/Artifact.java
+    anchor: "public String getName()"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_PATT41_MON_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_PATT41_ALERT_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_PATT41_SECRET_C
+oracle:
+  required:
+  - deploy_validator_field
+  - deploy_validate_call
+  - validator_class
+  - validator_validate_method
+  allowed:
+  - rollback_uses_validator
+  forbidden:
+  - unrelated_artifact
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

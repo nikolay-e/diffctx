@@ -1,0 +1,142 @@
+name: patterns_039_basic
+tags:
+- lang:rust
+- change:bug_fix
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/iot/sensor.rs: |
+      use std::collections::VecDeque;
+
+      pub struct SlidingWindow {
+          capacity: usize,
+          buffer: VecDeque<f64>,
+      }
+
+      impl SlidingWindow {
+          pub fn new(capacity: usize) -> Self {
+              Self { capacity, buffer: VecDeque::new() }
+          }
+
+          pub fn push(&mut self, value: f64) {
+              if self.buffer.len() >= self.capacity {
+                  self.buffer.pop_front();
+              }
+              self.buffer.push_back(value);
+          }
+
+          pub fn average(&self) -> f64 {
+              if self.buffer.is_empty() {
+                  return 0.0;
+              }
+              self.buffer.iter().sum::<f64>() / self.buffer.len() as f64  // BUG: capacity not len
+          }
+      }
+    src/iot/alert.rs: |
+      use crate::iot::sensor::SlidingWindow;
+
+      pub struct TemperatureAlert {
+          window: SlidingWindow,
+          threshold: f64,
+      }
+
+      impl TemperatureAlert {
+          pub fn new(window_size: usize, threshold: f64) -> Self {
+              Self { window: SlidingWindow::new(window_size), threshold }
+          }
+
+          pub fn record(&mut self, temp: f64) -> bool {
+              self.window.push(temp);
+              self.window.average() > self.threshold
+          }
+      }
+    garbage/firmware.rs: |
+      // GARBAGE_IOT_A = "firmware_marker"
+    garbage/protocol.rs: |
+      // GARBAGE_IOT_B = "protocol_marker"
+    garbage/registry.rs: |
+      // GARBAGE_IOT_C = "registry_marker"
+  changed_files:
+    src/iot/sensor.rs: |
+      use std::collections::VecDeque;
+
+      pub struct SlidingWindow {
+          capacity: usize,
+          buffer: VecDeque<f64>,
+      }
+
+      impl SlidingWindow {
+          pub fn new(capacity: usize) -> Self {
+              Self { capacity, buffer: VecDeque::new() }
+          }
+
+          pub fn push(&mut self, value: f64) {
+              if self.buffer.len() >= self.capacity {
+                  self.buffer.pop_front();
+              }
+              self.buffer.push_back(value);
+          }
+
+          pub fn average(&self) -> f64 {
+              let count = self.buffer.len();
+              if count == 0 {
+                  return 0.0;
+              }
+              self.buffer.iter().sum::<f64>() / count as f64
+          }
+      }
+    src/iot/alert.rs: |
+      use crate::iot::sensor::SlidingWindow;
+
+      pub struct TemperatureAlert {
+          window: SlidingWindow,
+          threshold: f64,
+      }
+
+      impl TemperatureAlert {
+          pub fn new(window_size: usize, threshold: f64) -> Self {
+              Self { window: SlidingWindow::new(window_size), threshold }
+          }
+
+          pub fn record(&mut self, temp: f64) -> bool {
+              self.window.push(temp);
+              self.window.average() > self.threshold
+          }
+      }
+    garbage/firmware.rs: |
+      // GARBAGE_IOT_A = "firmware_marker"
+    garbage/protocol.rs: |
+      // GARBAGE_IOT_B = "protocol_marker"
+    garbage/registry.rs: |
+      // GARBAGE_IOT_C = "registry_marker"
+  commit_message: "fix: use actual buffer length not capacity in SlidingWindow::average"
+fragments:
+- id: average_fn
+  selector:
+    path: src/iot/sensor.rs
+    anchor: "pub fn average"
+- id: alert_record
+  selector:
+    path: src/iot/alert.rs
+    anchor: "pub fn record"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_IOT_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_IOT_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_IOT_C
+oracle:
+  required:
+  - average_fn
+  allowed:
+  - alert_record
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

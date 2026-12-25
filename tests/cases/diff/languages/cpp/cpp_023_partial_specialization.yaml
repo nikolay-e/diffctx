@@ -1,0 +1,162 @@
+name: cpp_023_partial_specialization
+tags:
+- lang:rust
+- change:bug_fix
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/infra/connection_pool.rs: |
+      use std::time::{Duration, Instant};
+
+      pub struct Connection {
+          pub id: u32,
+          pub created_at: Instant,
+          pub max_age: Duration,
+      }
+
+      impl Connection {
+          pub fn is_expired(&self) -> bool {
+              // BUG: should check elapsed against max_age, not just always false
+              self.created_at.elapsed() < Duration::from_secs(0)
+          }
+      }
+
+      pub struct ConnectionPool {
+          connections: Vec<Connection>,
+          max_size: usize,
+      }
+
+      impl ConnectionPool {
+          pub fn new(max_size: usize) -> Self {
+              Self { connections: Vec::new(), max_size }
+          }
+
+          pub fn acquire(&mut self) -> Option<&Connection> {
+              self.connections.retain(|c| !c.is_expired());
+              self.connections.first()
+          }
+
+          pub fn release(&mut self, conn: Connection) {
+              if self.connections.len() < self.max_size {
+                  self.connections.push(conn);
+              }
+          }
+      }
+    src/infra/db_client.rs: |
+      use crate::infra::connection_pool::ConnectionPool;
+
+      pub struct DbClient {
+          pool: ConnectionPool,
+      }
+
+      impl DbClient {
+          pub fn new(pool_size: usize) -> Self {
+              Self { pool: ConnectionPool::new(pool_size) }
+          }
+
+          pub fn query(&mut self, sql: &str) -> Result<Vec<String>, String> {
+              match self.pool.acquire() {
+                  Some(_conn) => Ok(vec![format!("result for: {}", sql)]),
+                  None => Err("no available connections".to_string()),
+              }
+          }
+      }
+    garbage/migration.rs: |
+      // GARBAGE_DB_A = "migration_marker"
+    garbage/schema.rs: |
+      // GARBAGE_DB_B = "schema_marker"
+    garbage/orm.rs: |
+      // GARBAGE_DB_C = "orm_marker"
+  changed_files:
+    src/infra/connection_pool.rs: |
+      use std::time::{Duration, Instant};
+
+      pub struct Connection {
+          pub id: u32,
+          pub created_at: Instant,
+          pub max_age: Duration,
+      }
+
+      impl Connection {
+          pub fn is_expired(&self) -> bool {
+              self.created_at.elapsed() > self.max_age
+          }
+      }
+
+      pub struct ConnectionPool {
+          connections: Vec<Connection>,
+          max_size: usize,
+      }
+
+      impl ConnectionPool {
+          pub fn new(max_size: usize) -> Self {
+              Self { connections: Vec::new(), max_size }
+          }
+
+          pub fn acquire(&mut self) -> Option<&Connection> {
+              self.connections.retain(|c| !c.is_expired());
+              self.connections.first()
+          }
+
+          pub fn release(&mut self, conn: Connection) {
+              if self.connections.len() < self.max_size {
+                  self.connections.push(conn);
+              }
+          }
+      }
+    src/infra/db_client.rs: |
+      use crate::infra::connection_pool::ConnectionPool;
+
+      pub struct DbClient {
+          pool: ConnectionPool,
+      }
+
+      impl DbClient {
+          pub fn new(pool_size: usize) -> Self {
+              Self { pool: ConnectionPool::new(pool_size) }
+          }
+
+          pub fn query(&mut self, sql: &str) -> Result<Vec<String>, String> {
+              match self.pool.acquire() {
+                  Some(_conn) => Ok(vec![format!("result for: {}", sql)]),
+                  None => Err("no available connections".to_string()),
+              }
+          }
+      }
+    garbage/migration.rs: |
+      // GARBAGE_DB_A = "migration_marker"
+    garbage/schema.rs: |
+      // GARBAGE_DB_B = "schema_marker"
+    garbage/orm.rs: |
+      // GARBAGE_DB_C = "orm_marker"
+  commit_message: "fix: correct is_expired to compare elapsed time against max_age"
+fragments:
+- id: is_expired
+  selector:
+    path: src/infra/connection_pool.rs
+    anchor: "pub fn is_expired"
+- id: acquire_uses_expired
+  selector:
+    path: src/infra/connection_pool.rs
+    anchor: "pub fn acquire"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_DB_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_DB_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_DB_C
+oracle:
+  required:
+  - is_expired
+  allowed:
+  - acquire_uses_expired
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

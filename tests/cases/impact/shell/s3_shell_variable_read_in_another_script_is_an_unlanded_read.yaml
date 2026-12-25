@@ -1,0 +1,46 @@
+name: s3_shell_variable_read_in_another_script_is_an_unlanded_read
+mode: impact
+source: fj#400
+issue_state: open
+tags: [shell, variable, binding-limit]
+# Named limit (docs/limits.md, Bash): a shell script has no receivers and no import to bind a
+# top-level variable by. The read of `$TARGET_DIR` in report.sh, a script that neither sources
+# deploy.sh nor assigns the variable, is an unlanded read: named, never a reader, and the variable's
+# reads stay open. clean.sh assigns its own `TARGET_DIR`, and is not named.
+repo:
+  initial_files:
+    scripts/deploy.sh: |
+      #!/bin/sh
+      TARGET_DIR=/srv/app
+      deploy() {
+        cp -r build "$TARGET_DIR"
+      }
+    scripts/clean.sh: |
+      #!/bin/sh
+      TARGET_DIR=/tmp/other
+      clean() {
+        rm -rf "$TARGET_DIR"
+      }
+    scripts/report.sh: |
+      #!/bin/sh
+      echo "$TARGET_DIR"
+  changed_files:
+    scripts/deploy.sh: |
+      #!/bin/sh
+      TARGET_DIR=/srv/app2
+      deploy() {
+        cp -r build "$TARGET_DIR"
+      }
+  commit_message: "deploy: move the target"
+expect:
+  exact: true
+  changed: [scripts/deploy.sh::TARGET_DIR]
+  relations:
+    - {from: scripts/deploy.sh::deploy, to: scripts/deploy.sh::TARGET_DIR, kind: reads, resolution: resolved, site: 4}
+  unknowns:
+    TARGET_DIR: unresolved_reads
+  decoys:
+    scripts/deploy.sh::TARGET_DIR: [scripts/clean.sh]
+  partial:
+    scripts/deploy.sh::TARGET_DIR:
+      reads: unlanded

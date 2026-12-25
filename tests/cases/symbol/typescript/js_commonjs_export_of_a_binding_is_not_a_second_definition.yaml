@@ -1,0 +1,21 @@
+name: js_commonjs_export_of_a_binding_is_not_a_second_definition
+mode: symbol
+source: synthetic
+issue_state: open
+tags: [javascript, commonjs, exports]
+repo:
+  initial_files:
+    lib/m.js: |
+      function x() {
+          return 1;
+      }
+      exports.x = x;
+    lib/use.js: |
+      const { x } = require('./m');
+
+      x();
+query:
+  symbol: x
+# `exports.x = x` offers the function the module already defines; it is no second definition.
+expect:
+  definitions: [lib/m.js::x]

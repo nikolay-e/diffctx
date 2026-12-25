@@ -1,0 +1,40 @@
+name: mut_py_field_lifted_in_order_into_an_existing_base_is_named_where_it_landed
+mode: impact
+source: synthetic
+tags: [python, move, fields, inheritance]
+repo:
+  initial_files:
+    params.py: |
+      class Parameter:
+          def describe(self):
+              return "p"
+
+
+      class Option(Parameter):
+          help: str | None
+          flag: int = 2
+    page.py: |
+      from params import Option
+
+
+      def option(o: Option) -> str:
+          return str(o.help)
+  changed_files:
+    params.py: |
+      class Parameter:
+          help: str | None
+
+          def describe(self):
+              return "p"
+
+
+      class Option(Parameter):
+          flag: int = 2
+  commit_message: Lift help into Parameter
+# The lifted fields precede the ones the subclass keeps, as they would in a base the range
+# adds, but this base was there already: other subclasses gain the field with it, so it is
+# named where it landed, not folded with the line it left.
+expect:
+  exact: false
+  removed: []
+  changed: ['params.py::Parameter.help']

@@ -1,0 +1,42 @@
+name: s3_dockerfile_stage_name_spelled_in_another_dockerfile_is_a_textual_match
+mode: impact
+source: gh#1041
+issue_state: open
+tags: [dockerfile, stage, binding-limit]
+# Named limit (docs/limits.md, Dockerfile): stages are bound inside one Dockerfile only. The
+# `COPY --from=build` of web/Dockerfile, a stage of its own, is named as a textual match (a file whose
+# references are not traced), never as a reader, and the stage's coverage stays open.
+repo:
+  initial_files:
+    api/Dockerfile: |
+      FROM golang:1.22 AS build
+      RUN go build -o /out/api ./cmd/api
+
+      FROM alpine:3.20
+      COPY --from=build /out/api /usr/local/bin/api
+    web/Dockerfile: |
+      FROM node:22 AS build
+      RUN npm run build
+
+      FROM nginx:1.27
+      COPY --from=build /app/dist /usr/share/nginx/html
+  changed_files:
+    api/Dockerfile: |
+      FROM golang:1.23 AS build
+      RUN go build -o /out/api ./cmd/api
+
+      FROM alpine:3.20
+      COPY --from=build /out/api /usr/local/bin/api
+  commit_message: "api: build on go 1.23"
+expect:
+  exact: true
+  changed: [api/Dockerfile::build]
+  relations:
+    - {from: api/Dockerfile::1, to: api/Dockerfile::build, kind: reads, resolution: resolved, site: 5}
+    - {from: web/Dockerfile, to: api/Dockerfile::build, kind: calls, resolution: unresolved, site: 5}
+  discloses: true
+  no_negative_claims: true
+  partial:
+    api/Dockerfile::build:
+      calls: unaccounted
+      reads: unaccounted

@@ -1,0 +1,319 @@
+name: typescript_006_redux_toolkit_slice
+tags:
+- lang:typescript
+- change:single_file
+- context:cross_module
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/types/auth.ts: |
+      export interface User {
+        id: string;
+        email: string;
+        displayName: string;
+        role: 'admin' | 'user' | 'guest';
+      }
+
+      export interface AuthTokens {
+        accessToken: string;
+        refreshToken: string;
+        expiresIn: number;
+      }
+
+      export interface LoginCredentials {
+        email: string;
+        password: string;
+      }
+
+      export interface AuthError {
+        code: string;
+        message: string;
+      }
+    src/api/authApi.ts: |
+      import { User, AuthTokens, LoginCredentials, AuthError } from '../types/auth';
+
+      export interface AuthResponse {
+        user: User;
+        tokens: AuthTokens;
+      }
+
+      export interface ApiResult<T> {
+        data?: T;
+        error?: AuthError;
+      }
+
+      export async function loginApi(credentials: LoginCredentials): Promise<ApiResult<AuthResponse>> {
+        try {
+          const response = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(credentials),
+          });
+          const data = await response.json();
+          return response.ok ? { data } : { error: data };
+        } catch {
+          return { error: { code: 'NETWORK_ERROR', message: 'Failed to connect' } };
+        }
+      }
+
+      export async function logoutApi(): Promise<void> {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      }
+    src/store/authSlice.ts: |
+      console.log('placeholder');
+    src/unrelated/storage.ts: |
+      export const STORAGE_KEY = 'app_storage_';
+
+      export class StorageManager {
+        set<T>(key: string, value: T): void {
+          localStorage.setItem(STORAGE_KEY + key, JSON.stringify(value));
+        }
+
+        get<T>(key: string): T | null {
+          const raw = localStorage.getItem(STORAGE_KEY + key);
+          return raw ? JSON.parse(raw) : null;
+        }
+
+        remove(key: string): void {
+          localStorage.removeItem(STORAGE_KEY + key);
+        }
+      }
+
+      export const storageManager = new StorageManager();
+    src/unrelated/i18n.ts: |
+      export type Locale = 'en' | 'es' | 'fr' | 'de';
+
+      export class I18n {
+        private translations = new Map<Locale, Record<string, string>>();
+        private currentLocale: Locale = 'en';
+
+        setLocale(locale: Locale): void {
+          this.currentLocale = locale;
+        }
+
+        t(key: string): string {
+          return this.translations.get(this.currentLocale)?.[key] || key;
+        }
+      }
+
+      export const i18n = new I18n();
+  changed_files:
+    src/types/auth.ts: |
+      export interface User {
+        id: string;
+        email: string;
+        displayName: string;
+        role: 'admin' | 'user' | 'guest';
+      }
+
+      export interface AuthTokens {
+        accessToken: string;
+        refreshToken: string;
+        expiresIn: number;
+      }
+
+      export interface LoginCredentials {
+        email: string;
+        password: string;
+      }
+
+      export interface AuthError {
+        code: string;
+        message: string;
+      }
+    src/api/authApi.ts: |
+      import { User, AuthTokens, LoginCredentials, AuthError } from '../types/auth';
+
+      export interface AuthResponse {
+        user: User;
+        tokens: AuthTokens;
+      }
+
+      export interface ApiResult<T> {
+        data?: T;
+        error?: AuthError;
+      }
+
+      export async function loginApi(credentials: LoginCredentials): Promise<ApiResult<AuthResponse>> {
+        try {
+          const response = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(credentials),
+          });
+          const data = await response.json();
+          return response.ok ? { data } : { error: data };
+        } catch {
+          return { error: { code: 'NETWORK_ERROR', message: 'Failed to connect' } };
+        }
+      }
+
+      export async function logoutApi(): Promise<void> {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      }
+    src/store/authSlice.ts: |
+      import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+      import { User, AuthTokens, LoginCredentials, AuthError } from '../types/auth';
+      import { loginApi, logoutApi } from '../api/authApi';
+
+      export interface AuthState {
+        user: User | null;
+        tokens: AuthTokens | null;
+        isAuthenticated: boolean;
+        isLoading: boolean;
+        error: AuthError | null;
+      }
+
+      const initialState: AuthState = {
+        user: null,
+        tokens: null,
+        isAuthenticated: false,
+        isLoading: false,
+        error: null,
+      };
+
+      export const login = createAsyncThunk(
+        'auth/login',
+        async (credentials: LoginCredentials, { rejectWithValue }) => {
+          const result = await loginApi(credentials);
+          if (result.error) {
+            return rejectWithValue(result.error);
+          }
+          return result.data!;
+        }
+      );
+
+      export const logout = createAsyncThunk('auth/logout', async () => {
+        await logoutApi();
+      });
+
+      const authSlice = createSlice({
+        name: 'auth',
+        initialState,
+        reducers: {
+          clearError(state) {
+            state.error = null;
+          },
+          setTokens(state, action: PayloadAction<AuthTokens>) {
+            state.tokens = action.payload;
+          },
+        },
+        extraReducers: (builder) => {
+          builder
+            .addCase(login.pending, (state) => {
+              state.isLoading = true;
+              state.error = null;
+            })
+            .addCase(login.fulfilled, (state, action) => {
+              state.isLoading = false;
+              state.user = action.payload.user;
+              state.tokens = action.payload.tokens;
+              state.isAuthenticated = true;
+            })
+            .addCase(login.rejected, (state, action) => {
+              state.isLoading = false;
+              state.error = action.payload as AuthError;
+            })
+            .addCase(logout.fulfilled, (state) => {
+              state.user = null;
+              state.tokens = null;
+              state.isAuthenticated = false;
+            });
+        },
+      });
+
+      export const { clearError, setTokens } = authSlice.actions;
+      export default authSlice.reducer;
+
+      export const selectUser = (state: { auth: AuthState }) => state.auth.user;
+      export const selectIsAuthenticated = (state: { auth: AuthState }) => state.auth.isAuthenticated;
+    src/unrelated/storage.ts: |
+      export const STORAGE_KEY = 'app_storage_';
+
+      export class StorageManager {
+        set<T>(key: string, value: T): void {
+          localStorage.setItem(STORAGE_KEY + key, JSON.stringify(value));
+        }
+
+        get<T>(key: string): T | null {
+          const raw = localStorage.getItem(STORAGE_KEY + key);
+          return raw ? JSON.parse(raw) : null;
+        }
+
+        remove(key: string): void {
+          localStorage.removeItem(STORAGE_KEY + key);
+        }
+      }
+
+      export const storageManager = new StorageManager();
+    src/unrelated/i18n.ts: |
+      export type Locale = 'en' | 'es' | 'fr' | 'de';
+
+      export class I18n {
+        private translations = new Map<Locale, Record<string, string>>();
+        private currentLocale: Locale = 'en';
+
+        setLocale(locale: Locale): void {
+          this.currentLocale = locale;
+        }
+
+        t(key: string): string {
+          return this.translations.get(this.currentLocale)?.[key] || key;
+        }
+      }
+
+      export const i18n = new I18n();
+  commit_message: Update files
+fragments:
+- id: authslice_file
+  selector:
+    path: src/store/authSlice.ts
+- id: slice_imports
+  selector:
+    anchor: import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+- id: initial_state
+  selector:
+    anchor: 'initialState: AuthState = {'
+- id: auth_types
+  selector:
+    path: src/types/auth.ts
+    anchor: interface User {
+- id: auth_tokens_type
+  selector:
+    path: src/types/auth.ts
+    anchor: interface AuthTokens {
+- id: login_api_function
+  selector:
+    path: src/api/authApi.ts
+    anchor: async function loginApi(credentials
+- id: auth_response_type
+  selector:
+    path: src/api/authApi.ts
+    anchor: interface AuthResponse {
+- id: no_storage_manager
+  selector:
+    path: src/unrelated/storage.ts
+    anchor: class StorageManager {
+- id: no_i18n_class
+  selector:
+    path: src/unrelated/i18n.ts
+    anchor: class I18n {
+- id: no_locale_type
+  selector:
+    path: src/unrelated/i18n.ts
+    anchor: type Locale =
+oracle:
+  required:
+  - authslice_file
+  - slice_imports
+  - initial_state
+  - auth_types
+  - auth_tokens_type
+  - login_api_function
+  - auth_response_type
+  allowed: []
+  forbidden:
+  - no_storage_manager
+  - no_i18n_class
+  - no_locale_type

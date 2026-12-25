@@ -1,0 +1,197 @@
+name: kotlin_every_changed_contract_is_listed_when_the_budget_holds_them
+mode: impact
+source: gh#663
+issue_state: open
+# A cap of twelve ended the section with "and 2 more" while most of the budget was
+# unused, and no larger budget listed them.
+tags: [kotlin, budget, contracts]
+repo:
+  initial_files:
+    src/main/kotlin/shop/Price0.kt: |
+      package shop
+
+      class Price0 {
+          fun price0(x: Int): Int = x + 0
+      }
+    src/main/kotlin/shop/Price1.kt: |
+      package shop
+
+      class Price1 {
+          fun price1(x: Int): Int = x + 1
+      }
+    src/main/kotlin/shop/Price2.kt: |
+      package shop
+
+      class Price2 {
+          fun price2(x: Int): Int = x + 2
+      }
+    src/main/kotlin/shop/Price3.kt: |
+      package shop
+
+      class Price3 {
+          fun price3(x: Int): Int = x + 3
+      }
+    src/main/kotlin/shop/Price4.kt: |
+      package shop
+
+      class Price4 {
+          fun price4(x: Int): Int = x + 4
+      }
+    src/main/kotlin/shop/Price5.kt: |
+      package shop
+
+      class Price5 {
+          fun price5(x: Int): Int = x + 5
+      }
+    src/main/kotlin/shop/Price6.kt: |
+      package shop
+
+      class Price6 {
+          fun price6(x: Int): Int = x + 6
+      }
+    src/main/kotlin/shop/Price7.kt: |
+      package shop
+
+      class Price7 {
+          fun price7(x: Int): Int = x + 7
+      }
+    src/main/kotlin/shop/Price8.kt: |
+      package shop
+
+      class Price8 {
+          fun price8(x: Int): Int = x + 8
+      }
+    src/main/kotlin/shop/Price9.kt: |
+      package shop
+
+      class Price9 {
+          fun price9(x: Int): Int = x + 9
+      }
+    src/main/kotlin/shop/Price10.kt: |
+      package shop
+
+      class Price10 {
+          fun price10(x: Int): Int = x + 10
+      }
+    src/main/kotlin/shop/Price11.kt: |
+      package shop
+
+      class Price11 {
+          fun price11(x: Int): Int = x + 11
+      }
+    src/main/kotlin/shop/Price12.kt: |
+      package shop
+
+      class Price12 {
+          fun price12(x: Int): Int = x + 12
+      }
+    src/main/kotlin/shop/Price13.kt: |
+      package shop
+
+      class Price13 {
+          fun price13(x: Int): Int = x + 13
+      }
+  changed_files:
+    src/main/kotlin/shop/Price0.kt: |
+      package shop
+
+      class Price0 {
+          fun price0(x: Int, rate: Int = 1): Int = (x + 0) * rate
+      }
+    src/main/kotlin/shop/Price1.kt: |
+      package shop
+
+      class Price1 {
+          fun price1(x: Int, rate: Int = 1): Int = (x + 1) * rate
+      }
+    src/main/kotlin/shop/Price2.kt: |
+      package shop
+
+      class Price2 {
+          fun price2(x: Int, rate: Int = 1): Int = (x + 2) * rate
+      }
+    src/main/kotlin/shop/Price3.kt: |
+      package shop
+
+      class Price3 {
+          fun price3(x: Int, rate: Int = 1): Int = (x + 3) * rate
+      }
+    src/main/kotlin/shop/Price4.kt: |
+      package shop
+
+      class Price4 {
+          fun price4(x: Int, rate: Int = 1): Int = (x + 4) * rate
+      }
+    src/main/kotlin/shop/Price5.kt: |
+      package shop
+
+      class Price5 {
+          fun price5(x: Int, rate: Int = 1): Int = (x + 5) * rate
+      }
+    src/main/kotlin/shop/Price6.kt: |
+      package shop
+
+      class Price6 {
+          fun price6(x: Int, rate: Int = 1): Int = (x + 6) * rate
+      }
+    src/main/kotlin/shop/Price7.kt: |
+      package shop
+
+      class Price7 {
+          fun price7(x: Int, rate: Int = 1): Int = (x + 7) * rate
+      }
+    src/main/kotlin/shop/Price8.kt: |
+      package shop
+
+      class Price8 {
+          fun price8(x: Int, rate: Int = 1): Int = (x + 8) * rate
+      }
+    src/main/kotlin/shop/Price9.kt: |
+      package shop
+
+      class Price9 {
+          fun price9(x: Int, rate: Int = 1): Int = (x + 9) * rate
+      }
+    src/main/kotlin/shop/Price10.kt: |
+      package shop
+
+      class Price10 {
+          fun price10(x: Int, rate: Int = 1): Int = (x + 10) * rate
+      }
+    src/main/kotlin/shop/Price11.kt: |
+      package shop
+
+      class Price11 {
+          fun price11(x: Int, rate: Int = 1): Int = (x + 11) * rate
+      }
+    src/main/kotlin/shop/Price12.kt: |
+      package shop
+
+      class Price12 {
+          fun price12(x: Int, rate: Int = 1): Int = (x + 12) * rate
+      }
+    src/main/kotlin/shop/Price13.kt: |
+      package shop
+
+      class Price13 {
+          fun price13(x: Int, rate: Int = 1): Int = (x + 13) * rate
+      }
+query:
+  args: ["--budget", "3000"]
+expect:
+  exact: false
+  contracts:
+    - src/main/kotlin/shop/Price0.kt
+    - src/main/kotlin/shop/Price1.kt
+    - src/main/kotlin/shop/Price2.kt
+    - src/main/kotlin/shop/Price3.kt
+    - src/main/kotlin/shop/Price4.kt
+    - src/main/kotlin/shop/Price5.kt
+    - src/main/kotlin/shop/Price6.kt
+    - src/main/kotlin/shop/Price7.kt
+    - src/main/kotlin/shop/Price8.kt
+    - src/main/kotlin/shop/Price9.kt
+    - src/main/kotlin/shop/Price10.kt
+    - src/main/kotlin/shop/Price11.kt
+    - src/main/kotlin/shop/Price12.kt
+    - src/main/kotlin/shop/Price13.kt

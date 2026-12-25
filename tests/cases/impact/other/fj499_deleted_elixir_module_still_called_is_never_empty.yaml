@@ -1,0 +1,22 @@
+name: fj499_deleted_elixir_module_still_called_is_never_empty
+mode: impact
+source: fj#499
+issue_state: open
+tags:
+- tier3
+- elixir
+- deleted
+repo:
+  initial_files:
+    lib/users.ex: |
+      defmodule Users do
+        def orphan(i), do: i + 1
+      end
+    lib/use.exs: |
+      x = Users.orphan(1)
+  deleted_files:
+  - lib/users.ex
+  commit_message: drop the users module
+expect:
+  never_empty: true
+  no_negative_claims: true

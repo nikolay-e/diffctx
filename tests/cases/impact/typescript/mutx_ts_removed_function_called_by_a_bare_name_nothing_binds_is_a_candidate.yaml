@@ -1,0 +1,36 @@
+name: mutx_ts_removed_function_called_by_a_bare_name_nothing_binds_is_a_candidate
+mode: impact
+source: synthetic
+tags: [typescript, removed-definition, global, candidate]
+repo:
+  initial_files:
+    lib.ts: |
+      export function gone(): number {
+        return 1;
+      }
+
+      export function keep(): number {
+        return 2;
+      }
+    app.ts: |
+      export function run(): number {
+        return gone() + 1;
+      }
+  changed_files:
+    lib.ts: |
+      export function keep(): number {
+        return 2;
+      }
+  commit_message: "lib: drop gone"
+expect:
+  removed: [lib.ts::gone]
+  # `run` spells the removed name bare and no import binds it: a global that a
+  # script may have loaded. Only an untyped read of a top-level name is none; a
+  # name nothing binds stays a possible use of the removed function.
+  exact: false
+  never_empty: true
+  relations:
+  - from: "app.ts::run"
+    to: "lib.ts::gone"
+    kind: calls
+    resolution: candidate

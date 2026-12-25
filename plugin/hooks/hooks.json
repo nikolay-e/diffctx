@@ -1,0 +1,52 @@
+{
+  "description": "Warms uv's cache with the pinned diffctx package at session start; once git has recorded a commit or a push (whatever verb, alias or shell recorded it; a background line at the next event), before a PR is created, and after a git diff or git status, hands Claude what the change reaches outside the diff; after a search for a name, on any tree, where it is defined, who calls it and which tests reach them",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/diffctx-session.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/diffctx-impact.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/diffctx-impact.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/diffctx-impact.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

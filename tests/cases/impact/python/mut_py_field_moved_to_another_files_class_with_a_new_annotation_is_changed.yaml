@@ -1,0 +1,36 @@
+name: mut_py_field_moved_to_another_files_class_with_a_new_annotation_is_changed
+mode: impact
+source: synthetic
+tags: [python, move, fields, changed]
+repo:
+  initial_files:
+    old_models.py: |
+      class Settings:
+          timeout: int = 30
+          retries: int = 3
+    new_models.py: |
+      class Settings:
+          jitter: float = 0.5
+    use.py: |
+      from new_models import Settings
+
+
+      def pause(s: Settings):
+          return s.timeout
+  changed_files:
+    old_models.py: |
+      class Settings:
+          retries: int = 3
+    new_models.py: |
+      class Settings:
+          jitter: float = 0.5
+          timeout: str = 30
+  commit_message: Move timeout into the other Settings and retype it
+# A field that left one class for a same-named class in another file keeps its
+# line but says something else now (`int` to `str`): it is a change at its new
+# place, whose readers must look again, not a move "as it was" that nothing
+# reaches. The same move with the annotation unchanged is no change of the field.
+expect:
+  changed: ['new_models.py::Settings.timeout', 'old_models.py::Settings']
+  relations:
+  - {from: 'use.py::pause', to: 'new_models.py::Settings.timeout', kind: reads, resolution: resolved}

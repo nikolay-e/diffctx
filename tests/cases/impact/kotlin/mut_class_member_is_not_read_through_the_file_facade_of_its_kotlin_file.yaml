@@ -1,0 +1,34 @@
+name: mut_class_member_is_not_read_through_the_file_facade_of_its_kotlin_file
+mode: impact
+source: synthetic
+tags: [kotlin, java, jvm, neighbour-language, textual-use]
+repo:
+  initial_files:
+    src/Pricing.kt: |
+      package shop
+
+      class Pricing {
+          fun total(amount: Int): Int {
+              return amount
+          }
+      }
+    src/Checkout.java: |
+      package shop;
+
+      class Checkout {
+          Object facade() {
+              return PricingKt.other(1);
+          }
+      }
+  changed_files:
+    src/Pricing.kt: |
+      package shop
+
+      class Pricing {
+          fun total(amount: Int): Int {
+              return amount + 1
+          }
+      }
+  commit_message: "pricing: round up by one"
+expect:
+  changed: [src/Pricing.kt::total]

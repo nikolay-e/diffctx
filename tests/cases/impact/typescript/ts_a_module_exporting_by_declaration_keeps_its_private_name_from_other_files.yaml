@@ -1,0 +1,30 @@
+name: ts_a_module_exporting_by_declaration_keeps_its_private_name_from_other_files
+mode: impact
+source: synthetic
+tags: [typescript, module-scope, export-declaration, fj516]
+repo:
+  initial_files:
+    src/util.ts: |
+      const factor = 7;
+
+      export function price(a: number): number {
+        return a * factor;
+      }
+    src/view.ts: |
+      export function render(n: number): string {
+        return String(factor(n));
+      }
+  changed_files:
+    src/util.ts: |
+      const factor = 8;
+
+      export function price(a: number): number {
+        return a * factor;
+      }
+  commit_message: "util: the factor is eight"
+expect:
+  exact: false
+  # `util.ts` is a module (it exports by declaration), so `factor` is private to
+  # it: `view.ts` is a module too and its `factor(n)` is not that constant.
+  callers: {factor: ['src/util.ts::price']}
+  decoys: {factor: [src/view.ts]}

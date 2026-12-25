@@ -1,0 +1,226 @@
+name: scripting_003_trait
+tags:
+- lang:python
+- change:bug_fix
+- change:multi_file
+- context:test_file
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/search/indexer.py: |
+      from typing import List, Dict, Any
+      import re
+
+      class DocumentIndexer:
+          def __init__(self):
+              self._index: Dict[str, List[int]] = {}
+              self._docs: Dict[int, str] = {}
+              self._next_id = 0
+
+          def add_document(self, text: str) -> int:
+              doc_id = self._next_id
+              self._next_id += 1
+              self._docs[doc_id] = text
+              for word in self._tokenize(text):
+                  if word not in self._index:
+                      self._index[word] = []
+                  self._index[word].append(doc_id)
+              return doc_id
+
+          def search(self, query: str) -> List[int]:
+              words = self._tokenize(query)
+              if not words:
+                  return []
+              result = set(self._index.get(words[0], []))
+              for word in words[1:]:
+                  result &= set(self._index.get(word, []))
+              return sorted(result)
+
+          def _tokenize(self, text: str) -> List[str]:
+              return re.findall(r'\w+', text.lower())
+    src/search/ranker.py: |
+      from typing import List, Dict
+
+      class SearchRanker:
+          def rank(self, doc_ids: List[int], scores: Dict[int, float]) -> List[int]:
+              return sorted(doc_ids, key=lambda d: scores.get(d, 0.0), reverse=True)
+    tests/test_indexer.py: |
+      from src.search.indexer import DocumentIndexer
+
+      def test_add_and_search_single_word():
+          indexer = DocumentIndexer()
+          indexer.add_document("the quick brown fox")
+          result = indexer.search("quick")
+          assert 0 in result
+
+      def test_search_multiple_words_returns_intersection():
+          indexer = DocumentIndexer()
+          indexer.add_document("the quick brown fox")
+          indexer.add_document("quick lazy dog")
+          result = indexer.search("quick fox")
+          assert len(result) == 1
+
+      def test_search_no_match_returns_empty():
+          indexer = DocumentIndexer()
+          indexer.add_document("hello world")
+          result = indexer.search("missing")
+          assert result == []
+    src/pipeline/transform.py: |
+      # GARBAGE_SC3_A = "pipeline_transform_unrelated"
+      def normalize(value: float, min_val: float, max_val: float) -> float:
+          if max_val == min_val:
+              return 0.0
+          return (value - min_val) / (max_val - min_val)
+    src/pipeline/filter.py: |
+      # GARBAGE_SC3_B = "pipeline_filter_unrelated"
+      def filter_duplicates(items: list) -> list:
+          return list(dict.fromkeys(items))
+    src/pipeline/aggregate.py: |
+      # GARBAGE_SC3_C = "pipeline_aggregate_unrelated"
+      def group_by(items: list, key_fn) -> dict:
+          result = {}
+          for item in items:
+              k = key_fn(item)
+              result.setdefault(k, []).append(item)
+          return result
+  changed_files:
+    src/search/indexer.py: |
+      from typing import List, Dict, Any, Optional
+      import re
+
+      class DocumentIndexer:
+          def __init__(self):
+              self._index: Dict[str, List[int]] = {}
+              self._docs: Dict[int, str] = {}
+              self._next_id = 0
+
+          def add_document(self, text: str) -> int:
+              if not text or not text.strip():
+                  raise ValueError("document text must not be empty")
+              doc_id = self._next_id
+              self._next_id += 1
+              self._docs[doc_id] = text
+              for word in self._tokenize(text):
+                  if word not in self._index:
+                      self._index[word] = []
+                  self._index[word].append(doc_id)
+              return doc_id
+
+          def get_document(self, doc_id: int) -> Optional[str]:
+              return self._docs.get(doc_id)
+
+          def search(self, query: str) -> List[int]:
+              words = self._tokenize(query)
+              if not words:
+                  return []
+              result = set(self._index.get(words[0], []))
+              for word in words[1:]:
+                  result &= set(self._index.get(word, []))
+              return sorted(result)
+
+          def document_count(self) -> int:
+              return len(self._docs)
+
+          def _tokenize(self, text: str) -> List[str]:
+              return re.findall(r'\w+', text.lower())
+    src/search/ranker.py: |
+      from typing import List, Dict
+
+      class SearchRanker:
+          def rank(self, doc_ids: List[int], scores: Dict[int, float]) -> List[int]:
+              return sorted(doc_ids, key=lambda d: scores.get(d, 0.0), reverse=True)
+    tests/test_indexer.py: |
+      import pytest
+      from src.search.indexer import DocumentIndexer
+
+      def test_add_and_search_single_word():
+          indexer = DocumentIndexer()
+          indexer.add_document("the quick brown fox")
+          result = indexer.search("quick")
+          assert 0 in result
+
+      def test_search_multiple_words_returns_intersection():
+          indexer = DocumentIndexer()
+          indexer.add_document("the quick brown fox")
+          indexer.add_document("quick lazy dog")
+          result = indexer.search("quick fox")
+          assert len(result) == 1
+
+      def test_search_no_match_returns_empty():
+          indexer = DocumentIndexer()
+          indexer.add_document("hello world")
+          result = indexer.search("missing")
+          assert result == []
+
+      def test_add_empty_document_raises():
+          indexer = DocumentIndexer()
+          with pytest.raises(ValueError, match="empty"):
+              indexer.add_document("   ")
+
+      def test_document_count_increments():
+          indexer = DocumentIndexer()
+          indexer.add_document("first document")
+          indexer.add_document("second document")
+          assert indexer.document_count() == 2
+
+      def test_get_document_returns_text():
+          indexer = DocumentIndexer()
+          doc_id = indexer.add_document("hello world")
+          assert indexer.get_document(doc_id) == "hello world"
+    src/pipeline/transform.py: |
+      # GARBAGE_SC3_A = "pipeline_transform_unrelated"
+      def normalize(value: float, min_val: float, max_val: float) -> float:
+          if max_val == min_val:
+              return 0.0
+          return (value - min_val) / (max_val - min_val)
+    src/pipeline/filter.py: |
+      # GARBAGE_SC3_B = "pipeline_filter_unrelated"
+      def filter_duplicates(items: list) -> list:
+          return list(dict.fromkeys(items))
+    src/pipeline/aggregate.py: |
+      # GARBAGE_SC3_C = "pipeline_aggregate_unrelated"
+      def group_by(items: list, key_fn) -> dict:
+          result = {}
+          for item in items:
+              k = key_fn(item)
+              result.setdefault(k, []).append(item)
+          return result
+  commit_message: "fix: guard empty documents in add_document and add get_document, document_count"
+fragments:
+- id: add_document_guard
+  selector:
+    path: src/search/indexer.py
+    anchor: "document text must not be empty"
+- id: get_document_fn
+  selector:
+    path: src/search/indexer.py
+    anchor: "def get_document"
+- id: test_empty_document_raises
+  selector:
+    path: tests/test_indexer.py
+    anchor: "test_add_empty_document_raises"
+- id: test_get_document
+  selector:
+    path: tests/test_indexer.py
+    anchor: "test_get_document_returns_text"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_SC3_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_SC3_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_SC3_C
+oracle:
+  required:
+  - add_document_guard
+  - test_empty_document_raises
+  allowed:
+  - get_document_fn
+  - test_get_document
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

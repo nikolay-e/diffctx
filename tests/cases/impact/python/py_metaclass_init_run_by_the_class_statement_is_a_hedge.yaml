@@ -1,0 +1,47 @@
+name: py_metaclass_init_run_by_the_class_statement_is_a_hedge
+mode: impact
+source: synthetic
+tags: [python, pycg, hedge, coverage]
+repo:
+  initial_files:
+    main.py: |
+      class Meta(type):
+          def __new__(mcs, name, bases, namespace):
+              return super().__new__(mcs, name, bases, namespace)
+
+          def __init__(cls, name, bases, namespace):
+              super().__init__(name, bases, namespace)
+
+
+      class Model(metaclass=Meta):
+          pass
+
+
+      class User(Model):
+          pass
+  changed_files:
+    main.py: |
+      class Meta(type):
+          def __new__(mcs, name, bases, namespace):
+              return super().__new__(mcs, name, bases, namespace)
+
+          def __init__(cls, name, bases, namespace):
+              super().__init__(name, bases, namespace)
+              return None
+
+
+      class Model(metaclass=Meta):
+          pass
+
+
+      class User(Model):
+          pass
+  commit_message: "main: change the callee"
+expect:
+  # `class Model(metaclass=Meta)` runs `Meta.__init__` with no call in the text: the class statement is named
+  # as a possible caller, never as none.
+  never_empty: true
+  discloses: true
+  partial:
+    main.py::Meta:
+      calls: unlanded

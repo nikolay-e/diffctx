@@ -1,0 +1,26 @@
+name: fold_docstring_read_through_dunder_doc_is_a_change
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, docstring, docopt, false-clean]
+repo:
+  initial_files:
+    c.py: |
+      def main():
+          """Usage: main x"""
+    use.py: |
+      from docopt import docopt
+
+      from c import main
+
+      args = docopt(main.__doc__)
+  changed_files:
+    c.py: |
+      def main():
+          """Usage: main y"""
+  commit_message: "main: y"
+expect:
+  exact: false
+  changed: [c.py::main]
+  never_empty: true
+  no_negative_claims: true

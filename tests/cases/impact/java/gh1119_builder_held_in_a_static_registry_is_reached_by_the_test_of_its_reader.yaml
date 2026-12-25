@@ -1,0 +1,79 @@
+name: gh1119_builder_held_in_a_static_registry_is_reached_by_the_test_of_its_reader
+mode: impact
+source: gh#1119
+issue_state: open
+tags: [java, constants, registry, tests]
+repo:
+  initial_files:
+    src/main/java/a/Builder.java: |
+      package a;
+
+      import java.util.Map;
+
+      public interface Builder {
+          static Builder alpha() {
+              return () -> new Content("a");
+          }
+
+          static Builder beta() {
+              return () -> new Content("b");
+          }
+
+          Content build();
+
+          Map<String, Builder> REGISTRY = Map.of("a", alpha(), "b", beta());
+
+          static Content render(String key) {
+              return REGISTRY.getOrDefault(key, alpha()).build();
+          }
+      }
+    src/main/java/a/Content.java: |
+      package a;
+
+      public record Content(String text) {}
+    src/main/java/a/Service.java: |
+      package a;
+
+      public class Service {
+          public Content handle(String key) {
+              return Builder.render(key);
+          }
+      }
+    src/test/java/a/ServiceTest.java: |
+      package a;
+
+      class ServiceTest {
+          @Test
+          void handles() {
+              new Service().handle("b");
+          }
+      }
+  changed_files:
+    src/main/java/a/Builder.java: |
+      package a;
+
+      import java.util.Map;
+
+      public interface Builder {
+          static Builder alpha() {
+              return () -> new Content("a");
+          }
+
+          static Builder beta() {
+              return () -> new Content("bb");
+          }
+
+          Content build();
+
+          Map<String, Builder> REGISTRY = Map.of("a", alpha(), "b", beta());
+
+          static Content render(String key) {
+              return REGISTRY.getOrDefault(key, alpha()).build();
+          }
+      }
+expect:
+  exact: false
+  changed: [src/main/java/a/Builder.java::beta]
+  relations:
+    - {from: src/main/java/a/Builder.java::REGISTRY, to: src/main/java/a/Builder.java::beta, kind: calls, site: 16}
+  tested_by: {src/main/java/a/Builder.java: src/test/java/a/ServiceTest.java}

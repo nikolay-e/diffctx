@@ -1,0 +1,145 @@
+name: json_012_nodemon_config
+tags:
+- lang:python
+- change:multi_file
+- change:refactor
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/search/index.py: |
+      def build_index(documents: list[dict]) -> dict[str, list[int]]:
+          index: dict[str, list[int]] = {}
+          for doc_id, doc in enumerate(documents):
+              for word in doc.get("text", "").split():
+                  index.setdefault(word.lower(), []).append(doc_id)
+          return index
+
+      def search(index: dict[str, list[int]], query: str) -> list[int]:
+          return index.get(query.lower(), [])
+    src/search/ranker.py: |
+      from src.search.index import search
+
+      def rank_results(index: dict[str, list[int]], query: str, documents: list[dict]) -> list[dict]:
+          doc_ids = search(index, query)
+          return [documents[i] for i in doc_ids]
+
+      def top_n(index: dict[str, list[int]], query: str, documents: list[dict], n: int = 10) -> list[dict]:
+          results = rank_results(index, query, documents)
+          return results[:n]
+    src/api/search_endpoint.py: |
+      from src.search.ranker import top_n
+
+      def handle_search(index: dict, query: str, documents: list, limit: int = 10) -> dict:
+          results = top_n(index, query, documents, limit)
+          return {"results": results, "count": len(results)}
+    garbage/metrics.py: |
+      GARBAGE_JSON012_A = "prometheus_marker"
+
+      def noop():
+          pass
+    garbage/cache.py: |
+      GARBAGE_JSON012_B = "redis_marker"
+
+      def noop():
+          pass
+    garbage/logger.py: |
+      GARBAGE_JSON012_C = "log_marker"
+
+      def noop():
+          pass
+  changed_files:
+    src/search/index.py: |
+      def build_index(documents: list[dict]) -> dict[str, list[int]]:
+          index: dict[str, list[int]] = {}
+          for doc_id, doc in enumerate(documents):
+              for word in doc.get("text", "").split():
+                  index.setdefault(word.lower(), []).append(doc_id)
+          return index
+
+      def search(index: dict[str, list[int]], query: str) -> list[int]:
+          return index.get(query.lower(), [])
+
+      def search_multi(index: dict[str, list[int]], queries: list[str]) -> list[int]:
+          result: set[int] = set()
+          for q in queries:
+              result.update(index.get(q.lower(), []))
+          return sorted(result)
+    src/search/ranker.py: |
+      from src.search.index import search, search_multi
+
+      def rank_results(index: dict[str, list[int]], query: str, documents: list[dict]) -> list[dict]:
+          doc_ids = search(index, query)
+          return [documents[i] for i in doc_ids]
+
+      def rank_multi(index: dict[str, list[int]], queries: list[str], documents: list[dict]) -> list[dict]:
+          doc_ids = search_multi(index, queries)
+          return [documents[i] for i in doc_ids]
+
+      def top_n(index: dict[str, list[int]], query: str, documents: list[dict], n: int = 10) -> list[dict]:
+          results = rank_results(index, query, documents)
+          return results[:n]
+    src/api/search_endpoint.py: |
+      from src.search.ranker import top_n, rank_multi
+
+      def handle_search(index: dict, query: str, documents: list, limit: int = 10) -> dict:
+          results = top_n(index, query, documents, limit)
+          return {"results": results, "count": len(results)}
+
+      def handle_multi_search(index: dict, queries: list[str], documents: list) -> dict:
+          results = rank_multi(index, queries, documents)
+          return {"results": results, "count": len(results)}
+    garbage/metrics.py: |
+      GARBAGE_JSON012_A = "prometheus_marker"
+
+      def noop():
+          pass
+    garbage/cache.py: |
+      GARBAGE_JSON012_B = "redis_marker"
+
+      def noop():
+          pass
+    garbage/logger.py: |
+      GARBAGE_JSON012_C = "log_marker"
+
+      def noop():
+          pass
+  commit_message: "feat: add multi-query search through index, ranker, and API endpoint"
+fragments:
+- id: index_search_multi
+  selector:
+    path: src/search/index.py
+    anchor: "def search_multi("
+- id: ranker_rank_multi
+  selector:
+    path: src/search/ranker.py
+    anchor: "def rank_multi("
+- id: ranker_imports_search_multi
+  selector:
+    path: src/search/ranker.py
+    anchor: "from src.search.index import search, search_multi"
+- id: endpoint_handle_multi
+  selector:
+    path: src/api/search_endpoint.py
+    anchor: "def handle_multi_search("
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_JSON012_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_JSON012_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_JSON012_C
+oracle:
+  required:
+  - index_search_multi
+  - ranker_rank_multi
+  - ranker_imports_search_multi
+  - endpoint_handle_multi
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

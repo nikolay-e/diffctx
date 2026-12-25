@@ -1,0 +1,28 @@
+name: config_key_spelled_only_in_a_readme_and_a_comment_is_not_an_absence
+mode: impact
+source: synthetic
+tags: [config, key-search, document, comment, false-absence]
+repo:
+  initial_files:
+    settings.yaml: |
+      database:
+        pool_timeout_seconds: 30
+    README.md: |
+      # Service
+
+      Raise `pool_timeout_seconds` when the database is slow to answer.
+    app.py: |
+      # pool_timeout_seconds is read by the driver, not by this module
+      def start():
+          return 1
+  changed_files:
+    settings.yaml: |
+      database:
+        pool_timeout_seconds: 45
+  commit_message: "settings: wait longer for the pool"
+expect:
+  exact: false
+  # A document and a comment that spell the changed key are not readers, and the
+  # text must not say that no line outside the diff spells it.
+  key_spelled_in: [README.md, app.py]
+  not_named_by: [README.md, app.py]

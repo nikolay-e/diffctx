@@ -1,0 +1,41 @@
+name: fj401_a_function_moved_with_an_edit_and_reexported_is_not_removed
+mode: impact
+source: fj#401
+issue_state: open
+tags: [python, move, reexport]
+repo:
+  initial_files:
+    subapp/pyproject.toml: |
+      [project]
+      name = "subapp"
+      version = "0.1.0"
+    subapp/src/facade/terms.py: |
+      def _norm(text: str) -> str:
+          return text.lower()
+
+
+      def expand_terms(text: str) -> list[str]:
+          return [text, _norm(text)]
+
+
+      def query_terms(q: str) -> list[str]:
+          return expand_terms(q)
+  changed_files:
+    subapp/src/core/terms.py: |
+      def norm(text: str) -> str:
+          return text.lower()
+
+
+      def expand_terms(text: str) -> list[str]:
+          return [text, norm(text)]
+
+
+      def query_terms(q: str) -> list[str]:
+          return expand_terms(q)
+    subapp/src/facade/terms.py: |
+      from core.terms import expand_terms, query_terms
+
+      __all__ = ["expand_terms", "query_terms"]
+expect:
+  exact: false
+  not_contracts: [subapp/src/facade/terms.py]

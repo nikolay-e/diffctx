@@ -1,0 +1,295 @@
+name: py_a_string_past_the_search_cap_leaves_the_test_link_not_determined
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, tests-reach, asserted-literal, cap]
+# One definition holds 65 strings and a test asserts the last: the run searches
+# 64, so no link and no absence of one is known. parse lost no string.
+repo:
+  initial_files:
+    errors/codes.py: |
+      def classify(n):
+          step = 1
+          if n == 1:
+              return "err_code_001"
+          if n == 2:
+              return "err_code_002"
+          if n == 3:
+              return "err_code_003"
+          if n == 4:
+              return "err_code_004"
+          if n == 5:
+              return "err_code_005"
+          if n == 6:
+              return "err_code_006"
+          if n == 7:
+              return "err_code_007"
+          if n == 8:
+              return "err_code_008"
+          if n == 9:
+              return "err_code_009"
+          if n == 10:
+              return "err_code_010"
+          if n == 11:
+              return "err_code_011"
+          if n == 12:
+              return "err_code_012"
+          if n == 13:
+              return "err_code_013"
+          if n == 14:
+              return "err_code_014"
+          if n == 15:
+              return "err_code_015"
+          if n == 16:
+              return "err_code_016"
+          if n == 17:
+              return "err_code_017"
+          if n == 18:
+              return "err_code_018"
+          if n == 19:
+              return "err_code_019"
+          if n == 20:
+              return "err_code_020"
+          if n == 21:
+              return "err_code_021"
+          if n == 22:
+              return "err_code_022"
+          if n == 23:
+              return "err_code_023"
+          if n == 24:
+              return "err_code_024"
+          if n == 25:
+              return "err_code_025"
+          if n == 26:
+              return "err_code_026"
+          if n == 27:
+              return "err_code_027"
+          if n == 28:
+              return "err_code_028"
+          if n == 29:
+              return "err_code_029"
+          if n == 30:
+              return "err_code_030"
+          if n == 31:
+              return "err_code_031"
+          if n == 32:
+              return "err_code_032"
+          if n == 33:
+              return "err_code_033"
+          if n == 34:
+              return "err_code_034"
+          if n == 35:
+              return "err_code_035"
+          if n == 36:
+              return "err_code_036"
+          if n == 37:
+              return "err_code_037"
+          if n == 38:
+              return "err_code_038"
+          if n == 39:
+              return "err_code_039"
+          if n == 40:
+              return "err_code_040"
+          if n == 41:
+              return "err_code_041"
+          if n == 42:
+              return "err_code_042"
+          if n == 43:
+              return "err_code_043"
+          if n == 44:
+              return "err_code_044"
+          if n == 45:
+              return "err_code_045"
+          if n == 46:
+              return "err_code_046"
+          if n == 47:
+              return "err_code_047"
+          if n == 48:
+              return "err_code_048"
+          if n == 49:
+              return "err_code_049"
+          if n == 50:
+              return "err_code_050"
+          if n == 51:
+              return "err_code_051"
+          if n == 52:
+              return "err_code_052"
+          if n == 53:
+              return "err_code_053"
+          if n == 54:
+              return "err_code_054"
+          if n == 55:
+              return "err_code_055"
+          if n == 56:
+              return "err_code_056"
+          if n == 57:
+              return "err_code_057"
+          if n == 58:
+              return "err_code_058"
+          if n == 59:
+              return "err_code_059"
+          if n == 60:
+              return "err_code_060"
+          if n == 61:
+              return "err_code_061"
+          if n == 62:
+              return "err_code_062"
+          if n == 63:
+              return "err_code_063"
+          if n == 64:
+              return "err_code_064"
+          if n == 65:
+              return "err_code_065"
+          return step
+    errors/parse.py: |
+      def parse(n):
+          step = 1
+          return step
+    tests/test_codes.py: |
+      def test_codes(client):
+          assert client.get() == "err_code_065"
+  changed_files:
+    errors/codes.py: |
+      def classify(n):
+          step = 2
+          if n == 1:
+              return "err_code_001"
+          if n == 2:
+              return "err_code_002"
+          if n == 3:
+              return "err_code_003"
+          if n == 4:
+              return "err_code_004"
+          if n == 5:
+              return "err_code_005"
+          if n == 6:
+              return "err_code_006"
+          if n == 7:
+              return "err_code_007"
+          if n == 8:
+              return "err_code_008"
+          if n == 9:
+              return "err_code_009"
+          if n == 10:
+              return "err_code_010"
+          if n == 11:
+              return "err_code_011"
+          if n == 12:
+              return "err_code_012"
+          if n == 13:
+              return "err_code_013"
+          if n == 14:
+              return "err_code_014"
+          if n == 15:
+              return "err_code_015"
+          if n == 16:
+              return "err_code_016"
+          if n == 17:
+              return "err_code_017"
+          if n == 18:
+              return "err_code_018"
+          if n == 19:
+              return "err_code_019"
+          if n == 20:
+              return "err_code_020"
+          if n == 21:
+              return "err_code_021"
+          if n == 22:
+              return "err_code_022"
+          if n == 23:
+              return "err_code_023"
+          if n == 24:
+              return "err_code_024"
+          if n == 25:
+              return "err_code_025"
+          if n == 26:
+              return "err_code_026"
+          if n == 27:
+              return "err_code_027"
+          if n == 28:
+              return "err_code_028"
+          if n == 29:
+              return "err_code_029"
+          if n == 30:
+              return "err_code_030"
+          if n == 31:
+              return "err_code_031"
+          if n == 32:
+              return "err_code_032"
+          if n == 33:
+              return "err_code_033"
+          if n == 34:
+              return "err_code_034"
+          if n == 35:
+              return "err_code_035"
+          if n == 36:
+              return "err_code_036"
+          if n == 37:
+              return "err_code_037"
+          if n == 38:
+              return "err_code_038"
+          if n == 39:
+              return "err_code_039"
+          if n == 40:
+              return "err_code_040"
+          if n == 41:
+              return "err_code_041"
+          if n == 42:
+              return "err_code_042"
+          if n == 43:
+              return "err_code_043"
+          if n == 44:
+              return "err_code_044"
+          if n == 45:
+              return "err_code_045"
+          if n == 46:
+              return "err_code_046"
+          if n == 47:
+              return "err_code_047"
+          if n == 48:
+              return "err_code_048"
+          if n == 49:
+              return "err_code_049"
+          if n == 50:
+              return "err_code_050"
+          if n == 51:
+              return "err_code_051"
+          if n == 52:
+              return "err_code_052"
+          if n == 53:
+              return "err_code_053"
+          if n == 54:
+              return "err_code_054"
+          if n == 55:
+              return "err_code_055"
+          if n == 56:
+              return "err_code_056"
+          if n == 57:
+              return "err_code_057"
+          if n == 58:
+              return "err_code_058"
+          if n == 59:
+              return "err_code_059"
+          if n == 60:
+              return "err_code_060"
+          if n == 61:
+              return "err_code_061"
+          if n == 62:
+              return "err_code_062"
+          if n == 63:
+              return "err_code_063"
+          if n == 64:
+              return "err_code_064"
+          if n == 65:
+              return "err_code_065"
+          return step
+    errors/parse.py: |
+      def parse(n):
+          step = 2
+          return step
+expect:
+  exact: false
+  changed: [errors/codes.py::classify, errors/parse.py::parse]
+  untested: [parse]
+  not_untested: [classify]
+  discloses: true

@@ -1,0 +1,30 @@
+name: ts_a_dropped_export_is_a_contract
+mode: impact
+source: gh#913
+issue_state: open
+tags: [typescript, contract, public-surface]
+repo:
+  initial_files:
+    cart.ts: |
+      export function total() {
+        return 1;
+      }
+    report.ts: |
+      import { total } from './cart';
+
+      export function summary() {
+        return total() + 1;
+      }
+  changed_files:
+    cart.ts: |
+      function total() {
+        return 1;
+      }
+  commit_message: "cart: keep the total to itself"
+# Only the word `export` goes: the module's surface moved, and the importer's call,
+# which lands on nothing now, is the caller the change breaks.
+expect:
+  changed: [cart.ts::total]
+  contracts: [cart.ts]
+  relations:
+    - {from: report.ts::summary, to: cart.ts::total, kind: calls, resolution: resolved}

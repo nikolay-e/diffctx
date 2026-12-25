@@ -1,0 +1,33 @@
+name: shell_removed_function_of_an_unsourced_script_is_no_contract
+mode: impact
+source: fj#311
+issue_state: open
+tags:
+- shell
+- contracts
+- removal
+repo:
+  initial_files:
+    bin/run.sh: |
+      #!/bin/bash
+      helper() {
+        echo helper
+      }
+      cleanup() {
+        echo cleanup
+      }
+      helper
+      cleanup
+  changed_files:
+    bin/run.sh: |
+      #!/bin/bash
+      helper() {
+        echo helper
+      }
+      helper
+  commit_message: Drop an internal function of a script nothing sources
+expect:
+  not_contracts:
+  - bin/run.sh
+  removed:
+  - cleanup

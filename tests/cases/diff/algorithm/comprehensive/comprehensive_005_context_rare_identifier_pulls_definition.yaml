@@ -1,0 +1,208 @@
+name: comprehensive_005_context_rare_identifier_pulls_definition
+tags:
+- lang:python
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/special_algorithm.py: |
+      from typing import Dict, Optional
+
+      def fibonacci_memoized_optimized(n: int, cache: Optional[Dict] = None) -> int:
+          if cache is None:
+              cache = {}
+          if n in cache:
+              return cache[n]
+          if n <= 1:
+              return n
+          result = fibonacci_memoized_optimized(n - 1, cache) + fibonacci_memoized_optimized(n - 2, cache)
+          cache[n] = result
+          return result
+
+      def collatz_sequence_length(n: int) -> int:
+          count = 0
+          while n != 1:
+              n = n // 2 if n % 2 == 0 else 3 * n + 1
+              count += 1
+          return count
+    src/main.py: |
+      def main():
+          print("Hello")
+
+      def show_version():
+          return "1.0.0"
+
+      def parse_arguments(args):
+          return {"verbose": "--verbose" in args}
+    src/bloom_filter.py: |
+      import hashlib
+      from typing import List
+
+      class BloomFilter:
+          def __init__(self, size: int = 1024, hash_count: int = 3):
+              self.size = size
+              self.hash_count = hash_count
+              self.bit_array = [False] * size
+
+          def add(self, item: str) -> None:
+              for seed in range(self.hash_count):
+                  idx = int(hashlib.md5(f"{seed}:{item}".encode()).hexdigest(), 16) % self.size
+                  self.bit_array[idx] = True
+
+          def might_contain(self, item: str) -> bool:
+              return all(
+                  self.bit_array[int(hashlib.md5(f"{seed}:{item}".encode()).hexdigest(), 16) % self.size]
+                  for seed in range(self.hash_count)
+              )
+    src/trie_index.py: |
+      from typing import Dict, Optional
+
+      class TrieNode:
+          def __init__(self):
+              self.children: Dict[str, 'TrieNode'] = {}
+              self.is_end = False
+
+      class TrieIndex:
+          def __init__(self):
+              self.root = TrieNode()
+
+          def insert(self, word: str) -> None:
+              node = self.root
+              for char in word:
+                  if char not in node.children:
+                      node.children[char] = TrieNode()
+                  node = node.children[char]
+              node.is_end = True
+
+          def search(self, prefix: str) -> bool:
+              node = self.root
+              for char in prefix:
+                  if char not in node.children:
+                      return False
+                  node = node.children[char]
+              return True
+  changed_files:
+    src/special_algorithm.py: |
+      from typing import Dict, Optional
+
+      def fibonacci_memoized_optimized(n: int, cache: Optional[Dict] = None) -> int:
+          if cache is None:
+              cache = {}
+          if n in cache:
+              return cache[n]
+          if n <= 1:
+              return n
+          result = fibonacci_memoized_optimized(n - 1, cache) + fibonacci_memoized_optimized(n - 2, cache)
+          cache[n] = result
+          return result
+
+      def collatz_sequence_length(n: int) -> int:
+          count = 0
+          while n != 1:
+              n = n // 2 if n % 2 == 0 else 3 * n + 1
+              count += 1
+          return count
+    src/main.py: |
+      from src.special_algorithm import fibonacci_memoized_optimized
+
+      def main():
+          result = fibonacci_memoized_optimized(10)
+          print(f"Fibonacci(10) = {result}")
+
+      def show_version():
+          return "1.0.0"
+
+      def parse_arguments(args):
+          return {"verbose": "--verbose" in args}
+    src/bloom_filter.py: |
+      import hashlib
+      from typing import List
+
+      class BloomFilter:
+          def __init__(self, size: int = 1024, hash_count: int = 3):
+              self.size = size
+              self.hash_count = hash_count
+              self.bit_array = [False] * size
+
+          def add(self, item: str) -> None:
+              for seed in range(self.hash_count):
+                  idx = int(hashlib.md5(f"{seed}:{item}".encode()).hexdigest(), 16) % self.size
+                  self.bit_array[idx] = True
+
+          def might_contain(self, item: str) -> bool:
+              return all(
+                  self.bit_array[int(hashlib.md5(f"{seed}:{item}".encode()).hexdigest(), 16) % self.size]
+                  for seed in range(self.hash_count)
+              )
+    src/trie_index.py: |
+      from typing import Dict, Optional
+
+      class TrieNode:
+          def __init__(self):
+              self.children: Dict[str, 'TrieNode'] = {}
+              self.is_end = False
+
+      class TrieIndex:
+          def __init__(self):
+              self.root = TrieNode()
+
+          def insert(self, word: str) -> None:
+              node = self.root
+              for char in word:
+                  if char not in node.children:
+                      node.children[char] = TrieNode()
+                  node = node.children[char]
+              node.is_end = True
+
+          def search(self, prefix: str) -> bool:
+              node = self.root
+              for char in prefix:
+                  if char not in node.children:
+                      return False
+                  node = node.children[char]
+              return True
+  commit_message: Update files
+fragments:
+- id: main_changed
+  selector:
+    path: src/main.py
+- id: main_imports_fibonacci
+  selector:
+    anchor: from src.special_algorithm import fibonacci_memoized_optimized
+- id: main_calls_fibonacci
+  selector:
+    anchor: result = fibonacci_memoized_optimized(10)
+- id: fibonacci_definition
+  selector:
+    path: src/special_algorithm.py
+    anchor: "def fibonacci_memoized_optimized(n: int, cache: Optional[Dict] = None) -> int:"
+- id: no_bloom_filter
+  selector:
+    path: src/bloom_filter.py
+- id: no_trie_index
+  selector:
+    path: src/trie_index.py
+- id: no_bloom_class
+  selector:
+    anchor: BloomFilter
+- id: no_trie_class
+  selector:
+    anchor: TrieIndex
+- id: no_might_contain
+  selector:
+    anchor: might_contain
+oracle:
+  required:
+  - main_changed
+  - main_imports_fibonacci
+  - main_calls_fibonacci
+  - fibonacci_definition
+  allowed: []
+  forbidden:
+  - no_bloom_filter
+  - no_trie_index
+  - no_bloom_class
+  - no_trie_class
+  - no_might_contain

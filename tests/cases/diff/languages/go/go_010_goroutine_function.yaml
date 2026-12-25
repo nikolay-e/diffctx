@@ -1,0 +1,415 @@
+name: go_010_goroutine_function
+tags:
+- lang:go
+- change:single_file
+- change:new_function
+- context:same_file
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    internal/worker/pool.go: |
+      package worker
+
+      import (
+          "context"
+          "sync"
+      )
+
+      type Job struct {
+          ID      int
+          Payload interface{}
+      }
+
+      type Result struct {
+          JobID int
+          Data  interface{}
+          Error error
+      }
+
+      type Worker struct {
+          id   int
+          jobs <-chan Job
+      }
+
+      func NewWorker(id int, jobs <-chan Job) *Worker {
+          return &Worker{id: id, jobs: jobs}
+      }
+
+      func (w *Worker) Start(ctx context.Context, wg *sync.WaitGroup) {
+          defer wg.Done()
+          for {
+              select {
+              case job, ok := <-w.jobs:
+                  if !ok {
+                      return
+                  }
+                  w.process(job)
+              case <-ctx.Done():
+                  return
+              }
+          }
+      }
+
+      func (w *Worker) process(job Job) {
+          println("Processing job", job.ID)
+      }
+    internal/worker/dispatcher.go: |
+      package worker
+
+      type Dispatcher struct {
+          workerCount int
+          jobQueue    chan Job
+      }
+
+      func NewDispatcher(workerCount int) *Dispatcher {
+          return &Dispatcher{
+              workerCount: workerCount,
+              jobQueue:    make(chan Job, 100),
+          }
+      }
+
+      func (d *Dispatcher) Submit(job Job) {
+          d.jobQueue <- job
+      }
+    cmd/main.go: |
+      package main
+
+      import (
+          "context"
+          "myproject/internal/worker"
+          "sync"
+      )
+
+      func main() {
+          jobs := make(chan worker.Job, 100)
+          var wg sync.WaitGroup
+
+          for i := 0; i < 3; i++ {
+              w := worker.NewWorker(i, jobs)
+              wg.Add(1)
+              go w.Start(context.Background(), &wg)
+          }
+
+          for j := 0; j < 10; j++ {
+              jobs <- worker.Job{ID: j}
+          }
+          close(jobs)
+          wg.Wait()
+      }
+    internal/scheduler/cron.go: |
+      package scheduler
+
+      import "time"
+
+      type CronScheduler struct {
+          interval time.Duration
+          tasks    []CronTask
+      }
+
+      type CronTask struct {
+          Name     string
+          Schedule string
+          Handler  func() error
+      }
+
+      func NewCronScheduler(interval time.Duration) *CronScheduler {
+          return &CronScheduler{interval: interval}
+      }
+
+      func (cs *CronScheduler) Register(name, schedule string, handler func() error) {
+          cs.tasks = append(cs.tasks, CronTask{Name: name, Schedule: schedule, Handler: handler})
+      }
+
+      func (cs *CronScheduler) Run() error {
+          for _, task := range cs.tasks {
+              if err := task.Handler(); err != nil {
+                  return err
+              }
+          }
+          return nil
+      }
+    internal/pubsub/broker.go: |
+      package pubsub
+
+      import "sync"
+
+      type Broker struct {
+          mu          sync.RWMutex
+          subscribers map[string][]chan []byte
+      }
+
+      func NewBroker() *Broker {
+          return &Broker{subscribers: make(map[string][]chan []byte)}
+      }
+
+      func (b *Broker) Subscribe(topic string) <-chan []byte {
+          b.mu.Lock()
+          defer b.mu.Unlock()
+          ch := make(chan []byte, 10)
+          b.subscribers[topic] = append(b.subscribers[topic], ch)
+          return ch
+      }
+
+      func (b *Broker) Publish(topic string, data []byte) {
+          b.mu.RLock()
+          defer b.mu.RUnlock()
+          for _, ch := range b.subscribers[topic] {
+              select {
+              case ch <- data:
+              default:
+              }
+          }
+      }
+  changed_files:
+    internal/worker/pool.go: |
+      package worker
+
+      import (
+          "context"
+          "log"
+          "sync"
+          "time"
+      )
+
+      type Job struct {
+          ID       int
+          Payload  interface{}
+          Priority int
+          Timeout  time.Duration
+      }
+
+      type Result struct {
+          JobID    int
+          Data     interface{}
+          Error    error
+          Duration time.Duration
+      }
+
+      type Worker struct {
+          id      int
+          jobs    <-chan Job
+          results chan<- Result
+          logger  *log.Logger
+      }
+
+      func NewWorker(id int, jobs <-chan Job, results chan<- Result, logger *log.Logger) *Worker {
+          return &Worker{id: id, jobs: jobs, results: results, logger: logger}
+      }
+
+      func (w *Worker) Start(ctx context.Context, wg *sync.WaitGroup) {
+          defer wg.Done()
+          w.logger.Printf("Worker %d started", w.id)
+
+          for {
+              select {
+              case job, ok := <-w.jobs:
+                  if !ok {
+                      w.logger.Printf("Worker %d: job channel closed", w.id)
+                      return
+                  }
+                  result := w.processWithTimeout(ctx, job)
+                  w.results <- result
+              case <-ctx.Done():
+                  w.logger.Printf("Worker %d: context cancelled", w.id)
+                  return
+              }
+          }
+      }
+
+      func (w *Worker) processWithTimeout(ctx context.Context, job Job) Result {
+          start := time.Now()
+          timeout := job.Timeout
+          if timeout == 0 {
+              timeout = 30 * time.Second
+          }
+
+          jobCtx, cancel := context.WithTimeout(ctx, timeout)
+          defer cancel()
+
+          resultCh := make(chan Result, 1)
+
+          go func() {
+              data, err := w.process(jobCtx, job)
+              resultCh <- Result{
+                  JobID:    job.ID,
+                  Data:     data,
+                  Error:    err,
+                  Duration: time.Since(start),
+              }
+          }()
+
+          select {
+          case result := <-resultCh:
+              return result
+          case <-jobCtx.Done():
+              return Result{
+                  JobID:    job.ID,
+                  Error:    jobCtx.Err(),
+                  Duration: time.Since(start),
+              }
+          }
+      }
+
+      func (w *Worker) process(ctx context.Context, job Job) (interface{}, error) {
+          w.logger.Printf("Worker %d processing job %d", w.id, job.ID)
+          select {
+          case <-time.After(100 * time.Millisecond):
+              return job.Payload, nil
+          case <-ctx.Done():
+              return nil, ctx.Err()
+          }
+      }
+    internal/worker/dispatcher.go: |
+      package worker
+
+      type Dispatcher struct {
+          workerCount int
+          jobQueue    chan Job
+      }
+
+      func NewDispatcher(workerCount int) *Dispatcher {
+          return &Dispatcher{
+              workerCount: workerCount,
+              jobQueue:    make(chan Job, 100),
+          }
+      }
+
+      func (d *Dispatcher) Submit(job Job) {
+          d.jobQueue <- job
+      }
+    cmd/main.go: |
+      package main
+
+      import (
+          "context"
+          "myproject/internal/worker"
+          "sync"
+      )
+
+      func main() {
+          jobs := make(chan worker.Job, 100)
+          var wg sync.WaitGroup
+
+          for i := 0; i < 3; i++ {
+              w := worker.NewWorker(i, jobs)
+              wg.Add(1)
+              go w.Start(context.Background(), &wg)
+          }
+
+          for j := 0; j < 10; j++ {
+              jobs <- worker.Job{ID: j}
+          }
+          close(jobs)
+          wg.Wait()
+      }
+    internal/scheduler/cron.go: |
+      package scheduler
+
+      import "time"
+
+      type CronScheduler struct {
+          interval time.Duration
+          tasks    []CronTask
+      }
+
+      type CronTask struct {
+          Name     string
+          Schedule string
+          Handler  func() error
+      }
+
+      func NewCronScheduler(interval time.Duration) *CronScheduler {
+          return &CronScheduler{interval: interval}
+      }
+
+      func (cs *CronScheduler) Register(name, schedule string, handler func() error) {
+          cs.tasks = append(cs.tasks, CronTask{Name: name, Schedule: schedule, Handler: handler})
+      }
+
+      func (cs *CronScheduler) Run() error {
+          for _, task := range cs.tasks {
+              if err := task.Handler(); err != nil {
+                  return err
+              }
+          }
+          return nil
+      }
+    internal/pubsub/broker.go: |
+      package pubsub
+
+      import "sync"
+
+      type Broker struct {
+          mu          sync.RWMutex
+          subscribers map[string][]chan []byte
+      }
+
+      func NewBroker() *Broker {
+          return &Broker{subscribers: make(map[string][]chan []byte)}
+      }
+
+      func (b *Broker) Subscribe(topic string) <-chan []byte {
+          b.mu.Lock()
+          defer b.mu.Unlock()
+          ch := make(chan []byte, 10)
+          b.subscribers[topic] = append(b.subscribers[topic], ch)
+          return ch
+      }
+
+      func (b *Broker) Publish(topic string, data []byte) {
+          b.mu.RLock()
+          defer b.mu.RUnlock()
+          for _, ch := range b.subscribers[topic] {
+              select {
+              case ch <- data:
+              default:
+              }
+          }
+      }
+  commit_message: "feat(worker): add timeout, priority, result channels, and logging"
+fragments:
+- id: changed_pool
+  selector:
+    path: internal/worker/pool.go
+- id: new_worker_signature
+  selector:
+    anchor: func NewWorker(id int, jobs <-chan Job, results chan<- Result, logger *log.Logger) *Worker {
+- id: new_process_with_timeout
+  selector:
+    anchor: func (w *Worker) processWithTimeout(ctx context.Context, job Job) Result {
+- id: goroutine_in_timeout
+  selector:
+    anchor: "go func() {"
+- id: dispatcher_uses_job_type
+  selector:
+    anchor: func (d *Dispatcher) Submit(job Job) {
+- id: dispatcher_job_queue
+  selector:
+    anchor: "jobQueue    chan Job"
+- id: caller_main_creates_worker
+  selector:
+    anchor: "w := worker.NewWorker(i, jobs)"
+- id: caller_main_sends_job
+  selector:
+    anchor: "jobs <- worker.Job{ID: j}"
+- id: unrelated_cron_scheduler
+  selector:
+    anchor: func (cs *CronScheduler) Run() error {
+- id: unrelated_pubsub_broker
+  selector:
+    anchor: func (b *Broker) Publish(topic string, data []byte) {
+oracle:
+  required:
+  - changed_pool
+  - new_worker_signature
+  - new_process_with_timeout
+  - goroutine_in_timeout
+  - dispatcher_uses_job_type
+  - dispatcher_job_queue
+  - caller_main_creates_worker
+  - caller_main_sends_job
+  allowed: []
+  forbidden:
+  - unrelated_cron_scheduler
+  - unrelated_pubsub_broker

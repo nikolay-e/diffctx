@@ -1,0 +1,41 @@
+name: mut_object_member_is_possibly_read_through_instance_from_java
+mode: impact
+source: synthetic
+tags: [kotlin, java, object, neighbour-language, textual-use]
+repo:
+  initial_files:
+    src/Config.kt: |
+      package acme
+
+      object Config {
+          fun load(): Int {
+              return 1
+          }
+      }
+    src/Boot.java: |
+      package acme;
+
+      class Boot {
+          Object handle() {
+              return Registry.register(Config.INSTANCE);
+          }
+      }
+  changed_files:
+    src/Config.kt: |
+      package acme
+
+      object Config {
+          fun load(): Int {
+              return 2
+          }
+      }
+  commit_message: Change Config.load
+expect:
+  changed: [src/Config.kt::load]
+  exact: false
+  coverage:
+    src/Config.kt::load:
+      reads: partial
+  partial:
+    src/Config.kt::load:
+      reads: unlanded

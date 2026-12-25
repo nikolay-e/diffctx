@@ -1,0 +1,34 @@
+name: mut_py_caller_with_only_a_comment_edit_stays_a_caller
+mode: impact
+source: synthetic
+tags: [python, comment, layout, callers]
+repo:
+  initial_files:
+    core.py: |
+      def compute(x):
+          return x
+    client.py: |
+      from core import compute
+
+
+      def run(x):
+          # the first draft
+          return compute(x)
+  changed_files:
+    core.py: |
+      def compute(x):
+          return x + 1
+    client.py: |
+      from core import compute
+
+
+      def run(x):
+          # the final draft
+          return compute(x)
+  commit_message: "compute adds one; run's comment reworded"
+# A caller whose only edit is a comment is set aside as layout, yet it still calls
+# the function whose body changed: it stays a caller, never "also changed in the diff".
+expect:
+  changed: [core.py::compute, client.py::run]
+  relations:
+    - {from: client.py::run, to: core.py::compute, kind: calls, site: 6}

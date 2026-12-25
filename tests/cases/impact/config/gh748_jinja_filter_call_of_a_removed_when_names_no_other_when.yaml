@@ -1,0 +1,30 @@
+name: gh748_jinja_filter_call_of_a_removed_when_names_no_other_when
+mode: impact
+source: gh#748
+issue_state: open
+# A filter call after a pipe is the template's vocabulary: the changed value is `enable_a`.
+tags: [config, value-grammar, ansible, textual]
+repo:
+  initial_files:
+    site.yml: |
+      - hosts: all
+        roles:
+          - role: a
+            when: enable_a | default(true)
+    roles/b/tasks/main.yml: |
+      - name: x
+        debug: msg=hi
+        when: other | default(true)
+    vars.yml: |
+      enable_a: true
+  changed_files:
+    site.yml: |
+      - hosts: all
+        roles:
+          - role: a
+    vars.yml: ""
+  commit_message: drop the condition
+expect:
+  exact: false
+  relations: []
+  not_named_by: [roles/b/tasks/main.yml]

@@ -1,0 +1,33 @@
+name: fj339_bare_basename_in_another_apps_yaml_is_no_path_reference
+mode: impact
+source: fj#339
+issue_state: open
+tags:
+- config
+- named-by
+- decoy
+- basename
+- yaml
+repo:
+  initial_files:
+    deploy/site/kustomization.yaml: |
+      configMapGenerator:
+        - name: site
+          files:
+            - web/index.html
+    deploy/site/web/index.html: |
+      <!doctype html><title>model</title>
+    deploy/apps/chat-shim.yaml: |
+      manifest:
+        name: Chat
+        display: standalone
+        start_url: index.html
+  changed_files:
+    deploy/site/web/index.html: |
+      <!doctype html><title>security model</title>
+  commit_message: Retitle the page
+expect:
+  named_by:
+  - deploy/site/kustomization.yaml
+  not_named_by:
+  - deploy/apps/chat-shim.yaml

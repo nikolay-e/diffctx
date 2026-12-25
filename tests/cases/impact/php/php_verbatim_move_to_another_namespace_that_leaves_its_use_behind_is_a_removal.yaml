@@ -1,0 +1,46 @@
+name: php_verbatim_move_to_another_namespace_that_leaves_its_use_behind_is_a_removal
+mode: impact
+source: fj#555
+issue_state: open
+tags: [php, moved, removed, silent-loss]
+repo:
+  initial_files:
+    a.php: |
+      <?php
+      namespace N;
+      const A = 1;
+      function parse($s) {
+        $n = 0;
+        $n++;
+        return $n;
+      }
+    b.php: |
+      <?php
+      namespace M;
+      const B = 1;
+    u.php: |
+      <?php
+      namespace U;
+      use function N\parse;
+      function run() { return parse(1); }
+  changed_files:
+    a.php: |
+      <?php
+      namespace N;
+      const A = 1;
+    b.php: |
+      <?php
+      namespace M;
+      const B = 1;
+      function parse($s) {
+        $n = 0;
+        $n++;
+        return $n;
+      }
+  commit_message: "move parse"
+expect:
+  exact: false
+  removed: [a.php::parse]
+  relations:
+    - {from: u.php::run, to: a.php::parse, kind: calls}
+  never_empty: true

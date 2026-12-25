@@ -1,0 +1,37 @@
+name: mut_py_field_moved_between_files_of_one_module_with_a_new_value_is_changed
+mode: impact
+source: synthetic
+tags: [python, move, fields, changed]
+repo:
+  initial_files:
+    pkg.py: |
+      class Settings:
+          timeout: int = 30
+          retries: int = 3
+    pkg/__init__.py: |
+      class Settings:
+          jitter: float = 0.5
+    use.py: |
+      from pkg import Settings
+
+
+      def pause(s: Settings):
+          return s.timeout
+  changed_files:
+    pkg.py: |
+      class Settings:
+          retries: int = 3
+    pkg/__init__.py: |
+      class Settings:
+          jitter: float = 0.5
+          timeout: int = 60
+  commit_message: Move timeout into the package's Settings and change its value
+# `pkg.py` and `pkg/__init__.py` are two files of one module `pkg`, and each states
+# a `Settings`. A field that left one for the other keeps its line and its type but
+# says another value now (`30` to `60`): it is a change at its new place, whose
+# readers must look again, not a move "as it was". The same move with the value kept
+# is no change of the field.
+expect:
+  changed: ['pkg/__init__.py::Settings.timeout']
+  relations:
+  - {from: 'use.py::pause', to: 'pkg/__init__.py::Settings.timeout', kind: reads, resolution: resolved}

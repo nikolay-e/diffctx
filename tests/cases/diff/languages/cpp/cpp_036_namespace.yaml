@@ -1,0 +1,200 @@
+name: cpp_036_namespace
+tags:
+- lang:clojure
+- change:multi_file
+- context:import_chain
+- distance:2hop
+- difficulty:hard
+repo:
+  initial_files:
+    src/rate/limiter.clj: |
+      (ns rate.limiter)
+
+      (defrecord RateLimiter [max-requests window-ms requests])
+
+      (defn create [max-requests window-ms]
+        (->RateLimiter max-requests window-ms (atom [])))
+
+      (defn allowed? [limiter]
+        (let [now (System/currentTimeMillis)
+              cutoff (- now (:window-ms limiter))
+              recent (filter #(> % cutoff) @(:requests limiter))]
+          (reset! (:requests limiter) recent)
+          (< (count recent) (:max-requests limiter))))
+
+      (defn record-request! [limiter]
+        (swap! (:requests limiter) conj (System/currentTimeMillis)))
+    src/rate/middleware.clj: |
+      (ns rate.middleware
+        (:require [rate.limiter :as rl]))
+
+      (defn wrap-rate-limit [handler limiter]
+        (fn [request]
+          (if (rl/allowed? limiter)
+            (do (rl/record-request! limiter)
+                (handler request))
+            {:status 429 :body {:error "rate limit exceeded"}})))
+    src/api/server.clj: |
+      (ns api.server
+        (:require [rate.middleware :as rm]
+                  [rate.limiter :as rl]))
+
+      (def global-limiter (rl/create 100 60000))
+
+      (defn make-app [handler]
+        (rm/wrap-rate-limit handler global-limiter))
+
+      (defn handle-request [request]
+        {:status 200 :body {:ok true}})
+    garbage/metrics.clj: |
+      (ns garbage.metrics)
+
+      (def ^:const GARBAGE_CPP036_A "counter_marker")
+      (def ^:const GARBAGE_CPP036_B "gauge_marker")
+
+      (defn inc-counter [name]
+        GARBAGE_CPP036_A)
+    garbage/circuit.clj: |
+      (ns garbage.circuit)
+
+      (def ^:const GARBAGE_CPP036_C "circuit_marker")
+      (def ^:const GARBAGE_CPP036_D "breaker_marker")
+
+      (defn open? [breaker]
+        GARBAGE_CPP036_C)
+    garbage/session.clj: |
+      (ns garbage.session)
+
+      (def ^:const GARBAGE_CPP036_E "session_marker")
+
+      (defn get-session [id]
+        GARBAGE_CPP036_E)
+  changed_files:
+    src/rate/limiter.clj: |
+      (ns rate.limiter)
+
+      (defrecord RateLimiter [max-requests window-ms requests])
+
+      (defn create [max-requests window-ms]
+        (->RateLimiter max-requests window-ms (atom [])))
+
+      (defn allowed? [limiter]
+        (let [now (System/currentTimeMillis)
+              cutoff (- now (:window-ms limiter))
+              recent (filter #(> % cutoff) @(:requests limiter))]
+          (reset! (:requests limiter) recent)
+          (< (count recent) (:max-requests limiter))))
+
+      (defn record-request! [limiter]
+        (swap! (:requests limiter) conj (System/currentTimeMillis)))
+
+      (defn remaining [limiter]
+        (let [now (System/currentTimeMillis)
+              cutoff (- now (:window-ms limiter))
+              recent (filter #(> % cutoff) @(:requests limiter))]
+          (max 0 (- (:max-requests limiter) (count recent)))))
+    src/rate/middleware.clj: |
+      (ns rate.middleware
+        (:require [rate.limiter :as rl]))
+
+      (defn wrap-rate-limit [handler limiter]
+        (fn [request]
+          (if (rl/allowed? limiter)
+            (do (rl/record-request! limiter)
+                (handler request))
+            {:status 429
+             :headers {"X-RateLimit-Remaining" "0"}
+             :body {:error "rate limit exceeded"}})))
+
+      (defn wrap-rate-limit-with-headers [handler limiter]
+        (fn [request]
+          (let [rem (rl/remaining limiter)]
+            (if (rl/allowed? limiter)
+              (do (rl/record-request! limiter)
+                  (let [resp (handler request)]
+                    (assoc-in resp [:headers "X-RateLimit-Remaining"]
+                              (str (dec rem)))))
+              {:status 429
+               :headers {"X-RateLimit-Remaining" "0"}
+               :body {:error "rate limit exceeded"}}))))
+    src/api/server.clj: |
+      (ns api.server
+        (:require [rate.middleware :as rm]
+                  [rate.limiter :as rl]))
+
+      (def global-limiter (rl/create 100 60000))
+
+      (defn make-app [handler]
+        (rm/wrap-rate-limit-with-headers handler global-limiter))
+
+      (defn handle-request [request]
+        {:status 200 :body {:ok true}})
+    garbage/metrics.clj: |
+      (ns garbage.metrics)
+
+      (def ^:const GARBAGE_CPP036_A "counter_marker")
+      (def ^:const GARBAGE_CPP036_B "gauge_marker")
+
+      (defn inc-counter [name]
+        GARBAGE_CPP036_A)
+    garbage/circuit.clj: |
+      (ns garbage.circuit)
+
+      (def ^:const GARBAGE_CPP036_C "circuit_marker")
+      (def ^:const GARBAGE_CPP036_D "breaker_marker")
+
+      (defn open? [breaker]
+        GARBAGE_CPP036_C)
+    garbage/session.clj: |
+      (ns garbage.session)
+
+      (def ^:const GARBAGE_CPP036_E "session_marker")
+
+      (defn get-session [id]
+        GARBAGE_CPP036_E)
+  commit_message: "feat: add remaining/1 to rate limiter and rate-limit-with-headers middleware"
+fragments:
+- id: limiter_remaining
+  selector:
+    path: src/rate/limiter.clj
+    anchor: "(defn remaining"
+- id: middleware_with_headers
+  selector:
+    path: src/rate/middleware.clj
+    anchor: "(defn wrap-rate-limit-with-headers"
+- id: middleware_uses_remaining
+  selector:
+    path: src/rate/middleware.clj
+    anchor: "(rl/remaining limiter)"
+- id: server_uses_new_middleware
+  selector:
+    path: src/api/server.clj
+    anchor: "(rm/wrap-rate-limit-with-headers"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_CPP036_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_CPP036_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_CPP036_C
+- id: no_garbage_d
+  selector:
+    anchor: GARBAGE_CPP036_D
+- id: no_garbage_e
+  selector:
+    anchor: GARBAGE_CPP036_E
+oracle:
+  required:
+  - limiter_remaining
+  - middleware_with_headers
+  - middleware_uses_remaining
+  - server_uses_new_middleware
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c
+  - no_garbage_d
+  - no_garbage_e

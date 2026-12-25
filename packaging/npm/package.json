@@ -1,0 +1,42 @@
+{
+  "name": "diffctx",
+  "mcpName": "io.github.nikolay-e/diffctx",
+  "version": "0.0.0-placeholder",
+  "description": "Selects the minimum code an LLM needs to review a git diff",
+  "keywords": [
+    "git",
+    "diff",
+    "llm",
+    "code-review",
+    "context",
+    "mcp",
+    "code-context",
+    "context-engineering",
+    "ai-agents",
+    "diff-context",
+    "llm-context",
+    "codebase"
+  ],
+  "homepage": "https://diffctx.com/",
+  "bugs": "https://github.com/nikolay-e/diffctx/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nikolay-e/diffctx.git"
+  },
+  "license": "SEE LICENSE IN LICENSE.md",
+  "author": "Nikolay Eremeev",
+  "bin": {
+    "diffctx": "bin/diffctx.js"
+  },
+  "files": [
+    "bin/diffctx.js",
+    "install.js",
+    "checksums.json"
+  ],
+  "scripts": {
+    "postinstall": "node install.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

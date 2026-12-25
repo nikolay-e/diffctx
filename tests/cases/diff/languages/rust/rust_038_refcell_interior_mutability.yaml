@@ -1,0 +1,164 @@
+name: rust_038_refcell_interior_mutability
+tags:
+- lang:kotlin
+- change:bug_fix
+- context:import_chain
+- distance:3hop+
+- difficulty:easy
+repo:
+  initial_files:
+    util/DateUtil.kt: |
+      package util
+
+      import java.time.LocalDate
+      import java.time.format.DateTimeParseException
+
+      object DateUtil {
+          // BUG: returns null instead of throwing on invalid format
+          fun parseDate(raw: String): LocalDate? {
+              return try {
+                  LocalDate.parse(raw)
+              } catch (e: DateTimeParseException) {
+                  null
+              }
+          }
+      }
+    domain/Subscription.kt: |
+      package domain
+
+      import util.DateUtil
+      import java.time.LocalDate
+
+      data class Subscription(val userId: String, val rawExpiry: String) {
+          val expiry: LocalDate? get() = DateUtil.parseDate(rawExpiry)
+          val isActive: Boolean get() = expiry?.isAfter(LocalDate.now()) == true
+      }
+    service/SubscriptionService.kt: |
+      package service
+
+      import domain.Subscription
+
+      class SubscriptionService {
+          fun isSubscribed(userId: String, rawExpiry: String): Boolean {
+              val sub = Subscription(userId, rawExpiry)
+              return sub.isActive
+          }
+      }
+    api/SubscriptionController.kt: |
+      package api
+
+      import service.SubscriptionService
+
+      class SubscriptionController(private val svc: SubscriptionService) {
+          fun checkAccess(userId: String, rawExpiry: String): String {
+              return if (svc.isSubscribed(userId, rawExpiry)) "granted" else "denied"
+          }
+      }
+    garbage/Metrics.kt: |
+      // GARBAGE_KDATE_A = "metrics_marker"
+      object Metrics { fun record(name: String) {} }
+    garbage/Cache.kt: |
+      // GARBAGE_KDATE_B = "cache_marker"
+      class Cache<K, V> { fun get(key: K): V? = null }
+    garbage/Tracer.kt: |
+      // GARBAGE_KDATE_C = "tracer_marker"
+      object Tracer { fun span(name: String) {} }
+  changed_files:
+    util/DateUtil.kt: |
+      package util
+
+      import java.time.LocalDate
+      import java.time.format.DateTimeParseException
+
+      object DateUtil {
+          fun parseDate(raw: String): LocalDate {
+              if (raw.isBlank()) throw IllegalArgumentException("date string must not be blank")
+              return try {
+                  LocalDate.parse(raw)
+              } catch (e: DateTimeParseException) {
+                  throw IllegalArgumentException("invalid date format: $raw", e)
+              }
+          }
+      }
+    domain/Subscription.kt: |
+      package domain
+
+      import util.DateUtil
+      import java.time.LocalDate
+
+      data class Subscription(val userId: String, val rawExpiry: String) {
+          val expiry: LocalDate get() = DateUtil.parseDate(rawExpiry)
+          val isActive: Boolean get() = expiry.isAfter(LocalDate.now())
+      }
+    service/SubscriptionService.kt: |
+      package service
+
+      import domain.Subscription
+
+      class SubscriptionService {
+          fun isSubscribed(userId: String, rawExpiry: String): Boolean {
+              val sub = Subscription(userId, rawExpiry)
+              return sub.isActive
+          }
+      }
+    api/SubscriptionController.kt: |
+      package api
+
+      import service.SubscriptionService
+
+      class SubscriptionController(private val svc: SubscriptionService) {
+          fun checkAccess(userId: String, rawExpiry: String): String {
+              return if (svc.isSubscribed(userId, rawExpiry)) "granted" else "denied"
+          }
+      }
+    garbage/Metrics.kt: |
+      // GARBAGE_KDATE_A = "metrics_marker"
+      object Metrics { fun record(name: String) {} }
+    garbage/Cache.kt: |
+      // GARBAGE_KDATE_B = "cache_marker"
+      class Cache<K, V> { fun get(key: K): V? = null }
+    garbage/Tracer.kt: |
+      // GARBAGE_KDATE_C = "tracer_marker"
+      object Tracer { fun span(name: String) {} }
+  commit_message: "fix: throw instead of returning null for invalid date in DateUtil"
+fragments:
+- id: parse_date_throws
+  selector:
+    anchor: "throw IllegalArgumentException(\"invalid date format"
+- id: blank_check
+  selector:
+    anchor: "if (raw.isBlank()) throw IllegalArgumentException"
+- id: date_util_obj
+  selector:
+    anchor: "object DateUtil"
+- id: subscription_imports_util
+  selector:
+    anchor: "import util.DateUtil"
+- id: service_imports_domain
+  selector:
+    anchor: "import domain.Subscription"
+- id: controller_imports_service
+  selector:
+    anchor: "import service.SubscriptionService"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_KDATE_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_KDATE_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_KDATE_C
+oracle:
+  required:
+  - parse_date_throws
+  - blank_check
+  - date_util_obj
+  - subscription_imports_util
+  allowed:
+  - service_imports_domain
+  - controller_imports_service
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

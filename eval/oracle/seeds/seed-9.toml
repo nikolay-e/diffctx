@@ -1,0 +1,114 @@
+# Seed set 9 (holdout: its rows are never read, only counters).
+# Drawn by `seeds.py draw` from seeds/pool.json (read 2026-11-27) under the rule at the top of seeds.py, with seed 1079867976
+# (one draw of the operating system's CSPRNG on 2026-12-09). Pins read with `git ls-remote <url> HEAD` on 2026-12-09;
+# licences from the hosting API. Counts, thresholds and pinned tools are corpus.toml's.
+# kotlin is short, 0 repositories: two complete kotlin repositories in a pool of 482 (hoplite, jelu), both drawn into set 5; the pool is at its limit and an unscreened repository is never drawn.
+
+extends = "../corpus.toml"
+holdout = true
+
+[sampling]
+seed = 1079867976
+
+[[repo]]
+name = "sherlock-project--sherlock"
+url = "https://github.com/sherlock-project/sherlock.git"
+language = "python"
+license = "MIT"
+sha = "8d04b636979db6f0895c16e2526e7e21f0184526"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "datalab-to--marker"
+url = "https://github.com/datalab-to/marker.git"
+language = "python"
+license = "Apache-2.0"
+sha = "6df46d7a2a352d641f0c79d648ac72582e8fbc2b"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "openai--openai-python"
+url = "https://github.com/openai/openai-python.git"
+language = "python"
+license = "Apache-2.0"
+sha = "2441cae4ec82c44782dfb392c57818489028784a"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "JedWatson--react-select"
+url = "https://github.com/JedWatson/react-select.git"
+language = "typescript"
+license = "MIT"
+sha = "4b6948078684bee394e09dd8e7cdc2d7f89e0fad"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "markdown-it--markdown-it"
+url = "https://github.com/markdown-it/markdown-it.git"
+language = "typescript"
+license = "MIT"
+sha = "63ec56af172ee98653a40c8418d1af4446cb0d3e"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "Crosstalk-Solutions--project-nomad"
+url = "https://github.com/Crosstalk-Solutions/project-nomad.git"
+language = "typescript"
+license = "Apache-2.0"
+sha = "f0786a0fa5daf3f3fd6a8e9ee6d49f2bed0a836f"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "AlexsJones--llmfit"
+url = "https://github.com/AlexsJones/llmfit.git"
+language = "rust"
+license = "MIT"
+sha = "97594cf222741a699a8844adc38723ffc8813d49"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "mountain-loop--yaak"
+url = "https://github.com/mountain-loop/yaak.git"
+language = "rust"
+license = "MIT"
+sha = "1e8ecfd1a2f85e1c8a08bf8271bc5633498b50ef"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "elves--elvish"
+url = "https://github.com/elves/elvish.git"
+language = "go"
+license = "BSD-2-Clause"
+sha = "26a8bd5c4ee1eb5c0a2d53578d0368de2b8b3274"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "samber--lo"
+url = "https://github.com/samber/lo.git"
+language = "go"
+license = "MIT"
+sha = "9996d8ff5bfce14fb6e906ba3dc710b0ee58a415"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "99designs--aws-vault"
+url = "https://github.com/99designs/aws-vault.git"
+language = "go"
+license = "MIT"
+sha = "74e2f7ac256f4da1efbc8a48a4c0c364e454acd4"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "dreamhead--moco"
+url = "https://github.com/dreamhead/moco.git"
+language = "java"
+license = "MIT"
+sha = "905c546e2276d6ad27eb67940dd098602d4195f2"  # pragma: allowlist secret gitleaks:allow
+fast = true
+
+[[repo]]
+name = "agentscope-ai--agentscope-java"
+url = "https://github.com/agentscope-ai/agentscope-java.git"
+language = "java"
+license = "Apache-2.0"
+sha = "04b5d5be8a11cd01c347a2f9e60268da23fb24a4"  # pragma: allowlist secret gitleaks:allow
+
+[[repo]]
+name = "YunaiV--yudao-cloud"
+url = "https://github.com/YunaiV/yudao-cloud.git"
+language = "java"
+license = "MIT"
+sha = "40a1bc78273693e34a19a92a04fce219704552f3"  # pragma: allowlist secret gitleaks:allow

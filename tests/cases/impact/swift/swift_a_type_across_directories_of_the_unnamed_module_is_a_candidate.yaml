@@ -1,0 +1,42 @@
+name: swift_a_type_across_directories_of_the_unnamed_module_is_a_candidate
+mode: impact
+source: gh#1123
+issue_state: closed
+# A type's bare name is the same case as a function's: `Task { }` in the other top-level
+# directory may be the standard library's `Task`, not this directory's struct, so the
+# struct is a candidate, never a binding. The edit adds a field, so the struct itself is
+# the changed definition.
+tags: [swift, bare-name, build-unit, type]
+repo:
+  initial_files:
+    tool/main.swift: |
+      struct Task {
+          var id: Int
+          init(_ run: () -> Void) {
+              id = 1
+              run()
+          }
+      }
+    ios/App/View.swift: |
+      func start() {
+          Task { print("go") }
+      }
+  changed_files:
+    tool/main.swift: |
+      struct Task {
+          var id: Int
+          var name = ""
+          init(_ run: () -> Void) {
+              id = 1
+              run()
+          }
+      }
+  commit_message: "tool: a task has a name"
+expect:
+  exact: false
+  relations:
+    - from: "ios/App/View.swift::start"
+      to: "tool/main.swift::Task"
+      kind: instantiates
+      resolution: candidate
+      site: 2

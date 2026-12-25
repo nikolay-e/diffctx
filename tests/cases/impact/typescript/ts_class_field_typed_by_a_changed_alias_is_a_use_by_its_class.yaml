@@ -1,0 +1,38 @@
+name: ts_class_field_typed_by_a_changed_alias_is_a_use_by_its_class
+mode: impact
+source: synthetic
+tags: [typescript, type-use, class-field]
+repo:
+  initial_files:
+    src/transport.ts: |
+      export abstract class Transport {
+        name = 'base';
+      }
+    src/socket.ts: |
+      import { Transport } from './transport';
+
+      type TransportCtor = { new (o: any): Transport };
+
+      export class Socket {
+        private readonly _transportsByName: Record<string, TransportCtor> = {};
+      }
+  changed_files:
+    src/socket.ts: |
+      import { Transport } from './transport';
+
+      export type TransportCtor = { new (o: any): Transport };
+
+      export class Socket {
+        private readonly _transportsByName: Record<string, TransportCtor> = {};
+      }
+  commit_message: "socket: export the transport constructor type"
+expect:
+  # The socket.io shape behind the F6 truth row. The resolver relates the field
+  # itself; the answer lifts a field's use to the class holding it
+  # (impact/cells.rs lifted_caller, all Tier-1 languages), so the row is the
+  # class's and the judge reads the field's `from` as that class.
+  exact: false
+  changed: [src/socket.ts::TransportCtor]
+  relations:
+    - {from: src/socket.ts::Socket._transportsByName, to: src/socket.ts::TransportCtor,
+       kind: type_use, resolution: resolved, site: 6}

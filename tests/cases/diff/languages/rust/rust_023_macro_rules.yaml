@@ -1,0 +1,168 @@
+name: rust_023_macro_rules
+tags:
+- lang:java
+- change:multi_file
+- change:refactor
+- context:cross_module
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/main/java/com/healthcare/DiagnosisService.java: |
+      package com.healthcare;
+
+      import java.util.List;
+
+      public class DiagnosisService {
+          public String diagnose(String patientId, List<String> symptoms) {
+              if (patientId == null || patientId.isBlank()) {
+                  throw new IllegalArgumentException("Patient ID required");
+              }
+              if (symptoms == null || symptoms.isEmpty()) {
+                  throw new IllegalArgumentException("Symptoms required");
+              }
+              return symptoms.contains("fever") ? "flu" : "unknown";
+          }
+      }
+    src/main/java/com/healthcare/PrescriptionService.java: |
+      package com.healthcare;
+
+      public class PrescriptionService {
+          public String prescribe(String patientId, String diagnosis) {
+              if (patientId == null || patientId.isBlank()) {
+                  throw new IllegalArgumentException("Patient ID required");
+              }
+              if (diagnosis == null || diagnosis.isBlank()) {
+                  throw new IllegalArgumentException("Diagnosis required");
+              }
+              return diagnosis.equals("flu") ? "tamiflu" : "paracetamol";
+          }
+      }
+    src/main/java/com/healthcare/LabService.java: |
+      package com.healthcare;
+
+      public class LabService {
+          public String orderTest(String patientId, String testType) {
+              return "LAB-" + patientId + "-" + testType;
+          }
+      }
+    garbage/BillingIntegration.java: |
+      // GARBAGE_RUST23_BILL_A = "billing_integration_marker"
+    garbage/InsuranceClaim.java: |
+      // GARBAGE_RUST23_INS_B = "insurance_claim_marker"
+    garbage/PharmacyLink.java: |
+      // GARBAGE_RUST23_PHARM_C = "pharmacy_link_marker"
+  changed_files:
+    src/main/java/com/healthcare/DiagnosisService.java: |
+      package com.healthcare;
+
+      import com.healthcare.validation.PatientValidator;
+      import java.util.List;
+
+      public class DiagnosisService {
+          private final PatientValidator validator;
+
+          public DiagnosisService(PatientValidator validator) {
+              this.validator = validator;
+          }
+
+          public String diagnose(String patientId, List<String> symptoms) {
+              validator.requirePatientId(patientId);
+              if (symptoms == null || symptoms.isEmpty()) {
+                  throw new IllegalArgumentException("Symptoms required");
+              }
+              return symptoms.contains("fever") ? "flu" : "unknown";
+          }
+      }
+    src/main/java/com/healthcare/PrescriptionService.java: |
+      package com.healthcare;
+
+      import com.healthcare.validation.PatientValidator;
+
+      public class PrescriptionService {
+          private final PatientValidator validator;
+
+          public PrescriptionService(PatientValidator validator) {
+              this.validator = validator;
+          }
+
+          public String prescribe(String patientId, String diagnosis) {
+              validator.requirePatientId(patientId);
+              if (diagnosis == null || diagnosis.isBlank()) {
+                  throw new IllegalArgumentException("Diagnosis required");
+              }
+              return diagnosis.equals("flu") ? "tamiflu" : "paracetamol";
+          }
+      }
+    src/main/java/com/healthcare/validation/PatientValidator.java: |
+      package com.healthcare.validation;
+
+      public class PatientValidator {
+          public void requirePatientId(String patientId) {
+              if (patientId == null || patientId.isBlank()) {
+                  throw new IllegalArgumentException("Patient ID required");
+              }
+          }
+      }
+    src/main/java/com/healthcare/LabService.java: |
+      package com.healthcare;
+
+      public class LabService {
+          public String orderTest(String patientId, String testType) {
+              return "LAB-" + patientId + "-" + testType;
+          }
+      }
+    garbage/BillingIntegration.java: |
+      // GARBAGE_RUST23_BILL_A = "billing_integration_marker"
+    garbage/InsuranceClaim.java: |
+      // GARBAGE_RUST23_INS_B = "insurance_claim_marker"
+    garbage/PharmacyLink.java: |
+      // GARBAGE_RUST23_PHARM_C = "pharmacy_link_marker"
+  commit_message: "refactor: extract PatientValidator shared by DiagnosisService and PrescriptionService"
+fragments:
+- id: diagnosis_uses_validator
+  selector:
+    path: src/main/java/com/healthcare/DiagnosisService.java
+    anchor: "private final PatientValidator validator;"
+- id: diagnosis_validate_call
+  selector:
+    path: src/main/java/com/healthcare/DiagnosisService.java
+    anchor: "validator.requirePatientId(patientId);"
+- id: prescription_uses_validator
+  selector:
+    path: src/main/java/com/healthcare/PrescriptionService.java
+    anchor: "import com.healthcare.validation.PatientValidator;"
+- id: validator_class
+  selector:
+    path: src/main/java/com/healthcare/validation/PatientValidator.java
+    anchor: "public class PatientValidator {"
+- id: validator_require_method
+  selector:
+    path: src/main/java/com/healthcare/validation/PatientValidator.java
+    anchor: "public void requirePatientId(String patientId) {"
+- id: unrelated_lab
+  selector:
+    path: src/main/java/com/healthcare/LabService.java
+    anchor: "public String orderTest"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_RUST23_BILL_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_RUST23_INS_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_RUST23_PHARM_C
+oracle:
+  required:
+  - diagnosis_uses_validator
+  - diagnosis_validate_call
+  - validator_class
+  - validator_require_method
+  allowed:
+  - prescription_uses_validator
+  forbidden:
+  - unrelated_lab
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

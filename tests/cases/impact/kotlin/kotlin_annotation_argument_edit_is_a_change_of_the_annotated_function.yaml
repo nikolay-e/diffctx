@@ -1,0 +1,39 @@
+name: kotlin_annotation_argument_edit_is_a_change_of_the_annotated_function
+mode: impact
+source: fj#359
+issue_state: closed
+tags:
+- kotlin
+- annotation
+repo:
+  initial_files:
+    src/main/kotlin/shop/View.kt: |
+      package shop
+
+      @Route("/a")
+      fun listItems(): Int {
+          return 1
+      }
+    src/main/kotlin/shop/Use.kt: |
+      package shop
+
+      fun go(): Int = listItems()
+  changed_files:
+    src/main/kotlin/shop/View.kt: |
+      package shop
+
+      @Route("/b")
+      fun listItems(): Int {
+          return 1
+      }
+  commit_message: Route listItems at another path
+expect:
+  changed:
+  - src/main/kotlin/shop/View.kt::listItems
+  relations:
+  - from: src/main/kotlin/shop/Use.kt::go
+    to: src/main/kotlin/shop/View.kt::listItems
+    kind: calls
+    resolution: resolved
+    site: 3
+  exact: true

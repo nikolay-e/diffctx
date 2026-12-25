@@ -1,0 +1,39 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+[A-Z0-9_]+_VERSION: \"(?<currentValue>[^\"]+)\""
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One dependency commit per weekly run on main, not one per package",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "non-major dependencies"
+    },
+    {
+      "description": "Python pin must stay inside the CI-tested matrix (ci.yml tops at 3.14)",
+      "matchDepNames": ["python"],
+      "allowedVersions": "<3.15"
+    },
+    {
+      "description": "tree-sitter 0.26+ does not resolve: tree-sitter-clojure 0.1.0, its only release, needs ^0.25.6 under the same links key. Lift when it moves",
+      "matchDepNames": ["tree-sitter"],
+      "allowedVersions": "<0.26"
+    },
+    {
+      "description": "tree-sitter-graphql 0.3 needs tree-sitter-language ^0.1.8; brokk-tree-sitter-kotlin =0.4.6 pins =0.1.7. Lift when the kotlin pin moves",
+      "matchDepNames": ["tree-sitter-graphql"],
+      "allowedVersions": "<0.3"
+    },
+    {
+      "description": "plugin/uv.lock is written by cd.yml once PyPI serves a release, seeded with uv.lock: the set CI tested. A bump here locks versions CI never ran, and plugin/pyproject.toml's diffctx pin moves only with a release",
+      "matchFileNames": ["plugin/**"],
+      "enabled": false
+    }
+  ]
+}

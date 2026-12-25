@@ -1,0 +1,49 @@
+name: ts_decorator_argument_edit_is_a_change_of_the_decorated_method
+mode: impact
+source: fj#359
+issue_state: open
+tags:
+- typescript
+- decorator
+repo:
+  initial_files:
+    src/view.ts: |
+      export function Route(opts: { path: string }) {
+        return (target: any, key: string) => {};
+      }
+
+      export class Ctl {
+        @Route({ path: '/a' })
+        list(): number {
+          return 1;
+        }
+      }
+    src/use.ts: |
+      import { Ctl } from './view';
+
+      export function go(): number {
+        return new Ctl().list();
+      }
+  changed_files:
+    src/view.ts: |
+      export function Route(opts: { path: string }) {
+        return (target: any, key: string) => {};
+      }
+
+      export class Ctl {
+        @Route({ path: '/b' })
+        list(): number {
+          return 1;
+        }
+      }
+  commit_message: Route the list method at another path
+expect:
+  changed:
+  - src/view.ts::Ctl.list
+  relations:
+  - from: src/use.ts::go
+    to: src/view.ts::Ctl.list
+    kind: calls
+    resolution: resolved
+    site: 4
+  exact: true

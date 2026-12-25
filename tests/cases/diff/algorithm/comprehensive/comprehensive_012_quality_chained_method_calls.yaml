@@ -1,0 +1,203 @@
+name: comprehensive_012_quality_chained_method_calls
+tags:
+- lang:python
+- change:single_file
+- context:import_chain
+- distance:2hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/builder.py: |
+      class QueryBuilder:
+          def __init__(self):
+              self.parts = []
+              self.params = {}
+
+          def select(self, fields):
+              self.parts.append(f"SELECT {fields}")
+              return self
+
+          def from_table(self, table):
+              self.parts.append(f"FROM {table}")
+              return self
+
+          def where(self, condition, **params):
+              self.parts.append(f"WHERE {condition}")
+              self.params.update(params)
+              return self
+
+          def order_by(self, field, direction="ASC"):
+              self.parts.append(f"ORDER BY {field} {direction}")
+              return self
+
+          def build(self):
+              return " ".join(self.parts)
+    src/main.py: |
+      query = ''
+
+      def get_default_query():
+          return "SELECT * FROM users"
+
+      def format_result(rows):
+          return [dict(row) for row in rows]
+    src/query_cache.py: |
+      from typing import Dict, Optional
+      import time
+
+      class QueryCache:
+          def __init__(self, ttl_seconds: int = 300):
+              self.ttl = ttl_seconds
+              self.cache: Dict[str, tuple] = {}
+
+          def get(self, key: str) -> Optional[str]:
+              if key in self.cache:
+                  result, timestamp = self.cache[key]
+                  if time.time() - timestamp < self.ttl:
+                      return result
+                  del self.cache[key]
+              return None
+
+          def set(self, key: str, value: str) -> None:
+              self.cache[key] = (value, time.time())
+    src/connection_pool.py: |
+      from typing import List, Optional
+
+      class ConnectionPool:
+          def __init__(self, max_size: int = 10):
+              self.max_size = max_size
+              self.available: List[str] = []
+              self.in_use: List[str] = []
+
+          def acquire(self) -> Optional[str]:
+              if self.available:
+                  conn = self.available.pop()
+                  self.in_use.append(conn)
+                  return conn
+              if len(self.in_use) < self.max_size:
+                  conn = f"conn_{len(self.in_use)}"
+                  self.in_use.append(conn)
+                  return conn
+              return None
+
+          def release(self, conn: str) -> None:
+              if conn in self.in_use:
+                  self.in_use.remove(conn)
+                  self.available.append(conn)
+  changed_files:
+    src/builder.py: |
+      class QueryBuilder:
+          def __init__(self):
+              self.parts = []
+              self.params = {}
+
+          def select(self, fields):
+              self.parts.append(f"SELECT {fields}")
+              return self
+
+          def from_table(self, table):
+              self.parts.append(f"FROM {table}")
+              return self
+
+          def where(self, condition, **params):
+              self.parts.append(f"WHERE {condition}")
+              self.params.update(params)
+              return self
+
+          def order_by(self, field, direction="ASC"):
+              self.parts.append(f"ORDER BY {field} {direction}")
+              return self
+
+          def build(self):
+              return " ".join(self.parts)
+    src/main.py: |
+      from src.builder import QueryBuilder
+
+      query = QueryBuilder().select("*").from_table("users").where("id=1").build()
+
+      def get_default_query():
+          return QueryBuilder().select("*").from_table("users").build()
+
+      def format_result(rows):
+          return [dict(row) for row in rows]
+    src/query_cache.py: |
+      from typing import Dict, Optional
+      import time
+
+      class QueryCache:
+          def __init__(self, ttl_seconds: int = 300):
+              self.ttl = ttl_seconds
+              self.cache: Dict[str, tuple] = {}
+
+          def get(self, key: str) -> Optional[str]:
+              if key in self.cache:
+                  result, timestamp = self.cache[key]
+                  if time.time() - timestamp < self.ttl:
+                      return result
+                  del self.cache[key]
+              return None
+
+          def set(self, key: str, value: str) -> None:
+              self.cache[key] = (value, time.time())
+    src/connection_pool.py: |
+      from typing import List, Optional
+
+      class ConnectionPool:
+          def __init__(self, max_size: int = 10):
+              self.max_size = max_size
+              self.available: List[str] = []
+              self.in_use: List[str] = []
+
+          def acquire(self) -> Optional[str]:
+              if self.available:
+                  conn = self.available.pop()
+                  self.in_use.append(conn)
+                  return conn
+              if len(self.in_use) < self.max_size:
+                  conn = f"conn_{len(self.in_use)}"
+                  self.in_use.append(conn)
+                  return conn
+              return None
+
+          def release(self, conn: str) -> None:
+              if conn in self.in_use:
+                  self.in_use.remove(conn)
+                  self.available.append(conn)
+  commit_message: Update files
+fragments:
+- id: main_changed
+  selector:
+    path: src/main.py
+- id: main_imports_builder
+  selector:
+    anchor: from src.builder import QueryBuilder
+- id: main_uses_builder_chain
+  selector:
+    anchor: return QueryBuilder().select("*").from_table("users").build()
+- id: builder_class_def
+  selector:
+    path: src/builder.py
+    anchor: "class QueryBuilder:"
+- id: no_query_cache
+  selector:
+    path: src/query_cache.py
+- id: no_connection_pool
+  selector:
+    path: src/connection_pool.py
+- id: no_cache_get
+  selector:
+    anchor: "def get(self, key"
+- id: no_pool_acquire
+  selector:
+    anchor: "def acquire(self)"
+oracle:
+  required:
+  - main_changed
+  - main_imports_builder
+  - main_uses_builder_chain
+  - builder_class_def
+  allowed: []
+  forbidden:
+  - no_query_cache
+  - no_connection_pool
+  - no_cache_get
+  - no_pool_acquire

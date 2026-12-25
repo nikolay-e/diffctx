@@ -1,0 +1,167 @@
+name: csharp_009_generic_class
+tags:
+- lang:rust
+- change:bug_fix
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:easy
+repo:
+  initial_files:
+    src/queue/ring_buffer.rs: |
+      pub struct RingBuffer<T> {
+          data: Vec<Option<T>>,
+          head: usize,
+          tail: usize,
+          capacity: usize,
+      }
+
+      impl<T> RingBuffer<T> {
+          pub fn new(capacity: usize) -> Self {
+              let mut data = Vec::with_capacity(capacity);
+              for _ in 0..capacity {
+                  data.push(None);
+              }
+              RingBuffer { data, head: 0, tail: 0, capacity }
+          }
+
+          pub fn push(&mut self, item: T) {
+              // BUG: overwrites head when full instead of returning error
+              self.data[self.tail] = Some(item);
+              self.tail = (self.tail + 1) % self.capacity;
+          }
+
+          pub fn pop(&mut self) -> Option<T> {
+              let item = self.data[self.head].take();
+              if item.is_some() {
+                  self.head = (self.head + 1) % self.capacity;
+              }
+              item
+          }
+      }
+    src/worker/task_runner.rs: |
+      use crate::queue::ring_buffer::RingBuffer;
+
+      pub struct TaskRunner {
+          queue: RingBuffer<String>,
+      }
+
+      impl TaskRunner {
+          pub fn new() -> Self {
+              TaskRunner { queue: RingBuffer::new(64) }
+          }
+
+          pub fn enqueue(&mut self, task: String) {
+              self.queue.push(task);
+          }
+
+          pub fn run_next(&mut self) -> Option<String> {
+              self.queue.pop()
+          }
+      }
+    garbage/metrics.rs: |
+      // GARBAGE_RQBUF_A = "metrics_marker"
+      pub fn record(_name: &str) {}
+    garbage/health.rs: |
+      // GARBAGE_RQBUF_B = "health_marker"
+      pub fn check() -> bool { true }
+    garbage/tracer.rs: |
+      // GARBAGE_RQBUF_C = "tracer_marker"
+      pub fn trace(_span: &str) {}
+  changed_files:
+    src/queue/ring_buffer.rs: |
+      pub struct RingBuffer<T> {
+          data: Vec<Option<T>>,
+          head: usize,
+          tail: usize,
+          capacity: usize,
+          len: usize,
+      }
+
+      impl<T> RingBuffer<T> {
+          pub fn new(capacity: usize) -> Self {
+              let mut data = Vec::with_capacity(capacity);
+              for _ in 0..capacity {
+                  data.push(None);
+              }
+              RingBuffer { data, head: 0, tail: 0, capacity, len: 0 }
+          }
+
+          pub fn push(&mut self, item: T) -> bool {
+              if self.len == self.capacity {
+                  return false;
+              }
+              self.data[self.tail] = Some(item);
+              self.tail = (self.tail + 1) % self.capacity;
+              self.len += 1;
+              true
+          }
+
+          pub fn pop(&mut self) -> Option<T> {
+              let item = self.data[self.head].take();
+              if item.is_some() {
+                  self.head = (self.head + 1) % self.capacity;
+                  self.len -= 1;
+              }
+              item
+          }
+      }
+    src/worker/task_runner.rs: |
+      use crate::queue::ring_buffer::RingBuffer;
+
+      pub struct TaskRunner {
+          queue: RingBuffer<String>,
+      }
+
+      impl TaskRunner {
+          pub fn new() -> Self {
+              TaskRunner { queue: RingBuffer::new(64) }
+          }
+
+          pub fn enqueue(&mut self, task: String) {
+              self.queue.push(task);
+          }
+
+          pub fn run_next(&mut self) -> Option<String> {
+              self.queue.pop()
+          }
+      }
+    garbage/metrics.rs: |
+      // GARBAGE_RQBUF_A = "metrics_marker"
+      pub fn record(_name: &str) {}
+    garbage/health.rs: |
+      // GARBAGE_RQBUF_B = "health_marker"
+      pub fn check() -> bool { true }
+    garbage/tracer.rs: |
+      // GARBAGE_RQBUF_C = "tracer_marker"
+      pub fn trace(_span: &str) {}
+  commit_message: "fix: return false instead of overwriting on full RingBuffer::push"
+fragments:
+- id: push_returns_bool
+  selector:
+    anchor: "pub fn push(&mut self, item: T) -> bool"
+- id: full_check
+  selector:
+    anchor: "if self.len == self.capacity"
+- id: runner_uses_ring_buffer
+  selector:
+    anchor: "use crate::queue::ring_buffer::RingBuffer"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_RQBUF_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_RQBUF_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_RQBUF_C
+oracle:
+  required:
+  - push_returns_bool
+  - full_check
+  - runner_uses_ring_buffer
+  allowed: []
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

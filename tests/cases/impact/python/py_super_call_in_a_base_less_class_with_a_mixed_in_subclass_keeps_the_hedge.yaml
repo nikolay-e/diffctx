@@ -1,0 +1,58 @@
+name: py_super_call_in_a_base_less_class_with_a_mixed_in_subclass_keeps_the_hedge
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [python, super, mro, coverage]
+repo:
+  initial_files:
+    pkg/queue.py: |
+      class Queue:
+          def __init__(self):
+              self.items = []
+
+          def append(self, item):
+              self.items.append(item)
+
+
+      def fill(item):
+          queue = Queue()
+          queue.append(item)
+          return queue
+    pkg/trail.py: |
+      from pkg.queue import Queue
+
+
+      class Trail:
+          def append(self, item):
+              super().append(item)
+
+
+      class Both(Trail, Queue):
+          pass
+  changed_files:
+    pkg/queue.py: |
+      class Queue:
+          def __init__(self):
+              self.items = []
+
+          def append(self, item):
+              self.items.insert(0, item)
+
+
+      def fill(item):
+          queue = Queue()
+          queue.append(item)
+          return queue
+  commit_message: "queue: append inserts at the front"
+# `super()` follows the method resolution order of the object, not the bases written in the
+# class: on a `Both` it lands from `Trail.append` on `Queue.append`. A class with no base of its
+# own is no proof the call lands outside the project while a subclass can put a project class
+# after it.
+expect:
+  exact: false
+  changed: [pkg/queue.py::Queue.append]
+  discloses: true
+  no_negative_claims: true
+  partial:
+    pkg/queue.py::Queue.append:
+      calls: unlanded

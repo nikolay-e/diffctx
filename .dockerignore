@@ -1,0 +1,139 @@
+# Version control
+.git/
+.gitignore
+.gitattributes
+.github/
+.gitleaksignore
+.gitlint
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*id_rsa*
+*id_ed25519*
+credentials.json
+secrets.json
+.netrc
+.npmrc
+.yarnrc
+.age-key.txt
+
+# Cloud credentials
+.aws/
+.gcloud/
+.azure/
+
+# Private directory
+private/
+
+# Shell history
+.bash_history
+.zsh_history
+.sh_history
+
+# Rust build artifacts (3.5G+)
+target/
+
+# Benchmark caches and results
+.cache/
+results/
+results_archive/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# Testing and coverage
+.coverage
+.coverage.*
+*.cover
+htmlcov/
+.pytest_cache/
+.tox/
+.nox/
+
+# Type checking and linting
+.mypy_cache/
+.ruff_cache/
+.dmypy.json
+
+# Mutation testing
+.mutmut-cache
+mutants/
+
+# IDE and editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.vim/
+
+# OS files
+.DS_Store
+Thumbs.db
+.AppleDouble
+
+# Claude AI tools
+.claude/
+
+# Documentation
+*.md
+!README.md
+!LICENSE.md
+docs/
+site/
+
+# Build artifacts
+release-*/
+*.bundle
+
+# CI/CD
+.pre-commit-config.yaml
+renovate.json
+
+# Docker (prevent recursive inclusion)
+Dockerfile*
+.dockerignore
+docker-compose*.yml
+
+# Tree mapper output
+tree.tmp
+directory_tree.yaml
+
+# PyInstaller
+*.spec
+
+# Temporary files
+*.tmp
+*.bak

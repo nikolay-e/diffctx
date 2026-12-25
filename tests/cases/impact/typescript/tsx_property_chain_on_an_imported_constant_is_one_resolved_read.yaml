@@ -1,0 +1,27 @@
+name: tsx_property_chain_on_an_imported_constant_is_one_resolved_read
+mode: impact
+source: fj#402
+tags: [typescript, member-chain]
+repo:
+  initial_files:
+    src/data.ts: |
+      export const ITEM = { meta: { asOf: "2026-01-01" } };
+    src/app.tsx: |
+      import { ITEM } from "./data";
+
+      export function run() {
+        return ITEM.meta.asOf;
+      }
+
+      export function maybe() {
+        return ITEM?.meta?.asOf;
+      }
+  changed_files:
+    src/data.ts: |
+      export const ITEM = { meta: { asOf: "2026-01-02" } };
+  commit_message: Move the date
+expect:
+  changed: ['src/data.ts::ITEM']
+  relations:
+  - {from: 'src/app.tsx::run', to: 'src/data.ts::ITEM', kind: reads, resolution: resolved}
+  - {from: 'src/app.tsx::maybe', to: 'src/data.ts::ITEM', kind: reads, resolution: resolved}

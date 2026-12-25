@@ -1,0 +1,275 @@
+name: config_003_env_variable_changed
+tags:
+- lang:python
+- change:single_file
+- change:bug_fix
+- context:import_chain
+- distance:2hop
+- difficulty:medium
+repo:
+  initial_files:
+    .env.example: |
+      # API Configuration
+      API_BASE_URL=https://api.example.com
+      API_TIMEOUT=30
+      API_KEY=your_key_here
+      API_RETRY_COUNT=3
+
+      # Database
+      DATABASE_URL=postgresql://localhost:5432/myapp
+      DATABASE_POOL_SIZE=5
+
+      # Logging
+      LOG_LEVEL=INFO
+      LOG_FORMAT=json
+    client.py: |
+      import os
+      from typing import Any, Optional
+      from urllib.parse import urljoin
+
+
+      def get_api_base_url() -> str:
+          return os.getenv("API_BASE_URL", "https://api.example.com")
+
+
+      def get_timeout() -> int:
+          return int(os.getenv("API_TIMEOUT", "30"))
+
+
+      def get_retry_count() -> int:
+          return int(os.getenv("API_RETRY_COUNT", "3"))
+
+
+      def make_request(endpoint: str, method: str = "GET") -> dict[str, Any]:
+          base_url = get_api_base_url()
+          timeout = get_timeout()
+          url = urljoin(base_url, endpoint)
+          return {
+              "url": url,
+              "method": method,
+              "timeout": timeout,
+              "retries": get_retry_count(),
+          }
+
+
+      def make_authenticated_request(
+          endpoint: str, token: Optional[str] = None
+      ) -> dict[str, Any]:
+          request = make_request(endpoint)
+          api_key = os.getenv("API_KEY", "")
+          request["headers"] = {"Authorization": f"Bearer {token or api_key}"}
+          return request
+    settings.py: |
+      import os
+
+
+      class Settings:
+          API_TIMEOUT = int(os.environ.get("API_TIMEOUT", "30"))
+          API_BASE_URL = os.environ.get("API_BASE_URL", "https://api.example.com")
+          API_KEY = os.environ.get("API_KEY", "")
+          API_RETRY_COUNT = int(os.environ.get("API_RETRY_COUNT", "3"))
+          DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://localhost:5432/myapp")
+          LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
+
+          @classmethod
+          def is_production(cls) -> bool:
+              return "production" in cls.DATABASE_URL
+    reporting/monthly.py: |
+      from datetime import date, timedelta
+
+
+      def generate_monthly_report(month: int, year: int) -> dict:
+          start = date(year, month, 1)
+          if month == 12:
+              end = date(year + 1, 1, 1) - timedelta(days=1)
+          else:
+              end = date(year, month + 1, 1) - timedelta(days=1)
+          return {"start": str(start), "end": str(end), "status": "generated"}
+
+
+      def export_csv(data: list[dict], filename: str) -> str:
+          return f"{filename}.csv"
+    caching/redis_backend.py: |
+      from typing import Any, Optional
+
+
+      class RedisCache:
+          def __init__(self, host: str = "localhost", port: int = 6379, ttl: int = 300):
+              self.host = host
+              self.port = port
+              self.ttl = ttl
+              self.store: dict[str, Any] = {}
+
+          def get(self, key: str) -> Optional[Any]:
+              return self.store.get(key)
+
+          def set(self, key: str, value: Any):
+              self.store[key] = value
+
+          def invalidate(self, pattern: str) -> int:
+              keys = [k for k in self.store if pattern in k]
+              for k in keys:
+                  del self.store[k]
+              return len(keys)
+  changed_files:
+    .env.example: |
+      # API Configuration
+      API_BASE_URL=https://api.example.com
+      API_TIMEOUT=60
+      API_KEY=your_key_here
+      API_RETRY_COUNT=5
+
+      # Database
+      DATABASE_URL=postgresql://localhost:5432/myapp
+      DATABASE_POOL_SIZE=5
+
+      # Logging
+      LOG_LEVEL=INFO
+      LOG_FORMAT=json
+    client.py: |
+      import os
+      from typing import Any, Optional
+      from urllib.parse import urljoin
+
+
+      def get_api_base_url() -> str:
+          return os.getenv("API_BASE_URL", "https://api.example.com")
+
+
+      def get_timeout() -> int:
+          return int(os.getenv("API_TIMEOUT", "30"))
+
+
+      def get_retry_count() -> int:
+          return int(os.getenv("API_RETRY_COUNT", "3"))
+
+
+      def make_request(endpoint: str, method: str = "GET") -> dict[str, Any]:
+          base_url = get_api_base_url()
+          timeout = get_timeout()
+          url = urljoin(base_url, endpoint)
+          return {
+              "url": url,
+              "method": method,
+              "timeout": timeout,
+              "retries": get_retry_count(),
+          }
+
+
+      def make_authenticated_request(
+          endpoint: str, token: Optional[str] = None
+      ) -> dict[str, Any]:
+          request = make_request(endpoint)
+          api_key = os.getenv("API_KEY", "")
+          request["headers"] = {"Authorization": f"Bearer {token or api_key}"}
+          return request
+    settings.py: |
+      import os
+
+
+      class Settings:
+          API_TIMEOUT = int(os.environ.get("API_TIMEOUT", "30"))
+          API_BASE_URL = os.environ.get("API_BASE_URL", "https://api.example.com")
+          API_KEY = os.environ.get("API_KEY", "")
+          API_RETRY_COUNT = int(os.environ.get("API_RETRY_COUNT", "3"))
+          DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://localhost:5432/myapp")
+          LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
+
+          @classmethod
+          def is_production(cls) -> bool:
+              return "production" in cls.DATABASE_URL
+    reporting/monthly.py: |
+      from datetime import date, timedelta
+
+
+      def generate_monthly_report(month: int, year: int) -> dict:
+          start = date(year, month, 1)
+          if month == 12:
+              end = date(year + 1, 1, 1) - timedelta(days=1)
+          else:
+              end = date(year, month + 1, 1) - timedelta(days=1)
+          return {"start": str(start), "end": str(end), "status": "generated"}
+
+
+      def export_csv(data: list[dict], filename: str) -> str:
+          return f"{filename}.csv"
+    caching/redis_backend.py: |
+      from typing import Any, Optional
+
+
+      class RedisCache:
+          def __init__(self, host: str = "localhost", port: int = 6379, ttl: int = 300):
+              self.host = host
+              self.port = port
+              self.ttl = ttl
+              self.store: dict[str, Any] = {}
+
+          def get(self, key: str) -> Optional[Any]:
+              return self.store.get(key)
+
+          def set(self, key: str, value: Any):
+              self.store[key] = value
+
+          def invalidate(self, pattern: str) -> int:
+              keys = [k for k in self.store if pattern in k]
+              for k in keys:
+                  del self.store[k]
+              return len(keys)
+  commit_message: Update files
+fragments:
+- id: env_file
+  selector:
+    path: .env.example
+- id: timeout_changed
+  selector:
+    anchor: API_TIMEOUT=60
+- id: retry_count_changed
+  selector:
+    anchor: API_RETRY_COUNT=5
+- id: client_get_timeout
+  selector:
+    path: client.py
+    anchor: 'os.getenv("API_TIMEOUT"'
+- id: client_get_retry_count
+  selector:
+    path: client.py
+    anchor: 'os.getenv("API_RETRY_COUNT"'
+- id: settings_timeout
+  selector:
+    path: settings.py
+    anchor: 'API_TIMEOUT = int'
+- id: settings_retry_count
+  selector:
+    path: settings.py
+    anchor: 'API_RETRY_COUNT = int'
+- id: no_reporting
+  selector:
+    path: reporting/monthly.py
+- id: no_caching
+  selector:
+    path: caching/redis_backend.py
+- id: no_generate_monthly
+  selector:
+    anchor: generate_monthly_report
+- id: no_redis_cache
+  selector:
+    anchor: RedisCache
+- id: no_export_csv
+  selector:
+    anchor: export_csv
+oracle:
+  required:
+  - env_file
+  - timeout_changed
+  - retry_count_changed
+  - client_get_timeout
+  - client_get_retry_count
+  - settings_timeout
+  - settings_retry_count
+  allowed: []
+  forbidden:
+  - no_reporting
+  - no_caching
+  - no_generate_monthly
+  - no_redis_cache
+  - no_export_csv

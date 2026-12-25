@@ -1,0 +1,34 @@
+name: fold_docstring_that_is_a_grammar_is_a_change
+mode: impact
+source: synthetic
+issue_state: open
+tags: [python, fold, docstring, ply, false-clean]
+repo:
+  initial_files:
+    lexer.py: |
+      def p_expr(p):
+          "expr : expr PLUS term"
+          p[0] = p[1] + p[3]
+    parse.py: |
+      import ply.yacc as yacc
+
+      import lexer
+
+      parser = yacc.yacc(module=lexer)
+    use.py: |
+      from lexer import p_expr
+
+      p_expr([None, 1, "+", 2])
+  changed_files:
+    lexer.py: |
+      def p_expr(p):
+          "expr : expr MINUS term"
+          p[0] = p[1] + p[3]
+  commit_message: "grammar: minus"
+expect:
+  exact: false
+  # PLY reads the grammar rule from the function's docstring.
+  changed: [lexer.py::p_expr]
+  relations:
+    - {from: use.py, to: lexer.py::p_expr, kind: calls, resolution: resolved, site: 3}
+  not_folded: [use.py]

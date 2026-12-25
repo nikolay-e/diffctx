@@ -1,0 +1,27 @@
+name: gh1146_a_flag_added_to_a_long_value_searches_only_the_flag
+mode: impact
+source: gh#1146
+issue_state: open
+# Both sides of the line spell ALPHA_DIR and BETA_MODE as before: their readers read nothing
+# new. GAMMA_LEVEL changed its value on the same line, and its reader is listed.
+tags: [config, value-grammar, textual]
+repo:
+  initial_files:
+    ci.json: |
+      {"lanes": [{"name": "a", "script": "export ALPHA_DIR=/x BETA_MODE=on GAMMA_LEVEL=1 && tests -q"}]}
+    app/conf.py: |
+      import os
+      alpha = os.environ["ALPHA_DIR"]
+      beta = os.environ["BETA_MODE"]
+    app/level.py: |
+      import os
+      level = os.environ["GAMMA_LEVEL"]
+  changed_files:
+    ci.json: |
+      {"lanes": [{"name": "a", "script": "export ALPHA_DIR=/x BETA_MODE=on GAMMA_LEVEL=2 && tests -q --durations=25"}]}
+expect:
+  exact: false
+  relations:
+  - {from: app/level.py, to: ci.json, kind: references_path, resolution: candidate, site: 2}
+  named_by: [app/level.py]
+  not_named_by: [app/conf.py]

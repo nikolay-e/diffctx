@@ -1,0 +1,50 @@
+name: fj324_ts_interface_method_changed_alone_is_called_through_the_parameter
+mode: impact
+source: fj#324
+issue_state: closed
+tags: [typescript, interface-dispatch, tests-reach]
+repo:
+  initial_files:
+    src/orderService.ts: |
+      export interface OrderService {
+        find(id: string): string;
+      }
+    src/orderServiceImpl.ts: |
+      import { OrderService } from './orderService';
+
+      export class OrderServiceImpl implements OrderService {
+        find(id: string): string {
+          return id;
+        }
+      }
+    src/api.ts: |
+      import { OrderService } from './orderService';
+
+      export function lookup(service: OrderService, id: string): number {
+        return service.find(id).length;
+      }
+    test/api.test.ts: |
+      import { lookup } from '../src/api';
+      import { OrderServiceImpl } from '../src/orderServiceImpl';
+
+      test('looks the row up', () => {
+        expect(lookup(new OrderServiceImpl(), '1')).toBe(1);
+      });
+  changed_files:
+    src/orderService.ts: |
+      export interface OrderService {
+        find(id: string): string[];
+      }
+  commit_message: "orders: the interface answers a list"
+expect:
+  exact: false
+  changed:
+    - src/orderService.ts::find
+  relations:
+    - from: src/api.ts::lookup
+      to: src/orderService.ts::find
+      kind: calls
+      resolution: resolved
+    - from: test/api.test.ts
+      to: src/api.ts::lookup
+      kind: tests_reach

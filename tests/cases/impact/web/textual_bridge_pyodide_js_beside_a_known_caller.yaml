@@ -1,0 +1,31 @@
+name: textual_bridge_pyodide_js_beside_a_known_caller
+mode: impact
+source: synthetic
+tags: [javascript, ffi, word-scan, false-absence]
+repo:
+  initial_files:
+    pkg/__init__.py: |
+      # package
+    pkg/core.py: |
+      def compute(x):
+          return x + 1
+    known.py: |
+      from pkg.core import compute
+
+
+      def obvious():
+          return compute(1)
+    call.js: |
+      pyodide.runPython("from pkg.core import compute; compute(1)");
+  changed_files:
+    pkg/core.py: |
+      def compute(x):
+          return x + 2
+  commit_message: "core: compute adds two"
+expect:
+  exact: false
+  discloses: true
+  no_negative_claims: true
+  relations:
+    - {from: known.py::obvious, to: pkg/core.py::compute, kind: calls, resolution: resolved}
+    - {from: call.js, to: pkg/core.py::compute, kind: calls, resolution: unresolved}

@@ -1,0 +1,24 @@
+name: mut_a_script_that_only_sources_a_deleted_script_is_named_by_path_and_is_no_caller
+mode: impact
+source: synthetic
+tags: [shell, removal, source]
+repo:
+  initial_files:
+    lib.sh: |
+      #!/bin/sh
+      hello() { echo hi; }
+    main.sh: |
+      #!/bin/sh
+      . ./lib.sh
+  deleted_files:
+  - lib.sh
+  commit_message: "shell: drop the library"
+expect:
+  exact: true
+  changed:
+  - lib.sh
+  - lib.sh::hello
+  removed:
+  - lib.sh
+  relations:
+  - {from: main.sh, to: lib.sh, kind: references_path, resolution: resolved}

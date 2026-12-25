@@ -1,0 +1,44 @@
+name: py_property_getter_edit_reaches_its_reader
+mode: impact
+source: synthetic
+tags: [python, property, accessor, candidate]
+repo:
+  initial_files:
+    shop/box.py: |
+      class Box:
+          def __init__(self):
+              self._v = 1
+
+          @property
+          def size(self):
+              return self._v
+
+          @size.setter
+          def size(self, n):
+              self._v = n
+    shop/use.py: |
+      from shop.box import Box
+
+
+      def write_it(b: Box):
+          b.size = 3
+  changed_files:
+    shop/box.py: |
+      class Box:
+          def __init__(self):
+              self._v = 1
+
+          @property
+          def size(self):
+              return self._v
+
+          @size.setter
+          def size(self, n):
+              self._v = n + 1
+  commit_message: "box: the setter adds one"
+expect:
+  exact: false
+  changed:
+    - shop/box.py::Box.size
+  relations:
+    - {from: shop/use.py::write_it, to: shop/box.py::Box.size, kind: writes, resolution: candidate}

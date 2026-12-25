@@ -1,0 +1,95 @@
+name: rust_040_drop_trait
+tags:
+- lang:julia
+- change:single_file
+- context:same_file
+- distance:0hop
+- difficulty:trivial
+repo:
+  initial_files:
+    src/StepCounter.jl: |
+      module StepCounter
+
+      export StepRecord, daily_steps, goal_reached
+
+      struct StepRecord
+          date::String
+          steps::Int
+      end
+
+      function daily_steps(records::Vector{StepRecord}, date::String)::Int
+          matches = filter(r -> r.date == date, records)
+          return isempty(matches) ? 0 : sum(r.steps for r in matches)
+      end
+
+      function goal_reached(records::Vector{StepRecord}, date::String, goal::Int)::Bool
+          return daily_steps(records, date) >= goal
+      end
+
+      end
+    garbage/RUST040_sync.jl: |
+      # RUST040_GARBAGE_A = "sync_marker"
+    garbage/RUST040_profile.jl: |
+      # RUST040_GARBAGE_B = "profile_marker"
+    garbage/RUST040_social.jl: |
+      # RUST040_GARBAGE_C = "social_marker"
+  changed_files:
+    src/StepCounter.jl: |
+      module StepCounter
+
+      export StepRecord, daily_steps, goal_reached, weekly_average
+
+      struct StepRecord
+          date::String
+          steps::Int
+      end
+
+      function daily_steps(records::Vector{StepRecord}, date::String)::Int
+          matches = filter(r -> r.date == date, records)
+          return isempty(matches) ? 0 : sum(r.steps for r in matches)
+      end
+
+      function goal_reached(records::Vector{StepRecord}, date::String, goal::Int)::Bool
+          return daily_steps(records, date) >= goal
+      end
+
+      function weekly_average(records::Vector{StepRecord})::Float64
+          isempty(records) && return 0.0
+          dates = unique(r.date for r in records)
+          totals = [daily_steps(records, d) for d in dates]
+          return sum(totals) / length(dates)
+      end
+
+      end
+    garbage/RUST040_sync.jl: |
+      # RUST040_GARBAGE_A = "sync_marker"
+    garbage/RUST040_profile.jl: |
+      # RUST040_GARBAGE_B = "profile_marker"
+    garbage/RUST040_social.jl: |
+      # RUST040_GARBAGE_C = "social_marker"
+  commit_message: "feat: add weekly_average function to StepCounter module"
+fragments:
+- id: weekly_average_func
+  selector:
+    anchor: "function weekly_average(records::Vector{StepRecord})"
+- id: daily_steps_func
+  selector:
+    anchor: "function daily_steps(records::Vector{StepRecord}"
+- id: no_garbage_a
+  selector:
+    anchor: RUST040_GARBAGE_A
+- id: no_garbage_b
+  selector:
+    anchor: RUST040_GARBAGE_B
+- id: no_garbage_c
+  selector:
+    anchor: RUST040_GARBAGE_C
+oracle:
+  required:
+  - weekly_average_func
+  allowed:
+  - daily_steps_func
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

@@ -1,0 +1,40 @@
+{
+  "name": "diffctx",
+  "displayName": "diffctx",
+  "version": "2.0.1",
+  "description": "Selects the minimum code an LLM needs to review a git diff",
+  "author": {
+    "name": "Nikolay Eremeev",
+    "email": "hello@nikolayeremeev.com",
+    "url": "https://nikolayeremeev.com"
+  },
+  "homepage": "https://diffctx.com/",
+  "documentationUrl": "https://diffctx.com/",
+  "supportUrl": "https://github.com/nikolay-e/diffctx/issues",
+  "privacyPolicyUrl": "https://diffctx.com/product/privacy.html",
+  "repository": "https://github.com/nikolay-e/diffctx",
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "keywords": [
+    "code-review",
+    "git-diff",
+    "diff-context",
+    "context-selection",
+    "code-graph",
+    "mcp",
+    "llm"
+  ],
+  "userConfig": {
+    "impact_hook": {
+      "type": "boolean",
+      "title": "Impact of each commit, merge and push",
+      "description": "Once a git commit/merge/cherry-pick/revert/push has run, before a PR is created, and after a git diff or git status, show what the change reaches outside the diff (once per change, never blocks)",
+      "default": true
+    },
+    "impact_gate": {
+      "type": "boolean",
+      "title": "Strict gate: no commit before its impact was reviewed",
+      "description": "Deny a git commit until the impact of the index it records has been shown once (by the hook, a manual --mode impact run, or the /diffctx:impact skill); the retry passes. A commit line that stages for itself (git add on the same line, paths, -a) is asked to stage first. Fixing a caller changes the content, so the next attempt is denied once more with the new impact.",
+      "default": false
+    }
+  }
+}

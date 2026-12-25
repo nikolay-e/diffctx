@@ -1,0 +1,194 @@
+name: dart_001_import_package
+tags:
+- lang:scala
+- change:multi_file
+- change:refactor
+- context:cross_module
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/main/scala/inventory/ProductRepository.scala: |
+      package inventory
+
+      import inventory.model.Product
+
+      class ProductRepository {
+        private var products: List[Product] = List.empty
+
+        def add(product: Product): Unit = {
+          products = products :+ product
+        }
+
+        def findById(id: String): Option[Product] = {
+          products.find(_.id == id)
+        }
+
+        def all: List[Product] = products
+      }
+    src/main/scala/inventory/model/Product.scala: |
+      package inventory.model
+
+      case class Product(id: String, name: String, price: BigDecimal, stock: Int)
+    src/main/scala/inventory/OrderService.scala: |
+      package inventory
+
+      import inventory.model.Product
+
+      class OrderService(repo: ProductRepository) {
+        def placeOrder(productId: String, quantity: Int): Either[String, Int] = {
+          repo.findById(productId) match {
+            case Some(p) if p.stock >= quantity =>
+              Right(p.stock - quantity)
+            case Some(_) =>
+              Left("Insufficient stock")
+            case None =>
+              Left("Product not found")
+          }
+        }
+      }
+    src/main/scala/shipping/ShipmentTracker.scala: |
+      package shipping
+
+      val GARBAGE_DART001_A: String = "shipment_tracker_v1"
+
+      class ShipmentTracker {
+        def track(shipmentId: String): String = s"tracking:$shipmentId"
+      }
+    src/main/scala/pricing/Discounter.scala: |
+      package pricing
+
+      val GARBAGE_DART001_B: Double = 0.15
+      val GARBAGE_DART001_C: String = "seasonal_discount"
+
+      class Discounter {
+        def apply(price: BigDecimal, rate: Double): BigDecimal = price * (1 - rate)
+      }
+    src/main/scala/reporting/SalesReport.scala: |
+      package reporting
+
+      val GARBAGE_DART001_D: String = "monthly_sales_report"
+
+      class SalesReport {
+        def generate: String = "Sales report generated"
+      }
+  changed_files:
+    src/main/scala/inventory/ProductRepository.scala: |
+      package inventory
+
+      import inventory.model.Product
+
+      trait ProductRepository {
+        def add(product: Product): Unit
+        def findById(id: String): Option[Product]
+        def all: List[Product]
+      }
+
+      class InMemoryProductRepository extends ProductRepository {
+        private var products: List[Product] = List.empty
+
+        def add(product: Product): Unit = {
+          products = products :+ product
+        }
+
+        def findById(id: String): Option[Product] = {
+          products.find(_.id == id)
+        }
+
+        def all: List[Product] = products
+      }
+    src/main/scala/inventory/model/Product.scala: |
+      package inventory.model
+
+      case class Product(id: String, name: String, price: BigDecimal, stock: Int)
+    src/main/scala/inventory/OrderService.scala: |
+      package inventory
+
+      import inventory.model.Product
+
+      class OrderService(repo: ProductRepository) {
+        def placeOrder(productId: String, quantity: Int): Either[String, Int] = {
+          repo.findById(productId) match {
+            case Some(p) if p.stock >= quantity =>
+              Right(p.stock - quantity)
+            case Some(_) =>
+              Left("Insufficient stock")
+            case None =>
+              Left("Product not found")
+          }
+        }
+      }
+    src/main/scala/shipping/ShipmentTracker.scala: |
+      package shipping
+
+      val GARBAGE_DART001_A: String = "shipment_tracker_v1"
+
+      class ShipmentTracker {
+        def track(shipmentId: String): String = s"tracking:$shipmentId"
+      }
+    src/main/scala/pricing/Discounter.scala: |
+      package pricing
+
+      val GARBAGE_DART001_B: Double = 0.15
+      val GARBAGE_DART001_C: String = "seasonal_discount"
+
+      class Discounter {
+        def apply(price: BigDecimal, rate: Double): BigDecimal = price * (1 - rate)
+      }
+    src/main/scala/reporting/SalesReport.scala: |
+      package reporting
+
+      val GARBAGE_DART001_D: String = "monthly_sales_report"
+
+      class SalesReport {
+        def generate: String = "Sales report generated"
+      }
+  commit_message: "refactor: extract ProductRepository trait from concrete implementation"
+fragments:
+- id: product_repository_trait
+  selector:
+    path: src/main/scala/inventory/ProductRepository.scala
+    anchor: "trait ProductRepository"
+- id: in_memory_repo
+  selector:
+    path: src/main/scala/inventory/ProductRepository.scala
+    anchor: "class InMemoryProductRepository"
+- id: order_service_constructor
+  selector:
+    path: src/main/scala/inventory/OrderService.scala
+    anchor: "class OrderService(repo: ProductRepository)"
+- id: no_shipment_tracker
+  selector:
+    path: src/main/scala/shipping/ShipmentTracker.scala
+- id: no_discounter
+  selector:
+    path: src/main/scala/pricing/Discounter.scala
+- id: no_sales_report
+  selector:
+    path: src/main/scala/reporting/SalesReport.scala
+- id: no_global_0
+  selector:
+    anchor: GARBAGE_DART001_A
+- id: no_global_1
+  selector:
+    anchor: GARBAGE_DART001_B
+- id: no_global_2
+  selector:
+    anchor: GARBAGE_DART001_C
+- id: no_global_3
+  selector:
+    anchor: GARBAGE_DART001_D
+oracle:
+  required:
+  - product_repository_trait
+  - in_memory_repo
+  - order_service_constructor
+  allowed: []
+  forbidden:
+  - no_shipment_tracker
+  - no_discounter
+  - no_sales_report
+  - no_global_0
+  - no_global_1
+  - no_global_2
+  - no_global_3

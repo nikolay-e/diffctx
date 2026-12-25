@@ -1,0 +1,136 @@
+name: rust_017_impl_trait_for_type
+tags:
+- lang:rust
+- change:bug_fix
+- change:single_file
+- context:import_chain
+- distance:1hop
+- difficulty:medium
+repo:
+  initial_files:
+    src/finance/exchange_rate.rs: |
+      use std::collections::HashMap;
+
+      pub struct ExchangeRateCache {
+          rates: HashMap<(String, String), f64>,
+      }
+
+      impl ExchangeRateCache {
+          pub fn new() -> Self {
+              Self { rates: HashMap::new() }
+          }
+
+          pub fn set(&mut self, from: &str, to: &str, rate: f64) {
+              self.rates.insert((from.to_string(), to.to_string()), rate);
+          }
+
+          pub fn convert(&self, amount: f64, from: &str, to: &str) -> Option<f64> {
+              if from == to {
+                  return Some(amount);
+              }
+              // BUG: does not check for inverse rate when direct rate is absent
+              self.rates.get(&(from.to_string(), to.to_string()))
+                  .map(|&rate| amount * rate)
+          }
+      }
+    src/finance/fx_service.rs: |
+      use crate::finance::exchange_rate::ExchangeRateCache;
+
+      pub struct FxService {
+          cache: ExchangeRateCache,
+      }
+
+      impl FxService {
+          pub fn new(cache: ExchangeRateCache) -> Self {
+              Self { cache }
+          }
+
+          pub fn convert(&self, amount: f64, from: &str, to: &str) -> Result<f64, String> {
+              self.cache.convert(amount, from, to)
+                  .ok_or_else(|| format!("no rate for {}->{}", from, to))
+          }
+      }
+    garbage/ledger_sync.rs: |
+      // GARBAGE_FX_A = "ledger_sync_marker"
+    garbage/settlement.rs: |
+      // GARBAGE_FX_B = "settlement_marker"
+    garbage/audit_trail.rs: |
+      // GARBAGE_FX_C = "audit_trail_marker"
+  changed_files:
+    src/finance/exchange_rate.rs: |
+      use std::collections::HashMap;
+
+      pub struct ExchangeRateCache {
+          rates: HashMap<(String, String), f64>,
+      }
+
+      impl ExchangeRateCache {
+          pub fn new() -> Self {
+              Self { rates: HashMap::new() }
+          }
+
+          pub fn set(&mut self, from: &str, to: &str, rate: f64) {
+              self.rates.insert((from.to_string(), to.to_string()), rate);
+          }
+
+          pub fn convert(&self, amount: f64, from: &str, to: &str) -> Option<f64> {
+              if from == to {
+                  return Some(amount);
+              }
+              let direct = self.rates.get(&(from.to_string(), to.to_string())).copied();
+              let inverse = self.rates.get(&(to.to_string(), from.to_string()))
+                  .map(|&r| 1.0 / r);
+              direct.or(inverse).map(|rate| amount * rate)
+          }
+      }
+    src/finance/fx_service.rs: |
+      use crate::finance::exchange_rate::ExchangeRateCache;
+
+      pub struct FxService {
+          cache: ExchangeRateCache,
+      }
+
+      impl FxService {
+          pub fn new(cache: ExchangeRateCache) -> Self {
+              Self { cache }
+          }
+
+          pub fn convert(&self, amount: f64, from: &str, to: &str) -> Result<f64, String> {
+              self.cache.convert(amount, from, to)
+                  .ok_or_else(|| format!("no rate for {}->{}", from, to))
+          }
+      }
+    garbage/ledger_sync.rs: |
+      // GARBAGE_FX_A = "ledger_sync_marker"
+    garbage/settlement.rs: |
+      // GARBAGE_FX_B = "settlement_marker"
+    garbage/audit_trail.rs: |
+      // GARBAGE_FX_C = "audit_trail_marker"
+  commit_message: "fix: fall back to inverse rate in ExchangeRateCache::convert"
+fragments:
+- id: convert_fn
+  selector:
+    path: src/finance/exchange_rate.rs
+    anchor: "pub fn convert"
+- id: fx_service_convert
+  selector:
+    path: src/finance/fx_service.rs
+    anchor: "pub fn convert"
+- id: no_garbage_a
+  selector:
+    anchor: GARBAGE_FX_A
+- id: no_garbage_b
+  selector:
+    anchor: GARBAGE_FX_B
+- id: no_garbage_c
+  selector:
+    anchor: GARBAGE_FX_C
+oracle:
+  required:
+  - convert_fn
+  allowed:
+  - fx_service_convert
+  forbidden:
+  - no_garbage_a
+  - no_garbage_b
+  - no_garbage_c

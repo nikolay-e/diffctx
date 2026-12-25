@@ -1,0 +1,6 @@
+# A flag in prose (`--budget` outside backticks) must survive as typed: kramdown's
+# typography turned it into an en dash a reader then copies into a shell.
+kramdown:
+  typographic_symbols:
+    ndash: "--"
+    mdash: "---"

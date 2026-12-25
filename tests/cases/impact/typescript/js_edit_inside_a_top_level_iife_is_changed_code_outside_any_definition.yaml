@@ -1,0 +1,43 @@
+name: js_edit_inside_a_top_level_iife_is_changed_code_outside_any_definition
+mode: impact
+source: synthetic
+issue_state: closed
+tags: [javascript, iife, outside-definitions]
+repo:
+  initial_files:
+    static/app.js: |
+      (function () {
+        'use strict';
+
+        function load() {
+          return 1;
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+          console.log(load());
+        });
+      })();
+    static/page.js: |
+      export function boot() {
+        return 2;
+      }
+  changed_files:
+    static/app.js: |
+      (function () {
+        'use strict';
+
+        function load() {
+          return 1;
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+          console.log(load() + 1);
+        });
+      })();
+  commit_message: Change the handler of a top-level IIFE
+expect:
+  # Named limit (docs/limits.md, grammar coverage, LG-P7): code inside a top-level IIFE is not
+  # tracked as a definition, so its edit is counted as changed code outside any definition,
+  # whose effect is not traced, never as "no caller".
+  exact: false
+  outside: ["static/app.js:9"]
