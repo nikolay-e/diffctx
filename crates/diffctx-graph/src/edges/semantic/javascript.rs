@@ -26,10 +26,6 @@ fn is_js_file(path: &Path) -> bool {
     JS_TS_EXTENSIONS.contains(ext.as_str()) || SFC_EXTENSIONS.contains(&ext.as_str())
 }
 
-fn is_ts_file(path: &Path) -> bool {
-    TYPESCRIPT_EXTENSIONS.contains(diffctx_base::languages::file_ext(path).as_str())
-}
-
 static IMPORT_SOURCE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?m)(?:import\s+.*?\s+from\s+['"]([^'"]+)['"]|require\s*\(\s*['"]([^'"]+)['"]\s*\)|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\))"#,
@@ -163,7 +159,8 @@ impl EdgeBuilder for JavaScriptEdgeBuilder {
 
         for f in &js_frags {
             let self_defs = frag_defines.get(&f.id).cloned().unwrap_or_default();
-            let is_ts = is_ts_file(Path::new(f.path()));
+            let is_ts = TYPESCRIPT_EXTENSIONS
+                .contains(diffctx_base::languages::file_ext(Path::new(f.path())).as_str());
             let w = if is_ts {
                 LANG_WEIGHTS.get("typescript").expect("ts weights")
             } else {

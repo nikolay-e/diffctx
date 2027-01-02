@@ -17,13 +17,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
-use crate::facts::blob::blob_oid;
 use crate::facts::extractor::Registry;
 use crate::facts::hash::checksum;
 use crate::facts::lang;
 use crate::facts::language::Language;
 use crate::facts::model::{BlobFacts, Fact, Lexical};
-use diffctx_snapshot::snapshot::{ContentId, Listing, Oid, RepoPath, Result, SnapshotReader};
+use diffctx_snapshot::snapshot::{ContentId, Listing, Oid, Result, SnapshotReader};
 
 /// The stored layout, named in the key and in the file name. This file is under
 /// `src/`, so a change to the layout moves [`FINGERPRINT`] whether or not this is
@@ -509,22 +508,6 @@ impl FactsCache {
             }
             _ => bump(&self.counters.write_failures),
         }
-    }
-
-    /// The blob of `path` in `reader`'s snapshot: the listing's, or the hash of its
-    /// bytes in a working tree. `None` when the snapshot does not list it as source.
-    pub fn oid_of(&self, reader: &SnapshotReader, path: &RepoPath) -> Result<Option<Oid>> {
-        let cached = self.cached_listing(reader)?;
-        let Ok(at) = (cached.listing.entries).binary_search_by(|entry| entry.path.cmp(path)) else {
-            return Ok(None);
-        };
-        if let Some(oid) = &cached.listing.entries[at].oid {
-            return Ok(Some(oid.clone()));
-        }
-        let Some(read) = reader.read(path)? else {
-            return Ok(None);
-        };
-        cached.oid_or_try_init(at, || blob_oid(&read)).map(Some)
     }
 
     /// The listing of a snapshot, taken once per snapshot: it names each file's

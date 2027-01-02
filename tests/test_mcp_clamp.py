@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-pytest.importorskip("mcp", reason="mcp package not installed")
+pytest.importorskip("mcp")
 
 from diffctx._diffctx import count_tokens
 from tests.framework.pygit2_backend import Pygit2Repo

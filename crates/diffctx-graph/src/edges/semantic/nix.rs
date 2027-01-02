@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -63,21 +63,10 @@ impl EdgeBuilder for NixEdgeBuilder {
         edges
     }
 
-    fn discover_related_files(
-        &self,
-        changed: &[PathBuf],
-        candidates: &[PathBuf],
-        repo_root: Option<&Path>,
-        file_cache: Option<&FxHashMap<PathBuf, String>>,
-    ) -> Vec<PathBuf> {
-        base::discover_by_module_paths(
-            changed,
-            candidates,
-            repo_root,
-            file_cache,
-            is_nix_file,
-            extract_refs,
-            NIX_SUFFIXES,
-        )
-    }
+    base::discover_by_refs!(
+        discover_by_module_paths,
+        is_nix_file,
+        extract_refs,
+        NIX_SUFFIXES
+    );
 }

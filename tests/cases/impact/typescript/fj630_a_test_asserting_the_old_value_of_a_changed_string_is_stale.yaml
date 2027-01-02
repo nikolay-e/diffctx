@@ -1,0 +1,24 @@
+name: fj630_a_test_asserting_the_old_value_of_a_changed_string_is_stale
+mode: impact
+source: fj#630
+issue_state: open
+# The one reader of the old value is a test that imports nothing of the change.
+tags: [typescript, tests-reach, asserted-literal]
+repo:
+  initial_files:
+    src/base.ts: |
+      export const BASE_URL = 'https://demo.example';
+      export const link = () => BASE_URL + '/home';
+    tests/bundle.test.ts: |
+      import { readFileSync } from 'node:fs';
+      const MARKERS = ['https://demo.example'];
+      test('the built file holds each marker', () => {
+        const text = readFileSync('dist/app.js', 'utf8');
+        for (const m of MARKERS) expect(text).toContain(m);
+      });
+  changed_files:
+    src/base.ts: |
+      export const BASE_URL = 'https://other.example';
+      export const link = () => BASE_URL + '/home';
+expect:
+  stale: [tests/bundle.test.ts]

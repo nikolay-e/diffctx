@@ -9,7 +9,7 @@ use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
 use super::super::base::{
-    self, EdgeBuilder, FragmentIndex, add_edges_from_ids, discover_by_refs, link_by_name,
+    self, DefIndex, EdgeBuilder, FragmentIndex, add_edges_from_ids, discover_by_refs, link_by_name,
 };
 
 fn is_haskell_file(path: &Path) -> bool {
@@ -91,20 +91,10 @@ impl EdgeBuilder for HaskellEdgeBuilder {
 
         let idx = FragmentIndex::new(fragments, repo_root);
 
-        let mut name_to_defs: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
-        let mut frag_defines: FxHashMap<FragmentId, FxHashSet<String>> = FxHashMap::default();
+        let defs = DefIndex::keyed(str::to_string, &hs_frags, reverse_factor, extract_defines);
         let mut module_to_frags: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
 
         for f in &hs_frags {
-            let defs = extract_defines(&f.content);
-            for name in &defs {
-                name_to_defs
-                    .entry(name.clone())
-                    .or_default()
-                    .push(f.id.clone());
-            }
-            frag_defines.insert(f.id.clone(), defs);
-
             let modules = extract_modules(&f.content);
             for m in &modules {
                 module_to_frags
@@ -117,7 +107,7 @@ impl EdgeBuilder for HaskellEdgeBuilder {
         let mut edges: EdgeDict = FxHashMap::default();
 
         for f in &hs_frags {
-            let self_defs = frag_defines.get(&f.id).cloned().unwrap_or_default();
+            let self_defs = extract_defines(&f.content);
 
             let imports = extract_imports(&f.content);
             for imp in &imports {
@@ -129,38 +119,14 @@ impl EdgeBuilder for HaskellEdgeBuilder {
 
             let instances = extract_instance_refs(&f.content);
             for (class_name, type_name) in &instances {
-                for name in [class_name, type_name] {
-                    if let Some(dst_ids) = name_to_defs.get(name) {
-                        add_edges_from_ids(
-                            &mut edges,
-                            &f.id,
-                            dst_ids,
-                            instance_weight,
-                            reverse_factor,
-                        );
-                    }
-                }
+                let names = [class_name, type_name];
+                defs.link(&mut edges, &f.id, names, instance_weight);
             }
 
-            let type_refs = extract_type_refs(&f.content);
-            for name in &type_refs {
-                if self_defs.contains(name) {
-                    continue;
-                }
-                if let Some(dst_ids) = name_to_defs.get(name) {
-                    add_edges_from_ids(&mut edges, &f.id, dst_ids, type_weight, reverse_factor);
-                }
-            }
-
+            let types = extract_type_refs(&f.content);
+            defs.link_except(&mut edges, &f.id, types, &self_defs, type_weight);
             let calls = extract_calls(&f.content);
-            for name in &calls {
-                if self_defs.contains(name) {
-                    continue;
-                }
-                if let Some(dst_ids) = name_to_defs.get(name) {
-                    add_edges_from_ids(&mut edges, &f.id, dst_ids, fn_weight, reverse_factor);
-                }
-            }
+            defs.link_except(&mut edges, &f.id, calls, &self_defs, fn_weight);
         }
 
         edges

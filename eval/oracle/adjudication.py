@@ -152,15 +152,9 @@ def summary(verdicts: dict[Key, dict], languages: dict[str, str] | None = None) 
         language = (languages or {}).get(record["repo"], record["repo"])
         final = record["final"]
         scip = record.get("scip_kind")
-        outcome = (
-            "refuted"
-            if final == "none"
-            else "unresolved"
-            if final == "unresolved"
-            else "confirmed"
-            if KIND_OF[final] == scip
-            else "relabelled"
-        )
+        outcome = {"none": "refuted", "unresolved": "unresolved"}.get(final)
+        if outcome is None:
+            outcome = "confirmed" if KIND_OF[final] == scip else "relabelled"
         counts[language][outcome] += 1
         counts[language]["total"] += 1
     keys = ("total", "confirmed", "relabelled", "refuted", "unresolved")

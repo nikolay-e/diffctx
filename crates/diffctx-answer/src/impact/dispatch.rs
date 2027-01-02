@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::run_provenance::state::ScoredState;
 
-use diffctx_base::types::Fragment;
+use diffctx_base::types::{Fragment, FragmentKind};
 
 use super::callers::is_member;
 use super::output::Caller;
@@ -251,12 +251,21 @@ pub(super) fn indent_of(text: &str) -> usize {
 }
 
 pub(crate) fn enclosing_class<'a>(f: &Fragment, file: &[&'a Fragment]) -> Option<&'a Fragment> {
+    enclosing(f, file, FragmentKind::is_container)
+}
+
+/// The fragment of a kind `holds` accepts that `f` is written in.
+pub(super) fn enclosing<'a>(
+    f: &Fragment,
+    file: &[&'a Fragment],
+    holds: fn(&FragmentKind) -> bool,
+) -> Option<&'a Fragment> {
     let own = indent_of(&f.content);
     let containers = || {
         file.iter().copied().filter(|c| {
             c.path() == f.path()
                 && c.id != f.id
-                && c.kind.is_container()
+                && holds(&c.kind)
                 && c.start_line() <= f.start_line()
         })
     };

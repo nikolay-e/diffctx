@@ -1,0 +1,34 @@
+name: fj418_a_script_variable_is_no_reader_of_a_jq_field
+mode: impact
+source: fj#418
+issue_state: open
+tags: [shell, variables, jq, decoy]
+# A variable of a script nobody sources has no caller in another script: `.src` and
+# `.args` there are jq paths inside a string, and `ns` is that script's own variable.
+repo:
+  initial_files:
+    hooks/verify.sh: |
+      #!/usr/bin/env bash
+      echo start
+    hooks/guard.sh: |
+      #!/usr/bin/env bash
+      ns=default
+      cmd=$(jq -r '.tool_input.args' <<< "$1")
+      from=$(jq -r '.src' <<< "$1")
+      echo "$cmd $from $ns"
+  changed_files:
+    hooks/verify.sh: |
+      #!/usr/bin/env bash
+      echo start
+      args=$*
+      src=$1
+      ns=$2
+      echo "$args $src $ns"
+  commit_message: "verify: print what it was given"
+expect:
+  decoys:
+    hooks/verify.sh::args: [hooks/guard.sh]
+    hooks/verify.sh::src: [hooks/guard.sh]
+    hooks/verify.sh::ns: [hooks/guard.sh]
+  not_named_by: [hooks/guard.sh]
+  exact: true

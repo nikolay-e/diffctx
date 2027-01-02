@@ -23,9 +23,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::index::{DefRec, Path, dir_of, join, scope_path};
-use super::solved::{Gathered, before_deadline, computers_of, gather, reader_of};
-use super::twins;
+use super::index::{DefRec, dir_of, ids_of, join, scope_path};
+use super::solved::{Gathered, before_deadline, computers_of, gather, may_hold, reader_of};
+use super::twins::{self, Placed};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
     Resolution, Solved, UnresolvedReason, plain_relation,
@@ -82,11 +82,7 @@ impl TypeScriptResolver {
             ctx,
             side,
             cache,
-            |entry, _| {
-                let language = Language::from_path(&entry.path);
-                language.is_some_and(reads)
-                    || (language.is_none() && Language::needs_shebang(&entry.path))
-            },
+            |entry, _| may_hold(&entry.path, reads),
             |file| reads(file.language()),
         )?;
         // A symlink holds the module it names, as Node and Vite load it: an
@@ -209,10 +205,7 @@ struct FileRec {
     facts: FileFacts,
     dir: String,
     project: Option<ProjectId>,
-    /// Definitions by the path of the scope that holds them.
-    children: HashMap<Path, Vec<usize>>,
-    /// Definitions by their own path (overloads and merged declarations share one).
-    by_path: HashMap<Path, Vec<usize>>,
+    placed: Placed,
     locals: HashMap<Name, Vec<LocalRec>>,
     imports: Vec<ImportRec>,
     exports: HashMap<Name, Offer>,
@@ -292,8 +285,7 @@ impl Index {
                 dir: dir_of(&path).to_string(),
                 project: workspace.project_of(&path),
                 facts,
-                children: HashMap::new(),
-                by_path: HashMap::new(),
+                placed: Placed::default(),
                 locals: HashMap::new(),
                 imports: Vec::new(),
                 exports: HashMap::new(),
@@ -355,22 +347,14 @@ impl Index {
         self.files[at].classic = !module_syntax;
         // What a module declares and marks public is offered under its own name,
         // unless it is offered only under another.
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "a file with no top-level children offers nothing"
-        )]
-        let offered: Vec<(Name, usize)> = self.files[at]
-            .children
-            .get(&Vec::new())
-            .map(|ids| {
-                ids.iter()
-                    .filter(|id| self.defs[**id].def.visibility == Visibility::Public)
-                    .map(|id| (self.defs[*id].def.local.name.clone(), *id))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let top = self.files[at].placed.under(&[]).iter();
+        let offered: Vec<Name> = top
+            .map(|id| &self.defs[*id].def)
+            .filter(|def| def.visibility == Visibility::Public)
+            .map(|def| def.local.name.clone())
+            .collect();
         let file = &mut self.files[at];
-        for (name, _) in offered {
+        for name in offered {
             if !aliased.contains(&name) {
                 file.exports
                     .entry(name.clone())
@@ -381,22 +365,14 @@ impl Index {
 
     fn add_def(&mut self, at: usize, fact_at: usize, def: &Def) {
         let key = self.files[at].facts.key(&def.local);
-        let mut path = def.local.container.clone();
-        path.push(def.local.name.clone());
         let id = self.defs.len();
         self.defs.push(DefRec {
             file: at,
             def: def.clone(),
-            path: path.clone(),
+            path: self.files[at].placed.place(def, id),
             key,
             fact: fact_at,
         });
-        let file = &mut self.files[at];
-        file.children
-            .entry(def.local.container.clone())
-            .or_default()
-            .push(id);
-        file.by_path.entry(path).or_default().push(id);
     }
 
     fn collect_members(&mut self) {
@@ -413,15 +389,7 @@ impl Index {
     /// classic scripts.
     fn collect_offers(&mut self) {
         for at in 0..self.files.len() {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "a file with no top-level children has none to offer"
-            )]
-            let top = self.files[at]
-                .children
-                .get(&Vec::new())
-                .cloned()
-                .unwrap_or_default();
+            let top = self.files[at].placed.under(&[]).to_vec();
             if self.files[at].classic {
                 for id in &top {
                     let name = self.defs[*id].def.local.name.clone();
@@ -436,8 +404,8 @@ impl Index {
             }
             let default = Name::new("default");
             if let Some(Offer::Local(local)) = self.files[at].exports.get(&default) {
-                let children = &self.files[at].children;
-                let named = twins::named_in(&self.defs, children, &[], local);
+                let placed = &self.files[at].placed;
+                let named = placed.named(&self.defs, &[], local);
                 if let Some(id) = self.primary(&named, false) {
                     self.defaults.push(id);
                 }
@@ -447,7 +415,7 @@ impl Index {
 
     /// The definition a path names: the primary of its twins.
     fn owner(&self, file: usize, path: &[Name]) -> Option<usize> {
-        let ids = self.files[file].by_path.get(path)?;
+        let ids = self.files[file].placed.by_path.get(path)?;
         self.primary(ids, false)
     }
 
@@ -1370,8 +1338,9 @@ impl<'a> Engine<'a> {
     fn in_namespace_body(&self, f: usize, path: &[Name], depth: usize) -> bool {
         let file = &self.ix.files[f];
         let (Some(twins), Some(inner)) = (
-            file.by_path.get(&path[..depth]),
-            path.get(..=depth).and_then(|inner| file.by_path.get(inner)),
+            file.placed.by_path.get(&path[..depth]),
+            path.get(..=depth)
+                .and_then(|inner| file.placed.by_path.get(inner)),
         ) else {
             return false;
         };
@@ -1395,10 +1364,10 @@ impl<'a> Engine<'a> {
             // `type Prefs = { a: string }` has members as an interface does.
             DefKind::TypeAlias => {
                 let rec = &self.ix.defs[id];
-                if self.ix.files[rec.file].children.contains_key(&rec.path) {
-                    Entity::Class(id)
-                } else {
+                if self.ix.files[rec.file].placed.under(&rec.path).is_empty() {
                     Entity::Def(id)
+                } else {
+                    Entity::Class(id)
                 }
             }
             _ => Entity::Def(id),
@@ -1450,7 +1419,7 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            let mut named = twins::named_in(&self.ix.defs, &file.children, prefix, name);
+            let mut named = file.placed.named(&self.ix.defs, prefix, name);
             named.retain(|id| {
                 let kind = self.ix.defs[*id].def.kind;
                 !matches!(
@@ -1474,12 +1443,10 @@ impl<'a> Engine<'a> {
     fn yields_to_declaration(&self, f: usize, name: &Name, hit: &Hit) -> bool {
         matches!(hit.entity, Entity::External | Entity::Unknown)
             && self.ix.files[f]
-                .children
-                .get(&Vec::new())
-                .is_some_and(|ids| {
-                    ids.iter()
-                        .any(|id| self.ix.defs[*id].def.local.name == *name)
-                })
+                .placed
+                .under(&[])
+                .iter()
+                .any(|id| self.ix.defs[*id].def.local.name == *name)
     }
 
     fn import_hit(&self, f: usize, rec: &ImportRec) -> Hit {
@@ -1646,7 +1613,7 @@ impl<'a> Engine<'a> {
                 return Some(entity);
             }
         }
-        let named = twins::named_in(&self.ix.defs, &file.children, &[], local);
+        let named = file.placed.named(&self.ix.defs, &[], local);
         self.ix
             .primary(&named, false)
             .map(|id| self.entity_of_def(id))
@@ -2307,7 +2274,7 @@ impl<'a> Engine<'a> {
     /// The members the repository declares on a global type (`interface String { shout(): string }`
     /// under `declare global`): a call on a builtin receiver may run one of them.
     fn augmenting(&self, name: &Name) -> Vec<usize> {
-        (self.ix.members.get(name).into_iter().flatten().copied())
+        (ids_of(&self.ix.members, name))
             .filter(|id| {
                 matches!(&self.ix.defs[*id].def.local.container[..],
                     [owner] if is_global(owner, &self.ix))
@@ -2317,7 +2284,7 @@ impl<'a> Engine<'a> {
 
     fn accessor_pair(&self, id: usize) -> Vec<usize> {
         let rec = &self.ix.defs[id];
-        let twins = self.ix.files[rec.file].by_path.get(&rec.path);
+        let twins = self.ix.files[rec.file].placed.by_path.get(&rec.path);
         twins::accessor_pair(&self.ix.defs, twins, id)
     }
 
@@ -2517,8 +2484,8 @@ impl<'a> Engine<'a> {
 
     fn own_members(&self, class: usize, name: &Name) -> Vec<usize> {
         let rec = &self.ix.defs[class];
-        let children = &self.ix.files[rec.file].children;
-        let named = twins::named_in(&self.ix.defs, children, &rec.path, name);
+        let placed = &self.ix.files[rec.file].placed;
+        let named = placed.named(&self.ix.defs, &rec.path, name);
         self.ix.primary(&named, false).into_iter().collect()
     }
 
@@ -2721,12 +2688,7 @@ impl<'a> Engine<'a> {
             };
             let mut loaded: Vec<usize> = Vec::new();
             for g in loaded_files {
-                for id in self.ix.files[g]
-                    .children
-                    .get(&Vec::new())
-                    .into_iter()
-                    .flatten()
-                {
+                for id in self.ix.files[g].placed.under(&[]) {
                     if self.ix.defs[*id].def.local.name == *name {
                         loaded.push(*id);
                     }
@@ -2770,10 +2732,9 @@ impl<'a> Engine<'a> {
     /// The top-level definitions of file `g` that go by `name`.
     fn offered_named(&self, g: usize, name: &Name) -> Vec<usize> {
         self.ix.files[g]
-            .children
-            .get(&Vec::new())
-            .into_iter()
-            .flatten()
+            .placed
+            .under(&[])
+            .iter()
             .copied()
             .filter(|id| {
                 let def = &self.ix.defs[*id].def;
@@ -3242,14 +3203,7 @@ impl<'a> Engine<'a> {
             .filter(|id| self.reachable(f, *id))
             .collect();
         if !loaded.is_empty() {
-            return if loaded.len() > MAX_CANDIDATES {
-                Outcome::Unresolved(UnresolvedReason::TooManyCandidates)
-            } else {
-                Outcome::Candidates {
-                    ids: loaded,
-                    reason: CandidateReason::ImportGlob,
-                }
-            };
+            return Outcome::one_of(loaded, CandidateReason::ImportGlob);
         }
         let Some(pool) = self.ix.members.get(&r.name) else {
             return Outcome::Unresolved(UnresolvedReason::NoCandidates);
@@ -3278,20 +3232,12 @@ impl<'a> Engine<'a> {
         } else {
             ids
         };
-        if ids.is_empty() {
-            Outcome::Unresolved(UnresolvedReason::NoCandidates)
-        } else if ids.len() > MAX_CANDIDATES {
-            Outcome::Unresolved(UnresolvedReason::TooManyCandidates)
+        let reason = if any {
+            CandidateReason::AnyReceiver
         } else {
-            Outcome::Candidates {
-                ids,
-                reason: if any {
-                    CandidateReason::AnyReceiver
-                } else {
-                    CandidateReason::UntypedReceiver
-                },
-            }
-        }
+            CandidateReason::UntypedReceiver
+        };
+        Outcome::one_of(ids, reason)
     }
 
     fn finish(
@@ -3549,7 +3495,9 @@ impl<'a> Engine<'a> {
             // `export function f() {}`, `export default function f() {}` and `exports.f =
             // function f() {}` declare what they export: the statement is the definition.
             Some(Entity::Class(_) | Entity::Def(_))
-                if twins::named_in(&self.ix.defs, &self.ix.files[f].children, &[], name)
+                if self.ix.files[f]
+                    .placed
+                    .named(&self.ix.defs, &[], name)
                     .iter()
                     .any(|id| self.ix.defs[*id].def.span.bytes.contains(&site.bytes.start)) =>
             {
@@ -3587,10 +3535,9 @@ impl<'a> Engine<'a> {
             for set in self.glob_sets(f).iter() {
                 for g in &set.files {
                     let offered: Vec<usize> = self.ix.files[*g]
-                        .children
-                        .get(&Vec::new())
-                        .into_iter()
-                        .flatten()
+                        .placed
+                        .under(&[])
+                        .iter()
                         .copied()
                         .filter(|id| self.ix.defs[*id].def.visibility == Visibility::Public)
                         .collect();

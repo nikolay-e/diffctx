@@ -4,3 +4,14 @@ kramdown:
   typographic_symbols:
     ndash: "--"
     mdash: "---"
+# The maintainers' note beside the recording is not a page of the site.
+exclude: [demo/README.md]
+defaults:
+  - scope:
+      path: ""
+    values:
+      image:
+        path: /og.png
+        width: 1200
+        height: 630
+        alt: "diffctx: the minimum code an LLM needs to review a git diff"

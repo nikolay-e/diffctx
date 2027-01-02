@@ -1,0 +1,32 @@
+name: shell_deleted_script_nothing_sources_is_one_line
+mode: impact
+source: fj#601
+issue_state: open
+tags: [shell, removed-definition, contracts, decoy]
+repo:
+  initial_files:
+    scratch/try.sh: |
+      #!/bin/bash
+      export GIT_CONFIG_GLOBAL=/tmp/config
+      BIN=/tmp/bin
+      report() { echo "$1"; }
+      report "$BIN"
+    tools/build.sh: |
+      #!/bin/bash
+      BIN=/usr/bin/build
+      report() { echo "build: $1"; }
+      report "$BIN"
+    tools/check.sh: |
+      #!/bin/bash
+      BIN=/usr/bin/check
+      report() { echo "check: $1"; }
+      report "$BIN"
+  deleted_files:
+    - scratch/try.sh
+  commit_message: Drop a scratch script
+expect:
+  contracts: [scratch/try.sh]
+  not_removed: [report, BIN, GIT_CONFIG_GLOBAL]
+  decoys:
+    report: [tools/build.sh, tools/check.sh]
+    BIN: [tools/build.sh, tools/check.sh]

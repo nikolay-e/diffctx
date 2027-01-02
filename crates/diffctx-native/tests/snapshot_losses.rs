@@ -48,7 +48,7 @@ fn a_failed_read_stays_a_loss_after_its_caller_dropped_the_error() {
         Arc::new(Admission::default()),
     )
     .expect("reader");
-    assert!(!reader.has_losses());
+    assert!(reader.losses().is_empty());
     assert_eq!(reader.list().expect("list").entries.len(), 2);
 
     let oid = repo.git(&["rev-parse", "HEAD:lost.py"]);
@@ -72,7 +72,7 @@ fn a_failed_read_stays_a_loss_after_its_caller_dropped_the_error() {
     let dropped = reader.read(&path("lost.py")).is_ok();
     assert!(!dropped);
     assert!(reader.read(&path("kept.py")).expect("read").is_some());
-    assert!(reader.has_losses());
+    assert!(!reader.losses().is_empty());
     assert_eq!(
         reader.losses(),
         vec![Loss::ReadFailed {

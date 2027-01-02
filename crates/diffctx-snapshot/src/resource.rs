@@ -467,7 +467,9 @@ impl RunContext {
     /// A limit that cost one file something, with the file: the coverage
     /// block can then say whether it touched what the answer is about.
     pub fn note_file(&self, reason: LimitReason, display_path: String) {
-        self.note(reason);
+        if reason != LimitReason::ReadFailed {
+            self.note(reason);
+        }
         self.inner
             .limited_files
             .lock()
@@ -652,14 +654,18 @@ impl RunContext {
     /// What limited the run: the reasons noted on it, and a failed read the
     /// snapshot layer recorded even if its caller dropped the error. A failed
     /// read of a file at the head that is `accounted` (the caller names it in its
-    /// own gap) is not a limit of that caller; a read of the base, a changed file
-    /// or any other file still is, and a reason noted with no path always is.
+    /// own gap) is not a limit of that caller; a read of the base or of any other
+    /// file still is, and a reason noted with no path always is.
     pub fn reasons(&self, accounted: impl Fn(&str) -> bool) -> Vec<LimitReason> {
         let mut all: BTreeSet<LimitReason> = self.inner.reasons.lock().unwrap().clone();
         let source = self.source();
         let lost = source.lost_reads();
         let named = |loss: &Loss| matches!(loss, Loss::ReadFailed { path, side: SideTag::Head } if accounted(path.as_str()));
-        if !lost.iter().all(named) {
+        let changed = |(path, reason): &(String, LimitReason)| {
+            *reason != LimitReason::ReadFailed || accounted(path)
+        };
+        if !lost.iter().all(named) || !self.inner.limited_files.lock().unwrap().iter().all(changed)
+        {
             all.insert(LimitReason::ReadFailed);
         }
         if !source.unread_directories().is_empty() {

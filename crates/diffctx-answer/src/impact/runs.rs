@@ -6,25 +6,29 @@
 //! a runner runs ([`DeclaredTests::runs`]) and yields [`Run`]s; a new way in is
 //! a new source here, never a second walk.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use diffctx_base::changed_lines::HunkText;
 use diffctx_base::testfiles::DeclaredTests;
 use diffctx_facts::facts::EntryKind;
 use diffctx_facts::facts::framework::jvm;
 use diffctx_snapshot::snapshot::Row;
 
-use super::callers::is_code_file;
+use super::callers::{is_code_file, is_document};
 use super::changes::{Search, announce, changed_rels, rel, spelled_lines};
 use super::dispatch::base_symbol;
 use super::keys::quoted_spans;
 use super::mentions::spelling::is_runnable;
 use super::mentions::{
-    Naming, basename_of, commented, naming, path_search, starts_a_program, unclassified,
+    Class, Naming, basename_of, commented, naming, path_search, starts_a_program, unclassified,
 };
+use super::output::StaleReference;
 use super::removed::{noted_or_default, read_or_note};
 use super::rust;
+use super::tests_reach::TestsReach;
 use super::{Cells, Fragment, ScoredState, names_word};
 
 mod doctest;
@@ -1261,6 +1265,14 @@ fn asserted_strings(line: &str) -> impl Iterator<Item = &str> {
         .filter(|text| (8..=80).contains(&text.chars().count()) && !text.contains('\\'))
 }
 
+/// The strings of these lines worth looking for, comments aside.
+fn sought<'a>(lines: impl Iterator<Item = &'a str>) -> impl Iterator<Item = &'a str> {
+    (lines
+        .filter(|line| !commented(line))
+        .flat_map(asserted_strings))
+    .filter(|text| distinctive(text))
+}
+
 /// The tests that assert a string a changed definition holds: a test file that
 /// spells it, where no more than [`MAX_LITERAL_FILES`] files of the project do.
 /// The test reaches the definition the way it reaches one it runs, through what
@@ -1268,7 +1280,7 @@ fn asserted_strings(line: &str) -> impl Iterator<Item = &str> {
 /// resolved use shows.
 fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Search<'a, Vec<Run>> {
     // (the file as fragments spell it, as the answer prints it, the symbol, its strings)
-    let mut held: Vec<(String, String, String, Vec<String>)> = Vec::new();
+    let mut held: Vec<(String, String, String, BTreeSet<String>)> = Vec::new();
     for f in state.run.scan(&state.all_fragments) {
         let shown = rel(state, f.path());
         // The core's own definitions: a changed file's others filled the cap (gh#1040).
@@ -1282,26 +1294,13 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
         let Some(name) = f.symbol_name.as_deref().map(base_symbol) else {
             continue;
         };
-        let mut literals: Vec<String> = f
-            .content
-            .lines()
-            .filter(|line| !commented(line))
-            .flat_map(asserted_strings)
-            .filter(|literal| distinctive(literal))
-            .map(str::to_string)
-            .collect();
-        literals.sort();
-        literals.dedup();
+        let literals: BTreeSet<String> = sought(f.content.lines()).map(str::to_string).collect();
         if !literals.is_empty() {
             held.push((f.path().to_string(), shown, name.to_string(), literals));
         }
     }
-    let mut needles: Vec<String> = held
-        .iter()
-        .flat_map(|(_, _, _, literals)| literals.iter().cloned())
-        .collect();
-    needles.sort();
-    needles.dedup();
+    let needles: BTreeSet<&String> = held.iter().flat_map(|(.., literals)| literals).collect();
+    let mut needles: Vec<String> = needles.into_iter().cloned().collect();
     let mut cut = FxHashSet::default();
     if needles.len() > MAX_LITERAL_NEEDLES {
         state
@@ -1374,4 +1373,49 @@ fn literal_runs<'a>(state: &'a ScoredState, declared: &'a DeclaredTests) -> Sear
             })
             .collect()
     })
+}
+
+/// The lines of the tests that still spell a string the change took out of the code: the
+/// test asserts the old value, whether the definition that held it changed or went
+/// (fj#630). A string the project still holds outside its tests has not left, and one that
+/// more than [`MAX_LITERAL_FILES`] files spell names nobody.
+pub(super) fn stale_assertions(
+    state: &ScoredState,
+    tests: &TestsReach<'_>,
+    diff_range: Option<&str>,
+) -> Vec<StaleReference> {
+    let held = |h: &&HunkText| is_code_file(&h.path) && !tests.is_test_file(&h.path);
+    let gone: BTreeMap<&str, &str> = (state.hunk_texts.iter().filter(held))
+        .flat_map(|h| sought(h.removed.iter().map(String::as_str)).map(|t| (t, h.path.as_str())))
+        .collect();
+    if gone.len() > MAX_LITERAL_NEEDLES {
+        let limit = diffctx_snapshot::resource::LimitReason::CandidateLimit;
+        state.run.note(limit);
+    }
+    let needles: Vec<String> = (gone.keys().take(MAX_LITERAL_NEEDLES))
+        .map(ToString::to_string)
+        .collect();
+    if needles.is_empty() {
+        return Vec::new();
+    }
+    let rows = spelled_lines(state, diff_range, &needles).rows;
+    let mut stale = Vec::new();
+    for needle in &needles {
+        let spelling: Vec<&Row> = (rows.iter())
+            .filter(|(path, _, text)| text.contains(needle) && !is_document(path))
+            .collect();
+        let files: FxHashSet<&str> = spelling.iter().map(|(path, ..)| path.as_str()).collect();
+        if files.len() > MAX_LITERAL_FILES || !files.iter().all(|path| tests.is_test_file(path)) {
+            continue;
+        }
+        let asserting = spelling.iter().filter(|(.., text)| !commented(text));
+        stale.extend(asserting.map(|(path, line, _)| StaleReference {
+            path: path.clone(),
+            line: *line,
+            target: gone[needle.as_str()].to_string(),
+            kind: format!("removed {needle}"),
+            class: Class::Code,
+        }));
+    }
+    stale
 }

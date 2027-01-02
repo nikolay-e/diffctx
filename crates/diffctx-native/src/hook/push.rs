@@ -8,8 +8,9 @@ use rustc_hash::FxHashSet;
 
 use super::ownership::{claim_made, made_by};
 use super::{
-    Before, Record, Silence, Trace, Tracked, ancestor_of, commit_move, file_safe, git_checked,
-    in_background, intent, is_rebase_step, is_seen, mark_seen, session_key, unanswered,
+    Before, Record, Silence, Trace, Tracked, Trigger, ancestor_of, commit_move, file_safe,
+    git_checked, in_background, intent, is_rebase_step, is_seen, mark_seen, session_key, some_of,
+    unanswered,
 };
 
 /// The commits of `range` that this call did not commit (its reflog entries
@@ -71,6 +72,8 @@ pub(super) struct Output {
     /// The remote branches the line's pushes name, in its order; `None` when
     /// its text runs no `git push`, so what it printed is only a claim (fj#373).
     pub(super) named: Option<Vec<String>>,
+    /// The commits git printed that the line made, abbreviated.
+    made: Vec<String>,
 }
 
 struct Update {
@@ -88,6 +91,7 @@ impl Output {
         Self {
             updates: None,
             named: record.pushed.clone(),
+            made: Vec::new(),
         }
     }
 
@@ -105,6 +109,10 @@ impl Output {
             _ => None,
         };
         Self {
+            made: text
+                .iter()
+                .flat_map(|t| t.lines().filter_map(made_of))
+                .collect(),
             updates: text
                 .filter(|t| !t.trim().is_empty())
                 .map(|t| t.lines().filter_map(update_of).collect()),
@@ -113,6 +121,25 @@ impl Output {
                 .and_then(intent::pushed_refs),
         }
     }
+
+    pub(super) fn made(&self, oid: &str) -> bool {
+        self.made.iter().any(|short| oid.starts_with(short))
+    }
+}
+
+/// `[main 1a2b3c4] subject` of git, `git-mux: 1a2b3c4d5e on main` of git-mux.
+fn made_of(line: &str) -> Option<String> {
+    let id = match line.strip_prefix("git-mux: ") {
+        Some(rest) => rest.split_once(" on ")?.0,
+        None => {
+            line.split_once("] ")?
+                .0
+                .strip_prefix('[')?
+                .rsplit_once(' ')?
+                .1
+        }
+    };
+    (id.len() >= 7 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_string())
 }
 
 /// `   ae8a63af7..d4ce1daad  main -> main`, the forced `+ a...b`, or the
@@ -238,17 +265,8 @@ fn pushed_over(
             .zip(held(new)?)
             .map(|(old, new)| (Some(old), new)));
     }
-    let from = before
-        .tracking
-        .iter()
-        .find(|t| t.name == moved.name)
-        .map_or(0, |t| t.log);
-    let (entries, _) = snap::reflog_since(
-        repo,
-        &snap::RefName(moved.name.clone()),
-        &snap::Cursor(from),
-    )
-    .map_err(unanswered::git)?;
+    let began = before.tracking.iter().find(|t| t.name == moved.name);
+    let entries = moves_since(repo, &moved.name, began)?;
     Ok(entries
         .iter()
         .find(|e| e.action.starts_with("update by push"))
@@ -256,6 +274,16 @@ fn pushed_over(
             let old = (!push.old.is_zero()).then(|| push.old.to_string());
             (old, push.new.to_string())
         }))
+}
+
+/// The moves of a remote-tracking ref since the call began.
+pub(super) fn moves_since(
+    repo: &snap::RepoRoot,
+    name: &str,
+    began: Option<&Tracked>,
+) -> Result<Vec<snap::ReflogEntry>, Silence> {
+    let (from, stood) = began.map_or((0, ""), |t| (t.log, &t.oid));
+    snap::reflog_since(repo, &snap::RefName(name.to_string()), from, stood).map_err(unanswered::git)
 }
 
 /// Whether one of `trees` has `branch` checked out. A work tree the line
@@ -355,19 +383,83 @@ pub(super) fn note_reviewed(landed: Option<&(PathBuf, String)>, trace: &Trace) {
     }
 }
 
+/// The commits of a push, newest first, and how many of the newest this
+/// session's hook has not reviewed; `None`, a push reviewed in full, when that
+/// cannot be told, none was reviewed, or an older one was not.
+fn fresh_of(root: &Path, range: &str, session: Option<&str>) -> Option<(Vec<String>, usize)> {
+    if file_safe(session).is_empty() {
+        return None;
+    }
+    let Ok(commits) = commits_of(root, range) else {
+        return None;
+    };
+    let seen = |oid: &String| is_seen(&reviewed_key(oid, session));
+    let fresh = commits.iter().position(seen)?;
+    (commits.len() < 500 && commits[fresh..].iter().all(seen)).then_some((commits, fresh))
+}
+
 /// A push whose every commit this session's earlier reviews covered: what it
 /// publishes was shown when it landed.
 pub(super) fn pushes_only_reviewed(root: &Path, range: &str, session: Option<&str>) -> bool {
-    if file_safe(session).is_empty() {
-        return false;
-    }
-    // A push git cannot list is reviewed in full.
-    let Ok(commits) = commits_of(root, range) else {
-        return false;
+    fresh_of(root, range, session).is_some_and(|(_, fresh)| fresh == 0)
+}
+
+/// What is left to review of a push whose older commits were reviewed when they
+/// landed, and how many those are (fj#605).
+pub(super) fn left_to_review(
+    root: &Path,
+    (range, spec): (&str, &snap::RangeSpec),
+    session: Option<&str>,
+) -> Option<(usize, String, snap::RangeSpec)> {
+    let snap::RangeSpec::Pushed { old: held, new } = spec else {
+        return None;
     };
-    !commits.is_empty()
-        && commits.len() < 500
-        && commits
-            .iter()
-            .all(|oid| is_seen(&reviewed_key(oid, session)))
+    let (commits, fresh) = fresh_of(root, range, session)?;
+    let rest = format!("{}..{new}", commits[fresh]);
+    let (Ok(old), Ok(left)) = (snap::Oid::parse(&commits[fresh]), commits_of(root, &rest)) else {
+        return None;
+    };
+    let new = new.clone();
+    (fresh > 0 && held != &new && left.len() == fresh).then(|| {
+        (
+            commits.len() - fresh,
+            rest,
+            snap::RangeSpec::Pushed { old, new },
+        )
+    })
+}
+
+/// What a push did beside the range its review covers: every answer to it
+/// says so, the one whose range reaches nothing included.
+pub(super) fn beside_the_range(trigger: &Trigger) -> String {
+    let Trigger::Landed {
+        refs,
+        unmade,
+        reviewed,
+        ..
+    } = trigger
+    else {
+        return String::new();
+    };
+    let mut said = String::new();
+    if let Some(rest) = refs.get(1..).filter(|rest| !rest.is_empty()) {
+        said = format!(
+            " {} other pushed ref(s) are not analysed: {}.",
+            rest.len(),
+            some_of(rest)
+        );
+    }
+    if *reviewed > 0 {
+        said.push_str(&format!(
+            " {reviewed} older commit(s) of this push were reviewed when they landed and are not repeated."
+        ));
+    }
+    if !unmade.is_empty() {
+        said.push_str(&format!(
+            " This push also publishes {} commit(s) this session did not make (none was seen committed by one of its calls): {}. Confirm they are meant to leave.",
+            unmade.len(),
+            some_of(unmade)
+        ));
+    }
+    said
 }

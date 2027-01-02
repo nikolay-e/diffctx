@@ -1,0 +1,62 @@
+name: fj611_a_new_subtype_reaches_what_walks_its_sealed_type
+mode: impact
+source: fj#611
+issue_state: open
+tags:
+- kotlin
+- tests
+repo:
+  initial_files:
+    src/main/kotlin/shop/Commands.kt: |
+      package shop
+
+      sealed interface OrderCommand
+
+      interface Priced
+
+      data class PlaceOrder(val id: String) : OrderCommand
+    src/main/kotlin/shop/Desk.kt: |
+      package shop
+
+      fun label(command: OrderCommand): String = when (command) {
+          is PlaceOrder -> "place"
+      }
+
+      fun price(item: Priced): Int = 1
+    src/test/kotlin/shop/CompletenessTest.kt: |
+      package shop
+
+      import kotlin.test.Test
+      import kotlin.test.assertTrue
+
+      class CompletenessTest {
+          @Test
+          fun everyCommandIsPlaced() {
+              OrderCommand::class.sealedSubclasses.forEach { assertTrue(it == PlaceOrder::class) }
+          }
+      }
+  changed_files:
+    src/main/kotlin/shop/Commands.kt: |
+      package shop
+
+      sealed interface OrderCommand
+
+      interface Priced
+
+      data class PlaceOrder(val id: String) : OrderCommand
+
+      data class RefundOrder(val id: String) : OrderCommand, Priced
+  commit_message: "commands: a refund"
+# What takes the sealed type meets one more subtype. What takes an open one does not count.
+expect:
+  changed: [RefundOrder, src/main/kotlin/shop/Commands.kt::RefundOrder.id]
+  relations:
+  - from: src/main/kotlin/shop/Desk.kt::label
+    to: src/main/kotlin/shop/Commands.kt::RefundOrder
+    kind: reads
+    resolution: candidate
+  - from: "src/test/kotlin/shop/CompletenessTest.kt::everyCommandIsPlaced"
+    to: src/main/kotlin/shop/Commands.kt::RefundOrder
+    kind: calls
+    resolution: candidate
+  exact: true

@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
-use super::index::{Path, scope_path};
+use super::index::{Path, ids_of, scope_path};
 use super::jvm::{
     self, DefRec, Ent, FileRec, Flat, Found, Head, ImportRec, Projected, Super, declare_packages,
     is_extension, package_len, relation_for,
@@ -459,7 +459,7 @@ impl Index {
         let sig = parse_sig(def.kind, def.signature.as_deref().unwrap_or(""));
         let id = self.defs.len();
         let at = self.files.len() - 1;
-        let path = self.files[at].place(&def, id);
+        let path = self.files[at].placed.place(&def, id);
         let name = def.local.name.clone();
         let container_empty = def.local.container.is_empty();
         let extension = is_extension(&def);
@@ -548,7 +548,7 @@ impl<'w> Engine<'w> {
         // Swift writes a type nested in another by its outer type's name; the
         // facts keep the last name only.
         if self.ix.swift && matches!(found, Found::Nothing) {
-            let nested: Vec<usize> = (self.ix.types.get(name).into_iter().flatten().copied())
+            let nested: Vec<usize> = (ids_of(&self.ix.types, name))
                 .filter(|id| {
                     let rec = &self.ix.defs[*id];
                     !rec.def.local.container.is_empty()
@@ -589,17 +589,9 @@ impl<'w> Engine<'w> {
         kids
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a declaration with no row of members has no members"
-    )]
     fn children_of(&self, holder: usize) -> Vec<usize> {
         let rec = &self.ix.defs[holder];
-        let mut kids = self.ix.files[rec.file]
-            .children
-            .get(&rec.path)
-            .cloned()
-            .unwrap_or_default();
+        let mut kids = self.ix.files[rec.file].placed.under(&rec.path).to_vec();
         // What the extensions of the type, in the module's other files, add.
         if self.ix.swift {
             for ext in self
@@ -616,10 +608,9 @@ impl<'w> Engine<'w> {
                 {
                     kids.extend(
                         self.ix.files[ext.file]
-                            .children
-                            .get(&ext.path)
-                            .into_iter()
-                            .flatten()
+                            .placed
+                            .under(&ext.path)
+                            .iter()
                             .copied(),
                     );
                 }
@@ -797,16 +788,11 @@ impl<'w> Engine<'w> {
             {
                 Ent::Unknown
             }
-            Found::Defs(ids, _) => self.alias_target(ids[0]),
+            Found::Defs(ids, _) => Ent::Instance(ids[0]),
             Found::Blocked(_) => Ent::Outside,
             Found::Nothing if self.declared_type(name) => Ent::Unknown,
             _ => Ent::Foreign(name.clone()),
         }
-    }
-
-    /// An alias stands for what it aliases when that is a type of the repository.
-    fn alias_target(&self, id: usize) -> Ent {
-        Ent::Instance(id)
     }
 
     /// The value a call makes: an instance of the class it constructs, or what
@@ -1021,12 +1007,7 @@ impl<'w> Engine<'w> {
     /// one of them, through an import the code or the reader lacks; answered as
     /// a call into outside code, it would leave them with no caller.
     fn unseen_extensions(&self, f: usize, own: &Name, name: &Name) -> Vec<usize> {
-        self.ix
-            .extensions
-            .get(name)
-            .into_iter()
-            .flatten()
-            .copied()
+        ids_of(&self.ix.extensions, name)
             .filter(|id| {
                 let rec = &self.ix.defs[*id];
                 matches!(&rec.def.local.disambig, Some(Disambig::ImplOf(receiver)) if receiver.as_str() == own.as_str())
@@ -1048,8 +1029,8 @@ impl<'w> Engine<'w> {
         self.ix.ext_types.get(own)?.iter().find_map(|ext| {
             let ext = &self.ix.defs[*ext];
             self.ix.files[ext.file]
-                .children
-                .get(&ext.path)?
+                .placed
+                .under(&ext.path)
                 .iter()
                 .copied()
                 .find(|c| {
@@ -1151,23 +1132,13 @@ impl<'w> Engine<'w> {
     /// one the call is made through.
     fn implementations(&self, class: usize, member: usize) -> Vec<usize> {
         let name = &self.ix.defs[member].def.local.name;
-        let holder = self.holder_of(member);
         let Some(overriders) = self.ix.overriders.get(name) else {
             return Vec::new();
         };
         overriders
             .iter()
             .copied()
-            .filter(|id| *id != member)
-            .filter(|id| {
-                let Some(owner) = self.holder_of(*id) else {
-                    return false;
-                };
-                self.answers(member, *id)
-                    && owner != class
-                    && self.is_subtype(owner, class, 0)
-                    && holder.is_none_or(|h| h != owner)
-            })
+            .filter(|id| self.answers(member, *id) && self.held_below(class, member, *id))
             .collect()
     }
 

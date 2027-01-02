@@ -136,10 +136,6 @@ fn extract_references(content: &str) -> References {
     }
 }
 
-fn has_init_func(content: &str) -> bool {
-    INIT_FUNC_RE.is_match(content)
-}
-
 /// Distinct files referencing each defined name, counted to one past the
 /// cap so the pass is bounded by names × cap.
 fn count_referencing_files<'a>(
@@ -261,7 +257,7 @@ impl EdgeBuilder for GoEdgeBuilder {
         let reps = base::file_representatives(go_frags.iter().copied());
         let init_files: FxHashSet<&str> = go_frags
             .iter()
-            .filter(|f| has_init_func(&f.content))
+            .filter(|f| INIT_FUNC_RE.is_match(&f.content))
             .map(|f| f.path())
             .collect();
         let pkg_of_frag: FxHashMap<&str, String> = go_frags

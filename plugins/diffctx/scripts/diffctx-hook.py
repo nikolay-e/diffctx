@@ -36,7 +36,7 @@ SESSION_MESSAGE = (
     "clean result (the hook may not have run), so run the tool yourself. "
     "Sessions that share one checkout cannot tell one another's commits and "
     "edits apart by git alone: commit only the paths you changed, or through a "
-    "tool that records who holds a file, such as git-mux."
+    "tool that records who holds a file."
 )
 
 

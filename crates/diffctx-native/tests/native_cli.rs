@@ -76,6 +76,18 @@ fn both_version_short_flags_print_the_version() {
     }
 }
 
+/// The help is read by someone choosing a flag, not by someone who built the parser.
+#[test]
+fn the_help_says_what_a_flag_does_and_not_how_it_is_built() {
+    let tmp = code_change_repo();
+    let out = run(tmp.path(), &["--help"]);
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(help.contains("--scoring"), "{help}");
+    for inner in ["clap", "damping", "operating point", "gated", "pipeline"] {
+        assert!(!help.contains(inner), "--help says {inner:?}:\n{help}");
+    }
+}
+
 #[test]
 fn a_diff_with_context_exits_zero_and_reports_tokens_on_stderr() {
     let tmp = code_change_repo();

@@ -30,14 +30,6 @@ fn is_dotnet_file(path: &Path) -> bool {
     EXTENDED_DOTNET_EXTENSIONS.contains(diffctx_base::languages::file_ext(path).as_str())
 }
 
-fn is_cs_file(path: &Path) -> bool {
-    base::has_ext(path, &[".cs"])
-}
-
-fn is_fs_file(path: &Path) -> bool {
-    base::has_ext(path, &[".fs", ".fsi", ".fsx"])
-}
-
 static CS_USING_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^\s*(?:global\s+)?using\s+(?:static\s+)?(?:\w+\s*=\s*)?([A-Z][\w.]+)").unwrap()
 });
@@ -74,10 +66,10 @@ static DOTNET_KEYWORDS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
 });
 fn extract_usings(content: &str, path: &Path) -> FxHashSet<String> {
     let mut refs = FxHashSet::default();
-    if is_cs_file(path) {
+    if base::has_ext(path, &[".cs"]) {
         refs.extend(base::captures1(&CS_USING_RE, content));
     }
-    if is_fs_file(path) {
+    if base::has_ext(path, &[".fs", ".fsi", ".fsx"]) {
         refs.extend(base::captures1(&FS_OPEN_RE, content));
     }
     refs
@@ -91,10 +83,6 @@ fn extract_defines(content: &str) -> FxHashSet<String> {
     let mut defs = FxHashSet::default();
     defs.extend(base::captures1(&TYPE_DEF_RE, content));
     defs
-}
-
-fn extract_partials(content: &str) -> FxHashSet<String> {
-    base::captures1(&PARTIAL_RE, content).collect()
 }
 
 fn extract_base_types(content: &str) -> FxHashSet<String> {
@@ -253,7 +241,7 @@ impl EdgeBuilder for DotNetEdgeBuilder {
                     .extend(usings.iter().cloned());
             }
 
-            let partials = extract_partials(&f.content);
+            let partials: FxHashSet<String> = base::captures1(&PARTIAL_RE, &f.content).collect();
             for p in &partials {
                 partial_to_frags
                     .entry(p.clone())

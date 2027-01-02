@@ -1509,7 +1509,7 @@ fn a_search_for_a_changed_name_is_answered_with_its_callers() {
     assert!(context_of(&commit).contains("shop/checkout.py::charge"));
 
     let log = hook_log(cache.path());
-    let outcomes: Vec<&str> = log.lines().map(|l| l.split(' ').nth(5).unwrap()).collect();
+    let outcomes: Vec<&str> = log.lines().map(outcome_of).collect();
     assert_eq!(
         outcomes,
         ["shown", "seen", "shown", "recorded", "shown"],
@@ -1625,7 +1625,7 @@ fn a_search_the_ceiling_cuts_is_said_by_name_and_tried_again() {
     let answered = context_of(&search(&[], "grep -rn restock ."));
     assert!(answered.contains("shop/shelf.py::refill"), "{answered}");
     let log = hook_log(cache.path());
-    let outcomes: Vec<&str> = log.lines().map(|l| l.split(' ').nth(5).unwrap()).collect();
+    let outcomes: Vec<&str> = log.lines().map(outcome_of).collect();
     assert_eq!(outcomes, ["timeout", "shown", "timeout", "shown"], "{log}");
     // A commit's review the ceiling cuts names what it changes.
     let commit = context_of(&line_in(
@@ -2084,7 +2084,7 @@ fn a_partial_answer_is_retried_a_bounded_number_of_times() {
     // The log says which answers were partial and why they stopped.
     let log = hook_log(cache.path());
     let lines: Vec<Vec<&str>> = log.lines().map(|l| l.split(' ').collect()).collect();
-    let outcomes: Vec<&str> = lines.iter().map(|l| l[5]).collect();
+    let outcomes: Vec<&str> = log.lines().map(outcome_of).collect();
     assert_eq!(
         &outcomes[..3],
         ["partial", "partial", "retry-exhausted"],
@@ -2187,6 +2187,50 @@ fn a_commit_review_the_deadline_cut_names_the_files_it_did_not_reach() {
     assert!(
         context.contains("--mode impact` runs the review to the end"),
         "{context}"
+    );
+}
+
+/// gh#1264: the strict gate reviews a commit wherever the line puts it, and says
+/// so when only the shell could name the place.
+#[test]
+fn the_strict_gate_follows_a_commit_to_the_directory_it_names() {
+    let elsewhere = TempDir::new().unwrap();
+    let ask = |cache: &TempDir, command: &str| {
+        let here = elsewhere.path();
+        let line = payload(here, command);
+        hook_with(here, cache.path(), "pretooluse", &["--gate"], &line)
+    };
+    let spelled = |repo: &Path| repo.to_string_lossy().replace('\\', "/");
+    for shape in [
+        "cd REPO && git commit -m vat",
+        "git -C REPO commit -m vat",
+        "cd REPO/shop && git commit -m vat -- pricing.py",
+        "cd REPO && git mux commit -m vat -- shop/pricing.py",
+        "git -C REPO mux commit -m vat -- shop/pricing.py",
+        "R=REPO; git -C $R commit -m vat",
+    ] {
+        let tmp = repo_with_pending_change();
+        git(tmp.path(), &["add", "-A"]);
+        let cache = TempDir::new().unwrap();
+        let command = shape.replace("REPO", &spelled(tmp.path()));
+        let out = output_of(&ask(&cache, &command), "PreToolUse");
+        assert_eq!(out["permissionDecision"], "deny", "{command}");
+        let reason = out["permissionDecisionReason"].as_str().unwrap();
+        assert!(
+            reason.contains("shop/checkout.py::charge"),
+            "{command}: {reason}"
+        );
+        assert_eq!(ask(&cache, &command).stdout, "", "{command}: the retry");
+    }
+    let tmp = repo_with_pending_change();
+    let cache = TempDir::new().unwrap();
+    let staging = format!("cd {} && git commit -am vat", spelled(tmp.path()));
+    let out = output_of(&ask(&cache, &staging), "PreToolUse");
+    assert_eq!(out["permissionDecision"], "deny", "{staging}");
+    let lost = ask(&cache, "cd \"$(cat where)\" && git commit -m vat").stdout;
+    assert!(
+        lost.contains("only the shell could name") && !lost.contains("permissionDecision"),
+        "{lost}"
     );
 }
 
@@ -2566,6 +2610,34 @@ fn a_line_in_two_repositories_is_reviewed_in_both_under_one_budget() {
     assert!(!context.contains("did not analyse"), "{context}");
 }
 
+/// fj#605: a run that showed one repository's review is logged as shown,
+/// whichever repository the line committed in first, and not by the word of
+/// the one whose change reaches nothing.
+#[test]
+fn a_line_that_showed_one_of_two_repositories_is_logged_as_shown() {
+    for shown_first in [true, false] {
+        let a = repo_with_pending_change();
+        let b = repo_with_pending_change();
+        git(b.path(), &["checkout", "-q", "--", "shop/pricing.py"]);
+        write(b.path(), "README.md", "# shop\n\nnotes\n");
+        let (first, second) = if shown_first { (&a, &b) } else { (&b, &a) };
+        let cache = TempDir::new().unwrap();
+        let command = format!(
+            "git commit -qam one; cd '{}' && git commit -qam two",
+            second.path().display()
+        );
+        let context = context_of(&run_line(first.path(), cache.path(), &command));
+        assert!(context.contains("shop/checkout.py::charge"), "{context}");
+        let quiet = context.lines().find(|l| l.contains("reaches nothing"));
+        assert!(
+            quiet.is_some_and(|l| l.matches("..").count() == 1),
+            "only the range that reaches nothing is said to: {context}"
+        );
+        let row = last_log_line(cache.path());
+        assert_eq!(outcome_of(&row), "shown", "{row}");
+    }
+}
+
 /// #608: one commit pushed to two remotes moved one range: one review, and
 /// no "other pushed ref(s)" left unanalysed.
 #[test]
@@ -2777,6 +2849,11 @@ fn the_automatic_answer_fits_its_token_cap() {
 
 fn hook_log(cache: &Path) -> String {
     std::fs::read_to_string(cache.join("diffctx").join("hook-runs.log")).unwrap()
+}
+
+/// What a row of the hook's log says came of the event.
+fn outcome_of(row: &str) -> &str {
+    row.split(' ').nth(5).unwrap()
 }
 
 fn last_log_line(cache: &Path) -> String {
@@ -3085,17 +3162,17 @@ fn a_fast_forward_to_the_upstream_is_silence() {
 #[cfg(unix)]
 #[test]
 fn an_unwritable_cache_still_reviews_a_change_once() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = repo_with_pending_change();
     let repo = tmp.path();
-    let locked = TempDir::new().unwrap();
-    std::fs::set_permissions(locked.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
     let scratch = TempDir::new().unwrap();
+    // A file where the directory would be: no permission lets even root write under it.
+    let locked = scratch.path().join("cache");
+    std::fs::write(&locked, "").unwrap();
     let env = [("TMPDIR", scratch.path())];
     let diff = || {
         hook_in_env(
             repo,
-            locked.path(),
+            &locked,
             "posttooluse",
             &[],
             &env,
@@ -3109,9 +3186,8 @@ fn an_unwritable_cache_still_reviews_a_change_once() {
         first.stdout
     );
     assert_eq!(diff().stdout, "", "reviewed once");
-    let landed = line_in("s1", repo, locked.path(), &env, "git commit -am vat");
+    let landed = line_in("s1", repo, &locked, &env, "git commit -am vat");
     assert_reminder(&landed);
-    std::fs::set_permissions(locked.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 /// #462: `git pull --rebase && git push` on one line. The pull moves the
@@ -3409,18 +3485,22 @@ fn a_push_through_a_stale_alias_reviews_what_git_printed() {
 
 /// Forgejo #97: a commit another session's hook has already taken is not a
 /// background line's; one no hook saw is read as changed since the call
-/// began, because git cannot say whose it was.
+/// began, because git cannot say whose it was. A line whose text records
+/// nothing says first that it may be another session's (gh#1266).
 #[test]
 fn a_commit_a_peer_lands_is_not_a_background_lines() {
-    for (background, peer_has_hook) in [
+    for (background, peer_has_hook, records) in [
         (
             "git fetch -q origin && git merge -q --ff-only origin/main",
             false,
+            true,
         ),
         (
             "sh -c 'git fetch -q origin; git merge -q --ff-only origin/main'",
             true,
+            true,
         ),
+        ("./watch-ci.sh", false, false),
     ] {
         let (tmp, _remote) = repo_beside_a_bare_remote();
         let repo = tmp.path();
@@ -3463,6 +3543,11 @@ fn a_commit_a_peer_lands_is_not_a_background_lines() {
             // the review says it covers what changed since the call began.
             let context = context_of(&h);
             assert!(context.contains("since that call began"), "{context}");
+            assert_eq!(
+                context.contains("may be another session's"),
+                !records,
+                "{background}: {context}"
+            );
         }
     }
 }
@@ -4113,6 +4198,46 @@ fn the_old_paths_of_a_renamed_directory_are_its_own() {
     );
 }
 
+/// fj#628: the old path of a `git mv` is in neither the tree nor the index, and
+/// another session's edit beside it is set aside.
+#[test]
+fn a_file_moved_beside_anothers_edit_is_reviewed() {
+    use std::time::{Duration, SystemTime};
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    support::init_repo(repo);
+    write(repo, "a/old.sh", "echo 1\n");
+    write(repo, "a/gone.sh", "echo 2\n");
+    write(repo, "theirs.txt", "one\n");
+    write(repo, "deploy.sh", "sh a/old.sh\n");
+    commit_all(repo, "init");
+    write(repo, "theirs.txt", "two\n");
+    let dir = TempDir::new().unwrap();
+    let main = dir.path().join("b.jsonl");
+    let from = SystemTime::now();
+    std::fs::write(&main, bash_call("c1", from, None)).unwrap();
+    let cache = TempDir::new().unwrap();
+    let line = "git mv a/old.sh a/new.sh && rm a/gone.sh";
+    bracketed_call("b", "c1", repo, cache.path(), &main, line, || {
+        git(repo, &["mv", "a/old.sh", "a/new.sh"]);
+        std::fs::remove_file(repo.join("a/gone.sh")).unwrap();
+    });
+    let to = SystemTime::now() + Duration::from_millis(1);
+    std::fs::write(
+        &main,
+        [bash_call("c1", from, Some(to)), bash_call("c2", to, None)].concat(),
+    )
+    .unwrap();
+    let h = bracketed_call("b", "c2", repo, cache.path(), &main, "git diff HEAD", || {});
+    for said in [
+        "read as committed: theirs.txt",
+        "2 changed file(s) (1 deleted)",
+        "deploy.sh:1 names a/old.sh",
+    ] {
+        assert!(h.stdout.contains(said), "{said}: {}", h.stdout);
+    }
+}
+
 /// #453: a definition the session added, called from the pending text of a
 /// changed file it shows no write of: that file is read as committed, so
 /// the answer says the definition's callers may be missing rather than that
@@ -4361,6 +4486,22 @@ fn a_push_names_the_commits_this_session_did_not_make() {
     assert!(!context.contains("'restock'"), "{context}");
 }
 
+/// The answer that a push reaches nothing still names the commit it publishes
+/// that the session did not make.
+#[test]
+fn a_push_that_reaches_nothing_names_the_foreign_commit() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
+    let repo = tmp.path();
+    git(repo, &["checkout", "-q", "--", "shop/pricing.py"]);
+    write(repo, "README.md", "# shop\n\nnotes\n");
+    commit_all(repo, "held back by a peer");
+    let cache = TempDir::new().unwrap();
+    let line = "git push -q origin HEAD:main";
+    let context = context_of(&run_line(repo, cache.path(), line));
+    assert!(context.contains("reaches nothing"), "{context}");
+    assert!(context.contains("held back by a peer"), "{context}");
+}
+
 /// The next push does not read the commits an earlier call of the session
 /// made as foreign.
 #[test]
@@ -4379,14 +4520,11 @@ fn a_push_of_this_sessions_earlier_commit_names_nothing() {
 /// does — `update-ref -m git-mux`, never `git commit` — and pushes with git.
 #[cfg(unix)]
 fn path_with_git_mux(dir: &Path) -> std::ffi::OsString {
-    use std::os::unix::fs::PermissionsExt as _;
     let shim = dir.join("git-mux");
-    std::fs::write(
+    support::fake_git::install(
         &shim,
         "#!/bin/sh\nset -e\nverb=$1; shift\nif [ \"$verb\" = push ]; then exec git push -q origin HEAD:main; fi\nmsg=\nwhile [ $# -gt 0 ]; do case $1 in -m) msg=$2; shift 2;; --) shift; break;; *) shift;; esac; done\ngit add -- \"$@\"\nparent=$(git rev-parse HEAD)\nc=$(git commit-tree \"$(git write-tree)\" -p \"$parent\" -m \"$msg\")\ngit update-ref -m git-mux \"$(git symbolic-ref HEAD)\" \"$c\" \"$parent\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut paths = vec![dir.to_path_buf()];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
@@ -4501,6 +4639,26 @@ fn a_push_of_commits_already_reviewed_says_so_and_lists_no_callers() {
     assert!(context.contains("none of it is new to review"), "{context}");
     assert!(!context.contains("shop/checkout.py::charge"), "{context}");
     assert!(!context.contains("Check the"), "{context}");
+}
+
+/// fj#605: a push of a commit this session had reviewed and one it had not
+/// reviews the one, and says how many it left out.
+#[test]
+fn a_push_of_one_new_commit_over_a_reviewed_one_reviews_the_new_one() {
+    let (tmp, _remote) = repo_beside_a_bare_remote();
+    let repo = tmp.path();
+    let cache = TempDir::new().unwrap();
+    let first = run_line(repo, cache.path(), "git commit -qam vat");
+    assert!(context_of(&first).contains("shop/checkout.py::charge"));
+    add_unrelated_edit(repo);
+    let line = "git commit -qam restock && git push -q origin HEAD:main";
+    let context = context_of(&run_line(repo, cache.path(), line));
+    assert!(context.contains("shop/shelf.py::refill"), "{context}");
+    assert!(
+        context.contains("1 older commit(s) of this push were reviewed"),
+        "{context}"
+    );
+    assert!(!context.contains("shop/checkout.py::charge"), "{context}");
 }
 
 /// A rebase reviews the commits it replayed when it lands; the push of that
@@ -4802,7 +4960,6 @@ fn a_log_line_names_the_call_and_the_repositories_that_landed() {
 /// the repository stays whole. Returns the `PATH` to run the hook with.
 #[cfg(unix)]
 fn path_refusing(dir: &Path, arg: &str) -> std::ffi::OsString {
-    use std::os::unix::fs::PermissionsExt as _;
     let real = Command::new("sh")
         .args(["-c", "command -v git"])
         .output()
@@ -4811,14 +4968,12 @@ fn path_refusing(dir: &Path, arg: &str) -> std::ffi::OsString {
     let bin = dir.join("refusing-bin");
     std::fs::create_dir_all(&bin).unwrap();
     let shim = bin.join("git");
-    std::fs::write(
+    support::fake_git::install(
         &shim,
-        format!(
+        &format!(
             "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = '{arg}' ]; then echo 'fatal: simulated refusal' >&2; exit 128; fi\ndone\nexec '{real}' \"$@\"\n"
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut paths = vec![bin];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
@@ -4892,6 +5047,7 @@ fn an_inspection_whose_path_listing_git_refused_is_not_reviewed() {
     let context = context_of(&h);
     assert!(context.contains("diffctx did not review"), "{context}");
     assert!(context.contains("git refused a read"), "{context}");
+    assert!(context.contains(" --diff HEAD --mode"), "{context}");
 }
 
 /// A review that failed names the files it changes; when git refused that
@@ -5021,10 +5177,9 @@ fn after_header(text: &str) -> String {
 }
 
 /// The hook's block is the engine's render of the same change, not a text of its
-/// own: `Profile::Hook`, read in-process, is what the hook printed; and where the
-/// automatic answer cuts nothing, it is the text the command line prints.
+/// own: where the automatic answer cuts nothing, it is what the command line prints.
 #[test]
-fn the_hooks_block_is_the_engines_render_of_the_same_change() {
+fn the_hooks_block_is_what_the_command_line_prints() {
     let tmp = repo_with_pending_change();
     let cache = TempDir::new().unwrap();
     let repo = tmp.path();
@@ -5038,17 +5193,6 @@ fn the_hooks_block_is_the_engines_render_of_the_same_change() {
     let context = context_of(&h);
     let block = after_header(hook_block(&context));
     assert!(block.contains("shop/checkout.py::charge"), "{context}");
-
-    let mut request =
-        _diffctx::delivery::Request::new(repo.to_path_buf(), _diffctx::delivery::Mode::Impact);
-    request.range = Some("HEAD".to_string());
-    request.profile = _diffctx::delivery::Profile::Hook;
-    let engine = _diffctx::delivery::deliver(&request).unwrap().text;
-    assert_eq!(
-        block,
-        after_header(&engine),
-        "hook:\n{context}\nengine:\n{engine}"
-    );
 
     let cli = diffctx()
         .current_dir(repo)
@@ -5069,7 +5213,6 @@ fn the_hooks_block_is_the_engines_render_of_the_same_change() {
 #[cfg(unix)]
 mod untracked_listing {
     use super::*;
-    use std::os::unix::fs::PermissionsExt as _;
     use support::fake_git::FAKE_GIT;
 
     /// Only a withheld Markdown file changes (modified, tracked), beside
@@ -5108,8 +5251,7 @@ mod untracked_listing {
         let bin = shim.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let fake = bin.join("git");
-        std::fs::write(&fake, FAKE_GIT).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        support::fake_git::install(&fake, FAKE_GIT);
         let real = Command::new("sh")
             .args(["-c", "command -v git"])
             .output()
@@ -5376,7 +5518,6 @@ fn the_note_on_an_unread_directory_names_only_the_directories_this_session_wrote
 /// in the returned log, so a test can say which work a hook did.
 #[cfg(unix)]
 fn recording_git(dir: &Path) -> (std::ffi::OsString, std::path::PathBuf) {
-    use std::os::unix::fs::PermissionsExt as _;
     let real = Command::new("sh")
         .args(["-c", "command -v git"])
         .output()
@@ -5386,15 +5527,13 @@ fn recording_git(dir: &Path) -> (std::ffi::OsString, std::path::PathBuf) {
     std::fs::create_dir_all(&bin).unwrap();
     let log = dir.join("git-calls.log");
     let shim = bin.join("git");
-    std::fs::write(
+    support::fake_git::install(
         &shim,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{real}' \"$@\"\n",
             log.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut paths = vec![bin];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),

@@ -245,13 +245,7 @@ fn callers_phrase(a: &Answer, scope: &str) -> String {
     let mut unresolved: Vec<String> = doc
         .definitions
         .iter()
-        .filter(|d| {
-            !d.stopped()
-                && d.gaps.iter().any(|g| match g {
-                    Gap::Unaccounted { reason, .. } => callers == 0 && reason.lists_the_file(),
-                    _ => true,
-                })
-        })
+        .filter(|d| !d.stopped() && !d.gaps.is_empty())
         .map(|d| named_or_path(d.symbol.as_deref(), &d.path))
         .chain(
             doc.omitted
@@ -476,7 +470,8 @@ pub fn unanalysed(out: &mut String, doc: &ImpactV2) {
             .collect();
         let _ = writeln!(
             out,
-            "(key search capped: not every key and value changed in {} file(s) was searched: {})",
+            "(key search capped: {} key(s) and value(s) changed in {} file(s) not searched: {})",
+            doc.coverage.keys_left_out,
             paths.len(),
             first_of(&paths, UNANALYSED_EXAMPLES, 0)
         );
@@ -574,7 +569,7 @@ pub fn header(out: &mut String, a: &Answer) {
                     0 => String::new(),
                     n => format!(", {n} untracked (analysed)"),
                 },
-                withheld("file(s)"),
+                withheld("file(s) of the repository"),
                 callers_phrase(
                     a,
                     if doc.coverage.unanalysed.items.is_empty() {
@@ -594,7 +589,7 @@ pub fn header(out: &mut String, a: &Answer) {
     if withheld_count > 0 {
         let _ = writeln!(
             out,
-            "(the withheld files were not read: calls and tests in them are not counted)"
+            "(the withheld files, changed or not, were not read and are not named: calls and tests in them are not counted)"
         );
     }
     if !doc.coverage.limits.is_empty() {

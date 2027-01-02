@@ -11,7 +11,7 @@ use super::super::changes::lines_of;
 use super::super::coverage::absence;
 use super::super::deliver::relation_rank;
 use super::super::dispatch::merge_by_symbol;
-use super::super::output::Caller;
+use super::super::output::{Caller, Contract};
 
 use super::context::{Findings, Impact, List, Listing};
 use super::role::TEST_FILE_ROLE;
@@ -116,6 +116,15 @@ pub(super) fn trace<'t>(
         let named = raw_place(&sym.path, sym.symbol.as_deref(), &sym.lines);
         let in_a_test_file = tests.is_test_file(&sym.path);
         let all = sym.coverage.all();
+        if query.is_none() && entry.public && !in_a_test_file {
+            let contract = Contract {
+                path: entry.file.clone(),
+                symbol: entry.symbol(),
+                kind: "public_api",
+                overload: entry.overload.clone(),
+            };
+            found.public_api.push((sym.callers.is_empty(), contract));
+        }
         let listing = match all.witness().filter(|_| callerless && verdict.complete()) {
             Some(_) if in_a_test_file => Some((
                 List::EnteredBy,

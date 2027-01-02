@@ -4,7 +4,6 @@
 
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use tempfile::TempDir;
@@ -66,8 +65,7 @@ fn a_git_without_pcre_gives_the_answer_the_pcre_search_gives() {
 
     let dir = TempDir::new().expect("shim dir");
     let shim = dir.path().join("git");
-    std::fs::write(&shim, GIT_WITHOUT_PCRE).expect("write shim");
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    support::fake_git::install(&shim, GIT_WITHOUT_PCRE);
     let real = scrubbed_sh(repo, "command -v git").output().expect("git");
     let real = String::from_utf8(real.stdout).expect("utf8");
     let path = format!(

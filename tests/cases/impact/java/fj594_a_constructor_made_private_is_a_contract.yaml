@@ -1,0 +1,39 @@
+name: fj594_a_constructor_made_private_is_a_contract
+mode: impact
+source: fj#594
+issue_state: open
+tags: [java, constructor, contract]
+repo:
+  initial_files:
+    demo/Store.java: |
+      package demo;
+
+      public class Store {
+          private final String name;
+
+          public Store(String name) {
+              this.name = name;
+          }
+      }
+    demo/App.java: |
+      package demo;
+
+      class App {
+          Object run() {
+              return new Store("a");
+          }
+      }
+  changed_files:
+    demo/Store.java: |
+      package demo;
+
+      public class Store {
+          private final String name;
+
+          private Store(String name) {
+              this.name = name;
+          }
+      }
+  commit_message: "store: one way in"
+expect:
+  contracts: [demo/Store.java]

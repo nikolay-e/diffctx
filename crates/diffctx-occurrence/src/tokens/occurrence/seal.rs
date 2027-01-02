@@ -69,7 +69,8 @@ pub struct Accounted {
     /// No occurrence is a use, an alias, a leak or a candidate.
     pub unused: bool,
     /// The lines, at the head, whose quoted spelling resolved to another definition: a
-    /// literal on one of them is that use, not a mention the cell could not read.
+    /// literal on one of them is that use, not a mention the cell could not read. In a
+    /// page, every such line of its scripts and the declarations it makes of the name.
     pub elsewhere: HashSet<(RepoPath, u32)>,
     /// The whole strings that spell a name of the definition and no binding explains.
     pub quoted: usize,

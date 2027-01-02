@@ -1,9 +1,11 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::LazyLock;
 
+use diffctx_base::testfiles::is_test_path;
 use diffctx_base::types::{Fragment, FragmentId, extract_identifiers};
 use diffctx_config::config::needs::NEEDS;
 use diffctx_config::stopwords::CODE_STOPWORDS;
@@ -185,15 +187,23 @@ pub struct InformationNeed {
     pub symbol: String,
     pub scope: Option<Arc<str>>,
     pub priority: f64,
+    /// Where the checkout stands: a directory above it makes no file a test.
+    root: Arc<Path>,
 }
 
 impl InformationNeed {
-    fn new(need_type: &str, symbol: String, scope: Option<Arc<str>>, priority: f64) -> Self {
+    pub(crate) fn new(
+        need_type: &str,
+        symbol: String,
+        scope: Option<Arc<str>>,
+        priority: f64,
+    ) -> Self {
         Self {
             need_type: need_type.to_string(),
             symbol,
             scope,
             priority,
+            root: Arc::from(Path::new("")),
         }
     }
 }
@@ -303,8 +313,9 @@ fn defines_strength(scope_match: bool, has_scope: bool) -> f64 {
     }
 }
 
-fn is_test_fragment(frag: &Fragment) -> bool {
-    if diffctx_base::testfiles::is_test_path(std::path::Path::new(frag.path())) {
+fn is_test_fragment(frag: &Fragment, root: &Path) -> bool {
+    let path = Path::new(frag.path());
+    if is_test_path(path.strip_prefix(root).unwrap_or(path)) {
         return true;
     }
     if let Some(ref sym) = frag.symbol_name {
@@ -338,7 +349,7 @@ pub(crate) fn match_strength_typed(frag: &Fragment, need: &InformationNeed) -> f
     if defines && (frag.kind.is_signature() || nt == "signature") {
         return NEEDS.signature_defines;
     }
-    if nt == "test" && mentions && is_test_fragment(frag) {
+    if nt == "test" && mentions && is_test_fragment(frag, &need.root) {
         return NEEDS.test_mentions;
     }
     if mentions {
@@ -487,12 +498,13 @@ fn collect_diff_line_needs(
 }
 
 fn collect_test_needs(
+    root: &Path,
     all_fragments: &[Fragment],
     core_symbol_names: &FxHashSet<String>,
     needs: &mut FxHashMap<(String, String), InformationNeed>,
 ) {
     for frag in all_fragments {
-        if !is_test_fragment(frag) {
+        if !is_test_fragment(frag, root) {
             continue;
         }
         let tested = frag.symbol_name.as_ref().map(|s| {
@@ -504,8 +516,9 @@ fn collect_test_needs(
                 || needs.contains_key(&("definition".to_string(), tested.clone()))
             {
                 let key = ("test".to_string(), tested.clone());
-                needs.entry(key).or_insert_with(|| {
-                    InformationNeed::new("test", tested.clone(), None, NEEDS.test_priority)
+                needs.entry(key).or_insert_with(|| InformationNeed {
+                    root: Arc::from(root),
+                    ..InformationNeed::new("test", tested.clone(), None, NEEDS.test_priority)
                 });
             }
         }
@@ -625,6 +638,7 @@ fn concepts_from_diff_text(diff_text: &str, changed_lines: Option<&[String]>) ->
 }
 
 pub fn needs_from_diff(
+    root: &Path,
     all_fragments: &[Fragment],
     core_ids: &FxHashSet<FragmentId>,
     diff_text: &str,
@@ -639,7 +653,7 @@ pub fn needs_from_diff(
         &mut needs,
     );
     collect_invariant_needs(&changed_lines, &mut needs);
-    collect_test_needs(all_fragments, &core_symbol_names, &mut needs);
+    collect_test_needs(root, all_fragments, &core_symbol_names, &mut needs);
     if is_terraform_diff(all_fragments, core_ids) {
         collect_terraform_needs(&changed_lines, &mut needs);
     }
@@ -673,7 +687,7 @@ mod tests {
     use super::*;
 
     fn signature_symbols(diff_text: &str) -> FxHashSet<String> {
-        needs_from_diff(&[], &FxHashSet::default(), diff_text)
+        needs_from_diff(Path::new(""), &[], &FxHashSet::default(), diff_text)
             .into_iter()
             .filter(|n| n.need_type == "signature")
             .map(|n| n.symbol)

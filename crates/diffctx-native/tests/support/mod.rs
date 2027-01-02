@@ -74,7 +74,6 @@ pub(crate) fn diffctx_unclocked() -> Command {
 /// The `PATH` that puts [`fake_git::TRANSLATED_GIT`] ahead of the real git.
 #[cfg(unix)]
 pub(crate) fn path_with_translated_git(dir: &Path) -> std::ffi::OsString {
-    use std::os::unix::fs::PermissionsExt as _;
     let real = Command::new("sh")
         .args(["-c", "command -v git"])
         .output()
@@ -83,12 +82,10 @@ pub(crate) fn path_with_translated_git(dir: &Path) -> std::ffi::OsString {
     let bin = dir.join("translated-bin");
     std::fs::create_dir_all(&bin).unwrap();
     let shim = bin.join("git");
-    std::fs::write(
+    fake_git::install(
         &shim,
-        fake_git::TRANSLATED_GIT.replace("\"$REAL_GIT\"", &format!("'{real}'")),
-    )
-    .unwrap();
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &fake_git::TRANSLATED_GIT.replace("\"$REAL_GIT\"", &format!("'{real}'")),
+    );
     let mut paths = vec![bin];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),

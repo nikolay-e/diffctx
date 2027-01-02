@@ -42,8 +42,14 @@ fn has_direct_import(test_imports: &FxHashSet<String>, src_module: &str) -> bool
 
 pub(crate) struct TestEdgeBuilder;
 
+/// `path` as the repository spells it: what stands above the checkout names no test.
+fn below<'p>(root: &Path, path: &'p Path) -> &'p Path {
+    path.strip_prefix(root).unwrap_or(path)
+}
+
 impl EdgeBuilder for TestEdgeBuilder {
     fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
+        let root = repo_root.unwrap_or(Path::new(""));
         let weight_direct = EDGE_WEIGHTS["test_direct"].forward;
         let weight_naming = EDGE_WEIGHTS["test_naming"].forward;
         let test_reverse_weight = EDGE_WEIGHTS["test_reverse"].forward;
@@ -55,7 +61,7 @@ impl EdgeBuilder for TestEdgeBuilder {
             if seen.insert(f.path()) {
                 files.push(f.path());
             }
-            if is_test_file(Path::new(f.path())) {
+            if is_test_file(below(root, Path::new(f.path()))) {
                 test_frags_by_path.entry(f.path()).or_default().push(f);
             }
         }
@@ -69,7 +75,7 @@ impl EdgeBuilder for TestEdgeBuilder {
         // doc on the accepted reachability trade, #208). One pair per
         // (test file, source file), not per fragment pair; which pairs the
         // convention links is `testfiles::naming_links`.
-        for (test, source) in naming_links(&files) {
+        for (test, source) in naming_links(root, &files) {
             let (Some(test_rep), Some(src_rep)) = (reps.get(test), reps.get(source)) else {
                 continue;
             };
@@ -106,9 +112,10 @@ impl EdgeBuilder for TestEdgeBuilder {
         &self,
         changed: &[PathBuf],
         candidates: &[PathBuf],
-        _repo_root: Option<&Path>,
+        repo_root: Option<&Path>,
         _file_cache: Option<&FxHashMap<PathBuf, String>>,
     ) -> Vec<PathBuf> {
+        let root = repo_root.unwrap_or(Path::new(""));
         let changed_set: FxHashSet<PathBuf> = changed.iter().cloned().collect();
         let mut candidate_by_stem: FxHashMap<String, Vec<PathBuf>> = FxHashMap::default();
         for c in candidates {
@@ -124,52 +131,29 @@ impl EdgeBuilder for TestEdgeBuilder {
             let ext = diffctx_base::languages::file_ext(changed_file);
             let stem = base::file_stem_string(changed_file);
 
-            if is_test_file(changed_file) {
-                if let Some(target) = target_name_of_test(&stem) {
-                    for c in candidate_by_stem.get(&target).unwrap_or(&vec![]) {
-                        if diffctx_base::languages::file_ext(c) == ext {
-                            discovered.push(c.clone());
-                        }
-                    }
-                }
+            let from_test = is_test_file(below(root, changed_file));
+            let stems = if from_test {
+                target_name_of_test(&stem).into_iter().collect()
             } else {
-                let stem_lower = stem.to_lowercase();
-                for test_stem in [format!("test_{stem_lower}"), format!("{stem_lower}_test")] {
-                    for c in candidate_by_stem.get(&test_stem).unwrap_or(&vec![]) {
-                        if diffctx_base::languages::file_ext(c) == ext && is_test_file(c) {
-                            discovered.push(c.clone());
-                        }
-                    }
-                }
-
+                let stem = stem.to_lowercase();
+                let mut named = vec![format!("test_{stem}"), format!("{stem}_test")];
                 if JVM_TEST_SUFFIX_EXTENSIONS.contains(&ext.as_str()) {
-                    for suffix in JVM_TEST_SUFFIXES {
-                        let test_stem = format!("{stem_lower}{suffix}");
-                        for c in candidate_by_stem.get(&test_stem).unwrap_or(&vec![]) {
-                            if diffctx_base::languages::file_ext(c) == ext && is_test_file(c) {
-                                discovered.push(c.clone());
-                            }
-                        }
-                    }
+                    named.extend(JVM_TEST_SUFFIXES.iter().map(|s| format!("{stem}{s}")));
                 }
-
                 if matches!(
                     ext.as_str(),
                     ".js" | ".ts" | ".jsx" | ".tsx" | ".mjs" | ".cjs"
                 ) {
-                    let stem_test = format!("{stem_lower}.test");
-                    let stem_spec = format!("{stem_lower}.spec");
-                    for c in candidate_by_stem.get(&stem_test).unwrap_or(&vec![]) {
-                        if diffctx_base::languages::file_ext(c) == ext && is_test_file(c) {
-                            discovered.push(c.clone());
-                        }
-                    }
-                    for c in candidate_by_stem.get(&stem_spec).unwrap_or(&vec![]) {
-                        if diffctx_base::languages::file_ext(c) == ext && is_test_file(c) {
-                            discovered.push(c.clone());
-                        }
-                    }
+                    named.extend([format!("{stem}.test"), format!("{stem}.spec")]);
                 }
+                named
+            };
+            let sought = |c: &&PathBuf| {
+                diffctx_base::languages::file_ext(c) == ext
+                    && (from_test || is_test_file(below(root, c)))
+            };
+            for named in stems.iter().filter_map(|s| candidate_by_stem.get(s)) {
+                discovered.extend(named.iter().filter(sought).cloned());
             }
         }
 

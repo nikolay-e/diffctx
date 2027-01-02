@@ -316,6 +316,10 @@ pub(super) fn of<'a>(cx: &Impact<'a>, t: &Targets<'a>, c: &Core<'a, '_>) -> Sour
                         if f.standing == Standing::Resolved {
                             k.standing = Standing::Resolved;
                         }
+                        // A call outranks a read of the same name.
+                        if f.relation == "call" {
+                            k.relation = f.relation;
+                        }
                         // Two rows of different fold stay as listed as the
                         // one the table does not fold.
                         if k.fold != f.fold {

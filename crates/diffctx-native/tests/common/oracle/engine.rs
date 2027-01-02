@@ -40,6 +40,8 @@ pub(crate) struct Answer {
     pub entry_not_tested: Vec<Node>,
     /// Callers whose guard states that the search for a test is open.
     pub tests_open: Vec<Node>,
+    /// Definitions said to have no known test beside a caller whose row names one.
+    pub guard_denied: Vec<Node>,
     /// Callers whose guard names tests and says it is the whole search.
     pub tests_closed: Vec<Node>,
     /// A definition whose callers the engine could not resolve, with the
@@ -626,6 +628,12 @@ pub(crate) fn extract(doc: &Value) -> Result<Answer, String> {
                 answer.tests_open.push(from.clone());
             }
             if text(&row["guard"], "state") == Some("linked") {
+                if matches!(
+                    text(&definition_doc["guard"], "state"),
+                    Some("none" | "not_established")
+                ) {
+                    answer.guard_denied.push(definition.clone());
+                }
                 // A list of the nearest tests says callers above were not searched.
                 if row["guard"]["open"].as_bool() == Some(true) {
                     answer.tests_open.push(from.clone());

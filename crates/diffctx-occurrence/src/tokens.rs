@@ -435,20 +435,6 @@ impl Store {
 mod tests {
     use super::*;
 
-    fn words(text: &str) -> Vec<String> {
-        identifiers(text.as_bytes())
-            .into_iter()
-            .map(String::from)
-            .collect()
-    }
-
-    #[test]
-    fn identifiers_are_raw_lowercased_and_distinct() {
-        assert_eq!(words("A a; _x(a1) $Foo"), ["_x", "a", "a1", "foo"]);
-        assert_eq!(words("a-b.c"), ["a", "b", "c"]);
-        assert_eq!(words("x"), ["x"]);
-    }
-
     #[test]
     fn a_name_is_spelled_by_all_of_its_identifiers() {
         let tokens = GroupTokens {

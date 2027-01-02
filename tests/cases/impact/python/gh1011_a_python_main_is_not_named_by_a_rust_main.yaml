@@ -1,0 +1,39 @@
+name: gh1011_a_python_main_is_not_named_by_a_rust_main
+mode: impact
+source: gh#1011
+issue_state: open
+tags: [python, rust, decoy, textual]
+# The two `main` share a name and nothing else.
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "app"
+      version = "0.1.0"
+      edition = "2021"
+    src/main.rs: |
+      fn main() {
+          println!("app");
+      }
+    tool: |
+      #!/usr/bin/env python3
+      def main():
+          print("tool")
+
+
+      main()
+  changed_files:
+    tool: |
+      #!/usr/bin/env python3
+      def main():
+          print("the tool")
+
+
+      main()
+  commit_message: "tool: say which one"
+expect:
+  changed: ["tool::main"]
+  not_named_by: [src/main.rs]
+  decoys:
+    tool::main: [src/main.rs]
+  exact: true

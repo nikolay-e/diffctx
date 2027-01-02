@@ -410,7 +410,8 @@ def test_the_oracle_never_caches_an_index_cut_short_by_a_refused_download(tmp_pa
     assert (tmp_path / "output").read_text(encoding="utf-8") == f"save={saves}\n"
 
 
-FULL_RUN_JOBS = ["test (macos-latest, 3.12)", "Rust diffctx tests (macos-latest, YAML corpus)", "Pre-commit hooks"]
+FULL_RUN_JOBS = [*(f"Rust diffctx tests ({o}-latest, YAML corpus)" for o in ("macos", "windows")), "Pre-commit hooks"]
+PR_RUN_JOBS = ["test (macos-latest, 3.12)", "Rust diffctx tests (macos-latest, YAML corpus)", "Pre-commit hooks"]
 PUSH_RUN_JOBS = ["test (macos-latest, 3.13)", "Rust diffctx tests (macos-latest, platform)", "Pre-commit hooks"]
 
 
@@ -460,6 +461,7 @@ def test_the_schedule_plans_nothing_when_a_full_run_of_the_commit_is_green(tmp_p
     "answers",
     [
         {"head_sha=abc123&status=success": _runs(1), "runs/1/jobs": _jobs(PUSH_RUN_JOBS)},
+        {"head_sha=abc123&status=success": _runs(1), "runs/1/jobs": _jobs(PR_RUN_JOBS)},
         {"head_sha=abc123&status=success": _runs()},
         {"head_sha=abc123&status=success": _runs(1), "runs/1/jobs": _jobs(FULL_RUN_JOBS, "skipped")},
         {"head_sha=abc123&status=success": _runs(1)},
@@ -467,7 +469,16 @@ def test_the_schedule_plans_nothing_when_a_full_run_of_the_commit_is_green(tmp_p
         {"head_sha=abc123&status=success": ["not", "an", "object"]},
         {},
     ],
-    ids=["push-run-only", "no-run", "legs-skipped", "jobs-api-fails", "error-body", "unreadable", "api-fails"],
+    ids=[
+        "push-run-only",
+        "no-windows-corpus",
+        "no-run",
+        "legs-skipped",
+        "jobs-api-fails",
+        "error-body",
+        "unreadable",
+        "api-fails",
+    ],
 )
 def test_the_schedule_runs_the_full_set_unless_a_full_run_of_the_commit_is_green(tmp_path, answers):
     out = _scheduled(tmp_path, answers)

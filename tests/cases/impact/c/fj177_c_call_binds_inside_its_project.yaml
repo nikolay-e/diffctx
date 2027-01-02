@@ -41,5 +41,7 @@ expect:
   exact: false
   relations:
     - {from: alpha/main.c::main, to: alpha/util.c::scale, kind: calls, site: 4}
+  # beta's call is bound to beta's own body: no possible caller either (fj#584).
+  coverage: {alpha/util.c::scale: {calls: complete}}
   decoys:
     alpha/util.c::scale: [beta/app.c]

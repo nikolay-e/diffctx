@@ -126,18 +126,23 @@ fn every_edge_weight_key_is_read_somewhere_outside_this_table() {
     {
         collect_rs_files(&krate.path().join("src"), &mut files);
     }
-    let mut read: BTreeSet<String> = BTreeSet::new();
+    // A builder hands its key to the walk it shares with others (`uses(.., "zig_fn")`).
+    let spelled = Regex::new(r#""([a-z0-9_]+)""#).unwrap();
+    let (mut named, mut read) = (BTreeSet::new(), BTreeSet::new());
     for file in files {
         if file.ends_with("weights.rs") {
             continue;
         }
         let text = std::fs::read_to_string(&file).unwrap();
+        if file.components().any(|part| part.as_os_str() == "edges") {
+            named.extend(spelled.captures_iter(&text).map(|c| c[1].to_string()));
+        }
         read.extend(re.captures_iter(&text).map(|c| c[1].to_string()));
     }
     let unread: Vec<&str> = EDGE_WEIGHTS
         .keys()
         .copied()
-        .filter(|k| !read.contains(*k))
+        .filter(|k| !named.contains(*k) && !read.contains(*k))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();

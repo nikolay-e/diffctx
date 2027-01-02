@@ -1233,8 +1233,8 @@
               <span class="s-desc"
                 >Candidate files are parsed into AST-level fragments —
                 functions, classes, imports, config keys, doc sections. 30+
-                languages. Fragments, not files, are the unit of
-                selection.</span
+                languages, in three tiers of depth (the README lists
+                them). Fragments, not files, are the unit of selection.</span
               >
             </button>
             <button class="stage" data-stage="2">
@@ -1396,8 +1396,8 @@
           restarts at the change with probability 1&nbsp;&minus;&nbsp;α.
           <b>bm25</b>: lexical similarity of a fragment's identifiers to the
           change. <b>rrf</b>: reciprocal rank fusion, ranks summed by position.
-          <b>pit</b>: per-item top, each fragment keeps its best rank across
-          modes. <b>τ</b>: the stop threshold — selection halts once the next
+          <b>pit</b>: the same fusion on score percentiles instead of ranks.
+          <b>τ</b>: the stop threshold — selection halts once the next
           fragment's marginal value falls below it. <b>o200k_base</b>: the
           GPT-4o tokenizer every count on this page is measured in.
         </p>
@@ -1526,7 +1526,9 @@
             <code
               ><span class="p">$</span> diffctx . --diff main..feature</code
             ><span class="why"
-              >a pull request: read from where feature left main (two or three dots alike)</span
+              >a pull request: read from where feature left main (two or three dots
+              alike); by its number, <code>gh pr checkout 42</code> first, then
+              <code>main..HEAD</code></span
             >
           </div>
           <div class="row">
@@ -1539,7 +1541,8 @@
               ><span class="p">$</span> diffctx . --diff main..feature --budget
               8000</code
             ><span class="why"
-              >the budget dial above, as a flag — hard token ceiling</span
+              >the budget dial above, as a flag — a token cap; the list of what
+              changed is never cut to fit</span
             >
           </div>
           <div class="row">

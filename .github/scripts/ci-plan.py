@@ -14,7 +14,8 @@ A working run whose diff touches a corpus case (`tests/cases/{impact,symbol}/<la
 names those languages, so the identity corpus measures their groups even without a platform file.
 
 The nightly schedule plans nothing when a successful `ci.yml` run on the same commit already ran
-the legs only a full run has (`FULL_ONLY_JOBS`): a pull request into main or a dispatch with `full`.
+the legs only the nightly set has (`FULL_ONLY_JOBS`): a dispatch with `full` or a release. A pull
+request into main runs no corpus on macOS or Windows, so it never stands in for the night.
 
 Any doubt runs more: an unreadable range, an empty one, a file no table names, an answer of the
 runs API that is missing or cannot be read.
@@ -95,8 +96,8 @@ ARM_LEGS = [
 ]
 WORKING_PYTHON = "3.12"
 OTHER_PYTHONS = ("3.11", "3.13", "3.14")
-# Legs a push run excludes (test_matrix) and a full run holds: green means the full set was green.
-FULL_ONLY_JOBS = frozenset({"test (macos-latest, 3.12)", "Rust diffctx tests (macos-latest, YAML corpus)"})
+# Legs no push or pull request runs (tests/test_ci_runs_every_suite.py): green means the full set was green.
+FULL_ONLY_JOBS = frozenset(f"Rust diffctx tests ({name}-latest, YAML corpus)" for name in ("macos", "windows"))
 
 
 def _regex(pattern: str) -> re.Pattern[str]:

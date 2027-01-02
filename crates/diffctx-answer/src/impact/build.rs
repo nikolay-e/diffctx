@@ -11,6 +11,7 @@ use diffctx_base::types::Fragment;
 
 use super::tests_reach::TestsReach;
 
+use super::callers::is_code_file;
 use super::changes::commits_touching;
 use super::output::ImpactOutput;
 use super::unanalysed::later_needles;
@@ -65,7 +66,7 @@ pub fn build_impact(
     drop(setup);
     let (state, cores, bounds) = (cx.state, &t.cores, &cx.bounds);
     diffctx_base::profile::count("impact.cores", cores.len() as u64);
-    let stopped_early = !state.run.stops(|_| false).is_empty();
+    let stopped_early = !state.run.stops(is_code_file).is_empty();
     let mut unreached: Vec<&Fragment> = t.cell_lost.clone();
     let callers = diffctx_base::profile::phase("impact.callers");
     for (i, core) in cores.iter().enumerate() {
@@ -129,6 +130,9 @@ pub fn build_impact(
     );
     removals::read(&cx, &t, &mut found);
     let mut output = range::findings(&cx, &t, found);
+    for changed in &mut output.changed {
+        rows::name_holders(&cx, &mut changed.callers);
+    }
     // Past the ones listed by name: the cap on the text would shed a row for each, one at a time.
     output.unfinished_omitted += t.not_searched;
     output

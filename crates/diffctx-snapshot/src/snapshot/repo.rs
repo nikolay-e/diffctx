@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::snapshot::error::{Result, SnapshotError};
 use crate::snapshot::git::{Exec, FATAL_STATUS, git_command};
-use crate::snapshot::types::{Cursor, Oid, RefName, ReflogEntry, Remote};
+use crate::snapshot::types::{Oid, RefName, ReflogEntry, Remote};
 
 /// A repository.
 ///
@@ -465,12 +465,12 @@ pub(crate) fn index_tree_with(exec: &Exec, work: &Path) -> Result<Oid> {
     Oid::parse(&String::from_utf8_lossy(&written.stdout))
 }
 
-/// The reflog of `name` past `cursor`, and the cursor to ask from next time.
+/// The reflog of `name` past its first `cursor` bytes.
 ///
 /// The kind of move (a commit, a checkout, a rebase step, "update by push") is
-/// the evidence the hook weighs, which `rev-list` cannot give. A log shorter
-/// than the cursor was rewritten or expired: that is an error, not "nothing
-/// new".
+/// the evidence the hook weighs, which `rev-list` cannot give. A log git
+/// shortened (`git gc` drops old entries) goes on from `stood`, the commit
+/// `name` was at; one that no longer names it is an error, not "nothing new".
 #[expect(
     clippy::disallowed_methods,
     reason = "reads the file git itself names, outside the tree: the reflog is not a repository blob"
@@ -478,8 +478,9 @@ pub(crate) fn index_tree_with(exec: &Exec, work: &Path) -> Result<Oid> {
 pub fn reflog_since(
     root: &RepoRoot,
     name: &RefName,
-    cursor: &Cursor,
-) -> Result<(Vec<ReflogEntry>, Cursor)> {
+    cursor: u64,
+    stood: &str,
+) -> Result<Vec<ReflogEntry>> {
     let exec = Exec::ambient();
     let log = format!("logs/{}", name.0);
     let out = exec.text(
@@ -488,25 +489,41 @@ pub fn reflog_since(
     )?;
     let data = match std::fs::read(out.trim()) {
         Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && cursor.0 == 0 => {
-            return Ok((Vec::new(), Cursor(0)));
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && cursor == 0 => {
+            return Ok(Vec::new());
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(SnapshotError::StaleCursor);
         }
         Err(e) => return Err(SnapshotError::Io(e)),
     };
-    let from = usize::try_from(cursor.0).map_err(|_| SnapshotError::StaleCursor)?;
-    if from > data.len() || (from > 0 && data[from - 1] != b'\n') {
-        return Err(SnapshotError::StaleCursor);
-    }
+    let from = usize::try_from(cursor)
+        .ok()
+        .filter(|at| *at == 0 || data.get(at - 1) == Some(&b'\n'))
+        .or_else(|| resumes_at(&data, stood.as_bytes()))
+        .ok_or(SnapshotError::StaleCursor)?;
     let fresh = &data[from..];
     let complete = fresh.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-    let entries = String::from_utf8_lossy(&fresh[..complete])
+    String::from_utf8_lossy(&fresh[..complete])
         .lines()
         .map(parse_reflog_line)
-        .collect::<Result<Vec<_>>>()?;
-    Ok((entries, Cursor((from + complete) as u64)))
+        .collect()
+}
+
+/// Past the last move to `stood`, or at the first move off it.
+fn resumes_at(log: &[u8], stood: &[u8]) -> Option<usize> {
+    let (mut at, mut past, mut off) = (0, None, None);
+    for line in log.split_inclusive(|b| *b == b'\n') {
+        let mut ids = line.split(|b| *b == b' ');
+        if ids.next() == Some(stood) {
+            off = off.or(Some(at));
+        }
+        at += line.len();
+        if ids.next() == Some(stood) {
+            past = Some(at);
+        }
+    }
+    past.or(off)
 }
 
 /// `<old> <new> <name> <<email>> <time> <zone>\t<action>: <subject>`

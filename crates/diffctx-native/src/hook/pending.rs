@@ -72,7 +72,7 @@ pub(super) fn pending_review(event: Event, run: &Trace, started: Instant) -> Opt
                 for p in found {
                     let root = p.root.clone();
                     if let Ok(a) = answer(event, p, false, started, &mut trace) {
-                        answers.push((root, a));
+                        answers.push((trace.noted.take(), root, a));
                     }
                 }
             }
@@ -87,5 +87,5 @@ pub(super) fn pending_review(event: Event, run: &Trace, started: Instant) -> Opt
         trace.review = true;
         log_outcome(event, &trace, "late", started.elapsed());
     }
-    one_budget(answers)
+    one_budget(answers, &mut trace)
 }

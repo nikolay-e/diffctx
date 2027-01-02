@@ -1,5 +1,5 @@
 use super::hand;
-use crate::{Entry, FileOutcomes, Lang, Outcome, Reason, Witness, shape, snapshot_in};
+use crate::{Entry, FileOutcomes, Lang, Outcome, Reason, Relation, Witness, shape, snapshot_in};
 
 fn entries_on(found: &FileOutcomes, line: u32) -> Vec<&Entry> {
     found
@@ -209,7 +209,7 @@ fn a_kotlin_declarator_in_a_lambda_opened_right_after_an_equals_is_still_a_decla
 
 #[test]
 fn a_call_no_local_of_its_name_holds_is_not_a_local_whatever_other_locals_are_in_force() {
-    let lib = "mod util;\n\npub fn early() -> i64 {\n    total(1);\n    let total = 2;\n    total\n}\n\npub fn beside(other: i64) -> i64 {\n    let held = 5;\n    total(held + other)\n}\n";
+    let lib = "mod util;\nuse util::total;\npub fn early() -> i64 {\n    total(1);\n    let total = 2;\n    total\n}\n\npub fn beside(other: i64) -> i64 {\n    let held = 5;\n    total(held + other)\n}\n";
     let world = snapshot_in(
         Lang::Rust,
         &[
@@ -218,14 +218,16 @@ fn a_call_no_local_of_its_name_holds_is_not_a_local_whatever_other_locals_are_in
         ],
     );
     let found = world.outcomes(world.def("src/util.rs", "total"), "src/lib.rs", &["total"]);
-    assert!(
-        !is_local(only(&found, 11)),
-        "beside locals of other names: {found:#?}"
-    );
-    assert!(
-        !is_local(entries_on(&found, 4)[0]),
-        "before its own local: {found:#?}"
-    );
+    for (line, whose) in [
+        (11, "beside locals of other names"),
+        (4, "before its own local"),
+    ] {
+        assert_eq!(
+            shape(entries_on(&found, line)[0]),
+            ("ours", "resolved", Some(Relation::Calls)),
+            "{whose}: {found:#?}"
+        );
+    }
 }
 
 fn local_site_line(entry: &Entry) -> Option<u32> {

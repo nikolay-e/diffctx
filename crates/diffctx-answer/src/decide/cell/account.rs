@@ -26,7 +26,8 @@ use super::super::losses::{lost_in, stopped_by};
 
 use super::super::verdict::{Accounting, Reach, Use, Verdict};
 
-use super::super::changed::Changed;
+use super::super::changed::{Changed, How};
+use super::DISPATCH;
 
 use super::super::cells::strands;
 
@@ -67,6 +68,9 @@ impl Cell {
                     continue;
                 }
                 uses.extend(self.use_of(b, &subject.key));
+            }
+            if changed.how == How::Added {
+                uses.extend(self.sealed_uses(&subject.key));
             }
         }
         // What the search could not tell of every relation. A use that landed on
@@ -112,6 +116,45 @@ impl Cell {
             found,
             hedges,
         }
+    }
+
+    /// The uses of the sealed types an added class extends, its siblings' headers aside: a
+    /// `when` over the type, or a walk of its subclasses, meets one more.
+    fn sealed_uses(&self, added: &DefKey) -> Vec<Use> {
+        (self.head.bindings().iter())
+            .filter(|b| matches!(&b.from, Scope::Def(local) if *local == added.local))
+            .filter(|b| self.extended_in_header(b).as_ref() == Some(added))
+            .flat_map(Binding::targets)
+            .filter(|base| self.signature_says(base, "sealed"))
+            .flat_map(|base| {
+                let uses = self.head.references_to(base);
+                uses.into_iter().map(move |b| (base, b))
+            })
+            .filter(|(_, b)| within_scope(&self.scope, b.file.as_str()))
+            .filter(|(_, b)| {
+                b.relation != Relation::Imports && self.extended_in_header(b).is_none()
+            })
+            .filter_map(|(base, b)| self.use_of(b, base))
+            .map(|found| Use {
+                standing: Standing::Candidate(DISPATCH),
+                ..found
+            })
+            .collect()
+    }
+
+    /// Whether `word` stands in the signature of the head's `key`; one that cannot be read
+    /// is not known to lack it.
+    pub(super) fn signature_says(&self, key: &DefKey, word: &str) -> bool {
+        let Some(class) = self.definition(key) else {
+            return false;
+        };
+        let Ok(declared) = self.declared(SideTag::Head, &class.file, key) else {
+            return true;
+        };
+        declared.and_then(|d| d.signature).is_some_and(|text| {
+            text.split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|w| w == word)
+        })
     }
 
     /// The occurrence accounting of each definition of `changed`: what stands in the

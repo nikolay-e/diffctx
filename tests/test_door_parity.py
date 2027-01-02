@@ -377,18 +377,22 @@ def _said(done: subprocess.CompletedProcess[str]) -> list[str]:
     [
         pytest.param("pack", ("--diff", "HEAD"), "the working tree matches HEAD", id="clean-tree"),
         pytest.param("locate", ("--diff", "HEAD"), "the working tree matches HEAD", id="clean-tree-locate"),
-        pytest.param("pack", ("--diff", "HEAD~1..HEAD", "--budget", "0"), "--budget 0 emits no fragments", id="budget-zero"),
+        pytest.param("pack", ("--diff", "HEAD~1..HEAD", "--budget", "0"), "a budget of 0 emits no fragments", id="budget-zero"),
+        pytest.param("pack", ("--diff", "HEAD~1..HEAD", "--budget", "1"), "a budget of 1 may be too small", id="budget-small"),
         pytest.param("pack", ("--diff", "staged"), "git diff --cached --stat", id="nothing-staged"),
     ],
 )
 def test_an_empty_diff_is_one_exit_and_one_hint(quiet_repo, mode, args, hint):
     """The engine decides what an empty diff is, says and exits with (4); the
-    Python door used to word it its own way, and say none of it for locate."""
+    Python door used to word it its own way, and say none of it for locate.
+    The MCP door relays the same words to an agent with no command line, so
+    none of them is a flag."""
     flags = (*args, "--mode", mode)
     native, cli = _native(quiet_repo, *flags), _cli(quiet_repo, *flags)
     assert native.returncode == cli.returncode == 4, (native.stderr, cli.stderr)
     assert _said(native) == _said(cli), (native.stderr, cli.stderr)
     assert any(hint in line for line in _said(native)), native.stderr
+    assert not re.search(r"--(budget|diff|mode|symbol|full|timeout)", "".join(_said(native))), native.stderr
 
 
 def test_an_impact_with_nothing_analysed_exits_four_like_the_other_modes(quiet_repo):

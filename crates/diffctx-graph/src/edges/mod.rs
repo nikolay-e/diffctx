@@ -61,11 +61,11 @@ fn builder_categories() -> Vec<BuilderCategory> {
         },
         BuilderCategory {
             name: "similarity",
-            builders: || similarity::get_similarity_builders(),
+            builders: || vec![Box::new(similarity::lexical::LexicalEdgeBuilder)],
         },
         BuilderCategory {
             name: "history",
-            builders: || history::get_history_builders(),
+            builders: || vec![Box::new(history::cochange::CochangeEdgeBuilder)],
         },
     ]
 }

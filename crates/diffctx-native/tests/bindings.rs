@@ -1031,7 +1031,7 @@ fn selftest_scripts_are_tests() {
             ),
             (
                 "scripts/selftest-qa.mjs",
-                "import { runQa } from \"./qa.mjs\";\n\nexport function checkQa() {\n  if (runQa() !== 2) throw new Error(\"qa\");\n}\n",
+                "import { runQa } from \"./qa.mjs\";\n\nfunction checkQa() {\n  if (runQa() !== 2) throw new Error(\"qa\");\n}\n\ncheckQa();\n",
             ),
         ],
         &[(

@@ -63,7 +63,9 @@ use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
-use super::{Hugs, children, doc_hash, join_tokens, read_tree, span, through_errors, unread_lines};
+use super::{
+    Hugs, children, doc_hash, join_tokens, leaves, read_tree, span, through_errors, unread_lines,
+};
 use crate::facts::{
     BlobFacts, Def, DefKind, Disambig, EntryKind, EntryPoint, Extractor, Fact, Hasher, Import,
     ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name, Namespace, Receiver, Ref,
@@ -303,7 +305,7 @@ struct Walker<'t> {
     /// follows.
     too_deep: Cell<bool>,
     facts: Vec<Fact>,
-    twins: HashMap<LocalKey, u16>,
+    twins: super::Twins,
     /// The functions this file defines: a prototype of one is a twin.
     defined_here: HashSet<String>,
     /// The locals of the function and block scopes around, innermost last, with
@@ -322,7 +324,7 @@ impl<'t> Walker<'t> {
             halted: false,
             too_deep: Cell::new(false),
             facts: Vec::new(),
-            twins: HashMap::new(),
+            twins: super::Twins::default(),
             defined_here: HashSet::new(),
             locals: Vec::new(),
             cpp,
@@ -813,37 +815,16 @@ impl<'t> Walker<'t> {
         if let Some(cond) = &cx.cond {
             key = key.with_disambig(Disambig::Cfg(cond.clone()));
         }
-        let seen = self.twins.entry(key.clone()).or_insert(0);
-        let nth = *seen;
-        *seen += 1;
-        if nth == 0 {
-            key
-        } else {
-            LocalKey {
-                disambig: Some(Disambig::Overload(nth)),
-                ..key
-            }
-        }
+        self.twins.apart(key)
     }
 
     fn signature(&self, node: Node<'t>, skip: &[Node<'t>]) -> String {
-        let mut tokens: Vec<&'t str> = Vec::new();
-        let mut stack = vec![node];
-        while let Some(n) = stack.pop() {
-            if n.kind() == "comment" || skip.iter().any(|s| s.id() == n.id()) {
-                continue;
-            }
-            if n.child_count() == 0 || matches!(n.kind(), "string_literal" | "char_literal") {
-                let token = self.text(n);
-                if !token.is_empty() {
-                    tokens.push(token);
-                }
-            } else {
-                let mut cursor = n.walk();
-                let kids: Vec<Node<'t>> = n.children(&mut cursor).collect();
-                stack.extend(kids.into_iter().rev());
-            }
-        }
+        let skipped = |n: Node<'t>| n.kind() == "comment" || skip.iter().any(|s| s.id() == n.id());
+        let whole = |kind: &str| matches!(kind, "string_literal" | "char_literal");
+        let leaves = leaves(node, skipped, whole).into_iter();
+        let mut tokens: Vec<&'t str> = (leaves.map(|n| self.text(n)))
+            .filter(|token| !token.is_empty())
+            .collect();
         while tokens.last() == Some(&";") {
             tokens.pop();
         }

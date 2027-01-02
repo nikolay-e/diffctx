@@ -101,8 +101,10 @@ fn has_camel_marker(stem: &str) -> bool {
     false
 }
 
-/// Whether `path` is test material.
+/// Whether `path` is test material. The path is the repository's own: a checkout that
+/// stands under a directory called `spec` is no test.
 pub fn is_test_path(path: &Path) -> bool {
+    debug_assert!(!path.is_absolute(), "{} is absolute", path.display());
     if has_test_directory(path) {
         return true;
     }
@@ -114,7 +116,14 @@ pub fn is_test_path(path: &Path) -> bool {
     let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
         return false;
     };
-    has_marker_segment(&stem) || has_camel_marker(&stem)
+    // `OrderSpec.java` is a specification: Spock, Kotest and ScalaTest are other languages'.
+    let stem = match path.extension() {
+        Some(ext) if ext == "java" => stem.trim_end_matches("Spec"),
+        // `tests_reach.rs` is a module about tests: Cargo takes none by such a name (fj#622).
+        Some(ext) if ext == "rs" => stem.trim_start_matches("tests_"),
+        _ => &stem,
+    };
+    has_marker_segment(stem) || has_camel_marker(stem)
 }
 
 /// Whether `path` is a test file the way the test-naming convention reads one:
@@ -184,7 +193,7 @@ const MAX_GLOBAL_TARGET_FILES: usize = 8;
 /// test's own directory first, then anywhere while the stem stays rare enough to
 /// identify a file. `config_test` names `config`, but envoy holds 520 files with
 /// that stem. Files come in as the run lists them, and pairs go out in that order.
-pub fn naming_links<'a>(paths: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+pub fn naming_links<'a>(root: &Path, paths: &[&'a str]) -> Vec<(&'a str, &'a str)> {
     let stem = |path: &str| {
         Path::new(path)
             .file_stem()
@@ -194,7 +203,8 @@ pub fn naming_links<'a>(paths: &[&'a str]) -> Vec<(&'a str, &'a str)> {
     let mut tests: Vec<&str> = Vec::new();
     let mut by_stem: FxHashMap<String, Vec<&str>> = FxHashMap::default();
     for &path in paths {
-        if is_test_file(Path::new(path)) {
+        let own = Path::new(path);
+        if is_test_file(own.strip_prefix(root).unwrap_or(own)) {
             tests.push(path);
         } else {
             by_stem

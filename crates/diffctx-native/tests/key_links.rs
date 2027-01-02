@@ -21,7 +21,7 @@ mod common;
 mod key_cases;
 mod support;
 use key_cases::{Label, Tally, far_end};
-use support::memory::{MemoryRepo, typed_key_links};
+use support::memory::{MemoryRepo, final_state_edges, typed_key_links};
 
 const MIN_PRECISION: f64 = 0.85;
 /// Below this many counted links a kind is reported, not gated.
@@ -247,7 +247,7 @@ fn only_the_keys_on_changed_lines_drive_manifest_links() {
 
 /// A `${demo.item-price:10}` placeholder in a Spring properties file, flat or
 /// under `demo:`, names the variable `DEMO_ITEMPRICE` of its own unit and no
-/// other unit's.
+/// other unit's. The link leaves the fragment of the key the change adds.
 #[test]
 fn a_spring_placeholder_links_to_the_variable_of_its_unit() {
     const APPLICATION: &str = "billing/src/main/resources/application.yml";
@@ -280,6 +280,21 @@ fn a_spring_placeholder_links_to_the_variable_of_its_unit() {
             partners(&repo, APPLICATION),
             names(&["billing/.env.example"]),
             "placeholder in {after:?}"
+        );
+        let placeholder = after.lines().count() as u32;
+        let seeded: BTreeSet<(u32, u32)> = final_state_edges(&repo)
+            .into_iter()
+            .filter(|e| e.category == "config")
+            .filter_map(|e| match (e.src.as_str(), e.dst.as_str()) {
+                (APPLICATION, "billing/.env.example") => Some(e.src_lines),
+                ("billing/.env.example", APPLICATION) => Some(e.dst_lines),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            seeded,
+            BTreeSet::from([(placeholder, placeholder)]),
+            "the link leaves the changed key, not the file, in {after:?}"
         );
     }
 }

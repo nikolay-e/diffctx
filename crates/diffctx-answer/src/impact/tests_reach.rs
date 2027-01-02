@@ -84,7 +84,7 @@ enum Listed<'f> {
 #[derive(Default)]
 struct Up<'a> {
     fragments: Vec<&'a Fragment>,
-    tests: Vec<(String, Option<String>)>,
+    tests: Vec<TestLink>,
 }
 
 fn in_run(c: char) -> bool {
@@ -238,14 +238,14 @@ impl<'a> TestsReach<'a> {
         let is_test_by_path: FxHashMap<&str, bool> = listed
             .iter()
             .copied()
-            .map(|path| (path, diffctx_base::testfiles::is_test_path(Path::new(path))))
+            .map(|path| (path, in_test_path(state, path)))
             .collect();
         let runtime_by_path: FxHashMap<&str, String> = listed
             .iter()
             .copied()
             .map(|path| (path, runtime_of(path)))
             .collect();
-        let named: FxHashSet<String> = naming_links(&listed)
+        let named: FxHashSet<String> = naming_links(&state.root_dir, &listed)
             .into_iter()
             .filter(|(test, source)| {
                 is_test_by_path.get(test).copied().unwrap_or(false)
@@ -460,12 +460,36 @@ impl<'a> TestsReach<'a> {
             .is_some_and(|spans| spans.iter().any(|&(a, b)| a <= line && line <= b))
     }
 
+    /// Whether `f` stands among tests, a test itself or a helper: no API, and no gap.
+    pub(super) fn among_tests(&self, f: &Fragment) -> bool {
+        self.inline_tests.contains(&f.id)
+            || (self.is_test_by_path.get(f.path()).copied())
+                .unwrap_or_else(|| in_test_path(self.state, f.path()))
+    }
+
     pub(super) fn is_test(&self, f: &Fragment) -> bool {
-        self.is_test_by_path
-            .get(f.path())
-            .copied()
-            .unwrap_or_else(|| diffctx_base::testfiles::is_test_path(Path::new(f.path())))
-            || self.inline_tests.contains(&f.id)
+        self.among_tests(f) && (self.inline_tests.contains(&f.id) || !self.tests_nothing(f))
+    }
+
+    /// Whether `f` stands in a test file and tests nothing: a data file, or a helper
+    /// nothing calls (fj#598).
+    fn tests_nothing(&self, f: &Fragment) -> bool {
+        holds_data(f.path()) || self.helper_used(f) == Some(false)
+    }
+
+    /// Of a function no runner takes by its name or its mark, whether something uses it.
+    fn helper_used(&self, f: &Fragment) -> Option<bool> {
+        let name = f.symbol_name.as_deref().map_or("", base_symbol);
+        let lower = name.to_ascii_lowercase();
+        let run = f.content.trim_start().starts_with(['@', '#'])
+            || RUN_BY_NAME.split(' ').any(|run| lower.starts_with(run));
+        let (cell, shown) = self.cell_of(f).filter(|_| !run)?;
+        cell.function_used(shown, name, (f.start_line(), f.end_line()))
+    }
+
+    /// Whether `f` is a step to a test and not one: a helper something in the tests calls (fj#622).
+    fn is_step(&self, f: &Fragment) -> bool {
+        self.is_test(f) && !self.inline_tests.contains(&f.id) && self.helper_used(f) == Some(true)
     }
 
     fn runtime_of(&self, path: &str) -> Cow<'_, str> {
@@ -487,19 +511,14 @@ impl<'a> TestsReach<'a> {
     /// script) attributed guards to tests that never import the file (#312),
     /// and a test edge to the file proves the file is tested, not the caller.
     /// A test function names itself; a run of an entry names the file only.
-    fn direct(
-        &self,
-        caller: &Fragment,
-        link: &Link,
-        listed: Listed<'_>,
-    ) -> Vec<(String, Option<String>)> {
+    fn direct(&self, caller: &Fragment, link: &Link, listed: Listed<'_>) -> Vec<TestLink> {
         if self.is_test(caller) {
             return vec![named_test(caller)];
         }
         // A chunk inside a long function is named `main[88]`; the test
         // names `main`.
         let name = caller.symbol_name.as_deref().map(base_symbol);
-        let mut found: Vec<(String, Option<String>)> = self
+        let mut found: Vec<TestLink> = self
             .entered_by(&self.runs, caller, listed)
             .chain(self.entered_by(&self.asserted, caller, listed))
             .collect();
@@ -521,6 +540,8 @@ impl<'a> TestsReach<'a> {
                         (caller_rt.is_empty() || rt.is_empty() || rt == caller_rt)
                             && spelled.find(t.content.as_bytes()).is_some()
                             && link(t, caller)
+                            && self.is_test(t)
+                            && !self.is_step(t)
                     })
                     .map(named_test),
             );
@@ -528,13 +549,13 @@ impl<'a> TestsReach<'a> {
         found
     }
 
-    /// The tests of the runs that enter `caller`, as (file, function).
+    /// The tests of the runs that enter `caller`.
     fn entered_by<'r>(
         &'r self,
         runs: &'r RunIndex,
         caller: &'r Fragment,
         listed: Listed<'r>,
-    ) -> impl Iterator<Item = (String, Option<String>)> + 'r {
+    ) -> impl Iterator<Item = TestLink> + 'r {
         runs.entering(caller)
             .filter(move |run| match (&run.shallow, listed) {
                 (None, _) | (_, Listed::Any) => true,
@@ -551,7 +572,7 @@ impl<'a> TestsReach<'a> {
                     .of(path)
                     .and_then(|cell| cell.function_at(path, *line))
                     .map(str::to_string);
-                (path.clone(), name)
+                test_at(path.clone(), name)
             })
     }
 
@@ -653,13 +674,13 @@ impl<'a> TestsReach<'a> {
                     user.is_none_or(|user| !self.is_test(user)) && self.in_test_span(&file, line);
                 match user {
                     Some(user) if !scoped => up.fragments.push(user),
-                    _ if scoped || self.is_test_file(&file) => {
+                    _ if scoped || (self.is_test_file(&file) && !holds_data(&file)) => {
                         let name = self
                             .cells
                             .of(&file)
                             .and_then(|cell| cell.function_at(&file, line))
                             .map(str::to_string);
-                        up.tests.push((file, name));
+                        up.tests.push(test_at(file, name));
                     }
                     _ => {}
                 }
@@ -789,7 +810,7 @@ impl<'a> TestsReach<'a> {
                     .filter(|f| self.is_test(f))
                     .map(|f| f.path())
                     .min()
-                    .map(|path| (path.to_string(), None)),
+                    .map(|path| test_at(path.to_string(), None)),
             );
         }
         up.fragments.extend(
@@ -807,25 +828,6 @@ impl<'a> TestsReach<'a> {
         by_id: &FxHashMap<&FragmentId, &'a Fragment>,
         link: &Link,
     ) -> (Vec<TestLink>, bool) {
-        let direct = |f: &Fragment, via: Option<&String>, listed: Listed<'_>| -> Vec<TestLink> {
-            self.direct(f, link, listed)
-                .into_iter()
-                .map(|(path, name)| TestLink {
-                    path,
-                    name,
-                    via: via.cloned(),
-                })
-                .collect()
-        };
-        let doctested = |f: &Fragment, via: Option<&String>| -> Vec<TestLink> {
-            self.entered_by(&self.doctests, f, Listed::Any)
-                .map(|(path, name)| TestLink {
-                    path,
-                    name,
-                    via: via.cloned(),
-                })
-                .collect()
-        };
         // A user the walk leaves unwalked: one that is no test, or a test the list
         // does not name.
         let leaves = |f: &'a Fragment, found: &[TestLink]| -> bool {
@@ -837,13 +839,15 @@ impl<'a> TestsReach<'a> {
             };
             up.fragments.iter().any(|u| {
                 !self.is_test(u) || !named(u.path(), u.symbol_name.as_deref().map(base_symbol))
-            }) || up
-                .tests
-                .iter()
-                .any(|(path, name)| !named(path, name.as_deref()))
+            }) || up.tests.iter().any(|t| !named(&t.path, t.name.as_deref()))
         };
-        let mut doctests = doctested(caller, None);
-        let mut found = direct(caller, None, core.map_or(Listed::Any, Listed::Of));
+        let mut doctests: Vec<_> = (self.entered_by(&self.doctests, caller, Listed::Any)).collect();
+        let mut found = self.direct(caller, link, core.map_or(Listed::Any, Listed::Of));
+        // The helpers on the way, named when no test above them is in view.
+        let mut steps = Vec::new();
+        if self.is_step(caller) {
+            steps.append(&mut found);
+        }
         if !found.is_empty() {
             // A caller that is itself the test it found has no tests above it to miss.
             let itself = found.iter().any(|t| {
@@ -876,23 +880,26 @@ impl<'a> TestsReach<'a> {
             let mut found = Vec::new();
             for &f in &frontier {
                 let up = self.up(f, state, link);
-                found.extend(up.tests.into_iter().map(|(path, name)| TestLink {
-                    path,
-                    name,
-                    via: None,
-                }));
+                found.extend(up.tests);
                 next.extend(up.fragments.into_iter().filter(|u| seen.insert(&u.id)));
             }
             for up in &next {
                 if self.is_test(up) {
-                    found.extend(direct(up, None, Listed::Never));
+                    let into = if self.is_step(up) {
+                        &mut steps
+                    } else {
+                        &mut found
+                    };
+                    into.extend(self.direct(up, link, Listed::Never));
                 } else {
-                    found.extend(direct(
-                        up,
-                        up.symbol_name.as_ref(),
-                        core.map_or(Listed::Never, Listed::Of),
-                    ));
-                    doctests.extend(doctested(up, up.symbol_name.as_ref()));
+                    let through = |test| TestLink {
+                        via: up.symbol_name.clone(),
+                        ..test
+                    };
+                    let listed = core.map_or(Listed::Never, Listed::Of);
+                    found.extend(self.direct(up, link, listed).into_iter().map(through));
+                    let entered = self.entered_by(&self.doctests, up, Listed::Any);
+                    doctests.extend(entered.map(through));
                 }
             }
             if !found.is_empty() {
@@ -905,7 +912,8 @@ impl<'a> TestsReach<'a> {
             }
             frontier = next;
         }
-        (doctests, !frontier.is_empty())
+        steps.extend(doctests);
+        (steps, !frontier.is_empty())
     }
 
     /// Whether the search for a test of `caller`, a caller of `core`, is open: the
@@ -1034,13 +1042,30 @@ impl<'a> TestsReach<'a> {
     }
 }
 
+/// What a runner's own rule starts the name of a function it calls with.
+const RUN_BY_NAME: &str = "test bench fuzz example pytest_ setup teardown load_tests";
+
+fn in_test_path(state: &ScoredState, path: &str) -> bool {
+    diffctx_base::testfiles::is_test_path(Path::new(&rel(state, path)))
+}
+
+fn holds_data(path: &str) -> bool {
+    let data = [".json", ".jsonl", ".ndjson", ".csv", ".tsv"];
+    data.iter().any(|ext| path.ends_with(ext))
+}
+
 /// A test function as a link names it: its file and its name.
-fn named_test(test: &Fragment) -> (String, Option<String>) {
-    let name = test
-        .symbol_name
-        .as_deref()
-        .map(|n| base_symbol(n).to_string());
-    (test.path().to_string(), name)
+const fn test_at(path: String, name: Option<String>) -> TestLink {
+    TestLink {
+        path,
+        name,
+        via: None,
+    }
+}
+
+fn named_test(test: &Fragment) -> TestLink {
+    let name = test.symbol_name.as_deref().map(base_symbol);
+    test_at(test.path().to_string(), name.map(str::to_string))
 }
 
 /// The line spans of `spelled` (as the answer prints it, `shown`) that the
@@ -1107,12 +1132,10 @@ fn repo_holds_test_file(
         state.run.source().list().map_err(anyhow::Error::from),
     );
     listing.is_some_and(|listing| {
-        state.run.bounded(&listing.blobs).any(|b| {
-            wanted(&b.path)
-                && declared.runs(&diffctx_base::paths::to_posix_display(
-                    b.path.to_string_lossy(),
-                ))
-        })
+        state
+            .run
+            .bounded(&listing.blobs)
+            .any(|b| wanted(&b.path) && declared.runs(&rel(state, &b.path.to_string_lossy())))
     })
 }
 

@@ -268,7 +268,7 @@ impl Engine<'_> {
                 }
             }
             ([ty], _) => same(&[*ty]),
-            _ => Outcome::Unresolved(UnresolvedReason::NoBinding),
+            _ => Outcome::Unresolved(UnresolvedReason::Builtin),
         }
     }
 

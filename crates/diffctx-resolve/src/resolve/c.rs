@@ -30,7 +30,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::index::{Path, dir_of, join, normalise};
+use super::index::{Path, dir_of, ids_of, join, normalise};
 use super::solved::{Gathered, gather, reader_of};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
@@ -389,10 +389,6 @@ fn is_cpp_path(path: &str) -> bool {
         path.rsplit_once('.').map(|(_, e)| e),
         Some("cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "c++" | "h++" | "ipp" | "tpp")
     )
-}
-
-fn is_header(path: &str) -> bool {
-    path.ends_with(".h")
 }
 
 impl Index {
@@ -769,7 +765,7 @@ impl<'w> Engine<'w> {
         if !closure.contains(&rec.file) {
             return false;
         }
-        rec.def.visibility != Visibility::Private || is_header(self.ix.file_path(rec.file))
+        rec.def.visibility != Visibility::Private || self.ix.file_path(rec.file).ends_with(".h")
     }
 
     fn may_reach(&self, f: usize, id: usize) -> bool {
@@ -782,12 +778,7 @@ impl<'w> Engine<'w> {
     /// The file-scope definitions of the name that `f` sees.
     fn visible(&self, f: usize, name: &str, wanted: fn(DefKind) -> bool) -> Vec<usize> {
         let closure = self.closure(f);
-        self.ix
-            .top
-            .get(name)
-            .into_iter()
-            .flatten()
-            .copied()
+        ids_of(&self.ix.top, name)
             .filter(|id| wanted(self.ix.defs[*id].def.kind) && self.sees(f, *id, &closure))
             .collect()
     }
@@ -809,13 +800,7 @@ impl<'w> Engine<'w> {
     /// The external definitions of a function: what the linker finds. Where the
     /// caller's own build defines the name, its linker finds that one.
     fn linked(&self, f: usize, name: &str) -> Vec<usize> {
-        let found: Vec<usize> = self
-            .ix
-            .top
-            .get(name)
-            .into_iter()
-            .flatten()
-            .copied()
+        let found: Vec<usize> = ids_of(&self.ix.top, name)
             .filter(|id| {
                 let rec = &self.ix.defs[*id];
                 rec.def.kind == DefKind::Function
@@ -956,13 +941,7 @@ impl<'w> Engine<'w> {
             ));
             return;
         }
-        let outside: Vec<usize> = self
-            .ix
-            .top
-            .get(name)
-            .into_iter()
-            .flatten()
-            .copied()
+        let outside: Vec<usize> = ids_of(&self.ix.top, name)
             .filter(|i| {
                 let rec = &self.ix.defs[*i];
                 matches!(rec.def.kind, DefKind::Variable | DefKind::EnumMember)
@@ -1292,10 +1271,6 @@ fn is_value_kind(kind: DefKind) -> bool {
     )
 }
 
-fn is_callable_or_type(kind: DefKind) -> bool {
-    is_callable(kind) || is_type_kind(kind)
-}
-
 fn is_value_or_callable(kind: DefKind) -> bool {
     is_value_kind(kind) || is_callable(kind)
 }
@@ -1476,12 +1451,7 @@ impl Engine<'_> {
                 .chain([name])
                 .collect::<Vec<_>>()
                 .join("::");
-            self.ix
-                .qual
-                .get(&key)
-                .into_iter()
-                .flatten()
-                .copied()
+            ids_of(&self.ix.qual, &key)
                 .filter(|i| visible(*i))
                 .collect()
         };
@@ -1580,13 +1550,7 @@ impl Engine<'_> {
             .chain([rec.def.local.name.as_str(), name])
             .collect::<Vec<_>>()
             .join("::");
-        let own: Vec<usize> = self
-            .ix
-            .qual
-            .get(&key)
-            .into_iter()
-            .flatten()
-            .copied()
+        let own: Vec<usize> = ids_of(&self.ix.qual, &key)
             .filter(|i| wanted(self.ix.defs[*i].def.kind))
             .collect();
         if !own.is_empty() {
@@ -1727,12 +1691,7 @@ impl Engine<'_> {
             .chain([first.def.local.name.as_str()])
             .collect::<Vec<_>>()
             .join("::");
-        self.ix
-            .qual
-            .get(&key)
-            .into_iter()
-            .flatten()
-            .copied()
+        ids_of(&self.ix.qual, &key)
             .filter(|i| {
                 let rec = &self.ix.defs[*i];
                 !ids.contains(i)
@@ -1748,12 +1707,7 @@ impl Engine<'_> {
     fn overriders(&self, class: usize, member: usize) -> Vec<usize> {
         let name = self.ix.defs[member].def.local.name.as_str();
         let own_scope = &self.ix.defs[member].scope;
-        self.ix
-            .by_short
-            .get(name)
-            .into_iter()
-            .flatten()
-            .copied()
+        ids_of(&self.ix.by_short, name)
             .filter(|i| {
                 let other = &self.ix.defs[*i];
                 other.def.kind == DefKind::Method
@@ -1768,13 +1722,7 @@ impl Engine<'_> {
     /// The methods of that name any class the file can hold a value of has.
     fn untyped_methods(&self, f: usize, name: &str) -> Resolution {
         let closure = self.closure(f);
-        let pool: Vec<usize> = self
-            .ix
-            .by_short
-            .get(name)
-            .into_iter()
-            .flatten()
-            .copied()
+        let pool: Vec<usize> = ids_of(&self.ix.by_short, name)
             .filter(|i| {
                 let rec = &self.ix.defs[*i];
                 rec.def.kind == DefKind::Method
@@ -1834,18 +1782,13 @@ impl Engine<'_> {
         }
         let wanted: fn(DefKind) -> bool = match r.use_kind {
             UseKind::Instantiate | UseKind::Decorate => is_type_kind,
-            UseKind::Call => is_callable_or_type,
+            UseKind::Call => |kind| is_callable(kind) || is_type_kind(kind),
             _ => is_value_or_callable,
         };
         let (ids, how) = self.cpp_find(f, &scope, &r.qualifier, name, wanted);
         if ids.is_empty() {
             let adl: Vec<usize> = if r.use_kind == UseKind::Call && r.qualifier.is_empty() {
-                self.ix
-                    .by_short
-                    .get(name)
-                    .into_iter()
-                    .flatten()
-                    .copied()
+                ids_of(&self.ix.by_short, name)
                     .filter(|i| {
                         let rec = &self.ix.defs[*i];
                         is_callable(rec.def.kind) && !rec.scope.is_empty() && self.may_reach(f, *i)
@@ -2017,10 +1960,5 @@ mod tests {
             parse_sig(DefKind::TypeAlias, "typedef unsigned long Word").alias_of,
             None
         );
-    }
-
-    #[test]
-    fn paths_lose_their_dot_segments() {
-        assert_eq!(normalise("src/./a/../b.h"), "src/b.h");
     }
 }

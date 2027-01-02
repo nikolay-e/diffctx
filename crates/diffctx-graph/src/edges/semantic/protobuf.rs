@@ -1,14 +1,13 @@
 use std::path::Path;
 
 use regex::Regex;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
-use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
-use super::super::base::{self, EdgeBuilder, discover_by_refs};
+use super::super::base::{self, EdgeBuilder, discover_by_refs, named_edges};
 
 fn is_proto_file(path: &Path) -> bool {
     base::has_ext(path, &[".proto"])
@@ -43,39 +42,24 @@ pub(crate) struct ProtobufEdgeBuilder;
 
 impl EdgeBuilder for ProtobufEdgeBuilder {
     fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
-        let Some(frags) = base::frags_where(fragments, |f| is_proto_file(Path::new(f.path())))
-        else {
-            return FxHashMap::default();
-        };
-
-        let import_w = EDGE_WEIGHTS["proto_import"].forward;
-        let msg_w = EDGE_WEIGHTS["proto_message_ref"].forward;
-        let rpc_w = EDGE_WEIGHTS["proto_service_rpc"].forward;
-        let reverse_factor = EDGE_WEIGHTS["proto_import"].reverse_factor;
-
-        let idx = base::FragmentIndex::new(fragments, repo_root);
-        let defs = base::DefIndex::new(&frags, reverse_factor, extract_defs);
-
-        let mut edges: EdgeDict = FxHashMap::default();
-
-        for f in &frags {
-            let self_defs = extract_defs(&f.content);
-            for imp in extract_imports(&f.content) {
-                base::link_by_name(&f.id, &imp, &idx, &mut edges, import_w, reverse_factor);
-            }
-            for tref in extract_type_refs(&f.content) {
-                if self_defs.contains(&tref) {
-                    continue;
+        named_edges(
+            fragments,
+            repo_root,
+            is_proto_file,
+            extract_defs,
+            "proto_import",
+            |n, f, own| {
+                for name in extract_imports(&f.content) {
+                    n.import(f, &name, "proto_import");
                 }
-                let w = if RPC_TYPE_RE.captures_iter(&f.content).any(|c| c[1] == tref) {
-                    rpc_w
-                } else {
-                    msg_w
-                };
-                defs.link_one(&mut edges, &f.id, &tref, w);
-            }
-        }
-        edges
+                let in_rpc: FxHashSet<String> = base::captures1(&RPC_TYPE_RE, &f.content).collect();
+                let (rpc, message): (Vec<_>, Vec<_>) = extract_type_refs(&f.content)
+                    .into_iter()
+                    .partition(|t| in_rpc.contains(t));
+                n.uses(f, rpc, own, "proto_service_rpc");
+                n.uses(f, message, own, "proto_message_ref");
+            },
+        )
     }
 
     discover_by_refs!(is_proto_file, extract_imports);

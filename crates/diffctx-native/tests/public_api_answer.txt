@@ -539,7 +539,6 @@ impact::output::Caller.weight field f64
 impact::output::ChangedSymbol struct derive(Clone)
 impact::output::ChangedSymbol.also_changed field Vec<String>
 impact::output::ChangedSymbol.callers field Vec<Caller>
-impact::output::ChangedSymbol.callers_omitted field usize
 impact::output::ChangedSymbol.change field Option<crate::answer::v2::Change>
 impact::output::ChangedSymbol.commits field usize
 impact::output::ChangedSymbol.compatible_callers field usize
@@ -639,7 +638,6 @@ impact::output::NamedFile struct derive(Clone, Debug, JsonSchema, Serialize)
 impact::output::NamedFile.line field u32
 impact::output::NamedFile.path field String
 impact::output::OmittedDefinition struct derive(Clone)
-impact::output::OmittedDefinition.callers_omitted field usize
 impact::output::OmittedDefinition.definition field String
 impact::output::OmittedDefinition.incomplete field bool
 impact::output::OmittedDefinition.lines field String

@@ -30,7 +30,7 @@ Subcommands:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `paths` | — | Directories, files, or glob patterns to analyze |
+| `paths` | — | Directories, files, or glob patterns to analyze; with --diff, those inside the first limit the review |
 
 ### options
 
@@ -61,9 +61,9 @@ Subcommands:
 | `--budget` TOKENS | — | Token budget in o200k_base tokens (tiktoken, GPT-4o family — other model families tokenize differently, so leave headroom; see 'Token counting' below): omit = auto (default: 3x the change's core, clamped to 8000-48000, so a wide diff sits at the ceiling), N = cap on the whole artifact (change summary charged first), -1 = unlimited, 0 = strict-zero floor (empty selection; use --full for changed files only). With --mode impact, N caps the answer, which never goes below the least it can truthfully say (a caller may remain at 0) and names the budget that shows more |
 | `--unfold` | off | Impact mode: list every row of a changed definition, each marked with the rule of the folding table that would fold it, instead of counting the rows the change cannot have affected in one line each |
 | `--overflow` | off | Locate mode: list the ranked candidates the budget left out (up to 50, without bodies, charged to the budget); their count is always stated |
-| `--alpha` FLOAT | — | PPR continuation probability, 0-1 exclusive (default: 0.60; higher = mass travels further from the change, lower = tighter around it). Only affects --scoring ppr |
-| `--tau` FLOAT | — | Relevance threshold for full fragment content, >= 0 (default: 0.05). Fragments scoring below it are reduced to signature stubs or dropped; higher = leaner output, lower = more surrounding context |
-| `--scoring` {ppr,ego,bm25,rrf,pit} | — | Scoring mode: ego = structural neighbors of the change (default); ppr = graph-wide relevance (Personalized PageRank), for far-reaching changes; bm25 = lexical similarity, for sparse cross-file structure; rrf = rank fusion of ego and bm25 on ranks; pit = the same fusion on score percentiles rather than ranks |
+| `--alpha` FLOAT | — | With --scoring ppr: how far from the change context is gathered, 0-1 exclusive (default: 0.60); higher reaches further, lower stays closer |
+| `--tau` FLOAT | — | How relevant a piece of code must be to be shown in full, >= 0 (default: 0.05); a less relevant one is cut to its signature or dropped. Higher = leaner output, lower = more surrounding code |
+| `--scoring` {ppr,ego,bm25,rrf,pit} | — | How related code is ranked: ego = structural neighbors of the change (default); ppr = graph-wide relevance, for far-reaching changes; bm25 = lexical similarity, for sparse cross-file structure; rrf = ego and bm25 merged by rank; pit = the same merged by score |
 | `--symbol` NAME | — | Impact without a diff: where NAME (or PATH:NAME) is defined, who calls it, and the tests that reach each caller. Implies --mode impact |
 | `--mode` {pack,locate,impact} | — | Output mode: pack = context with source bodies (default); locate = ranked navigation list with provenance reasons, JSON only (diffctx.locate.v2; -f is ignored); impact = callers outside the diff, the tests guarding them and cross-commit overlap, under 2k tokens (text by default, diffctx.impact.v2 JSON with -f json) |
 | `--timeout` SECONDS | — | Wall-clock deadline for --diff analysis (default: 300); on expiry the run stops cooperatively and emits a partial artifact whose coverage block names the limit (exit 0); 124 is the watchdog 30 s later, for a phase that could not stop |
@@ -185,7 +185,7 @@ Build and analyze the project dependency graph
 ## `diffctx mcp`
 
 Runs the MCP server over stdio — the same entry point as `diffctx-mcp` —
-and takes no flags. It needs the `mcp` extra (`pip install 'diffctx[mcp]'`);
+and takes only `--help` and `--version`. It needs the `mcp` extra (`pip install 'diffctx[mcp]'`);
 the tool it exposes, its arguments and its read-only guarantees are
 described in the [security policy](https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md) and
 [integrations](integrations.md).

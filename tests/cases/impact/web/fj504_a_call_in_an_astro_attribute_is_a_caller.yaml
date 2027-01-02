@@ -1,0 +1,56 @@
+name: fj504_a_call_in_an_astro_attribute_is_a_caller
+mode: impact
+source: fj#504
+tags: [web, astro, missed-caller]
+repo:
+  initial_files:
+    shared/links.js: |
+      export function canonical(path) {
+        return path;
+      }
+
+      export function rest(kind) {
+        return { kind };
+      }
+
+      export function track(name) {
+        return name;
+      }
+    site/index.astro: |
+      ---
+      import { canonical, rest, track } from "../shared/links.js";
+      const n = 1;
+      ---
+      <html>
+        <a class="x" href={canonical("/")} style={{ color: "red", top: n }}>home</a>
+        <b {...rest("b")}>b</b>
+        <button onclick={() => n > 0 && track("it's")}>c</button>
+      </html>
+    site/other.astro: |
+      ---
+      const canonical = (path) => path;
+      ---
+      <a href={canonical("/")}>home</a>
+  changed_files:
+    shared/links.js: |
+      export function canonical(path) {
+        return path + "/";
+      }
+
+      export function rest(kind) {
+        return { kind, a: 1 };
+      }
+
+      export function track(name) {
+        return name + 1;
+      }
+  commit_message: every answer changes
+expect:
+  discloses: false
+  relations:
+    - {from: site/index.astro, to: "shared/links.js::canonical", kind: calls, resolution: resolved, site: 6}
+    - {from: site/index.astro, to: "shared/links.js::rest", kind: calls, resolution: resolved, site: 7}
+    - {from: site/index.astro, to: "shared/links.js::track", kind: calls, resolution: resolved, site: 8}
+  decoys:
+    shared/links.js::canonical:
+      - site/other.astro

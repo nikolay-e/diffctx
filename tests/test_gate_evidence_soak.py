@@ -100,6 +100,13 @@ def test_25_december_and_1_january_are_no_working_days(tmp_path):
     assert (soak["working_days"], soak["days_with_reviews"], soak["reviews"]) == (3, 5, 5)
 
 
+def test_a_review_in_a_worktree_inside_the_apps_checkout_is_not_one_of_the_checkout(tmp_path):
+    places = [f"{HOME}/apps", f"{HOME}/apps/.claude/worktrees/probe", f"{HOME}/.worktrees/apps/quill-fix"]
+    soak = soaked(tmp_path, [line(MONDAY + i, f"toolu_{i}", repo=repo) for i, repo in enumerate(places)])
+    assert (soak["apps_reviews"], soak["apps_worktree_reviews"]) == (1, 2)
+    assert {k: v["reviews"] for k, v in soak["per_checkout"].items()} == {"main": 1, "worktree": 2}
+
+
 def test_stops_are_reported_by_checkout_and_repository_and_a_limit_is_no_deadline(tmp_path):
     linked = f"{HOME}/.worktrees/apps/quill-fix"
     nested = "/srv/lantern/.claude/worktrees/probe"

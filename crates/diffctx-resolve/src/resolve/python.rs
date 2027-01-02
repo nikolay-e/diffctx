@@ -19,11 +19,11 @@ use std::rc::Rc;
 
 use super::index::{ImportRec, Index, Path, Spec, join, scope_path};
 use super::modules::ModuleRes;
-use super::solved::{Gathered, before_deadline, computers_of, gather, reader_of};
+use super::solved::{Gathered, before_deadline, computers_of, gather, may_hold, reader_of};
 use super::twins;
 use super::{
-    Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
-    Resolution, Solved, UnresolvedReason, plain_relation,
+    Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
+    UnresolvedReason, plain_relation,
 };
 use diffctx_facts::facts::lang::python::is_dotted_name;
 use diffctx_facts::facts::{
@@ -90,11 +90,7 @@ impl PythonResolver {
             ctx,
             side,
             cache,
-            |entry, _| {
-                let language = Language::from_path(&entry.path);
-                language == Some(Language::Python)
-                    || (language.is_none() && Language::needs_shebang(&entry.path))
-            },
+            |entry, _| may_hold(&entry.path, |l| l == Language::Python),
             |file| file.language() == Language::Python,
         )?;
         let computers = computers_of(&files);
@@ -271,18 +267,7 @@ impl<'a> Engine<'a> {
             }
         }
         self.overrides(&mut bindings);
-        let definitions = self
-            .ix
-            .defs
-            .iter()
-            .map(|rec| Definition {
-                file: self.ix.files[rec.file].facts.path.clone(),
-                key: rec.key.clone(),
-                kind: rec.def.kind,
-                span: rec.def.span.clone(),
-                name_span: rec.def.name_span.clone(),
-            })
-            .collect();
+        let definitions = definitions_of!(self.ix);
         (definitions, bindings)
     }
 
@@ -563,9 +548,7 @@ impl<'a> Engine<'a> {
                             (
                                 index,
                                 name.clone(),
-                                Resolution::Unresolved {
-                                    reason: UnresolvedReason::UntypedRead,
-                                },
+                                super::unresolved(UnresolvedReason::UntypedRead),
                             )
                         },
                     ));
@@ -720,20 +703,12 @@ impl<'a> Engine<'a> {
                     && self.reachable(f, *id)
             })
             .collect();
-        if ids.is_empty() {
-            Outcome::Unresolved(UnresolvedReason::NoCandidates)
-        } else if ids.len() > MAX_CANDIDATES {
-            Outcome::Unresolved(UnresolvedReason::TooManyCandidates)
+        let reason = if any {
+            CandidateReason::AnyReceiver
         } else {
-            Outcome::Candidates {
-                ids,
-                reason: if any {
-                    CandidateReason::AnyReceiver
-                } else {
-                    CandidateReason::UntypedReceiver
-                },
-            }
-        }
+            CandidateReason::UntypedReceiver
+        };
+        Outcome::one_of(ids, reason)
     }
 
     fn same_package(&self, a: usize, b: usize) -> bool {
@@ -864,7 +839,7 @@ impl<'a> Engine<'a> {
             if depth > 0 && depth < scope.len() && !self.is_function(f, prefix) {
                 continue;
             }
-            let named = twins::named_in(&self.ix.defs, &file.children, prefix, name);
+            let named = file.placed.named(&self.ix.defs, prefix, name);
             let at = at.filter(|_| depth == scope.len());
             if let Some(id) = self.ix.primary_at(&named, at) {
                 return Some(Hit {
@@ -964,7 +939,7 @@ impl<'a> Engine<'a> {
 
     fn accessor_pair(&self, id: usize) -> Vec<usize> {
         let rec = &self.ix.defs[id];
-        let twins = self.ix.files[rec.file].by_path.get(&rec.path);
+        let twins = self.ix.files[rec.file].placed.by_path.get(&rec.path);
         twins::accessor_pair(&self.ix.defs, twins, id)
     }
 
@@ -1054,7 +1029,7 @@ impl<'a> Engine<'a> {
         }
         let file = &self.ix.files[g];
         let mut fallback = None;
-        let named = twins::named_in(&self.ix.defs, &file.children, &[], name);
+        let named = file.placed.named(&self.ix.defs, &[], name);
         if let Some(id) = self.ix.primary(&named) {
             if !self.ix.is_fallback(id) {
                 return Some(self.entity_of_def(id));
@@ -1460,8 +1435,8 @@ impl<'a> Engine<'a> {
 
     fn own_members(&self, class: usize, name: &Name) -> Vec<usize> {
         let rec = &self.ix.defs[class];
-        let children = &self.ix.files[rec.file].children;
-        let named = twins::named_in(&self.ix.defs, children, &rec.path, name);
+        let placed = &self.ix.files[rec.file].placed;
+        let named = placed.named(&self.ix.defs, &rec.path, name);
         self.ix.primary(&named).into_iter().collect()
     }
 
@@ -1593,9 +1568,7 @@ impl<'a> Engine<'a> {
                             entity,
                             Evidence::through(kind, self.paths(&through)),
                         ),
-                        None => Resolution::Unresolved {
-                            reason: UnresolvedReason::NoBinding,
-                        },
+                        None => super::unresolved(UnresolvedReason::NoBinding),
                     }
                 }
                 ModuleRes::Ambiguous(gs) => {
@@ -1607,9 +1580,7 @@ impl<'a> Engine<'a> {
                             entity,
                             Evidence::through(kind, self.paths(&through)),
                         ),
-                        None => Resolution::Unresolved {
-                            reason: UnresolvedReason::NoBinding,
-                        },
+                        None => super::unresolved(UnresolvedReason::NoBinding),
                     }
                 }
                 ModuleRes::Package(p) => match self.module(f, 0, &format!("{p}.{name}")) {
@@ -1617,9 +1588,7 @@ impl<'a> Engine<'a> {
                         file: self.path_of(g).clone(),
                         evidence: Evidence::new(kind),
                     },
-                    _ => Resolution::Unresolved {
-                        reason: UnresolvedReason::Opaque,
-                    },
+                    _ => super::unresolved(UnresolvedReason::Opaque),
                 },
                 other => module_failure(other),
             };
@@ -1636,9 +1605,7 @@ impl<'a> Engine<'a> {
                         evidence,
                     }
                 } else {
-                    Resolution::Unresolved {
-                        reason: UnresolvedReason::OutsideProject,
-                    }
+                    super::unresolved(UnresolvedReason::OutsideProject)
                 }
             }
             Entity::Maybe(ids) => Resolution::Candidate {
@@ -1649,12 +1616,8 @@ impl<'a> Engine<'a> {
                 file: self.path_of(g).clone(),
                 evidence,
             },
-            Entity::External => Resolution::Unresolved {
-                reason: UnresolvedReason::External,
-            },
-            _ => Resolution::Unresolved {
-                reason: UnresolvedReason::Opaque,
-            },
+            Entity::External => super::unresolved(UnresolvedReason::External),
+            _ => super::unresolved(UnresolvedReason::Opaque),
         }
     }
 

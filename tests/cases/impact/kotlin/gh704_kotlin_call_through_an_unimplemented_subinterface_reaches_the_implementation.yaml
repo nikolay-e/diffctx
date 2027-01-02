@@ -1,0 +1,45 @@
+name: gh704_kotlin_call_through_an_unimplemented_subinterface_reaches_the_implementation
+mode: impact
+source: gh#704
+issue_state: closed
+tags: [kotlin, interface-dispatch]
+repo:
+  initial_files:
+    src/main/kotlin/shop/Api.kt: |
+      package shop
+
+      interface Api {
+          fun price(qty: Int): Int
+      }
+    src/main/kotlin/shop/Impl.kt: |
+      package shop
+
+      class Impl : Api {
+          override fun price(qty: Int): Int = qty * 2
+      }
+    src/main/kotlin/shop/RemoteClient.kt: |
+      package shop
+
+      interface RemoteClient : Api
+    src/main/kotlin/shop/Till.kt: |
+      package shop
+
+      class Till(private val client: RemoteClient) {
+          fun total(): Int = client.price(2)
+      }
+  changed_files:
+    src/main/kotlin/shop/Impl.kt: |
+      package shop
+
+      class Impl : Api {
+          override fun price(qty: Int): Int = qty * 3
+      }
+expect:
+  exact: false
+  changed: [src/main/kotlin/shop/Impl.kt::Impl.price]
+  relations:
+    - from: src/main/kotlin/shop/Till.kt::Till.total
+      to: src/main/kotlin/shop/Impl.kt::Impl.price
+      kind: calls
+      resolution: candidate
+      site: 4

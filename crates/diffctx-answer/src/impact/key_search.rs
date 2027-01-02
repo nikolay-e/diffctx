@@ -1,7 +1,7 @@
 //! The keys a config change touched and who reads them: operations, typed readers and collection reads.
 
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -143,6 +143,15 @@ fn changed_keys<'a>(
     (keys, dropped)
 }
 
+/// Whether a line that reads nothing spells `word` as a name: a word of small letters alone is
+/// the language's own (`alpha`, `high`) unless the line sets it off as code.
+fn spelled_as_a_name(line: &str, word: &str) -> bool {
+    !word.chars().all(|c| c.is_ascii_lowercase())
+        || ['`', '"', '\'']
+            .iter()
+            .any(|q| line.contains(&format!("{q}{word}{q}")))
+}
+
 /// The readers the typed key table finds for what the change rewrote in the
 /// changed configs `untraced`: (changed file, `route /v1/orders/{}`, the
 /// untouched file naming the same key, its line). Where a key has a type (an
@@ -192,13 +201,14 @@ const MAX_KEY_NEEDLES: usize = 96;
 pub(super) fn key_references(
     state: &ScoredState,
     cells: &Cells,
+    diff_range: Option<&str>,
     untraced: &[String],
     nameless: &[Nameless],
 ) -> (
     Vec<PathReference>,
     usize,
     Vec<KeySearch>,
-    BTreeSet<String>,
+    BTreeMap<String, usize>,
     Vec<UnanalysedFile>,
     Vec<StaleReference>,
 ) {
@@ -245,19 +255,22 @@ pub(super) fn key_references(
         .collect();
     candidates.sort_by(|a, b| (a.2.len(), a.1).cmp(&(b.2.len(), b.1)));
     let mut searched: FxHashSet<String> = FxHashSet::default();
-    let mut unsearched = BTreeSet::new();
+    let mut unsearched: BTreeMap<String, usize> = BTreeMap::new();
     let mut chosen: Vec<(usize, String, Vec<String>)> = Vec::new();
     for (index, path, mut words, mut readers) in candidates {
         words.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
-        let over_file = words.len() > MAX_KEY_TERMS_PER_FILE;
+        let mut left_out = words.len().saturating_sub(MAX_KEY_TERMS_PER_FILE);
         words.truncate(MAX_KEY_TERMS_PER_FILE);
         let fresh = words.iter().filter(|w| !searched.contains(*w)).count();
         let over_run = searched.len() + fresh > MAX_KEY_NEEDLES;
-        if over_file || over_run {
+        if over_run {
+            left_out += fresh;
+        }
+        if left_out > 0 {
             state
                 .run
                 .note(diffctx_snapshot::resource::LimitReason::CandidateLimit);
-            unsearched.insert(path.clone());
+            unsearched.insert(path.clone(), left_out);
         }
         if over_run {
             if readers.is_empty() {
@@ -299,13 +312,30 @@ pub(super) fn key_references(
     });
     let changed: FxHashSet<String> = changed_rels(state).collect();
     let source = state.run.source();
+    // git reads a file of any size: one over the cap that spells no key hides no reader.
+    let over_cap: Vec<String> = (spelled.unread.iter())
+        .filter(|(_, why)| *why == "too_large")
+        .map(|(path, _)| format!(":(literal){path}"))
+        .collect();
+    let found = (!over_cap.is_empty()).then(|| {
+        diffctx_snapshot::grep::grep_lines_matching(
+            &state.root_dir,
+            &source,
+            &diffctx_snapshot::snapshot::alternation(needles.iter().map(String::as_str)),
+            head_of(diff_range).as_deref(),
+            &over_cap.iter().map(String::as_str).collect::<Vec<_>>(),
+        )
+    });
+    let spelling = found.map_or_else(Vec::new, |found| read_or_note(state, found).rows);
     // A file that could not be read or tokenised may spell a key and nothing says
     // it does not: the answer names it as unanalysed instead of staying silent.
     let unread: Vec<UnanalysedFile> = spelled
         .unread
         .iter()
-        .filter(|(path, _)| {
-            !changed.contains(path) && class_of(&state.root_dir, &source, path, "", None).reads()
+        .filter(|(path, why)| {
+            (*why != "too_large" || spelling.iter().any(|(p, ..)| p == path))
+                && !changed.contains(path)
+                && class_of(&state.root_dir, &source, path, "", None).reads()
         })
         .map(|(path, why)| UnanalysedFile::new(path.clone(), why, Vec::new()))
         .collect();
@@ -315,7 +345,7 @@ pub(super) fn key_references(
         .filter(|n| super::keys::is_phrase(n))
         .collect();
     let mut by_key: FxHashMap<String, Vec<(String, u32)>> = FxHashMap::default();
-    let mut apart: FxHashMap<String, Vec<(String, u32, MentionClass)>> = FxHashMap::default();
+    let mut apart: FxHashMap<String, Vec<(String, u32, MentionClass, bool)>> = FxHashMap::default();
     for (path, line, text) in state.run.bounded(&spelled.rows) {
         let class = class_of(&state.root_dir, &source, path, text, None);
         let unknown = class == MentionClass::Data
@@ -346,9 +376,10 @@ pub(super) fn key_references(
                     rows.push((path.clone(), *line));
                 }
             } else {
+                let name = spelled_as_a_name(text, &word);
                 let rows = apart.entry(word).or_default();
                 if !rows.iter().any(|(p, ..)| p == path) {
-                    rows.push((path.clone(), *line, class));
+                    rows.push((path.clone(), *line, class, name));
                 }
             }
         }
@@ -388,7 +419,7 @@ pub(super) fn key_references(
         // A term too many files spell witnesses no reader: the answer says the
         // search left it out, it never reads as nothing spelling it.
         if !too_common.is_empty() {
-            unsearched.insert(target.clone());
+            *unsearched.entry(target.clone()).or_default() += too_common.len();
         }
         if searchable.is_empty() {
             continue;
@@ -419,14 +450,14 @@ pub(super) fn key_references(
                     class,
                 });
             }
-            for (path, line, class) in apart.get(*key).into_iter().flatten() {
+            for (path, line, class, name) in apart.get(*key).into_iter().flatten() {
                 if kept_apart.len() >= MAX_NAMED_BY_PER_TARGET {
                     kept_apart_omitted += 1;
                     continue;
                 }
                 // What the change took out and a document or a comment still
                 // spells is stale, though it reads nothing.
-                if removed.get(target).is_some_and(|gone| gone.contains(*key)) {
+                if *name && removed.get(target).is_some_and(|gone| gone.contains(*key)) {
                     stale.push(StaleReference {
                         path: path.clone(),
                         line: *line,

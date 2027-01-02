@@ -5,12 +5,12 @@
 //! text prints is a fact the JSON carries (gh#721).
 #![deny(clippy::disallowed_methods)]
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::answer::envelope::DisplayPath;
 use diffctx_resolve::vocabulary::Absence;
 use diffctx_snapshot::resource::LimitReason;
-use rustc_hash::FxHashMap;
 
 use super::deliver::v2_of;
 use super::dispatch::base_symbol;
@@ -292,7 +292,7 @@ fn write_deleted_modules(out: &mut String, a: &Answer) {
                 first_of(&m.importers, m.importers.len(), more)
             )
         } else if m.dynamic_import {
-            "no importer found; imports computed at run time are not read".to_string()
+            "no importer found; computed imports and uses of its names are not traced".to_string()
         } else {
             "no importers".to_string()
         };
@@ -382,25 +382,19 @@ fn write_omitted(out: &mut String, a: &Answer) {
         .iter()
         .map(|d| {
             let name = named(&d.def.path, d.def.symbol.as_deref());
-            let callers = match d.shed.total() {
-                0 => String::new(),
-                n => format!(" ({n} caller(s))"),
-            };
+            let callers = (d.shed.phrase()).map_or(String::new(), |rows| format!(" ({rows})"));
             format!("{name}:{}{callers}", d.def.lines)
         })
         .collect();
-    let callers_omitted = omitted.shed.total();
     // The sentence is whole whatever the list kept; the names follow it, and a
     // trimmed list ends in how many it left out.
     let _ = writeln!(
         out,
         "- {count} changed definition(s) omitted: the answer cap; a budget of {} shows them{}. Finding no callers here does not mean there are none.{}",
         omitted.needs,
-        if callers_omitted > 0 {
-            format!(" (their {callers_omitted} caller(s) are not listed)")
-        } else {
-            String::new()
-        },
+        (omitted.shed.phrase()).map_or(String::new(), |rows| format!(
+            " (their {rows} are not listed)"
+        )),
         if named.is_empty() {
             String::new()
         } else {
@@ -748,37 +742,49 @@ fn write_also_changed(out: &mut String, d: &Definition) {
 fn write_resolved_callers(out: &mut String, d: &Definition, tests_known: bool) {
     // Thirty call sites in one test module are one fact, not thirty
     // lines: the first few name where, the count says how many.
-    let mut shown_per_file: FxHashMap<&str, usize> = FxHashMap::default();
-    let mut folded_per_file: FxHashMap<&str, (usize, usize)> = FxHashMap::default();
+    let mut by_file: BTreeMap<&str, (Vec<&Row>, bool)> = BTreeMap::new();
     for r in d.rows.iter().filter(|r| r.is_caller()) {
-        let shown = shown_per_file.entry(r.path.as_str()).or_default();
-        if *shown >= MAX_CALLERS_SHOWN_PER_FILE {
-            let entry = folded_per_file.entry(r.path.as_str()).or_default();
-            entry.0 += 1;
-            if r.without_link() {
-                entry.1 += 1;
-            }
+        by_file.entry(r.path.as_str()).or_default().0.push(r);
+    }
+    // A file that only names the definition, a repository of query declarations, is one line.
+    for (rows, one_line) in by_file.values_mut() {
+        let guard = guard_text(rows[0]);
+        *one_line = rows.len() > MAX_CALLERS_SHOWN_PER_FILE
+            && (rows.iter()).all(|r| r.class == Class::Reference && guard_text(r) == guard);
+    }
+    for r in d.rows.iter().filter(|r| r.is_caller()) {
+        let (rows, one_line) = &by_file[r.path.as_str()];
+        let at = rows.iter().take(MAX_CALLERS_SHOWN_PER_FILE);
+        let Some(at) = at.copied().position(|shown| std::ptr::eq(shown, r)) else {
             continue;
-        }
-        *shown += 1;
+        };
         let verb = match r.class {
             Class::Reference => "referenced from",
             Class::Implementation => "implemented by",
             _ => "called from",
         };
-        let _ = writeln!(
-            out,
-            "  - {verb} {} — {}",
-            place(&r.path, r.symbol.as_deref(), &r.lines),
-            guard_text(r)
-        );
+        let place = if !one_line {
+            place(&r.path, r.symbol.as_deref(), &r.lines)
+        } else if at == 0 {
+            let name = |r: &&Row| r.symbol.as_ref().unwrap_or(&r.lines).clone();
+            let names: Vec<String> = rows.iter().map(name).collect();
+            let names = first_of(&names, MAX_CALLERS_SHOWN_PER_FILE, 0);
+            format!("{}: {names}", DisplayPath(&r.path))
+        } else {
+            continue;
+        };
+        let _ = writeln!(out, "  - {verb} {place} — {}", guard_text(r));
     }
-    let mut folded: Vec<(&str, (usize, usize))> = folded_per_file.into_iter().collect();
-    folded.sort_unstable();
-    for (path, (more, untested)) in folded {
+    for (path, (rows, _)) in by_file.iter().filter(|(_, (_, one_line))| !one_line) {
+        if rows.len() <= MAX_CALLERS_SHOWN_PER_FILE {
+            continue;
+        }
+        let more = &rows[MAX_CALLERS_SHOWN_PER_FILE..];
+        let untested = more.iter().filter(|r| r.without_link()).count();
         let _ = writeln!(
             out,
-            "  - and {more} more call site(s) in {}{}",
+            "  - and {} more call site(s) in {}{}",
+            more.len(),
             DisplayPath(path),
             if untested > 0 && tests_known {
                 format!(", {untested} without a static test link")

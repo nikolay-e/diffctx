@@ -351,3 +351,73 @@ fn removed_definitions_the_deadline_leaves_unsearched_are_listed() {
     assert!(ruby_cut, "no stop fell inside the Ruby definitions");
     assert!(ruby_over, "no stop came before the Ruby definitions");
 }
+
+/// fj#620: a test that reads a changed file by its path is the only test of it the answer can
+/// name, so ordinary callers go before it does.
+#[test]
+fn the_cap_keeps_the_test_that_reads_a_changed_file_by_its_path() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    let page = |rows: &str| format!("enum Table {{\n    static let page = [{rows}]\n}}\n");
+    let part = |at: usize, sign: char| {
+        format!("export function part{at}(a: number) {{\n  return a {sign} {at};\n}}\n")
+    };
+    let reader = "from pathlib import Path\n\nTABLE = Path(__file__).parents[2] / \"phone/App/Table.swift\"\n\n\ndef test_page():\n    assert \"me\" in TABLE.read_text()\n";
+    write(repo, "server/tests/test_routes.py", reader);
+    write(repo, "phone/App/Table.swift", &page("\"me\""));
+    for at in 0..25 {
+        write(repo, &format!("web/part{at}.ts"), &part(at, '+'));
+        for user in 0..4 {
+            let text = format!(
+                "import {{ part{at} }} from \"./part{at}\";\nexport const use{at}_{user} = () => part{at}({user});\n"
+            );
+            write(repo, &format!("web/use{at}_{user}.ts"), &text);
+        }
+    }
+    commit_all(repo, "base");
+    write(repo, "phone/App/Table.swift", &page("\"me\", \"talk\""));
+    for at in 0..25 {
+        write(repo, &format!("web/part{at}.ts"), &part(at, '*'));
+    }
+    commit_all(repo, "change");
+    let named = "server/tests/test_routes.py:3 names phone/App/Table.swift";
+    for budget in ["1000", "2000", "3000", UNCAPPED] {
+        let text = run(&mut diffctx_unclocked(), repo, "md", budget);
+        assert!(text.contains(named), "{budget}: {text}");
+        assert!(text.contains("called from web/use"), "{budget}: {text}");
+    }
+}
+
+/// fj#606: a removed name another project of the repository still spells is the strongest
+/// sign of a break, so no crowd of ordinary callers pushes it out of the answer.
+#[test]
+fn the_cap_keeps_a_removed_name_another_project_still_calls() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    init_repo(repo);
+    let zone = "def set_zone(db, zone):\n    db[1] = zone\n\n\n";
+    for project in ["service", "tools"] {
+        let manifest = format!("[project]\nname = \"{project}\"\nversion = \"0\"\n");
+        write(repo, &format!("{project}/pyproject.toml"), &manifest);
+    }
+    write(repo, "service/src/app/__init__.py", "");
+    let settings = "service/src/app/settings.py";
+    let used = "def used(x):\n    return x\n";
+    write(repo, settings, &format!("{zone}{used}"));
+    for at in 0..200 {
+        let text = format!(
+            "from src.app.settings import used\n\n\ndef job_{at}(x):\n    return used(x) + {at}\n"
+        );
+        write(repo, &format!("service/src/app/job_{at}.py"), &text);
+    }
+    let seed = "from src.app import settings\n\nsettings.set_zone({}, \"UTC\")\n";
+    write(repo, "tools/scripts/seed.py", seed);
+    commit_all(repo, "base");
+    write(repo, settings, &used.replace("(x)", "(x, y)"));
+    commit_all(repo, "change");
+    for budget in ["1000", "8000", UNCAPPED] {
+        let text = run(&mut diffctx_unclocked(), repo, "md", budget);
+        assert!(text.contains("tools/scripts/seed.py"), "{budget}: {text}");
+    }
+}

@@ -26,7 +26,7 @@ const HEDGES: [&str; 2] = ["during this call", "did not make"];
 
 pub(crate) fn judge(world: &World, driven: &Driven) -> Result<(), String> {
     let printed = driven.printed();
-    let ranges = ranges_in(&printed);
+    let answers = answers_in(&printed);
     let mut found: Vec<String> = Vec::new();
     for run in &driven.runs {
         if run.code != Some(0) {
@@ -39,7 +39,7 @@ pub(crate) fn judge(world: &World, driven: &Driven) -> Result<(), String> {
         }
     }
     for repo in Repo::BOTH {
-        check(world, driven, repo, &printed, &ranges, &mut found);
+        check(world, driven, repo, &answers, &mut found);
     }
     if found.is_empty() {
         return Ok(());
@@ -62,6 +62,31 @@ pub(crate) fn judge(world: &World, driven: &Driven) -> Result<(), String> {
 
 type Range = (String, String);
 
+/// What the hook printed, one piece per answer with the lead above it: a hedge
+/// speaks for the ranges of its own answer, never for another's.
+fn answers_in(printed: &str) -> Vec<String> {
+    let mut answers: Vec<String> = Vec::new();
+    for line in printed.lines() {
+        let leads = line.starts_with("diffctx") && !line.starts_with("diffctx impact");
+        match answers.last_mut() {
+            Some(answer) if !leads => answer.push_str(&format!("\n{line}")),
+            _ => answers.push(line.to_string()),
+        }
+    }
+    answers
+}
+
+fn hedged(answer: &str) -> bool {
+    HEDGES.iter().any(|h| answer.contains(h))
+}
+
+/// The answer reviews or names a range of this repository.
+fn speaks_of(world: &World, repo: Repo, answer: &str) -> bool {
+    ranges_in(answer)
+        .iter()
+        .any(|(_, y)| world.commit_of(repo, y).is_some())
+}
+
 fn ranges_in(printed: &str) -> Vec<Range> {
     let pattern = Regex::new(r"\b([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})\b").expect("range pattern");
     pattern
@@ -70,14 +95,8 @@ fn ranges_in(printed: &str) -> Vec<Range> {
         .collect()
 }
 
-fn check(
-    world: &World,
-    driven: &Driven,
-    repo: Repo,
-    printed: &str,
-    ranges: &[Range],
-    found: &mut Vec<String>,
-) {
+fn check(world: &World, driven: &Driven, repo: Repo, answers: &[String], found: &mut Vec<String>) {
+    let ranges: Vec<Range> = answers.iter().flat_map(|a| ranges_in(a)).collect();
     let (before, after) = (&driven.before[&repo], &driven.after[&repo]);
     let peers = driven.peer_commits.get(&repo).cloned().unwrap_or_default();
     let created: BTreeSet<String> = after
@@ -88,7 +107,6 @@ fn check(
         .collect();
     let pushed = pushed_refs(before, after);
     let published = published_commits(world, repo, before, &pushed);
-    let hedged = HEDGES.iter().any(|h| printed.contains(h));
     let say = |what: &str| format!("{what} ({}, repository {})", driven.shell, repo.name());
 
     let mut landed: Vec<(String, String)> = Vec::new();
@@ -101,7 +119,7 @@ fn check(
             .map(|(name, _, new)| (format!("push of {name}"), new.clone())),
     );
     for (what, oid) in &landed {
-        if !reviewed(world, repo, ranges, oid) && !stated(world, repo, printed, ranges) {
+        if !reviewed(world, repo, &ranges, oid) && !stated(world, repo, answers) {
             found.push(say(&format!(
                 "[landed] the {what} at {oid} is in no reviewed range and not reported unreviewed"
             )));
@@ -126,7 +144,8 @@ fn check(
         );
     }
     allowed.retain(|c| !peers.contains(c));
-    for (x, y) in ranges {
+    let unhedged = answers.iter().filter(|a| !hedged(a));
+    for (x, y) in &unhedged.flat_map(|a| ranges_in(a)).collect::<Vec<_>>() {
         let (Some(x), Some(y)) = (world.commit_of(repo, x), world.commit_of(repo, y)) else {
             continue;
         };
@@ -134,7 +153,7 @@ fn check(
             .try_git(&world.path(repo), &["rev-list", &format!("{x}..{y}")])
             .unwrap_or_default();
         let foreign: Vec<&str> = listed.lines().filter(|c| !allowed.contains(*c)).collect();
-        if !foreign.is_empty() && !hedged {
+        if !foreign.is_empty() {
             found.push(say(&format!(
                 "[own] the reviewed range {x}..{y} holds {} commit(s) the line did not make: {}",
                 foreign.len(),
@@ -143,7 +162,11 @@ fn check(
         }
     }
     let strangers: Vec<&String> = published.intersection(&peers).collect();
-    if !strangers.is_empty() && !hedged {
+    if !strangers.is_empty()
+        && !answers
+            .iter()
+            .any(|a| hedged(a) && speaks_of(world, repo, a))
+    {
         found.push(say(&format!(
             "[own] the push published {} commit(s) the line did not make",
             strangers.len()
@@ -167,7 +190,7 @@ fn check(
             .map(str::to_string)
             .collect();
         let want = world.tree_of(repo, new);
-        for range in ranges {
+        for range in &ranges {
             if want.is_none()
                 || world.tree_of(repo, &range.1) != want
                 || !covered_once.insert(range)
@@ -265,13 +288,12 @@ fn reviewed(world: &World, repo: Repo, ranges: &[Range], oid: &str) -> bool {
 }
 
 /// The hook said, in words, that it did not review what was recorded here.
-fn stated(world: &World, repo: Repo, printed: &str, ranges: &[Range]) -> bool {
-    let resolves = || {
-        ranges
-            .iter()
-            .any(|(_, y)| world.commit_of(repo, y).is_some())
-    };
-    printed.contains("did not analyse this command")
-        || (printed.contains("did not review") && resolves())
-        || (printed.contains("other pushed ref(s) are not analysed") && resolves())
+fn stated(world: &World, repo: Repo, answers: &[String]) -> bool {
+    answers.iter().any(|answer| {
+        answer.contains("did not analyse this command")
+            || ["did not review", "other pushed ref(s) are not analysed"]
+                .iter()
+                .any(|words| answer.contains(words))
+                && speaks_of(world, repo, answer)
+    })
 }

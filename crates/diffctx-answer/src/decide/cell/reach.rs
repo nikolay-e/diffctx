@@ -43,6 +43,21 @@ impl Cell {
             .map(|d| d.key.local.name.as_str())
     }
 
+    /// Whether something uses the function (Java: the method) `name`, in a family whose runner
+    /// takes its tests by a name or a mark; else none.
+    pub(crate) fn function_used(&self, file: &str, name: &str, lines: (u32, u32)) -> Option<bool> {
+        let kind = match self.family {
+            Family::Go | Family::Php | Family::Python | Family::Rust | Family::TypeScript => {
+                Function
+            }
+            Family::Java => Method,
+            _ => return None,
+        };
+        (self.definition_at(file, name, lines))
+            .filter(|def| def.kind == kind)
+            .map(|def| self.landings(def).next().is_some())
+    }
+
     /// The file and line of each resolved use of the definition called `name`
     /// at `lines` of `file`: who a test has to be, or to reach, to reach it.
     pub(crate) fn users(&self, file: &str, name: &str, lines: (u32, u32)) -> Vec<(String, u32)> {

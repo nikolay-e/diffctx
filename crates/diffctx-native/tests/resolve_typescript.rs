@@ -141,6 +141,11 @@ const RED: &[(&str, &str)] = &[
         "the resolver binds no call from the JSX element `<SyncBanner />` to the component",
     ),
     (
+        "symbol/typescript/fj621_a_lookup_names_the_source_its_declaration_file_types",
+        "the resolver holds `m.js` and the `m.d.ts` that types it as two definitions; the symbol \
+         lookup of the full pipeline names the source alone",
+    ),
+    (
         "symbol/typescript/js_module_exports_named_function_is_a_definition_its_require_calls",
         "the resolver holds the binding `const foo = require(...)` as a second definition of \
          `foo`",

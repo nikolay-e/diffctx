@@ -77,6 +77,17 @@ fn as_holder(key: &DefKey) -> Holder<'_> {
     (&key.project, &key.module, key.language, container, name)
 }
 
+/// Whether the range moved a definition's place in the module's surface: it is new, moved
+/// to another file or container, renamed, or has another signature or visibility than at
+/// the base. A body, doc or layout edit is none, and a default export that only changed its
+/// form (`reshaped`) moves with its signature and visibility alone.
+fn surface_moved(change: &DefChange, reshaped: bool) -> bool {
+    let DefChange::Changed { origin, delta } = change else {
+        return true;
+    };
+    !(reshaped || matches!(origin, Origin::Same)) || delta.signature || delta.visibility
+}
+
 fn holder_of(member: &DefKey) -> Option<Holder<'_>> {
     let (name, outer) = member.local.container.split_last()?;
     Some((
@@ -399,14 +410,15 @@ impl Cell {
                     // A default export that only changed its form is one export: its
                     // place in the surface moves with its signature, not its name.
                     let reshaped_here = reshaped.iter().any(|r| r.key == d.key);
-                    let api = self.surface_moved(d, change, reshaped_here);
+                    let moved = surface_moved(change, reshaped_here);
+                    let api = moved && self.in_surface(d);
                     // Its lines moved as they were, but to another holder: other code reaches it now.
                     let rehomed = lifted.contains_key(&d.key)
                         || matches!(change, DefChange::Changed { origin: Origin::Moved { from }, .. }
                             if from.local.container != d.key.local.container);
                     let overload = self.overload(SideTag::Head, &def.file, &d.key)?;
                     let was_public = match (change, &d.base) {
-                        (DefChange::Changed { origin, delta }, Some(file)) if delta.visibility => {
+                        (DefChange::Changed { origin, .. }, Some(file)) if moved => {
                             let old = match origin {
                                 Origin::Same => self.base_key(&d.key),
                                 Origin::Moved { from } | Origin::Renamed { from } => from,
@@ -420,10 +432,11 @@ impl Cell {
                         changed.overload.clone_from(&overload);
                         changed.basis.clone_from(&basis);
                         changed.not_layout = decorated.contains(&d.key) || unaccounted || rehomed;
-                        let own = changed.subjects.first().is_some_and(|s| s.key == d.key);
-                        changed.api = api && own;
-                        changed.public = was_public && own;
-                        if own {
+                        // A constructor is its class's contract: its row is the class's.
+                        let holds = changed.subjects.iter().any(|s| s.key == d.key);
+                        changed.api = api && holds;
+                        changed.public = was_public && holds;
+                        if changed.subjects.first().is_some_and(|s| s.key == d.key) {
                             if let DefChange::Changed { origin, delta } = change {
                                 changed.delta = Some(*delta);
                                 changed.origin = match origin {
@@ -645,18 +658,13 @@ impl Cell {
         down.contains(&sub)
     }
 
-    /// The class that names the binding before its first member, so extends it.
-    fn extended_in_header(&self, b: &Binding) -> Option<DefKey> {
+    /// The class whose signature names the type, so extends it: a member's types are the
+    /// member's, and a field's stand below the signature.
+    pub(super) fn extended_in_header(&self, b: &Binding) -> Option<DefKey> {
         let key = self.key_in(b.file.as_str(), &b.from)?;
-        let class = self.definition(&key)?;
-        let body = (self.defs_by_file.get(class.file.as_str())?.iter())
-            .map(|at| self.head.definitions()[*at].span.bytes.start)
-            .filter(|at| (class.span.bytes.start + 1..class.span.bytes.end).contains(at))
-            .min();
-        (matches!(
-            class.kind,
-            DefKind::Class | DefKind::Interface | DefKind::Trait
-        ) && body.is_none_or(|start| b.site.bytes.start < start))
+        let kind = self.definition(&key)?.kind;
+        (matches!(kind, DefKind::Class | DefKind::Interface | DefKind::Trait)
+            && self.signature_says(&key, b.name.as_str()))
         .then_some(key)
     }
 
@@ -672,28 +680,15 @@ impl Cell {
             .map(|d| d.key.clone())
     }
 
-    /// Whether the range moved the definition's place in the module's surface: it
-    /// is new, moved to another file or container, renamed, or has another
-    /// signature or visibility than at the base. A body, doc or layout edit is
-    /// none, and a default export that only changed its form (`reshaped`) moves
-    /// with its signature and visibility alone. In Kotlin and Java (JVM callers and the
-    /// modules that depend on them name it) it also has to be public at the head: a Java
-    /// interface's member is, whatever the text says.
-    fn surface_moved(&self, d: &SemanticDef, change: &DefChange, reshaped: bool) -> bool {
-        let moved = match change {
-            DefChange::Changed { delta, .. } if reshaped => delta.signature || delta.visibility,
-            DefChange::Changed { origin, delta } => {
-                !matches!(origin, Origin::Same) || delta.signature || delta.visibility
-            }
-            _ => true,
-        };
-        moved
-            && (!matches!(self.family, Family::Kotlin | Family::Java)
-                || d.head.as_ref().is_some_and(|file| {
-                    self.declared(SideTag::Head, file, &d.key)
-                        .unwrap_or(None)
-                        .is_some_and(|def| def.visibility == Visibility::Public)
-                }))
+    /// In Kotlin and Java (JVM callers and the modules that depend on them name it) a
+    /// definition is in the surface only when public at the head: a Java interface's
+    /// member is, whatever the text says.
+    fn in_surface(&self, d: &SemanticDef) -> bool {
+        !matches!(self.family, Family::Kotlin | Family::Java)
+            || d.head.as_ref().is_some_and(|file| {
+                let declared = self.declared(SideTag::Head, file, &d.key);
+                matches!(declared, Ok(Some(def)) if def.visibility == Visibility::Public)
+            })
     }
 
     /// The definition of `file` at the head named `name` whose span meets `lines`,

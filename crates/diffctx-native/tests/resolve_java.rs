@@ -52,6 +52,16 @@ impl Fixture {
 /// `resolve_corpus::run`).
 const RED: &[(&str, &str)] = &[
     (
+        "symbol/java/java_getter_read_as_a_kotlin_property_before_a_member_has_its_caller",
+        "no resolver capability is missing: the caller is a Kotlin file, which the Java list does \
+         not bind, so only the full pipeline judges it",
+    ),
+    (
+        "impact/java/fj611_a_new_record_reaches_the_switch_over_its_sealed_type",
+        "fj#611: no resolver capability is missing: what walks a sealed type is stated by the answer \
+         layer, not a binding, so only the full pipeline judges it",
+    ),
+    (
         "impact/java/fj268_a_deleted_controller_keeps_the_test_that_requests_its_route",
         "no resolver capability is missing: a client's request of a route is stated by the answer \
          layer (`request_rows`), not a binding, so only the full pipeline judges it",
@@ -60,11 +70,6 @@ const RED: &[(&str, &str)] = &[
         "impact/java/java_removed_spring_handler_is_a_route_a_test_requests",
         "no resolver capability is missing: a client's request of a route is stated by the answer \
          layer (`request_rows`), not a binding, so only the full pipeline judges it",
-    ),
-    (
-        "impact/java/gh704_sole_implementor_called_through_a_subinterface_has_a_test_link",
-        "gh#704: a call through a subinterface of the implemented interface states no candidate \
-         binding to the sole implementor; the resolver leaves it a gap with a site",
     ),
     (
         "impact/java/gh724_constants_class_that_gained_a_constant_is_no_layout_edit",

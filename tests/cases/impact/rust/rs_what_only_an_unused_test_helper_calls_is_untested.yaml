@@ -1,0 +1,53 @@
+name: rs_what_only_an_unused_test_helper_calls_is_untested
+mode: impact
+source: synthetic
+issue_state: open
+tags: [rust, tests-reach]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/lib.rs: |
+      pub fn price(x: i32) -> i32 {
+          x * 2
+      }
+
+      pub fn fee(x: i32) -> i32 {
+          x * 4
+      }
+    tests/support/mod.rs: |
+      pub fn unused_helper() -> i32 {
+          demo::price(1)
+      }
+
+      pub fn used_helper() -> i32 {
+          demo::fee(1)
+      }
+    tests/fees.rs: |
+      mod support;
+
+      #[test]
+      fn a_fee_is_taken() {
+          assert_eq!(support::used_helper(), 4);
+      }
+  changed_files:
+    src/lib.rs: |
+      pub fn price(x: i32) -> i32 {
+          x * 3
+      }
+
+      pub fn fee(x: i32) -> i32 {
+          x * 5
+      }
+  commit_message: "price and fee"
+# fj#598: `price` is used by a helper no test calls, `fee` by one a test does.
+expect:
+  changed: [price, fee]
+  callers:
+    price: [tests/support/mod.rs::unused_helper]
+    fee: [tests/support/mod.rs::used_helper]
+  untested: [price]
+  not_untested: [fee]

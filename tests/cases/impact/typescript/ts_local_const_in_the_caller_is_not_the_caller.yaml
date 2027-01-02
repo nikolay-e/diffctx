@@ -17,11 +17,13 @@ repo:
         return items.map((r) => r.id);
       }
     tools/summary.test.mjs: |
+      import assert from 'node:assert';
+      import { test } from 'node:test';
       import { makeSummary } from './summary.mjs';
 
-      export function check() {
-        return makeSummary([1]).length === 1;
-      }
+      test('one entry gives one id', () => {
+        assert.equal(makeSummary([1]).length, 1);
+      });
   changed_files:
     tools/rows.mjs: |
       export function rows(xs) {

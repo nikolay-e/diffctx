@@ -1,0 +1,51 @@
+name: java_a_specification_class_is_no_test
+mode: impact
+source: synthetic
+issue_state: open
+tags: [java, tests-reach]
+repo:
+  initial_files:
+    pom.xml: |
+      <project><modelVersion>4.0.0</modelVersion><groupId>demo</groupId><artifactId>demo</artifactId><version>1</version></project>
+    core/demo/Limits.java: |
+      package demo;
+
+      public class Limits {
+          public static int most() {
+              return 10;
+          }
+      }
+    core/demo/OrderSpec.java: |
+      package demo;
+
+      public class OrderSpec {
+          public boolean isSatisfiedBy(int amount) {
+              return amount <= Limits.most();
+          }
+      }
+    src/test/java/demo/ReceiptTest.java: |
+      package demo;
+
+      import org.junit.jupiter.api.Test;
+
+      class ReceiptTest {
+          @Test
+          void prints() {
+              assert true;
+          }
+      }
+  changed_files:
+    core/demo/Limits.java: |
+      package demo;
+
+      public class Limits {
+          public static int most() {
+              return 20;
+          }
+      }
+  commit_message: "a higher limit"
+# fj#599: `OrderSpec` is a specification of the domain, not a Spock or Kotest spec.
+expect:
+  changed: [most]
+  callers: {most: [core/demo/OrderSpec.java::isSatisfiedBy]}
+  untested: [most]

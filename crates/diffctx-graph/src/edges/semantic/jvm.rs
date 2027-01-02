@@ -382,10 +382,6 @@ fn extract_type_refs(content: &str) -> FxHashSet<String> {
     base::captures1(&TYPE_REF_RE, content).collect()
 }
 
-fn extract_annotations(content: &str) -> FxHashSet<String> {
-    base::captures1(&ANNOTATION_RE, content).collect()
-}
-
 /// The container a member is declared in: the nearest container above it at
 /// a shallower indent, since a split class keeps only its header fragment.
 fn owner_of<'a>(member: &Fragment, frags: &[&'a Fragment]) -> Option<&'a str> {
@@ -416,39 +412,63 @@ struct FileRelations<'a> {
     inh_pairs: FxHashSet<(&'a str, &'a str)>,
 }
 
-#[expect(clippy::too_many_arguments)]
-fn link_class<'a>(
-    edges: &mut EdgeDict,
-    rel: &mut FileRelations<'a>,
-    src: &'a Fragment,
-    name_lower: &str,
-    weight: f64,
-    reverse_factor: f64,
-    record_import: bool,
-    class_to_frags: &'a FxHashMap<String, Vec<FragmentId>>,
-    class_files: &FxHashMap<String, FxHashSet<&'a str>>,
-) {
-    if class_files
-        .get(name_lower)
-        .is_some_and(|s| s.len() > MAX_FILES_PER_NAME)
-    {
-        return;
+/// Who holds each package and type the files declare.
+#[derive(Default)]
+struct Declared<'a> {
+    packages: FxHashMap<String, Vec<FragmentId>>,
+    classes: FxHashMap<String, Vec<FragmentId>>,
+    class_files: FxHashMap<String, FxHashSet<&'a str>>,
+    fqns: FxHashMap<String, Vec<FragmentId>>,
+}
+
+impl Declared<'_> {
+    /// The holders of a type name, none where too many files declare it.
+    fn class(&self, name: &str) -> &[FragmentId] {
+        let name = name.to_lowercase();
+        let common = (self.class_files.get(&name)).is_some_and(|s| s.len() > MAX_FILES_PER_NAME);
+        (self.classes.get(&name).filter(|_| !common)).map_or(&[], Vec::as_slice)
     }
-    if let Some(fids) = class_to_frags.get(name_lower) {
-        for fid in fids {
-            if fid != &src.id {
-                add_edge(edges, &src.id, fid, weight, reverse_factor);
-                let bucket = if record_import {
-                    &mut rel.import_files
-                } else {
-                    &mut rel.named_files
-                };
-                bucket
-                    .entry(src.path())
-                    .or_default()
-                    .insert(fid.path.as_ref());
-            }
+}
+
+struct Links<'a> {
+    declared: &'a Declared<'a>,
+    edges: EdgeDict,
+    rel: FileRelations<'a>,
+    reverse_factor: f64,
+}
+
+impl<'a> Links<'a> {
+    fn to(&mut self, src: &'a Fragment, ids: &'a [FragmentId], weight: f64, import: bool) {
+        for id in ids.iter().filter(|id| **id != src.id) {
+            add_edge(&mut self.edges, &src.id, id, weight, self.reverse_factor);
+            let files = if import {
+                &mut self.rel.import_files
+            } else {
+                &mut self.rel.named_files
+            };
+            files.entry(src.path()).or_default().insert(&id.path);
         }
+    }
+
+    /// An imported name is the type of its package, else any type of its last segment.
+    fn import(&mut self, src: &'a Fragment, name: &str, weight: f64) {
+        let ids = match self.declared.fqns.get(&name.to_lowercase()) {
+            Some(ids) => ids,
+            None => self.declared.class(name.rsplit('.').next().unwrap_or(name)),
+        };
+        self.to(src, ids, weight, true);
+    }
+
+    fn package(&mut self, src: &Fragment, name: &str, weight: f64) {
+        if let Some(ids) = self.declared.packages.get(name) {
+            add_edges_from_ids(&mut self.edges, &src.id, ids, weight, self.reverse_factor);
+        }
+    }
+
+    fn import_all(&mut self, src: &'a Fragment, package: &str, weight: f64) {
+        let packages = self.rel.import_pkgs.entry(src.path()).or_default();
+        packages.insert(package.to_string());
+        self.package(src, package, weight);
     }
 }
 
@@ -501,10 +521,7 @@ impl EdgeBuilder for JVMEdgeBuilder {
             }
         }
 
-        let mut package_to_frags: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
-        let mut class_to_frags: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
-        let mut class_files: FxHashMap<String, FxHashSet<&str>> = FxHashMap::default();
-        let mut fqn_to_frags: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
+        let mut declared = Declared::default();
         let mut member_defs: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
         // Members whose name is too short to link by name alone, keyed by
         // the container they are declared in: `object UI { const val DP }`.
@@ -514,17 +531,23 @@ impl EdgeBuilder for JVMEdgeBuilder {
         for f in &jvm_frags {
             let path = Path::new(f.path());
             if let Some(pkg) = extract_package(&f.content, path) {
-                package_to_frags.entry(pkg).or_default().push(f.id.clone());
+                declared.packages.entry(pkg).or_default().push(f.id.clone());
             }
             for cls in extract_classes(&f.content, path) {
                 let lower = cls.to_lowercase();
-                class_files
+                declared
+                    .class_files
                     .entry(lower.clone())
                     .or_default()
                     .insert(f.path());
-                class_to_frags.entry(lower).or_default().push(f.id.clone());
+                declared
+                    .classes
+                    .entry(lower)
+                    .or_default()
+                    .push(f.id.clone());
                 if let Some(pkg) = file_pkg.get(f.path()) {
-                    fqn_to_frags
+                    declared
+                        .fqns
                         .entry(format!("{pkg}.{cls}").to_lowercase())
                         .or_default()
                         .push(f.id.clone());
@@ -549,13 +572,17 @@ impl EdgeBuilder for JVMEdgeBuilder {
             }
         }
 
-        let mut edges: EdgeDict = FxHashMap::default();
-        let mut rel = FileRelations {
-            file_pkg,
-            import_files: FxHashMap::default(),
-            import_pkgs: FxHashMap::default(),
-            named_files: FxHashMap::default(),
-            inh_pairs: FxHashSet::default(),
+        let mut links = Links {
+            declared: &declared,
+            edges: FxHashMap::default(),
+            rel: FileRelations {
+                file_pkg,
+                import_files: FxHashMap::default(),
+                import_pkgs: FxHashMap::default(),
+                named_files: FxHashMap::default(),
+                inh_pairs: FxHashSet::default(),
+            },
+            reverse_factor,
         };
 
         for jf in &jvm_frags {
@@ -564,147 +591,37 @@ impl EdgeBuilder for JVMEdgeBuilder {
             if is_scala(path) {
                 for imp in parse_scala_imports(&jf.content) {
                     for sel in &imp.selectors {
-                        let sel_lower = sel.to_lowercase();
-                        let mut hit_fqn = false;
-                        if !imp.prefix.is_empty() {
-                            let fqn = format!("{}.{}", imp.prefix, sel).to_lowercase();
-                            if let Some(fids) = fqn_to_frags.get(&fqn) {
-                                hit_fqn = true;
-                                for fid in fids {
-                                    if fid != &jf.id {
-                                        add_edge(
-                                            &mut edges,
-                                            &jf.id,
-                                            fid,
-                                            import_weight,
-                                            reverse_factor,
-                                        );
-                                        rel.import_files
-                                            .entry(jf.path())
-                                            .or_default()
-                                            .insert(fid.path.as_ref());
-                                    }
-                                }
-                            }
-                        }
-                        if !hit_fqn {
-                            link_class(
-                                &mut edges,
-                                &mut rel,
-                                jf,
-                                &sel_lower,
-                                import_weight,
-                                reverse_factor,
-                                true,
-                                &class_to_frags,
-                                &class_files,
-                            );
-                        }
+                        links.import(jf, &format!("{}.{sel}", imp.prefix), import_weight);
                     }
                     if imp.wildcard && !imp.prefix.is_empty() {
-                        rel.import_pkgs
-                            .entry(jf.path())
-                            .or_default()
-                            .insert(imp.prefix.clone());
-                        add_edges_from_ids(
-                            &mut edges,
-                            &jf.id,
-                            package_to_frags.get(imp.prefix.as_str()).unwrap_or(&vec![]),
-                            import_weight,
-                            reverse_factor,
-                        );
+                        links.import_all(jf, &imp.prefix, import_weight);
                         // `import Tables._` / `import pkg.Obj._` endorses an
                         // object's members, not a package: the prefix leaf is
                         // the object name.
                         if let Some(leaf) = imp.prefix.rsplit('.').next() {
-                            if leaf.chars().next().is_some_and(|c| c.is_uppercase()) {
-                                link_class(
-                                    &mut edges,
-                                    &mut rel,
-                                    jf,
-                                    &leaf.to_lowercase(),
-                                    import_weight,
-                                    reverse_factor,
-                                    true,
-                                    &class_to_frags,
-                                    &class_files,
-                                );
+                            if leaf.starts_with(char::is_uppercase) {
+                                links.to(jf, declared.class(leaf), import_weight, true);
                             }
                         }
                     }
                 }
             } else {
                 for imp in extract_imports(&jf.content, path) {
-                    if imp.ends_with(".*") {
-                        let pkg_prefix = &imp[..imp.len() - 2];
-                        rel.import_pkgs
-                            .entry(jf.path())
-                            .or_default()
-                            .insert(pkg_prefix.to_string());
-                        add_edges_from_ids(
-                            &mut edges,
-                            &jf.id,
-                            package_to_frags.get(pkg_prefix).unwrap_or(&vec![]),
-                            import_weight,
-                            reverse_factor,
-                        );
-                    } else {
-                        let mut hit_fqn = false;
-                        if let Some(fids) = fqn_to_frags.get(&imp.to_lowercase()) {
-                            hit_fqn = true;
-                            for fid in fids {
-                                if fid != &jf.id {
-                                    add_edge(
-                                        &mut edges,
-                                        &jf.id,
-                                        fid,
-                                        import_weight,
-                                        reverse_factor,
-                                    );
-                                    rel.import_files
-                                        .entry(jf.path())
-                                        .or_default()
-                                        .insert(fid.path.as_ref());
-                                }
-                            }
-                        }
-                        if !hit_fqn {
-                            if let Some(last) = imp.split('.').next_back() {
-                                link_class(
-                                    &mut edges,
-                                    &mut rel,
-                                    jf,
-                                    &last.to_lowercase(),
-                                    import_weight,
-                                    reverse_factor,
-                                    true,
-                                    &class_to_frags,
-                                    &class_files,
-                                );
-                            }
-                        }
+                    match imp.strip_suffix(".*") {
+                        Some(package) => links.import_all(jf, package, import_weight),
+                        None => links.import(jf, &imp, import_weight),
                     }
                 }
             }
 
             for inh_ref in extract_inheritance(&jf.content, path) {
-                let lower = inh_ref.to_lowercase();
-                if class_files
-                    .get(&lower)
-                    .is_some_and(|s| s.len() > MAX_FILES_PER_NAME)
-                {
-                    continue;
-                }
-                if let Some(fids) = class_to_frags.get(&lower) {
-                    for fid in fids {
-                        if fid != &jf.id {
-                            add_edge(&mut edges, &jf.id, fid, inheritance_weight, reverse_factor);
-                            let a = jf.path();
-                            let b: &str = fid.path.as_ref();
-                            if a != b {
-                                rel.inh_pairs.insert((a, b));
-                                rel.inh_pairs.insert((b, a));
-                            }
+                for fid in declared.class(&inh_ref) {
+                    if fid != &jf.id {
+                        let edges = &mut links.edges;
+                        add_edge(edges, &jf.id, fid, inheritance_weight, reverse_factor);
+                        let (a, b): (&str, &str) = (jf.path(), &fid.path);
+                        if a != b {
+                            links.rel.inh_pairs.extend([(a, b), (b, a)]);
                         }
                     }
                 }
@@ -712,44 +629,19 @@ impl EdgeBuilder for JVMEdgeBuilder {
 
             for type_ref in extract_type_refs(&jf.content) {
                 if !JVM_STDLIB_TYPES.contains(type_ref.as_str()) {
-                    link_class(
-                        &mut edges,
-                        &mut rel,
-                        jf,
-                        &type_ref.to_lowercase(),
-                        type_weight,
-                        reverse_factor,
-                        false,
-                        &class_to_frags,
-                        &class_files,
-                    );
+                    links.to(jf, declared.class(&type_ref), type_weight, false);
                 }
             }
 
-            for ann_ref in extract_annotations(&jf.content) {
-                link_class(
-                    &mut edges,
-                    &mut rel,
-                    jf,
-                    &ann_ref.to_lowercase(),
-                    annotation_weight,
-                    reverse_factor,
-                    false,
-                    &class_to_frags,
-                    &class_files,
-                );
+            for ann_ref in base::captures1(&ANNOTATION_RE, &jf.content).collect::<FxHashSet<_>>() {
+                links.to(jf, declared.class(&ann_ref), annotation_weight, false);
             }
 
             if let Some(current_pkg) = extract_package(&jf.content, path) {
-                add_edges_from_ids(
-                    &mut edges,
-                    &jf.id,
-                    package_to_frags.get(&current_pkg).unwrap_or(&vec![]),
-                    same_package_weight,
-                    reverse_factor,
-                );
+                links.package(jf, &current_pkg, same_package_weight);
             }
         }
+        let Links { mut edges, rel, .. } = links;
 
         // Kotlin users bind through their syntax facts: a member use links to
         // the definitions the Kotlin binding model resolves it to, whatever

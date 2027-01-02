@@ -498,7 +498,7 @@ def unscreened_names(plan: dict) -> set[str]:
     return {full_name_of(repo["url"]) for path in files for repo in tomllib.loads(path.read_text(encoding="utf-8"))["repo"]}
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="seeds", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     pool_parser = commands.add_parser("pool")
@@ -516,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
         as_of = datetime.date.fromisoformat(earlier["as_of"]) if earlier else options.as_of
         pools = read_pools(gh_api, as_of, earlier, datetime.date.today().isoformat() if earlier else None, screening)
         POOL_FILE.write_text(json.dumps(pools, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-        return 0
+        return
     pools = json.loads(POOL_FILE.read_text(encoding="utf-8"))
     plan = tomllib.loads(DRAW_FILE.read_text(encoding="utf-8"))
     if options.command == "candidates":
@@ -531,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
             for e in candidates(pools, plan, unscreened_names(plan), set((screening or {"repos": {}})["repos"]))
         ]
         print(json.dumps({"include": matrix}))
-        return 0
+        return
     recorded = recorded_pins()
     screened_sha = {full: found["sha"] for full, found in (screening or {"repos": {}})["repos"].items()}
     drawn = draw(
@@ -546,8 +546,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         path.write_text(text, encoding="utf-8")
         print(f"wrote {path}", file=sys.stderr)
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

@@ -1,0 +1,63 @@
+name: go_what_only_an_unused_test_helper_calls_is_untested
+mode: impact
+source: synthetic
+issue_state: open
+tags: [go, tests-reach]
+repo:
+  initial_files:
+    go.mod: |
+      module demo
+
+      go 1.22
+    shop.go: |
+      package demo
+
+      func Price(x int) int {
+      	return x * 2
+      }
+
+      func Fee(x int) int {
+      	return x * 4
+      }
+    helpers_test.go: |
+      package demo
+
+      func unusedHelper() int {
+      	return Price(1)
+      }
+
+      func usedHelper() int {
+      	return Fee(1)
+      }
+    fees_test.go: |
+      package demo
+
+      import "testing"
+
+      func TestFee(t *testing.T) {
+      	if usedHelper() != 4 {
+      		t.Fail()
+      	}
+      }
+  changed_files:
+    shop.go: |
+      package demo
+
+      func Price(x int) int {
+      	return x * 3
+      }
+
+      func Fee(x int) int {
+      	return x * 5
+      }
+  commit_message: "price and fee"
+# fj#598: `price` is used by a helper no test calls, `fee` by one a test does.
+expect:
+  changed: [Price, Fee]
+  callers:
+    Price: [helpers_test.go::unusedHelper]
+    Fee: [helpers_test.go::usedHelper]
+  untested: [Price]
+  not_untested: [Fee]
+  tested_by:
+    helpers_test.go::usedHelper: [fees_test.go::TestFee]

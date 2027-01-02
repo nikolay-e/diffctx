@@ -1,0 +1,41 @@
+name: fj386_a_script_is_named_by_its_pre_commit_entry
+mode: impact
+source: fj#386
+issue_state: open
+tags: [shell, variables, pre-commit]
+# The one consumer of the script is the hook entry that runs its path; the words `log`
+# and `status` of another script are not readers of its variables.
+repo:
+  initial_files:
+    scripts/lint.sh: |
+      #!/usr/bin/env bash
+      echo lint
+    scripts/other.sh: |
+      #!/usr/bin/env bash
+      git log -1
+      git status
+      log=$(mktemp)
+      cat "$log"
+    .pre-commit-config.yaml: |
+      repos:
+        - repo: local
+          hooks:
+            - id: lint
+              name: lint
+              entry: scripts/lint.sh
+              language: script
+  changed_files:
+    scripts/lint.sh: |
+      #!/usr/bin/env bash
+      log=$(mktemp)
+      echo lint > "$log"
+      status=$?
+      exit "$status"
+  commit_message: "lint: keep the log"
+expect:
+  named_by: [.pre-commit-config.yaml]
+  not_named_by: [scripts/other.sh]
+  decoys:
+    scripts/lint.sh::log: [scripts/other.sh]
+    scripts/lint.sh::status: [scripts/other.sh]
+  exact: true

@@ -16,8 +16,8 @@ use super::MAX_CHANGED_FILES_LISTED;
 use super::MAX_TEST_HOPS;
 use super::MAX_UNANALYSED_LISTED;
 use super::output::{
-    Caller, ChangedSymbol, Folded, ImpactOutput, OmittedDefinition, Unknown, is_omitted,
-    is_unfinished,
+    Caller, ChangedSymbol, Folded, ImpactOutput, OmittedDefinition, PathReference, Unknown,
+    is_omitted, is_unfinished,
 };
 use super::symbol::{MAX_UNTESTED_NAMED, is_textual, without_test_link};
 
@@ -37,6 +37,15 @@ pub fn v2_of(output: &ImpactOutput) -> crate::answer::v2::ImpactV2 {
 /// `measure` fits `cap`, then symbols that have nothing left to say. The cap
 /// is on what the reader receives, so it is measured on the delivered text.
 fn fit_with(output: &mut ImpactOutput, cap: u32, measure: &dyn Fn(&ImpactOutput) -> u32) {
+    // A call no overload is resolved for is one call, listed under the first of them.
+    let mut told = rustc_hash::FxHashSet::default();
+    for sym in &mut output.changed {
+        let of = (sym.path.clone(), sym.symbol.clone());
+        sym.callers.retain(|c| {
+            c.reason != Some("overloaded")
+                || told.insert((of.clone(), c.path.clone(), c.lines.clone(), c.sites.clone()))
+        });
+    }
     output.cap = cap;
     // `empty` is what the text prints a short answer for: it holds for the answer
     // each step measures, as it will for the one delivered.
@@ -155,14 +164,13 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
     }
     // What a changed key or value is spelled as in another file is a word match
     // of its own kind: it goes with the others, counted in its section.
-    if pop_named(output, true) {
+    if pop_named(output, |_, row| row.key.is_some()) {
         return true;
     }
     // A word match is the weakest row there is: it goes before a guess.
     if let Some((i, r)) = last_dealt(&output.changed, |_, row| is_textual(row)) {
         let row = output.changed[i].callers.remove(r);
         output.changed[i].shed.add(&row);
-        output.changed[i].callers_omitted += 1;
         output.truncated += 1;
         output.truncated_textual += 1;
         return true;
@@ -174,7 +182,6 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
     if let Some((i, r)) = last_dealt(&output.changed, |_, row| row.evidence == "candidate") {
         let row = output.changed[i].callers.remove(r);
         output.changed[i].shed.add(&row);
-        output.changed[i].callers_omitted += 1;
         output.truncated += 1;
         output.truncated_possible += 1;
         return true;
@@ -185,13 +192,13 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         return true;
     }
     // A removed or changed contract is a break the reader must see; only the
-    // public API the range merely touches is context (#663). The first stays:
+    // public API the range merely touches is context (#663), and a deleted
+    // module has its own line. The first stays:
     // a heading over a count alone names no contract (fj#219).
     if output.contracts.len() > 1
-        && output
-            .contracts
-            .last()
-            .is_some_and(|c| c.kind == "public_api")
+        && output.contracts.last().is_some_and(|c| {
+            c.kind == "public_api" || (c.kind == "removed_api" && c.symbol.is_none())
+        })
     {
         output.contracts.pop();
         output.contracts_omitted += 1;
@@ -224,14 +231,19 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
         return true;
     }
     // A file that runs or names a changed file by its path is no guess and no
-    // word match: it outlasts both, and every resolved caller outlasts it.
-    if pop_named(output, false) {
+    // word match: it outlasts both, and every resolved caller outlasts it but for
+    // the first test that reads a changed file, the only test of it a review has.
+    let of_a_test = |row: &PathReference| {
+        row.key.is_none() && diffctx_base::testfiles::is_test_path(Path::new(&row.path))
+    };
+    let kept = output.named_by.iter().position(of_a_test);
+    if pop_named(output, |at, row| row.key.is_none() && Some(at) != kept) {
         return true;
     }
     if set_aside_named_counts(output) {
         return true;
     }
-    if shed_weakest_caller(output) {
+    if shed_weakest_caller(output) || pop_named(output, |_, _| true) {
         return true;
     }
     // When even the entry outgrows the cap, its list gives up the names with the
@@ -255,18 +267,16 @@ fn shed_one(output: &mut ImpactOutput) -> bool {
     false
 }
 
-/// The last row naming a changed file by a changed key or value (`keyed`) or by
-/// its path, counted in the section it leaves.
-fn pop_named(output: &mut ImpactOutput, keyed: bool) -> bool {
-    let Some(at) = output
-        .named_by
-        .iter()
-        .rposition(|row| row.key.is_some() == keyed)
+/// The last row naming a changed file that may go, counted in the section it leaves.
+fn pop_named(output: &mut ImpactOutput, may_go: impl Fn(usize, &PathReference) -> bool) -> bool {
+    let rows = output.named_by.iter().enumerate();
+    let Some(at) = rows
+        .rev()
+        .find_map(|(at, row)| may_go(at, row).then_some(at))
     else {
         return false;
     };
-    output.named_by.remove(at);
-    if keyed {
+    if output.named_by.remove(at).key.is_some() {
         output.named_by_key_omitted += 1;
     } else {
         output.named_by_path_omitted += 1;
@@ -321,7 +331,6 @@ fn shed_missed_in(output: &mut ImpactOutput) -> bool {
         if let Some(at) = sym.missed_in.iter().rposition(|f| !f.lines.is_empty()) {
             sym.missed_in.remove(at);
             sym.shed.name += 1;
-            sym.callers_omitted += 1;
             output.truncated += 1;
             output.truncated_textual += 1;
             return true;
@@ -354,14 +363,13 @@ const MAX_OMITTED_NAMED: usize = 40;
 /// Dropped silently it would read as a definition nothing calls.
 fn omit(output: &mut ImpactOutput, i: usize) {
     let sym = output.changed.remove(i);
-    let incomplete = sym.coverage.calls().witness().is_none();
+    let incomplete = sym.coverage.all().witness().is_none();
     let gone = OmittedDefinition {
         definition: match &sym.symbol {
             Some(name) => format!("{}::{name}", sym.path),
             None => sym.path.clone(),
         },
         lines: sym.lines.clone(),
-        callers_omitted: sym.callers.len() + sym.callers_omitted,
         shed: {
             let mut shed = sym.shed;
             for row in &sym.callers {
@@ -383,12 +391,11 @@ fn omit(output: &mut ImpactOutput, i: usize) {
         *count += 1;
         *incomplete += usize::from(gone.incomplete);
     }
-    entry.callers_omitted += gone.callers_omitted;
     entry.shed.merge(gone.shed);
     entry.omitted.push(gone);
     entry.omitted.sort_by(|a, b| {
-        b.callers_omitted
-            .cmp(&a.callers_omitted)
+        (b.shed.strength())
+            .cmp(&a.shed.strength())
             .then_with(|| a.definition.cmp(&b.definition))
     });
     // The count stays whole; the names that fit are the ones with the
@@ -501,7 +508,6 @@ fn shed_weakest_caller(output: &mut ImpactOutput) -> bool {
     if let Some((i, r)) = last_dealt(&output.changed, |c, _| c.callers.len() >= 2) {
         let shed = output.changed[i].callers.remove(r);
         output.changed[i].shed.add(&shed);
-        output.changed[i].callers_omitted += 1;
         output.truncated_untested += usize::from(without_test_link(&shed));
         output.truncated += 1;
         return true;
@@ -543,7 +549,7 @@ fn shed_weakest_caller(output: &mut ImpactOutput) -> bool {
         .iter()
         .enumerate()
         .filter(|(_, c)| c.callers.len() == 1)
-        .min_by_key(|(i, c)| (c.callers_omitted, std::cmp::Reverse(*i)));
+        .min_by_key(|(i, c)| (c.shed.total(), std::cmp::Reverse(*i)));
     match fewest {
         Some((i, _)) if stopped || listed.nth(1).is_some() => {
             shed_definition(output, i);

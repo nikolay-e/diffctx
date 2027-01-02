@@ -45,10 +45,6 @@ const FUNCTIONS: &[&str] = &[
     "method_definition",
 ];
 
-fn is_html(path: &str) -> bool {
-    matches!(extension(path).as_str(), "html" | "htm")
-}
-
 /// The code of a file: a page's is its scripts (an Astro page's also its
 /// frontmatter), at their own positions in the page (#420).
 fn script_code<'t>(path: &str, text: &'t str) -> std::borrow::Cow<'t, str> {
@@ -181,7 +177,7 @@ fn read_js_facts(path: &str, text: &str) -> Option<JsFacts> {
         let mut cursor = node.walk();
         stack.extend(node.children(&mut cursor).map(|c| (c, inner)));
     }
-    if is_html(path) {
+    if matches!(extension(path).as_str(), "html" | "htm") {
         let root = tree.root_node();
         let mut cursor = root.walk();
         facts.script_statements = root

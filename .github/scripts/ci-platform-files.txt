@@ -41,6 +41,7 @@ crates/diffctx-native/tests/snapshot_fixture/mod.rs
 crates/diffctx-native/tests/snapshot_losses.rs
 crates/diffctx-native/tests/snapshot_ranges.rs
 crates/diffctx-native/tests/staged.rs
+crates/diffctx-native/tests/support/fake_git.rs
 crates/diffctx-native/tests/support/mod.rs
 crates/diffctx-native/tests/workspace.rs
 crates/diffctx-native/tests/yaml_cases.rs
@@ -87,6 +88,7 @@ tests/test_repo_shapes.py
 tests/test_scheduled_red.py
 tests/test_scoreboard_universe.py
 tests/test_stdout_output.py
+tests/test_untracked_line_count.py
 
 # Packaging and build files
 pyproject.toml

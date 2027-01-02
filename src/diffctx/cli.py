@@ -195,7 +195,7 @@ def _expand_paths(raw_paths: list[str]) -> tuple[list[Path], list[Path]]:
             _classify_resolved(resolved, dirs, files)
     if withheld:
         print(f"{withheld} path(s) withheld by the secret-path policy", file=sys.stderr)
-    return _drop_nested_dirs(dirs), files
+    return dirs, files
 
 
 _FORMAT_BY_EXTENSION = {
@@ -570,7 +570,12 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
     )
 
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {version}")
-    parser.add_argument("paths", nargs="*", default=[], help="Directories, files, or glob patterns to analyze")
+    parser.add_argument(
+        "paths",
+        nargs="*",
+        default=[],
+        help="Directories, files, or glob patterns to analyze; with --diff, those inside the first limit the review",
+    )
     parser.add_argument(
         "-f",
         "--format",
@@ -660,9 +665,8 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
         default=_UNSET,
         metavar="FLOAT",
         help=(
-            "PPR continuation probability, 0-1 exclusive "
-            f"(default: {_DEFAULT_ALPHA:.2f}; higher = mass travels further from the change, "
-            "lower = tighter around it). Only affects --scoring ppr"
+            "With --scoring ppr: how far from the change context is gathered, 0-1 exclusive "
+            f"(default: {_DEFAULT_ALPHA:.2f}); higher reaches further, lower stays closer"
         ),
     )
     diff_group.add_argument(
@@ -671,9 +675,9 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
         default=_UNSET,
         metavar="FLOAT",
         help=(
-            f"Relevance threshold for full fragment content, >= 0 (default: {_DEFAULT_TAU:g}). "
-            "Fragments scoring below it are reduced to signature stubs or dropped; "
-            "higher = leaner output, lower = more surrounding context"
+            f"How relevant a piece of code must be to be shown in full, >= 0 (default: {_DEFAULT_TAU:g}); "
+            "a less relevant one is cut to its signature or dropped. "
+            "Higher = leaner output, lower = more surrounding code"
         ),
     )
     diff_group.add_argument(
@@ -681,11 +685,11 @@ def _build_main_parser(prog: str = "diffctx", version: str = _BUILD_LABEL) -> ar
         choices=_SCORING_CHOICES,
         default=_UNSET,
         help=(
-            "Scoring mode: ego = structural neighbors of the change (default); "
-            "ppr = graph-wide relevance (Personalized PageRank), for far-reaching changes; "
+            "How related code is ranked: ego = structural neighbors of the change (default); "
+            "ppr = graph-wide relevance, for far-reaching changes; "
             "bm25 = lexical similarity, for sparse cross-file structure; "
-            "rrf = rank fusion of ego and bm25 on ranks; "
-            "pit = the same fusion on score percentiles rather than ranks"
+            "rrf = ego and bm25 merged by rank; "
+            "pit = the same merged by score"
         ),
     )
     diff_group.add_argument(
@@ -928,10 +932,17 @@ def _build_tree_parsed_args(args: argparse.Namespace) -> ParsedArgs:
     _warn_quiet_log_level_conflict(args)
 
     dirs, files = _expand_paths(args.paths)
+    # `diffctx . --diff -- pkg`: the first path names the repository, and what
+    # lies inside it limits the review, as in `git diff -- pkg`.
+    inside = [*dirs[1:], *files]
+    is_review = diff_range is not None or args.symbol is not None
+    limited = is_review and bool(dirs) and bool(inside) and all(p.is_relative_to(dirs[0]) for p in inside)
+    repository, limits = (dirs[:1], dirs[1:]) if limited else ([], dirs)
+    dirs = _drop_nested_dirs(limits)
     # Only files named: the root is where THEY live. Defaulting to the cwd
     # resolved ignore/whitelist files and relative paths against a directory
     # the caller never mentioned.
-    root_dir = dirs[0] if dirs else _common_parent(files)
+    root_dir = (repository or dirs)[0] if repository or dirs else _common_parent(files)
     extra_dirs = dirs or None
     extra_files = files or None
 
@@ -1000,5 +1011,5 @@ def parse_args(argv: list[str] | None = None, *, prog: str = "diffctx", version:
         args = _build_graph_parser(prog=f"{prog} graph").parse_args(raw_args[1:])
         return _build_graph_parsed_args(args)
 
-    args = _build_main_parser(prog=prog, version=version).parse_args(_canonical_spellings(raw_args))
+    args = _build_main_parser(prog=prog, version=version).parse_intermixed_args(_canonical_spellings(raw_args))
     return _build_tree_parsed_args(args)

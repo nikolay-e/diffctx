@@ -188,21 +188,7 @@ impl FragmentKind {
     /// A kind a reader names when asked what changed: the declaration around
     /// a hunk, never a local inside it.
     pub fn is_definition_kind(&self) -> bool {
-        matches!(
-            self,
-            Self::Function
-                | Self::Class
-                | Self::Struct
-                | Self::Impl
-                | Self::Interface
-                | Self::Enum
-                | Self::Module
-                | Self::Type
-                | Self::Record
-                | Self::Property
-                | Self::Declaration
-                | Self::Definition
-        )
+        self.is_semantic() && !matches!(self, Self::Variable | Self::Section)
     }
 
     pub fn is_signature(&self) -> bool {
@@ -458,11 +444,8 @@ pub fn unquote_c_style(quoted: &str) -> String {
 }
 
 pub fn extract_identifiers(text: &str, min_length: usize) -> FxHashSet<String> {
-    IDENT_RE
-        .find_iter(text)
-        .filter(|m| m.as_str().len() >= min_length)
-        .map(|m| m.as_str().to_lowercase())
-        .collect()
+    let listed = extract_identifier_list(text, min_length);
+    listed.into_iter().collect()
 }
 
 pub fn extract_identifier_list(text: &str, min_length: usize) -> Vec<String> {

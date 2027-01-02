@@ -67,6 +67,12 @@ pub(crate) fn lines_of(node: TsNode) -> (u32, u32) {
     (first, last.max(first))
 }
 
+/// The text of a node as written. Tree-sitter offsets of a UTF-8 text are char
+/// boundaries, so the slice always exists.
+pub(crate) fn text<'a>(source: &'a str, node: TsNode) -> &'a str {
+    source.get(node.byte_range()).unwrap_or("")
+}
+
 pub(crate) fn span(node: TsNode) -> Span {
     Span {
         bytes: node.start_byte() as u32..node.end_byte() as u32,

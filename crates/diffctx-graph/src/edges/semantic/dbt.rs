@@ -50,10 +50,6 @@ fn extract_macro_calls(content: &str) -> FxHashSet<String> {
         .collect()
 }
 
-fn extract_macro_defs(content: &str) -> FxHashSet<String> {
-    base::captures1(&MACRO_DEF_RE, content).collect()
-}
-
 pub(crate) struct DbtEdgeBuilder;
 
 impl EdgeBuilder for DbtEdgeBuilder {
@@ -72,7 +68,9 @@ impl EdgeBuilder for DbtEdgeBuilder {
         let macro_rev = EDGE_WEIGHTS["dbt_macro"].reverse_factor;
 
         let idx = base::FragmentIndex::new(fragments, repo_root);
-        let macros = base::DefIndex::new(&frags, macro_rev, extract_macro_defs);
+        let macros = base::DefIndex::new(&frags, macro_rev, |text| {
+            base::captures1(&MACRO_DEF_RE, text).collect::<FxHashSet<_>>()
+        });
 
         let mut edges: EdgeDict = FxHashMap::default();
 

@@ -1,14 +1,13 @@
 use std::path::Path;
 
 use regex::Regex;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
-use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
-use super::super::base::{self, EdgeBuilder, discover_by_refs};
+use super::super::base::{self, EdgeBuilder, discover_by_refs, named_edges};
 
 fn is_graphql_file(path: &Path) -> bool {
     base::has_ext(path, &[".graphql", ".gql"])
@@ -67,27 +66,23 @@ fn extract_extends(content: &str) -> FxHashSet<String> {
 pub(crate) struct GraphqlEdgeBuilder;
 
 impl EdgeBuilder for GraphqlEdgeBuilder {
-    fn build(&self, fragments: &[Fragment], _repo_root: Option<&Path>) -> EdgeDict {
-        let Some(frags) = base::frags_where(fragments, |f| is_graphql_file(Path::new(f.path())))
-        else {
-            return FxHashMap::default();
-        };
-
-        let type_w = EDGE_WEIGHTS["graphql_type_ref"].forward;
-        let extend_w = EDGE_WEIGHTS["graphql_extend"].forward;
-        let reverse_factor = EDGE_WEIGHTS["graphql_type_ref"].reverse_factor;
-
-        let defs = base::DefIndex::new(&frags, reverse_factor, extract_defs);
-
-        let mut edges: EdgeDict = FxHashMap::default();
-
-        for f in &frags {
-            let self_defs = extract_defs(&f.content);
-            defs.link(&mut edges, &f.id, extract_extends(&f.content), extend_w);
-            let trefs = extract_type_refs(&f.content);
-            defs.link_except(&mut edges, &f.id, trefs, &self_defs, type_w);
-        }
-        edges
+    fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
+        named_edges(
+            fragments,
+            repo_root,
+            is_graphql_file,
+            extract_defs,
+            "graphql_type_ref",
+            |n, f, own| {
+                n.uses(
+                    f,
+                    extract_extends(&f.content),
+                    &FxHashSet::default(),
+                    "graphql_extend",
+                );
+                n.uses(f, extract_type_refs(&f.content), own, "graphql_type_ref");
+            },
+        )
     }
 
     discover_by_refs!(is_graphql_file, |c| extract_type_refs(c)

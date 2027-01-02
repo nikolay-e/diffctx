@@ -72,9 +72,9 @@ pub(super) fn settle(
     } = role;
     // A method only dispatch reaches is reached through its class: a test
     // handing the class to the runtime (a server, a test runner, a
-    // visitor) reaches the method (#578). A caller a test calls is the
-    // second hop of a test link: a caller read off the syntax has no
-    // graph edge for the walk to take (#503). A candidate caller counts: a
+    // visitor) reaches the method (#578). A test the row of a caller
+    // names reaches the definition through it, by whatever steps: a caller
+    // read off the syntax has no graph edge for the walk to take (#503). A candidate caller counts: a
     // test that reaches it may reach the definition, and an absence is
     // claimed only where nothing could.
     let class = route
@@ -84,11 +84,9 @@ pub(super) fn settle(
         || class.is_some_and(|class| !tests.tested_by(class, None, state, by_id, &link).is_empty());
     let tests_absent = query.is_none()
         && tests.any()
-        && !tests.is_test(core)
+        && !tests.among_tests(core)
         && (entry.is_none() || linkless_role)
-        && !callers
-            .iter()
-            .any(|c| c.tests.iter().any(|t| t.via.is_none()))
+        && callers.iter().all(|c| c.tests.is_empty())
         && tests.tested_by(core, None, state, by_id, &link).is_empty()
         && !class_tested();
     let compatible_callers = if compatible {
@@ -143,7 +141,7 @@ pub(super) fn settle(
             .is_some_and(|cell| cell.linked_by_name_at(&def.file, &def.name, def.lines))
     });
     let named = untraced
-        .of(state, core, left(), linked)
+        .of(state, core, left(), linked, verdict.as_ref())
         .into_iter()
         .filter(|f| {
             !by_path_only && (nothing_known || runs_script(f) || untraced.survives(&f.path))
@@ -172,12 +170,11 @@ pub(super) fn settle(
                 })
             });
         if !missed_in.iter().any(|m| m.path == file.path)
-            && !(literal
-                && verdict.as_ref().is_some_and(|v| {
-                    file.lines
-                        .iter()
-                        .any(|line| v.names_another(&file.path, *line))
-                }))
+            && !verdict.as_ref().is_some_and(|v| {
+                file.lines
+                    .iter()
+                    .any(|line| v.names_another(&file.path, *line))
+            })
             && !callers.iter().any(|c| c.path == file.path)
             && !(literal
                 && callers
@@ -254,7 +251,7 @@ pub(super) fn settle(
     let tested_without_caller = || {
         query.is_none()
             && tests.any()
-            && !tests.is_test(core)
+            && !tests.among_tests(core)
             && entry.is_none()
             && untested.is_none()
             && (class_tested() || !tests.tested_by(core, None, state, by_id, &link).is_empty())
@@ -335,7 +332,6 @@ pub(super) fn settle(
             ..Default::default()
         },
         change: py.map(crate::answer::v2::Change::of),
-        callers_omitted: 0,
         omitted: Vec::new(),
         folded: Vec::new(),
         new_parameters: py.map_or_else(Vec::new, decide::changed::Changed::new_parameters),

@@ -17,7 +17,6 @@ expect:
   exact: true
   changed:
   - lib.sh
-  - lib.sh::hello
   removed:
   - lib.sh
   relations:

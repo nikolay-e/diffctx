@@ -1,0 +1,23 @@
+name: fj594_a_private_module_moves_no_public_contract
+mode: impact
+source: fj#594
+issue_state: open
+tags: [python, private-module, contract]
+repo:
+  initial_files:
+    _store.py: |
+      def find(key):
+          return key
+    app.py: |
+      from _store import find
+
+
+      def run():
+          return find(1)
+  changed_files:
+    _store.py: |
+      def find(key, size):
+          return key
+  commit_message: "store: a size"
+expect:
+  not_contracts: [_store.py]

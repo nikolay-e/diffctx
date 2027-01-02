@@ -1,0 +1,27 @@
+name: java_getter_read_as_a_kotlin_property_before_a_member_has_its_caller
+mode: symbol
+source: synthetic
+issue_state: open
+tags: [kotlin, java, symbol, accessor]
+# `node.next.plain()` reads `getNext`, whatever member follows it.
+repo:
+  initial_files:
+    src/Node.java: |
+      class Node {
+          Node getNext() {
+              return this;
+          }
+
+          String plain() {
+              return "x";
+          }
+      }
+    src/Use.kt: |
+      fun run(node: Node): String = node.next.plain()
+  commit_message: init
+query:
+  symbol: getNext
+expect:
+  definitions: [src/Node.java::Node.getNext]
+  relations:
+    - {from: "src/Use.kt::run", to: "src/Node.java::Node.getNext", kind: calls, site: 1}

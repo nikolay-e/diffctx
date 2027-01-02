@@ -745,7 +745,7 @@ fn reads_paths(path: &str) -> bool {
 const FUNCTION_WORDS: &[&str] = &[
     "the", "an", "is", "are", "was", "were", "be", "in", "on", "of", "to", "for", "with", "and",
     "or", "see", "this", "that", "it", "as", "at", "by", "from", "not", "you", "we", "if", "then",
-    "but", "also", "please",
+    "but", "also", "please", "before", "after",
 ];
 
 /// A sentence that spells a path talks about the file; it does not read it:
@@ -940,6 +940,19 @@ pub(super) fn named_by_path(
         });
     }
     let mut listed: FxHashSet<(String, u32, String)> = candidates.iter().map(place).collect();
+    let mut name = |path: String, line: u32, target: String, text: &str| {
+        let class = class_of(&state.root_dir, &source, &path, text, None);
+        let found = PathReference {
+            path,
+            line,
+            target,
+            key: None,
+            class,
+        };
+        if class.reads() && listed.insert(place(&found)) {
+            candidates.push(found);
+        }
+    };
     // What a family's resolver settled on the target by its path, from the
     // directory the pointer is written in, which the text search spells wrong
     // (`../scripts/run.sh`, a Kustomize `resources` entry, a Terraform `source`).
@@ -949,67 +962,25 @@ pub(super) fn named_by_path(
                 let (first, last) = h.new_range();
                 h.path == path && first <= line && line <= last && !h.added.is_empty()
             });
-            if path == *target
-                || written_here
-                || listed.contains(&(path.clone(), line, target.clone()))
-            {
-                continue;
-            }
-            let class = class_of(&state.root_dir, &source, &path, "", None);
-            if class.reads() {
-                let found = PathReference {
-                    path,
-                    line,
-                    target: target.clone(),
-                    key: None,
-                    class,
-                };
-                listed.insert(place(&found));
-                candidates.push(found);
+            if path != *target && !written_here {
+                name(path, line, target.clone(), "");
             }
         }
     }
     // A field that selects files by a pattern names none of them by path.
     for (path, line, target) in selected_by_glob(state, &targets) {
-        if listed.contains(&(path.clone(), line, target.clone())) {
-            continue;
-        }
-        let class = class_of(&state.root_dir, &source, &path, "", None);
-        if class.reads() {
-            let found = PathReference {
-                path,
-                line,
-                target,
-                key: None,
-                class,
-            };
-            listed.insert(place(&found));
-            candidates.push(found);
-        }
+        name(path, line, target, "");
     }
     // A build names its Dockerfile by its context (`build: ./svc`,
     // `docker build ./svc`), which no text search for the Dockerfile's path sees.
     for site in
         diffctx_graph::keytable::build_sites(&state.all_fragments, Some(state.root_dir.as_path()))
     {
-        if site.path == site.dockerfile
-            || !targets.contains(&site.dockerfile)
-            || written.contains(&(site.path.as_str(), site.text.as_str()))
-            || listed.contains(&(site.path.clone(), site.line as u32, site.dockerfile.clone()))
+        if site.path != site.dockerfile
+            && targets.contains(&site.dockerfile)
+            && !written.contains(&(site.path.as_str(), site.text.as_str()))
         {
-            continue;
-        }
-        let class = class_of(&state.root_dir, &source, &site.path, &site.text, None);
-        if class.reads() {
-            let found = PathReference {
-                path: site.path,
-                line: site.line as u32,
-                target: site.dockerfile,
-                key: None,
-                class,
-            };
-            listed.insert(place(&found));
-            candidates.push(found);
+            name(site.path, site.line as u32, site.dockerfile, &site.text);
         }
     }
     // A generated file is its source's output: when the source names the
@@ -1057,7 +1028,9 @@ fn names_a_file_elsewhere(token: &str, referrer: &str, target: &str) -> bool {
 
 /// Whether `referrer` spells the directory of `target` (a `cd scripts`, a
 /// `working-directory:`, a `COPY scripts/ .`), so that its bare file name is that
-/// file's; without it the name alone is a word that may be any file's (fj#379).
+/// file's; without it the name alone is a word that may be any file's (fj#379). The
+/// spelling starts at the root or at a directory `referrer` is in: a last segment met
+/// elsewhere in the file (`join("Archive")`) is a word too (fj#591).
 fn states_directory(
     source: &diffctx_snapshot::source::Source,
     root: &Path,
@@ -1073,9 +1046,9 @@ fn states_directory(
             let spelled = token.as_str().trim_start_matches(['.', '/']);
             let spelled = spelled.trim_end_matches(['.', '/']);
             !spelled.is_empty()
-                && dir
-                    .strip_suffix(spelled)
-                    .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+                && dir.strip_suffix(spelled).is_some_and(|from| {
+                    from.is_empty() || (from.ends_with('/') && referrer.starts_with(from))
+                })
         })
     })
 }

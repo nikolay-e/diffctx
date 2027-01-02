@@ -242,9 +242,19 @@ impl Index {
         {
             return ModuleRes::Package(dotted.to_string());
         }
+        // A project installs a module under the name its nearest import root gives: by any other
+        // (`src.app`) a run's own path reaches it, which no manifest names.
+        let installed = |found: usize| {
+            let path = self.files[found].facts.path.as_str();
+            let roots = (self.files[found].project).map_or(&[][..], |p| workspace.import_roots(p));
+            (roots.iter().map(|root| root.dir.as_str()))
+                .filter(|dir| std::path::Path::new(path).starts_with(dir))
+                .max_by_key(|dir| dir.len())
+                .is_none_or(|dir| path.starts_with(&join(dir, &rest)))
+        };
         let elsewhere: Vec<usize> = (self.by_module.get(&rest).into_iter().flatten())
             .copied()
-            .filter(|found| *found != at && reaches(*found))
+            .filter(|found| *found != at && (reaches(*found) || !installed(*found)))
             .collect();
         // A name a root rule places for some files is meant to be absent for the
         // others: only a name no rule places may be a path nothing records.

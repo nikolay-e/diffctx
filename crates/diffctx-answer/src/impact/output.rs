@@ -64,8 +64,8 @@ pub struct ImpactOutput {
     pub key_searches: Vec<KeySearch>,
     /// The searched words a placeholder stands for, a secret being behind each.
     pub redactions: Option<diffctx_base::sanitize::Redactions>,
-    /// Changed files whose keys and values the capped search left out, all or some.
-    pub(crate) key_files_unsearched: Vec<String>,
+    /// Changed files whose keys and values the capped search left out, with how many.
+    pub(crate) key_files_unsearched: std::collections::BTreeMap<String, usize>,
     /// Lines outside the change that read a changed entry's Astro content
     /// collection by name: `getCollection('blog')` reads every entry under
     /// `src/content/blog/`, and no import or path leads there (#432).
@@ -210,8 +210,8 @@ pub struct DeletedModule {
     /// Importers beyond those named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more_importers: Option<usize>,
-    /// No importer was found and an import whose name is computed at run time
-    /// could reach it: "no importers" is what was found, not a proof.
+    /// No importer was found and an import computed at run time could reach it, or
+    /// a file spells one of its names: "no importers" is what was found, not a proof.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dynamic_import: bool,
 }
@@ -281,11 +281,6 @@ pub struct ChangedSymbol {
     pub shed: crate::answer::v2::ShedRows,
     /// What the range did to it, as the cell read it.
     pub change: Option<crate::answer::v2::Change>,
-    /// Callers the answer cap dropped, last dealt first: of a listed symbol, the
-    /// ones missing from `callers`, which is then a lower bound; of an omitted
-    /// stub, its whole caller set. The same definition asked for alone may name
-    /// more.
-    pub callers_omitted: usize,
     /// Only on the one entry that stands for the definitions the cap shed:
     /// each of them, `path::name`, with the callers it had.
     pub omitted: Vec<OmittedDefinition>,
@@ -330,7 +325,6 @@ impl ChangedSymbol {
             possibly_also_changed: Vec::new(),
             shed: crate::answer::v2::ShedRows::default(),
             change: None,
-            callers_omitted: 0,
             omitted: Vec::new(),
             folded: Vec::new(),
             new_parameters: Vec::new(),
@@ -364,11 +358,10 @@ pub struct OmittedDefinition {
     pub definition: String,
     /// Where it is, so two methods of one name are two definitions.
     pub lines: String,
-    pub callers_omitted: usize,
     /// The rows it was shed with, by what they were.
     pub shed: crate::answer::v2::ShedRows,
-    /// Its search for calls was not complete when it was shed: a count that
-    /// includes it is the least there are.
+    /// Its search was not complete when it was shed: a count that includes it is
+    /// the least there are.
     pub incomplete: bool,
 }
 
@@ -411,7 +404,7 @@ pub enum Unknown {
     /// The answer cap shed these definitions: they are changed and their
     /// callers were found, but do not fit. `needs` is the budget, in the
     /// answer's own tokens, that shows them; `count` is how many.
-    /// `incomplete` of them had a search for calls that was not complete; the names
+    /// `incomplete` of them had a search that was not complete; the names
     /// kept are capped, this is not.
     Omitted {
         needs: u32,

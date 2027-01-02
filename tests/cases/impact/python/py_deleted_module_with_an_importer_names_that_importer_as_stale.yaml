@@ -101,6 +101,7 @@ repo:
     - pkg/schema.py
   commit_message: "pkg: drop the schema module"
 expect:
-  removed: [Model0, Model9]
+  removed: [Model0, pkg/schema.py]
+  not_removed: [Model9]
   stale: [pkg/service.py]
   not_stale: [pkg/other.py]

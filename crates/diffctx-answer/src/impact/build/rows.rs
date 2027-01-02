@@ -4,12 +4,12 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use diffctx_base::container::within;
 
-use diffctx_base::types::{Fragment, FragmentId};
+use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 
 use super::super::callers::first_naming_line;
 use super::super::cells::Reach;
 use super::super::changes::{lines_of, rel};
-use super::super::dispatch::{base_symbol, merge_by_symbol};
+use super::super::dispatch::{base_symbol, enclosing, merge_by_symbol};
 use super::super::output::Caller;
 
 use super::context::Impact;
@@ -121,4 +121,35 @@ pub(super) fn of<'a>(
             .then_with(|| a.lines.cmp(&b.lines))
     });
     callers
+}
+
+/// Two types of one file may each have the method: a row another of its file and name
+/// stands beside says whose it is.
+pub(super) fn name_holders(cx: &Impact<'_>, rows: &mut [Caller]) {
+    let mut named: FxHashMap<(String, Option<String>), usize> = FxHashMap::default();
+    for row in rows.iter() {
+        *named
+            .entry((row.path.clone(), row.symbol.clone()))
+            .or_default() += 1;
+    }
+    for row in rows {
+        if named[&(row.path.clone(), row.symbol.clone())] < 2 {
+            continue;
+        }
+        let path = diffctx_base::paths::join_native(&cx.state.root_dir, &row.path);
+        let file = cx.files.fragments.get(path.as_str());
+        let file = file.map_or(&[][..], Vec::as_slice);
+        let holds = |f: &&&Fragment| {
+            f.symbol_name == row.symbol
+                && (row.sites.iter()).any(|l| (f.start_line()..=f.end_line()).contains(l))
+        };
+        // A function between the two holds the row, not the type above them both.
+        let holder = (file.iter().find(holds))
+            .and_then(|f| enclosing(f, file, FragmentKind::is_definition_kind))
+            .filter(|c| c.kind.is_container() || c.kind == FragmentKind::Impl)
+            .and_then(|c| c.symbol_name.as_deref());
+        if let (Some(holder), Some(name)) = (holder, &mut row.symbol) {
+            *name = format!("{holder}.{name}");
+        }
+    }
 }

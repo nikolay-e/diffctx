@@ -941,17 +941,36 @@ impl Engine<'_> {
                 let start = self.type_of_text(f, t.as_str());
                 self.member_outcome(f, start, &r.qualifier, r, EvidenceKind::Constructed)
             }
-            Receiver::Module(path) => self.linked_outcome(path.as_str(), r),
+            Receiver::Module(path) => self.linked_outcome(f, path.as_str(), r),
             Receiver::SelfType | Receiver::Unknown => self.untyped_outcome(f, r),
         }
     }
 
-    /// The function a `//go:linkname` directive names by import path: the package's own,
-    /// unexported ones included.
-    fn linked_outcome(&self, path: &str, r: &Ref) -> Outcome {
-        match self.ix.locate(&self.ix.modules, &self.ix.by_dir, path) {
+    /// The function or method a `//go:linkname` directive names by import path: the
+    /// package's own, unexported ones included.
+    fn linked_outcome(&self, f: usize, path: &str, r: &Ref) -> Outcome {
+        let locate = |path| self.ix.locate(&self.ix.modules, &self.ix.by_dir, path);
+        let method_of = || {
+            let (package, owner) = path.rsplit_once('.')?;
+            let owner = owner.trim_start_matches("(*").trim_end_matches(')');
+            let Located::Package(p) = locate(package) else {
+                return None;
+            };
+            self.item(p, owner, Want::Any, None)
+        };
+        match locate(path) {
             Located::External => Outcome::Unresolved(UnresolvedReason::External),
-            Located::Missing => Outcome::Unresolved(UnresolvedReason::MissingModule),
+            Located::Missing => {
+                method_of().map_or(Outcome::Unresolved(UnresolvedReason::MissingModule), |t| {
+                    self.member_outcome(
+                        f,
+                        self.typed_def(t, 0),
+                        &[],
+                        r,
+                        EvidenceKind::ModuleAttribute,
+                    )
+                })
+            }
             Located::Package(p) => self
                 .item(p, r.name.as_str(), Want::Any, None)
                 .map_or(Outcome::Unresolved(UnresolvedReason::NoBinding), |d| {

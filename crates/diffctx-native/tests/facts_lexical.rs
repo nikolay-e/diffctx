@@ -83,8 +83,8 @@ fn javascript_template_substitutions_are_code() {
 }
 
 #[test]
-fn rust_raw_strings_are_strings_and_literals_in_a_macro_are_code() {
-    let source = "// rs_note\n/// rs_doc\nfn f() {\n    let raw = r#\"raw_text\"#;\n    println!(\"fmt_in_macro {name}\");\n    let s = \"plain_rs\";\n}\n";
+fn rust_literals_are_strings_but_for_the_braces_of_a_macro_and_an_attribute() {
+    let source = "// rs_note\n/// rs_doc\nfn f() {\n    let raw = r#\"raw_text\"#;\n    println!(\"fmt_in_macro {name:>w$} after\");\n    #[serde(default = \"attr_fn\")]\n    let s = \"plain_rs\";\n}\n";
     read(
         &RustExtractor,
         source,
@@ -92,7 +92,10 @@ fn rust_raw_strings_are_strings_and_literals_in_a_macro_are_code() {
             ("rs_note", COMMENT),
             ("rs_doc", COMMENT),
             ("r#\"raw_text\"#", STRING),
-            ("fmt_in_macro", CODE),
+            ("fmt_in_macro", STRING),
+            ("{name:>w$}", CODE),
+            ("after", STRING),
+            ("attr_fn", CODE),
             ("plain_rs", STRING),
             ("let", CODE),
         ],

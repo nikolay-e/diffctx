@@ -364,10 +364,18 @@ def test_an_unaccounted_gap_is_no_unknown_and_an_omitted_cap_is_one():
 def test_a_removed_public_api_contract_is_a_changed_definition():
     """M-F: the harness touches the contract of kind `removed_api`; the case lists the file it sits in under `changed`."""
     spec = case("impact/shell/shell_removed_function_is_not_called_by_a_word")
-    answer = v2(v2_def("bin/tool.sh", "usage", kind="removed"))
+    answer = v2()
     assert judged_red(spec, answer), "without the contract the file is not named"
     assert not judged_red(spec, {**answer, "contracts": listing({"path": "bin/tool.sh", "kind": "removed_api"})})
     assert judged_red(spec, {**answer, "contracts": listing({"path": "bin/tool.sh", "kind": "changed_api"})})
+
+
+def test_a_name_that_went_with_its_file_is_not_listed_as_removed():
+    """fj#616: the harness reads `not_removed` against the removed definitions and the removed contracts."""
+    spec = case("impact/shell/shell_deleted_script_nothing_sources_is_one_line")
+    gone = {"path": "scratch/try.sh", "kind": "removed_api"}
+    assert not judged_red(spec, {**v2(), "contracts": listing(gone)})
+    assert judged_red(spec, {**v2(), "contracts": listing(gone, {**gone, "symbol": "report"})})
 
 
 JAVA = "impact/java/java_private_method_called_by_reflection_is_not_denied"

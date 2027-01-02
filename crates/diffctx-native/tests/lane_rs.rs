@@ -368,7 +368,8 @@ fn methods_of_one_trait_fold_into_one_line() {
 }
 
 /// The impls of a changed trait method are its implementers: in the text answer each
-/// reads "implemented by", never "called from", and two in one file are two rows.
+/// reads "implemented by", never "called from", and two in one file are two rows,
+/// each under the type that holds it.
 #[test]
 fn the_impls_of_a_changed_trait_method_read_implemented_by() {
     let impls = "use crate::ext::Double;\nuse crate::types::{Bar, Foo};\n\nimpl Double for Foo {\n    fn double(&self) -> i32 {\n        self.0 * 2\n    }\n}\n\nimpl Double for Bar {\n    fn double(&self) -> i32 {\n        self.0 * 3\n    }\n}\n";
@@ -395,11 +396,9 @@ fn the_impls_of_a_changed_trait_method_read_implemented_by() {
         )],
     ]);
     let md = impact_markdown(tmp.path());
-    for lines in ["5-7", "11-13"] {
+    for row in ["Foo.double (5-7)", "Bar.double (11-13)"] {
         assert!(
-            md.contains(&format!(
-                "  - implemented by src/impls.rs::double ({lines})"
-            )),
+            md.contains(&format!("  - implemented by src/impls.rs::{row}")),
             "{md}"
         );
     }

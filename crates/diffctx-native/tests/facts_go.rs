@@ -375,12 +375,17 @@ fn a_linkname_directive_is_a_call_named_by_the_import_path() {
     );
     assert_eq!(
         refs(&blob).into_iter().map(ref_line).collect::<Vec<_>>(),
-        ["Call linked in module"]
+        ["Call linked in module", "Call m in module"]
     );
-    assert_eq!(
-        receiver_of(&blob, "linked").0,
-        &Receiver::Module(ModulePath::new("example.com/app/lib"))
-    );
+    for (name, path) in [
+        ("linked", "example.com/app/lib"),
+        ("m", "example.com/app/lib.T"),
+    ] {
+        assert_eq!(
+            receiver_of(&blob, name).0,
+            &Receiver::Module(ModulePath::new(path))
+        );
+    }
 }
 
 #[test]

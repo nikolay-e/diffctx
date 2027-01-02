@@ -21,13 +21,12 @@
 //!   . .`) are a `PathMention` of the repository path, owned by the stage.
 //! - `ONBUILD` and heredoc bodies are not read.
 
-use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::facts::config::dockerfile::{Dockerfile, Instruction, Word, parse, unquote};
 use crate::facts::{
-    BlobFacts, Def, DefKind, Disambig, Extractor, Fact, Hasher, Language, Lexical, LocalKey, Name,
-    Namespace, PathMention, Receiver, Ref, Scope, Span, UseKind, Visibility, expired, hash_text,
+    BlobFacts, Def, DefKind, Extractor, Fact, Hasher, Language, Lexical, LocalKey, Name, Namespace,
+    PathMention, Receiver, Ref, Scope, Span, UseKind, Visibility, expired, hash_text,
 };
 use diffctx_snapshot::snapshot::RunBudget;
 
@@ -99,7 +98,7 @@ struct Reader<'a> {
     source: &'a str,
     facts: Vec<Fact>,
     stages: Vec<Stage>,
-    twins: HashMap<LocalKey, u16>,
+    twins: super::Twins,
     finished: Vec<Fact>,
     /// Comment lines and the quoted values of `LABEL` and `ENV`: text, never code.
     text: Vec<(Range<u32>, Lexical)>,
@@ -119,21 +118,14 @@ impl<'a> Reader<'a> {
             source,
             facts: Vec::new(),
             stages: Vec::new(),
-            twins: HashMap::new(),
+            twins: super::Twins::default(),
             finished: Vec::new(),
             text: Vec::new(),
         }
     }
 
     fn twin(&mut self, key: LocalKey) -> LocalKey {
-        let seen = self.twins.entry(key.clone()).or_insert(0);
-        let nth = *seen;
-        *seen += 1;
-        if nth == 0 {
-            key
-        } else {
-            key.with_disambig(Disambig::Overload(nth))
-        }
+        self.twins.apart(key)
     }
 
     fn scope(&self) -> Scope {

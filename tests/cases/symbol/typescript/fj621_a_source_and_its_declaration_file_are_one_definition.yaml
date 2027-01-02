@@ -1,0 +1,32 @@
+name: fj621_a_source_and_its_declaration_file_are_one_definition
+mode: symbol
+source: fj#621
+tags: [typescript, declaration-file, missed-caller]
+repo:
+  initial_files:
+    lib/thread.js: |
+      export function makeThread(name) { return { name }; }
+    lib/thread.d.ts: |
+      export declare function makeThread(name: string): { name: string };
+    one/keeper.ts: |
+      import { makeThread } from "../lib/thread";
+
+      export function open() {
+        return makeThread("one");
+      }
+    two/keeper.ts: |
+      import { makeThread } from "../lib/thread";
+
+      export function open() {
+        return makeThread("two");
+      }
+    two/other.ts: |
+      function makeThread(name: string) { return name; }
+      export function shut() { return makeThread("three"); }
+query:
+  symbol: lib/thread.js:makeThread
+expect:
+  definitions: [lib/thread.js::makeThread]
+  relations:
+    - {from: "one/keeper.ts::open", to: "lib/thread.js::makeThread", kind: calls, resolution: resolved, site: 4}
+    - {from: "two/keeper.ts::open", to: "lib/thread.js::makeThread", kind: calls, resolution: resolved, site: 4}

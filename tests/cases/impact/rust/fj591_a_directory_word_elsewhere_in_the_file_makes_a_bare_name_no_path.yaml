@@ -1,0 +1,40 @@
+name: fj591_a_directory_word_elsewhere_in_the_file_makes_a_bare_name_no_path
+mode: impact
+source: synthetic
+issue_state: open
+tags: [rust, named_by]
+repo:
+  initial_files:
+    audits/Archive/TASKS.md: |
+      # Tasks
+
+      - one
+    src/checker.rs: |
+      use std::path::{Path, PathBuf};
+
+      pub fn original(home: &Path, rel: &str) -> PathBuf {
+          home.join("Archive").join(rel)
+      }
+
+      pub fn kept(name: &str) -> bool {
+          matches!(name, "QA.md" | "TASKS.md" | "HISTORY.md")
+      }
+    ops/print.sh: |
+      cd audits/Archive && cat TASKS.md
+    audits/print.sh: |
+      cd Archive && cat TASKS.md
+  changed_files:
+    audits/Archive/TASKS.md: |
+      # Tasks
+
+      - one
+      - two
+  commit_message: "one more task"
+# Both scripts state the directory, from the root and from their own; the Rust file
+# says `Archive` of another tree, so its `TASKS.md` is a word.
+expect:
+  exact: true
+  relations:
+    - {from: ops/print.sh, to: audits/Archive/TASKS.md, kind: references_path, site: 1}
+    - {from: audits/print.sh, to: audits/Archive/TASKS.md, kind: references_path, site: 1}
+    - {from: src/checker.rs, to: audits/Archive/TASKS.md, kind: references_path, site: 8, resolution: candidate}

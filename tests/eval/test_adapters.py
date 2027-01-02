@@ -231,7 +231,7 @@ def test_polybench_extracts_cst_node_fragments():
     assert "src/Helper.java" in inst.gold_files
 
 
-def test_polybench_tolerates_json_string_or_missing_cst():
+def test_polybench_without_a_cst_has_no_gold_fragments():
     row = {
         "instance_id": "pb-002",
         "repo": "owner/x",
@@ -293,6 +293,25 @@ def test_evaluator_file_metrics_only_when_no_gold_fragments():
     assert result.file_precision == pytest.approx(0.5)
     assert result.fragment_recall is None
     assert result.line_f1 is None
+
+
+def test_a_whole_file_gold_has_no_line_metrics_rather_than_zero_ones():
+    inst = BenchmarkInstance(
+        instance_id="x::1",
+        source_benchmark="x",
+        repo="o/r",
+        base_commit="abc",
+        gold_patch="",
+        gold_files=frozenset({"a.py"}),
+        language="python",
+        gold_fragments=(GoldenFragment(path="a.py"),),
+    )
+    output = SelectionOutput(
+        selected_files=frozenset({"a.py"}), selected_fragments=(GoldenFragment(path="a.py", start_line=1, end_line=4),)
+    )
+    result = UniversalEvaluator().evaluate(inst, output, budget=8000)
+    assert result.fragment_recall is not None
+    assert (result.line_f1, result.line_precision, result.line_recall) == (None, None, None)
 
 
 def test_evaluator_fragment_recall_counts_overlapping_lines():

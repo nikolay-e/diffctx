@@ -84,6 +84,8 @@ const SCOPES: &[(&str, Option<&[&str]>)] = &[
     // Reads a Bash tree for two kinds (`command`, `redirected_statement`) outside
     // any table; the report of this list names them.
     ("parsers/embedded.rs", Some(NONE)),
+    // Asks a tree only whether it has an error.
+    ("parsers/respell.rs", Some(NONE)),
 ];
 
 /// The grammars the crate parses with, by the name `parsers` gives them.

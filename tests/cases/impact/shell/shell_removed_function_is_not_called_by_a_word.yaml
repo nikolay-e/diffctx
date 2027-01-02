@@ -24,11 +24,10 @@ repo:
 expect:
   changed:
   - bin/tool.sh
-  - bin/tool.sh::usage
   decoys:
     bin/tool.sh::usage:
     - hooks/cap.sh
   callers:
     usage: []
   removed:
-  - usage
+  - bin/tool.sh

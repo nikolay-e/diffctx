@@ -49,6 +49,11 @@ const THROUGH_A_VARIABLE: &str = "the module file reads what its variable holds,
 
 const RED: &[(&str, &str)] = &[
     (
+        "impact/python/fj606_a_renamed_function_is_still_called_from_another_project",
+        "fj#606: the caller is the removal side's: it keeps the name the change withdrew, and the \
+         resolver reads the head, where that name reaches nothing",
+    ),
+    (
         "impact/python/py_a_class_rebound_to_a_function_is_not_what_a_later_call_builds",
         "fj#524: the answer names the variable whose value the read is; the resolver gives a read \
          made at module level to the module",
@@ -323,6 +328,11 @@ const RED: &[(&str, &str)] = &[
     (
         "impact/python/py_module_twins_that_bind_one_name_to_two_functions_keep_the_calls_open",
         THROUGH_A_VARIABLE,
+    ),
+    (
+        "symbol/python/fj437_a_global_that_is_only_read_is_read_not_written",
+        "fj#437: a `global` statement is stated as a write, which is how a name bound by a `def` or \
+         an import under it is known to move; the answer drops the one no assignment follows",
     ),
 ];
 

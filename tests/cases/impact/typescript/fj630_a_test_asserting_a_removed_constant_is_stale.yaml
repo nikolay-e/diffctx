@@ -1,0 +1,23 @@
+name: fj630_a_test_asserting_a_removed_constant_is_stale
+mode: impact
+source: fj#630
+issue_state: open
+# The definition that held the string is gone, so no changed definition leads to the test.
+tags: [typescript, tests-reach, asserted-literal, removal]
+repo:
+  initial_files:
+    src/base.ts: |
+      export const BASE_URL = 'https://demo.example';
+      export const home = () => '/home';
+    tests/bundle.test.ts: |
+      import { readFileSync } from 'node:fs';
+      const MARKERS = ['https://demo.example'];
+      test('the built file holds each marker', () => {
+        const text = readFileSync('dist/app.js', 'utf8');
+        for (const m of MARKERS) expect(text).toContain(m);
+      });
+  changed_files:
+    src/base.ts: |
+      export const home = () => '/home';
+expect:
+  stale: [tests/bundle.test.ts]

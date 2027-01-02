@@ -27,18 +27,30 @@ pub(super) fn terms(line: &str) -> Vec<String> {
 /// and a structure of its own, and start as a value does — `{"retries": 5}`
 /// is the file's own syntax, `Hello world` is prose.
 pub(super) fn phrase_like(token: &str) -> bool {
-    token.chars().count() >= 8
-        && token
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_'))
-        && token.chars().filter(|c| c.is_alphabetic()).count() >= 4
-        && token.chars().any(|c| {
-            matches!(
-                c,
-                '{' | '}' | '[' | ']' | '(' | ')' | '=' | '/' | ':' | '@' | '"' | '\''
-            )
-        })
+    scoped_package(token)
+        || token.chars().count() >= 8
+            && token
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_'))
+            && token.chars().filter(|c| c.is_alphabetic()).count() >= 4
+            && token.chars().any(|c| {
+                matches!(
+                    c,
+                    '{' | '}' | '[' | ']' | '(' | ')' | '=' | '/' | ':' | '@' | '"' | '\''
+                )
+            })
+}
+
+/// `@scope/name`: neither half is a name a reader spells it by.
+fn scoped_package(token: &str) -> bool {
+    (token.strip_prefix('@').and_then(|t| t.split_once('/'))).is_some_and(|(scope, name)| {
+        ![scope, name].contains(&"")
+            && scope
+                .chars()
+                .chain(name.chars())
+                .all(|c| word_char(c) || c == '-' || c == '.')
+    })
 }
 
 /// Whether a search term is a value phrase and not a key word.
@@ -277,8 +289,12 @@ fn spelled_words(text: &str, words: fn(&str) -> Vec<String>) -> std::vec::IntoIt
     out.into_iter()
 }
 
-/// `line` with each quoted string that is a sentence blanked out.
+/// `line` with each string that is a sentence blanked out: a quoted one, and a
+/// mapping's whole plain value no command key opens (fj#270).
 fn without_sentences(line: &str) -> String {
+    if let Some(key) = changed::key_of_a_sentence(line) {
+        return format!("{key}:");
+    }
     let mut out = String::with_capacity(line.len());
     let mut chars = line.char_indices();
     let mut prev = ' ';

@@ -1,0 +1,59 @@
+name: gh704_subinterface_with_its_own_implementor_does_not_reach_a_sibling
+mode: impact
+source: gh#704
+issue_state: closed
+tags: [java, interface-dispatch, control]
+repo:
+  initial_files:
+    src/main/java/shop/Api.java: |
+      package shop;
+
+      public interface Api {
+          default int price(int qty) {
+              return qty;
+          }
+      }
+    src/main/java/shop/Impl.java: |
+      package shop;
+
+      public class Impl implements Api {
+          @Override
+          public int price(int qty) {
+              return qty * 2;
+          }
+      }
+    src/main/java/shop/LocalClient.java: |
+      package shop;
+
+      public interface LocalClient extends Api {
+      }
+    src/main/java/shop/Stub.java: |
+      package shop;
+
+      public class Stub implements LocalClient {
+      }
+    src/main/java/shop/Till.java: |
+      package shop;
+
+      public class Till {
+          public int total(LocalClient client) {
+              return client.price(2);
+          }
+      }
+  changed_files:
+    src/main/java/shop/Impl.java: |
+      package shop;
+
+      public class Impl implements Api {
+          @Override
+          public int price(int qty) {
+              return qty * 3;
+          }
+      }
+expect:
+  # `Stub` is what a `LocalClient` is here, and it runs the default of `Api`: the call is no
+  # possible caller of `Impl.price`.
+  exact: false
+  changed: [src/main/java/shop/Impl.java::price]
+  decoys:
+    src/main/java/shop/Impl.java::price: [src/main/java/shop/Till.java]

@@ -271,6 +271,12 @@ pub(super) fn gather(
     })
 }
 
+/// Whether the file is listed for a resolver of the languages `reads` takes: by its
+/// extension, or with none until its shebang is read.
+pub(super) fn may_hold(path: &RepoPath, reads: impl FnOnce(Language) -> bool) -> bool {
+    Language::from_path(path).map_or_else(|| Language::needs_shebang(path), reads)
+}
+
 /// [`gather`] for the files of one language.
 pub(super) fn gather_of(
     ctx: &AnalysisContext,
@@ -282,7 +288,7 @@ pub(super) fn gather_of(
         ctx,
         side,
         cache,
-        |entry, _| Language::from_path(&entry.path) == Some(language),
+        |entry, _| may_hold(&entry.path, |l| l == language),
         |file| file.language() == language,
     )
 }
@@ -372,13 +378,19 @@ fn rebind(definitions: &[Definition], bindings: &mut [Binding]) {
             targets.extend(rival.into_iter().flatten().cloned());
         }
         targets.push(target.clone());
-        targets.sort();
+        // What a declaration file types runs in the one source beside it.
+        targets.sort_by_cached_key(|key| (key.typed_module().is_some(), key.clone()));
         targets.dedup();
         if twin.is_some() || targets.len() > 1 {
-            binding.resolution = Resolution::Candidate {
-                targets,
-                reason: CandidateReason::Overloaded,
+            let reason = match targets
+                .iter()
+                .filter(|key| key.typed_module().is_none())
+                .count()
+            {
+                1 if targets.len() > 1 => CandidateReason::Declared,
+                _ => CandidateReason::Overloaded,
             };
+            binding.resolution = Resolution::Candidate { targets, reason };
         }
     }
 }
@@ -395,10 +407,7 @@ fn twins(definitions: &[Definition]) -> HashMap<DefKey, Vec<DefKey>> {
         if !ALTERNATIVES.contains(&key.language) {
             continue;
         }
-        let declared = (key.language == Language::TypeScript)
-            .then(|| key.module.as_str().strip_suffix(".d"))
-            .flatten();
-        let module = declared.map_or_else(|| key.module.clone(), ModulePath::new);
+        let module = (key.typed_module()).map_or_else(|| key.module.clone(), ModulePath::new);
         let entity = (
             key.project.clone(),
             module,

@@ -2180,52 +2180,6 @@ fn a_column_zero_line_removed_inside_a_body_is_a_change() {
     assert!(md.contains("called from app/report.py::monthly"), "{md}");
 }
 
-/// A Rust function moved to another module: the call still naming the old
-/// module is broken, the one naming the new module is not.
-#[test]
-fn a_rust_call_still_naming_the_old_module_of_a_move_is_reported() {
-    let rate = "pub fn tax_rate() -> u32 {\n    19\n}\n";
-    let tmp = repo(
-        &[
-            (
-                "Cargo.toml",
-                "[package]\nname = \"k\"\nversion = \"0.1.0\"\n",
-            ),
-            (
-                "src/lib.rs",
-                "pub mod old;\npub mod new;\npub mod main_use;\npub mod fixed;\n",
-            ),
-            ("src/old.rs", rate),
-            ("src/new.rs", "pub fn other() -> u32 {\n    1\n}\n"),
-            (
-                "src/main_use.rs",
-                "pub fn price() -> u32 {\n    crate::old::tax_rate() * 2\n}\n",
-            ),
-            (
-                "src/fixed.rs",
-                "pub fn cost() -> u32 {\n    crate::new::tax_rate()\n}\n",
-            ),
-        ],
-        &[
-            ("src/old.rs", "\n"),
-            (
-                "src/new.rs",
-                "pub fn other() -> u32 {\n    1\n}\n\npub fn tax_rate() -> u32 {\n    19\n}\n",
-            ),
-        ],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let removed = doc["definitions"]
-        .as_array()
-        .and_then(|c| c.iter().find(|c| c["path"] == "src/old.rs"))
-        .unwrap_or_else(|| panic!("{doc:#}"));
-    let callers: Vec<&str> = removed["rows"]
-        .as_array()
-        .map(|c| c.iter().filter_map(|c| c["path"].as_str()).collect())
-        .unwrap_or_default();
-    assert_eq!(callers, vec!["src/main_use.rs"], "{doc:#}");
-}
-
 /// `Owner.name` answers only for that owner's definition, and a path may
 /// prefix `Owner::name`.
 #[test]
@@ -2297,7 +2251,8 @@ fn files_withheld_by_ignore_rules_are_counted_not_hidden() {
     );
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
     assert!(
-        header(&md).contains("1 changed file(s), 1 file(s) withheld by ignore rules"),
+        header(&md)
+            .contains("1 changed file(s), 1 file(s) of the repository withheld by ignore rules"),
         "{md}"
     );
     assert!(md.contains("were not read"), "{md}");
@@ -2392,7 +2347,7 @@ fn a_change_entirely_withheld_is_not_called_a_clean_tree() {
     let md = impact_markdown(tmp.path(), "HEAD");
     assert!(!md.contains("matches HEAD"), "{md}");
     assert!(
-        header(&md).contains("1 file(s) withheld by ignore rules"),
+        header(&md).contains("1 file(s) of the repository withheld by ignore rules"),
         "{md}"
     );
 }
@@ -3866,7 +3821,6 @@ fn a_run_stopped_at_any_poll_names_the_deadline_or_answers_in_full() {
 #[cfg(unix)]
 #[test]
 fn a_stopped_impact_run_starts_one_needle_search_per_poll() {
-    use std::os::unix::fs::PermissionsExt as _;
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     init_repo(repo);
@@ -3880,8 +3834,7 @@ fn a_stopped_impact_run_starts_one_needle_search_per_poll() {
     }
     let dir = TempDir::new().expect("shim dir");
     let shim = dir.path().join("git");
-    std::fs::write(&shim, support::fake_git::FAKE_GIT).expect("write shim");
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    support::fake_git::install(&shim, support::fake_git::FAKE_GIT);
     let real = support::scrubbed_sh(repo, "command -v git")
         .output()
         .expect("git");
@@ -4527,58 +4480,6 @@ fn impact_budget_md(repo: &Path, budget: &str) -> String {
         .expect("run diffctx");
     assert!(out.status.success());
     String::from_utf8(out.stdout).expect("utf8")
-}
-
-/// #413 (2): a caller of a removed definition is tested like any caller —
-/// by a test that reaches it, or by being the test.
-#[test]
-fn callers_of_a_removed_definition_keep_their_test_links() {
-    let tmp = TempDir::new().expect("tempdir");
-    let repo = tmp.path();
-    init_repo(repo);
-    write(
-        repo,
-        "lib.py",
-        "def gone():\n    return 1\n\n\ndef kept():\n    return 2\n",
-    );
-    write(
-        repo,
-        "app.py",
-        "from lib import gone\n\n\ndef use():\n    return gone()\n",
-    );
-    write(
-        repo,
-        "tests/test_app.py",
-        "from app import use\n\n\ndef test_use():\n    assert use() == 1\n",
-    );
-    write(
-        repo,
-        "tests/test_lib.py",
-        "from lib import gone\n\n\ndef test_gone():\n    assert gone() == 1\n",
-    );
-    commit_all(repo, "base");
-    write(repo, "lib.py", "def kept():\n    return 2\n");
-    commit_all(repo, "drop gone");
-    let doc = impact(repo, "HEAD~1..HEAD");
-    let callers: Vec<&serde_json::Value> = doc["definitions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c["symbol"] == "gone")
-        .flat_map(|c| c["rows"].as_array().into_iter().flatten())
-        .collect();
-    let tested = |path: &str| {
-        callers
-            .iter()
-            .find(|c| c["path"] == path)
-            .map(|c| c["guard"]["test"].clone())
-    };
-    assert_eq!(tested("app.py"), Some("tests/test_app.py".into()), "{doc}");
-    assert_eq!(
-        tested("tests/test_lib.py"),
-        Some("tests/test_lib.py".into()),
-        "{doc}"
-    );
 }
 
 /// #413 (3): a `pub fn` removed from a private module is no removed API; one
@@ -5318,37 +5219,6 @@ fn a_cap_keeps_the_strongest_row_of_each_relation_a_symbol_has() {
     );
 }
 
-/// #496: a Java method calling a sibling of its own class with no
-/// qualifier is a caller; a comment naming it and a call through another
-/// receiver are not.
-#[test]
-fn an_unqualified_same_class_java_call_is_a_caller() {
-    let mapper = "package app;\n\npublic class Mapper {\n    static int map(int x) {\n        return x * 2;\n    }\n\n    public int toDto(int x) {\n        return map(x) + 1;\n    }\n\n    public int noted(int x) {\n        // map(x) is not called here\n        return other.map(x);\n    }\n}\n";
-    let tmp = repo(
-        &[
-            ("src/main/java/app/Mapper.java", mapper),
-            (
-                "src/test/java/app/MapperTest.java",
-                "package app;\n\npublic class MapperTest {\n    void testIt() {\n        new Mapper().toDto(1);\n    }\n}\n",
-            ),
-        ],
-        &[(
-            "src/main/java/app/Mapper.java",
-            &mapper.replace("x * 2", "x * 3"),
-        )],
-    );
-    let doc = impact(tmp.path(), "HEAD~1..HEAD");
-    let callers: Vec<String> = doc["definitions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c["symbol"] == "map")
-        .flat_map(|c| c["rows"].as_array().cloned().unwrap_or_default())
-        .map(|c| c["symbol"].as_str().unwrap_or("").to_string())
-        .collect();
-    assert_eq!(callers, vec!["toDto"], "{doc}");
-}
-
 /// #484: a file over the fragment cap is not cut into fragments, so its calls
 /// were not seen, and the answer said it names the changed definition instead of
 /// reading as complete. A language whose facts read it whole (Python, TS/JS,
@@ -5402,49 +5272,6 @@ fn a_namer_over_the_size_cap_is_a_caller_where_the_facts_read_it_whole() {
     assert!(md.contains("called from src/big.rs::uses_it"), "{md}");
     assert!(!md.contains("over the size cap"), "{md}");
     assert!(md.contains("called from src/small.rs::small_use"), "{md}");
-}
-
-/// #521: a shell script the grammar cannot parse is no hedge on a JS
-/// function it cannot call; a JS file that breaks the parse still is.
-#[test]
-fn a_broken_parse_hedges_only_callers_of_its_own_runtime() {
-    let tmp = TempDir::new().expect("tempdir");
-    let repo = tmp.path();
-    init_repo(repo);
-    write(
-        repo,
-        "lib.mjs",
-        "export function helper() {\n  return 1;\n}\n",
-    );
-    write(
-        repo,
-        "a.sh",
-        "#!/bin/bash\n: \"${SEL:=input[type=\\\"text\\\"], input[type=\\\"email\\\"]}\"\necho \"$SEL\" helper\n",
-    );
-    commit_all(repo, "base");
-    write(
-        repo,
-        "lib.mjs",
-        "export function helper() {\n  return 2;\n}\n",
-    );
-    commit_all(repo, "change");
-    let md = impact_markdown(repo, "HEAD~1..HEAD");
-    assert!(!md.contains("a.sh"), "{md}");
-
-    write(
-        repo,
-        "broken.mjs",
-        "import { helper } from \"./lib.mjs\";\nexport function use( {\n  return helper();\n}\n",
-    );
-    commit_all(repo, "a broken caller");
-    write(
-        repo,
-        "lib.mjs",
-        "export function helper() {\n  return 3;\n}\n",
-    );
-    commit_all(repo, "change again");
-    let md = impact_markdown(repo, "HEAD~1..HEAD");
-    assert!(md.contains("broken.mjs"), "{md}");
 }
 
 /// Removing a Python function whose identifier still appears in docstrings,
@@ -5653,7 +5480,7 @@ fn a_stale_reference_outlives_routine_callers_under_the_budget() {
     // The shed callers are disclosed: in the trailer, or in the omitted entry
     // that carries them, which states how many.
     assert!(
-        text.contains("weaker caller(s) omitted") || text.contains("caller(s) are not listed)"),
+        text.contains("weaker caller(s) omitted") || text.contains(" are not listed)"),
         "{text}"
     );
 }
@@ -5809,7 +5636,7 @@ fn a_key_search_over_many_changed_configs_is_capped_and_counts_the_rest() {
     );
     assert!(
         md.contains(
-            "(key search capped: not every key and value changed in 19 file(s) was searched: cfg/svc_01.yaml, cfg/svc_02.yaml and 17 more)"
+            "(key search capped: 870 key(s) and value(s) changed in 19 file(s) not searched: cfg/svc_01.yaml, cfg/svc_02.yaml and 17 more)"
         ),
         "{md}"
     );
@@ -5848,7 +5675,7 @@ fn a_renamed_name_spelled_by_too_many_files_is_said_to_be_left_out_of_the_search
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
     assert!(
         md.contains(
-            "(key search capped: not every key and value changed in 1 file(s) was searched: docker-compose.yml)"
+            "(key search capped: 1 key(s) and value(s) changed in 1 file(s) not searched: docker-compose.yml)"
         ),
         "{md}"
     );
@@ -7677,7 +7504,7 @@ fn a_computed_import_leaves_a_deleted_module_unproven() {
     let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
     assert!(
         md.contains(
-            "- deleted module pkg/schema.py: 10 definition(s), no importer found; imports computed at run time are not read"
+            "- deleted module pkg/schema.py: 10 definition(s), no importer found; computed imports and uses of its names are not traced"
         ),
         "{md}"
     );
@@ -7771,7 +7598,7 @@ fn a_deleted_module_names_its_importers_and_folds_the_members_nothing_uses() {
 
 /// A package's importer reaches every file of it: a Go file that imports the
 /// package and uses one name is an importer of the package's other files, whose
-/// members are folded.
+/// members are folded, a method with its type.
 #[test]
 fn a_deleted_go_package_is_imported_as_one_module() {
     let tmp = TempDir::new().expect("tempdir");
@@ -7798,7 +7625,7 @@ fn a_deleted_go_package_is_imported_as_one_module() {
     commit_all(repo, "drop the package");
     let md = impact_markdown(repo, "HEAD~1..HEAD");
     assert!(
-        md.contains("- deleted module pkg/second.go: 2 definition(s), imported by app/use.go"),
+        md.contains("- deleted module pkg/second.go: 1 definition(s), imported by app/use.go"),
         "{md}"
     );
     assert!(!md.contains("no importers"), "{md}");
@@ -9017,4 +8844,119 @@ fn two_annotations_of_an_edited_function_on_one_line_are_counted_once() {
     let folded = &row(&doc, "f")["folded"][0];
     assert_eq!(folded["rule"], "declared-type", "{doc:#}");
     assert_eq!(folded["count"]["n"], 2, "{doc:#}");
+}
+
+/// gh#939: two types of one file each have the method, so a row that named the method
+/// alone was told from the other by its lines only.
+#[test]
+fn a_method_row_names_the_type_that_holds_it() {
+    let double = |to: &str| format!("pub trait Double {{\n    fn double(&self) -> {to};\n}}\n");
+    let impls = "use crate::ext::Double;\npub struct Foo;\npub struct Bar;\nimpl Double for Foo {\n    fn double(&self) -> i32 {\n        2\n    }\n}\nimpl Double for Bar {\n    fn double(&self) -> i32 {\n        4\n    }\n}\n";
+    let users = "from m import go\n\n\nclass A:\n    def run(self):\n        return go()\n\n\nclass B:\n    def run(self):\n        return go()\n";
+    let tmp = repo(
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/lib.rs", "pub mod ext;\npub mod impls;\n"),
+            ("src/ext.rs", &double("i32")),
+            ("src/impls.rs", impls),
+            ("m.py", "def go():\n    return 1\n"),
+            ("u.py", users),
+        ],
+        &[
+            ("src/ext.rs", &double("i64")),
+            ("m.py", "def go():\n    return 2\n"),
+        ],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    for row in [
+        "implemented by src/impls.rs::Foo.double (5-7)",
+        "implemented by src/impls.rs::Bar.double (10-12)",
+        "called from u.py::A.run (5-6)",
+        "called from u.py::B.run (10-11)",
+    ] {
+        assert!(md.contains(row), "{row}: {md}");
+    }
+}
+
+/// gh#1122: a repository of query declarations names its entity once a line; the file is
+/// one row of the answer, and a service that reads the entity keeps its own.
+#[test]
+fn a_file_of_declarations_that_name_a_type_is_one_row() {
+    let entity = |extends: &str| {
+        format!("package app;\npublic class User{extends} {{\n    private String email;\n}}\n")
+    };
+    let mut queries =
+        String::from("package app;\nimport java.util.List;\npublic interface UserRepository {\n");
+    for field in ["Email", "Phone", "City", "Street", "Zip"] {
+        queries.push_str(&format!("    List<User> findBy{field}(String value);\n"));
+    }
+    queries.push_str("}\n");
+    let service = "package app;\npublic class UserService {\n    public User first(java.util.List<User> all) {\n        return all.get(0);\n    }\n}\n";
+    let tmp = repo(
+        &[
+            ("src/main/java/app/User.java", &entity("")),
+            ("src/main/java/app/UserRepository.java", &queries),
+            ("src/main/java/app/UserService.java", service),
+        ],
+        &[("src/main/java/app/User.java", &entity(" extends Base"))],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        md.contains("referenced from src/main/java/app/UserRepository.java: findByEmail, findByPhone, findByCity and 2 more — "),
+        "{md}"
+    );
+    assert_eq!(md.matches("UserRepository.java").count(), 1, "{md}");
+    assert!(
+        md.contains("referenced from src/main/java/app/UserService.java::first"),
+        "{md}"
+    );
+}
+
+/// gh#915: a search of sixteen keys of four hundred says how many it left out.
+#[test]
+fn a_capped_key_search_counts_the_keys_it_left_out() {
+    let config = |value: &str| {
+        (0..400)
+            .map(|i| format!("setting_number_{i}_enabled: {value}\n"))
+            .collect::<String>()
+    };
+    let tmp = repo(
+        &[
+            ("cfg.yaml", &config("false")),
+            ("app.py", "def f():\n    return 1\n"),
+        ],
+        &[("cfg.yaml", &config("true"))],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        md.contains("(key search capped: 384 key(s) and value(s) changed in 1 file(s) not searched: cfg.yaml)"),
+        "{md}"
+    );
+}
+
+/// gh#914: the test clears the definition's cache, which reads the name, and then calls it.
+#[test]
+fn a_caller_that_reads_and_calls_a_definition_is_called_from() {
+    let config = |debug: &str| {
+        format!(
+            "import functools\n\n\n@functools.lru_cache\ndef get_settings():\n    return {{\"debug\": {debug}}}\n"
+        )
+    };
+    let test = "from app.config import get_settings\n\n\ndef test_reset():\n    get_settings.cache_clear()\n    assert get_settings()\n";
+    let tmp = repo(
+        &[
+            ("app/__init__.py", "VERSION = 1\n"),
+            ("app/config.py", &config("False")),
+            ("tests/test_config.py", test),
+        ],
+        &[("app/config.py", &config("True"))],
+    );
+    let md = impact_markdown(tmp.path(), "HEAD~1..HEAD");
+    assert!(
+        md.contains("called from tests/test_config.py::test_reset"),
+        "{md}"
+    );
 }

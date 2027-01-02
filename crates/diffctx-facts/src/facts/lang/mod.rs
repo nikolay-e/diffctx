@@ -251,7 +251,7 @@ fn read_tree(
         blob.parse_error(error_lines(root));
     }
     walk(root, &mut blob);
-    blob.record_lexical(root);
+    blob.record_lexical(root, text);
     blob.in_source_order();
     blob
 }
@@ -386,6 +386,30 @@ fn children(node: Node<'_>) -> Vec<Node<'_>> {
     node.named_children(&mut cursor).collect()
 }
 
+/// The leaves of `node` in source order: nothing under what `skip` takes, and a kind
+/// `whole` takes is one leaf.
+fn leaves<'t>(
+    node: Node<'t>,
+    skip: impl Fn(Node<'t>) -> bool,
+    whole: impl Fn(&str) -> bool,
+) -> Vec<Node<'t>> {
+    let mut out = Vec::new();
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if skip(n) {
+            continue;
+        }
+        if n.child_count() == 0 || whole(n.kind()) {
+            out.push(n);
+            continue;
+        }
+        let mut cursor = n.walk();
+        let kids: Vec<Node<'t>> = n.children(&mut cursor).collect();
+        stack.extend(kids.into_iter().rev());
+    }
+    out
+}
+
 /// The named children of an item container in source order, those the grammar
 /// parked under an error node included: a stray token leaves the items around it
 /// whole inside the error, and their attributes, docs and container are still theirs.
@@ -400,4 +424,24 @@ fn through_errors<'t>(parent: Node<'t>) -> Vec<Node<'t>> {
         }
     }
     out
+}
+
+/// How many definitions each key has had.
+#[derive(Default)]
+struct Twins(std::collections::HashMap<super::LocalKey, u16>);
+
+impl Twins {
+    fn nth(&mut self, key: &super::LocalKey) -> u16 {
+        let seen = self.0.entry(key.clone()).or_insert(0);
+        *seen += 1;
+        *seen - 1
+    }
+
+    /// The key itself the first time, and told apart in source order after that.
+    fn apart(&mut self, key: super::LocalKey) -> super::LocalKey {
+        match self.nth(&key) {
+            0 => key,
+            nth => key.with_disambig(super::Disambig::Overload(nth)),
+        }
+    }
 }

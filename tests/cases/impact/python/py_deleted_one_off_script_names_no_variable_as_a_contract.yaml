@@ -1,0 +1,21 @@
+name: py_deleted_one_off_script_names_no_variable_as_a_contract
+mode: impact
+source: gh#1257
+issue_state: open
+tags: [python, removed-definition, contracts]
+repo:
+  initial_files:
+    tools/step2.py: |
+      source_path = "x.txt"
+      body = open(source_path).read()
+      before = "a"
+      after = "b"
+      open(source_path, "w").write(body.replace(before, after))
+    tools/keep.py: |
+      print("kept")
+  deleted_files:
+    - tools/step2.py
+  commit_message: Drop a one-off script
+expect:
+  contracts: [tools/step2.py]
+  not_removed: [source_path, body, before, after]

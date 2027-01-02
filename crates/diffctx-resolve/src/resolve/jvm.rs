@@ -22,6 +22,7 @@
 //!   a setter `setX(v)` are also the property `x`; an enum constant is a constant
 //!   of the companion.
 
+use super::twins::Placed;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -120,9 +121,7 @@ pub(super) struct FileRec {
     pub imports: Vec<ImportRec>,
     /// Where each local name is visible.
     pub locals: HashMap<Name, Vec<Range<u32>>>,
-    /// Definitions by the path of the scope that holds them.
-    pub children: HashMap<Path, Vec<usize>>,
-    pub by_path: HashMap<Path, Vec<usize>>,
+    pub placed: Placed,
     /// Every name the file refers to.
     pub names: HashSet<Name>,
     /// A file of the neighbouring language: its declarations are read through the
@@ -147,8 +146,7 @@ impl FileRec {
             project,
             imports: Vec::new(),
             locals: HashMap::new(),
-            children: HashMap::new(),
-            by_path: HashMap::new(),
+            placed: Placed::default(),
             names: HashSet::new(),
             foreign,
         };
@@ -204,15 +202,6 @@ impl FileRec {
         }
         file.package = package;
         file
-    }
-
-    /// Files the definition `id` under its path.
-    pub(super) fn place(&mut self, def: &Def, id: usize) -> Path {
-        let mut path = def.local.container.clone();
-        self.children.entry(path.clone()).or_default().push(id);
-        path.push(def.local.name.clone());
-        self.by_path.entry(path.clone()).or_default().push(id);
-        path
     }
 }
 

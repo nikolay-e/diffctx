@@ -88,7 +88,7 @@ impl LexicalEdgeBuilder {
         let profile = profile_from_path(frag.path());
         let idents =
             extract_identifier_list(&frag.content, TOKENIZATION.query_min_identifier_length);
-        filter_idents(&idents, 3, profile)
+        filter_idents(&idents, profile)
     }
 }
 

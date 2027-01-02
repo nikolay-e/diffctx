@@ -30,17 +30,18 @@
 //!   a comment is layout and a change of quote style is not.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use tree_sitter::{Language as TsLanguage, Node as TsNode};
 
-use crate::facts::config::syntax;
+use crate::facts::config::syntax::{self, text};
 use crate::facts::shell::{PathHead, PathUse, ShellPath};
 use crate::facts::{
     BlobFacts, Def, DefKind, Disambig, Extractor, Fact, Hasher, HeldAs, HeldString, Language,
     Lexical, Local, LocalKey, LocalKind, Name, Namespace, Receiver, Ref, Scope, Span, UseKind,
     Visibility, expired, hash_text,
 };
+use crate::parsers::respell::or_respelled;
 use diffctx_snapshot::snapshot::RunBudget;
 
 pub struct ShellExtractor;
@@ -60,6 +61,15 @@ const TABLE_COMMANDS: &[&str] = &[
 ];
 /// Nesting deeper than this is not read.
 const MAX_DEPTH: usize = 120;
+/// The builtins that set the variables they name: the flags that take a value, the flag
+/// whose value is a name, and which of the other words are names.
+const SETTERS: &[(&str, &str, char, RangeInclusive<usize>)] = &[
+    ("read", "dinNptu", 'a', 1..=usize::MAX),
+    ("mapfile", "cCdnOsu", 'a', 1..=1),
+    ("readarray", "cCdnOsu", 'a', 1..=1),
+    ("getopts", "", 'a', 2..=2),
+    ("printf", "", 'v', 0..=0),
+];
 /// Nodes between two looks at the run's deadline.
 const POLL_EVERY: usize = 256;
 /// Commands that run what their arguments name, so a variable they expand may hold a command.
@@ -76,6 +86,22 @@ fn grammar() -> Option<TsLanguage> {
 #[cfg(not(feature = "tree-sitter-bash"))]
 fn grammar() -> Option<TsLanguage> {
     None
+}
+
+fn arguments(command: TsNode<'_>) -> Vec<TsNode<'_>> {
+    let mut cursor = command.walk();
+    command
+        .children_by_field_name("argument", &mut cursor)
+        .collect()
+}
+
+/// The name a child of `export` or `declare` declares.
+fn declared(child: TsNode<'_>) -> Option<TsNode<'_>> {
+    match child.kind() {
+        "variable_name" => Some(child),
+        "variable_assignment" => child.child_by_field_name("name"),
+        _ => None,
+    }
 }
 
 /// Whether the shebang names a shell the bash grammar does not read.
@@ -186,6 +212,9 @@ impl Extractor for ShellExtractor {
             }
             return blob;
         };
+        let tree = or_respelled("bash", source, tree, |spelled| {
+            syntax::parse(&grammar, spelled.as_bytes(), budget)
+        });
         let root = tree.root_node();
         if root.has_error() {
             blob.parse_error(syntax::error_lines(root));
@@ -202,7 +231,7 @@ impl Extractor for ShellExtractor {
             blob.extractor_failed();
         }
         blob.facts = walker.facts;
-        blob.record_lexical(root);
+        blob.record_lexical(root, text);
         let run = sourcing_heredocs(root, source);
         blob.lexical.retain(|(range, _)| {
             !run.iter()
@@ -326,12 +355,6 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn text_of(&self, node: TsNode) -> &'a str {
-        self.text
-            .get(node.start_byte()..node.end_byte())
-            .unwrap_or("")
-    }
-
     /// The assignments of the script, by name.
     fn prepare(&mut self, root: TsNode<'a>) {
         let mut stack = vec![root];
@@ -349,7 +372,7 @@ impl<'a> Walker<'a> {
                 node.child_by_field_name("value"),
             ) {
                 self.assigned
-                    .entry(self.text_of(name))
+                    .entry(text(self.text, name))
                     .or_default()
                     .push(value);
             }
@@ -362,10 +385,10 @@ impl<'a> Walker<'a> {
         let children = syntax::children(node);
         let flags: String = children
             .iter()
-            .filter(|c| c.kind() == "word" && self.text_of(**c).starts_with('-'))
-            .map(|c| self.text_of(*c))
+            .filter(|c| c.kind() == "word" && text(self.text, **c).starts_with('-'))
+            .map(|c| text(self.text, *c))
             .collect();
-        let keyword = node.child(0).map_or("", |first| self.text_of(first));
+        let keyword = node.child(0).map_or("", |first| text(self.text, first));
         let exports = match keyword {
             "export" => !flags.contains('n'),
             "declare" | "typeset" => flags.contains('x'),
@@ -380,16 +403,11 @@ impl<'a> Walker<'a> {
             Named::Variable
         };
         for child in children {
-            let name = match child.kind() {
-                "variable_name" => Some(child),
-                "variable_assignment" => child.child_by_field_name("name"),
-                "word" if kind == Named::Function && !self.text_of(child).starts_with('-') => {
-                    Some(child)
-                }
-                _ => None,
-            };
-            if let Some(name) = name {
-                self.exported.insert((kind, self.text_of(name).to_string()));
+            let word = child.kind() == "word" && !text(self.text, child).starts_with('-');
+            let function = (kind == Named::Function && word).then_some(child);
+            if let Some(name) = function.or_else(|| declared(child)) {
+                self.exported
+                    .insert((kind, text(self.text, name).to_string()));
             }
         }
     }
@@ -419,7 +437,7 @@ impl<'a> Walker<'a> {
                     let Some(name) = node.child_by_field_name("name") else {
                         continue;
                     };
-                    let word = self.text_of(name);
+                    let word = text(self.text, name);
                     if !RUNNERS.contains(&word) && !word.starts_with('$') && !word.starts_with('"')
                     {
                         continue;
@@ -429,23 +447,14 @@ impl<'a> Walker<'a> {
                         let mut cursor = inner.walk();
                         nested.extend(inner.children(&mut cursor));
                         if inner.kind() == "variable_name" {
-                            runs.insert(self.text_of(inner));
+                            runs.insert(text(self.text, inner));
                         }
                     }
                 }
                 "declaration_command" => {
-                    let mut cursor = node.walk();
-                    for child in node.children(&mut cursor) {
-                        let name = match child.kind() {
-                            "variable_name" => Some(child),
-                            "variable_assignment" => child.child_by_field_name("name"),
-                            _ => None,
-                        };
-                        if let Some(name) =
-                            name.filter(|_| self.text_of(node).starts_with("export"))
-                        {
-                            runs.insert(self.text_of(name));
-                        }
+                    if text(self.text, node).starts_with("export") {
+                        let names = syntax::children(node).into_iter().filter_map(declared);
+                        runs.extend(names.map(|name| text(self.text, name)));
                     }
                 }
                 "variable_assignment" if node.parent().is_some_and(|p| p.kind() != "command") => {
@@ -454,7 +463,7 @@ impl<'a> Walker<'a> {
                         node.child_by_field_name("value"),
                     ) {
                         if self.is_literal(value) {
-                            values.push((self.text_of(name), value));
+                            values.push((text(self.text, name), value));
                         }
                     }
                 }
@@ -537,10 +546,13 @@ impl<'a> Walker<'a> {
         }
         match node.kind() {
             "function_definition" => {
-                self.function(node, depth);
+                self.function(node, function, depth);
                 return;
             }
-            "command" => self.command(node, scope),
+            "command" => {
+                self.set_by_builtin(node, scope, function);
+                self.command(node, scope);
+            }
             "variable_assignment" => self.assignment(node, scope, function, Decl::Plain),
             "declaration_command" => {
                 self.declaration(node, scope, function, depth);
@@ -554,14 +566,14 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn function(&mut self, node: TsNode<'a>, depth: usize) {
+    fn function(&mut self, node: TsNode<'a>, outer: Option<&str>, depth: usize) {
         let Some(name_node) = node.child_by_field_name("name") else {
             for child in syntax::children(node) {
                 self.visit(child, &Scope::Module, None, depth + 1);
             }
             return;
         };
-        let name = self.text_of(name_node).to_string();
+        let name = text(self.text, name_node).to_string();
         let earlier = self.functions.entry(name.clone()).or_insert(0);
         let mut local = LocalKey::value(name.as_str());
         if *earlier > 0 {
@@ -577,11 +589,15 @@ impl<'a> Walker<'a> {
             decorators: Vec::new(),
             visibility: self.visibility(Named::Function, &name),
             body_hash: self.tree_hash(node),
-            text_hash: hash_text(self.text_of(node).as_bytes()),
+            text_hash: hash_text(text(self.text, node).as_bytes()),
             doc_hash: None,
             initializer: Default::default(),
             span,
         }));
+        // A nested function writes the locals of the one around it (gh#1110).
+        let seen = self.locals.iter().filter(|l| Some(l.0.as_str()) == outer);
+        let seen: Vec<_> = seen.map(|l| (name.clone(), l.1.clone())).collect();
+        self.locals.extend(seen);
         let inside = Scope::Def(local);
         for child in syntax::children(node) {
             if child != name_node {
@@ -594,16 +610,15 @@ impl<'a> Walker<'a> {
         let Some(name_node) = node.child_by_field_name("name") else {
             return;
         };
-        let word = self.text_of(name_node);
+        let word = text(self.text, name_node);
         let site = syntax::span(name_node);
         if TABLE_COMMANDS.contains(&word) {
             self.table_flags(node, scope);
         }
         if matches!(word, "sed" | "awk" | "gawk" | "mawk") {
             // A single-quoted argument is the program, in another language.
-            let mut cursor = node.walk();
-            let programs = node
-                .children_by_field_name("argument", &mut cursor)
+            let programs = arguments(node)
+                .into_iter()
                 .filter(|a| a.kind() == "raw_string")
                 .map(|a| a.start_byte() as u32..a.end_byte() as u32);
             self.prose.extend(programs);
@@ -615,20 +630,18 @@ impl<'a> Walker<'a> {
         } else if matches!(word, "time" | "eval") {
             // These run the command after them in this shell, a function
             // included; `sudo`, `env` and `exec` run a program of that name.
-            let mut cursor = node.walk();
-            let arg = node
-                .children_by_field_name("argument", &mut cursor)
-                .find(|a| !self.text_of(*a).starts_with('-'))
+            let arg = arguments(node)
+                .into_iter()
+                .find(|a| !text(self.text, *a).starts_with('-'))
                 .filter(|a| a.kind() == "word");
             if let Some(arg) = arg {
-                let called = self.text_of(arg).to_string();
+                let called = text(self.text, arg).to_string();
                 self.call(called, syntax::span(arg), scope);
             }
         } else if word == "trap" {
-            let mut cursor = node.walk();
-            let handler = node
-                .children_by_field_name("argument", &mut cursor)
-                .find(|a| !self.text_of(*a).starts_with('-'))
+            let handler = arguments(node)
+                .into_iter()
+                .find(|a| !text(self.text, *a).starts_with('-'))
                 .filter(|a| matches!(a.kind(), "word" | "string" | "raw_string"));
             if let Some(handler) = handler {
                 self.trap_handler(handler, scope);
@@ -636,16 +649,13 @@ impl<'a> Walker<'a> {
         } else if matches!(word, "bash" | "sh" | "dash") {
             // `bash script args`: the first word that is no flag, unless the
             // shell is given code with `-c`.
-            let mut cursor = node.walk();
-            let args: Vec<TsNode<'a>> = node
-                .children_by_field_name("argument", &mut cursor)
-                .collect();
-            let code = args.iter().any(|a| self.text_of(*a) == "-c");
+            let args = arguments(node);
+            let code = args.iter().any(|a| text(self.text, *a) == "-c");
             let script = args
                 .iter()
-                .find(|a| !self.text_of(**a).starts_with('-'))
+                .find(|a| !text(self.text, **a).starts_with('-'))
                 .filter(|a| {
-                    let text = self.text_of(**a);
+                    let text = text(self.text, **a);
                     text.contains('/') || text.ends_with(".sh") || text.ends_with(".bash")
                 });
             if let Some(arg) = script.filter(|_| !code) {
@@ -665,12 +675,9 @@ impl<'a> Walker<'a> {
 
     /// The arguments of `-t name`, `--table name` and `--table=name`: relations.
     fn table_flags(&mut self, node: TsNode<'a>, scope: &Scope) {
-        let mut cursor = node.walk();
-        let args: Vec<TsNode<'a>> = node
-            .children_by_field_name("argument", &mut cursor)
-            .collect();
+        let args = arguments(node);
         for (at, arg) in args.iter().enumerate() {
-            let text = self.text_of(*arg);
+            let text = text(self.text, *arg);
             let named = match text.split_once('=') {
                 Some(("--table", name)) if arg.kind() == "word" => Some((*arg, name.to_string())),
                 _ if matches!(text, "-t" | "--table") => args
@@ -693,7 +700,7 @@ impl<'a> Walker<'a> {
     /// A trap handler is shell code run later: its first word is a call.
     fn trap_handler(&mut self, handler: TsNode<'a>, scope: &Scope) {
         let quoted = handler.kind() != "word";
-        let inner = &self.text_of(handler)[usize::from(quoted)..];
+        let inner = &text(self.text, handler)[usize::from(quoted)..];
         let lead = inner.len() - inner.trim_start().len();
         let word = inner[lead..]
             .split(|c: char| c.is_whitespace() || ";&|<>()$\"'`".contains(c))
@@ -734,7 +741,7 @@ impl<'a> Walker<'a> {
     /// How a word spells a path, its variables read off their assignments in the
     /// same script when every assignment agrees.
     fn spelled(&self, node: TsNode<'a>, depth: u8) -> Spelled {
-        let text = self.text_of(node);
+        let text = text(self.text, node);
         let script_dir =
             |t: &str| t.contains("$0") || t.contains("${0") || t.contains("BASH_SOURCE");
         match node.kind() {
@@ -782,12 +789,12 @@ impl<'a> Walker<'a> {
         let children = syntax::children(node);
         let keyword = node
             .child(0)
-            .map_or("", |first| self.text_of(first))
+            .map_or("", |first| text(self.text, first))
             .to_string();
         let global_flag = children.iter().any(|c| {
             c.kind() == "word"
-                && self.text_of(*c).starts_with('-')
-                && self.text_of(*c).contains('g')
+                && text(self.text, *c).starts_with('-')
+                && text(self.text, *c).contains('g')
         });
         let decl = match keyword.as_str() {
             "local" => Decl::Local,
@@ -804,7 +811,7 @@ impl<'a> Walker<'a> {
                 }
                 "variable_name" => {
                     if let (Decl::Local, Some(function)) = (decl, function) {
-                        let name = self.text_of(child).to_string();
+                        let name = text(self.text, child).to_string();
                         self.local(&name, child, scope, function);
                     }
                 }
@@ -831,7 +838,47 @@ impl<'a> Walker<'a> {
         if node.parent().is_some_and(|p| p.kind() == "command") {
             return;
         }
-        let raw = self.text_of(name_node);
+        self.assign(node, name_node, scope, function, decl);
+    }
+
+    /// The variables a builtin sets by name: `read -r a b`, `printf -v out`.
+    fn set_by_builtin(&mut self, node: TsNode<'a>, scope: &Scope, function: Option<&str>) {
+        let word = (node.child_by_field_name("name")).map_or("", |name| text(self.text, name));
+        let Some((_, valued, into, operands)) = SETTERS.iter().find(|row| row.0 == word) else {
+            return;
+        };
+        let (mut at, mut flag) = (0, None);
+        for arg in arguments(node) {
+            let spelled = text(self.text, arg);
+            let named = match (flag.take(), spelled.strip_prefix('-')) {
+                (Some(given), _) => given == *into,
+                (None, Some(flags)) => {
+                    flag = flags
+                        .chars()
+                        .last()
+                        .filter(|f| f == into || valued.contains(*f));
+                    false
+                }
+                (None, None) => {
+                    at += 1;
+                    operands.contains(&at)
+                }
+            };
+            if named && arg.kind() == "word" {
+                self.assign(arg, arg, scope, function, Decl::Plain);
+            }
+        }
+    }
+
+    fn assign(
+        &mut self,
+        node: TsNode<'a>,
+        name_node: TsNode<'a>,
+        scope: &Scope,
+        function: Option<&str>,
+        decl: Decl,
+    ) {
+        let raw = text(self.text, name_node);
         let name = raw.split('[').next().unwrap_or(raw).to_string();
         if let (Decl::Local, Some(function)) = (decl, function) {
             self.local(&name, name_node, scope, function);
@@ -850,7 +897,7 @@ impl<'a> Walker<'a> {
                 decorators: Vec::new(),
                 visibility: self.visibility(Named::Variable, &name),
                 body_hash: self.tree_hash(node),
-                text_hash: hash_text(self.text_of(node).as_bytes()),
+                text_hash: hash_text(text(self.text, node).as_bytes()),
                 doc_hash: None,
                 initializer: Default::default(),
             }));
@@ -877,7 +924,7 @@ impl<'a> Walker<'a> {
         else {
             return;
         };
-        let name = self.text_of(name_node);
+        let name = text(self.text, name_node);
         // A positional or special parameter (`$0`, `$1`, `$_`) is the shell's, never
         // a variable some script assigns.
         if name == "_" || name.bytes().all(|b| b.is_ascii_digit()) {
@@ -908,7 +955,7 @@ impl<'a> Walker<'a> {
             return;
         }
         if node.child_count() == 0 {
-            hasher.token(self.text_of(node).as_bytes());
+            hasher.token(text(self.text, node).as_bytes());
             return;
         }
         hasher.token(node.kind().as_bytes());

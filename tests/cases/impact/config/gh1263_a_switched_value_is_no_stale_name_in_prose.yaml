@@ -1,0 +1,31 @@
+name: gh1263_a_switched_value_is_no_stale_name_in_prose
+mode: impact
+source: gh#1263
+issue_state: open
+tags: [config, stale, prose]
+repo:
+  initial_files:
+    settings.json: |
+      {
+        "model": "alpha",
+        "timeout": 5
+      }
+    docs/roles.md: |
+      The reviewer role runs on alpha at high effort.
+    docs/guide.md: |
+      Set the model to `alpha` for costly work.
+    bin/show.py: |
+      import json
+      print(json.load(open("settings.json"))["model"])
+  changed_files:
+    settings.json: |
+      {
+        "model": "beta",
+        "timeout": 5
+      }
+  commit_message: Switch the model
+# In the first page `alpha` is a word of the sentence; the second sets it off as code.
+expect:
+  stale: [docs/guide.md]
+  not_stale: [docs/roles.md]
+  named_by: [bin/show.py]

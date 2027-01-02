@@ -1,0 +1,23 @@
+name: fj334_a_comment_outside_every_definition_is_no_absence_claim
+mode: impact
+source: fj#334
+issue_state: open
+tags: [python, comment-only, absence-claim]
+repo:
+  initial_files:
+    src/api/a.py: |
+      # Keys are opaque strings.
+      import os
+
+
+      def load_x(key):
+          return os.environ[key]
+  changed_files:
+    src/api/a.py: |
+      import os
+
+
+      def load_x(key):
+          return os.environ[key]
+expect:
+  no_negative_claims: true

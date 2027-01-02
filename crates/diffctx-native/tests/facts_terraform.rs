@@ -114,6 +114,7 @@ fn a_reference_is_owned_by_the_definition_that_holds_it() {
         [
             "Read local.a in def:local.b",
             "Read aws_s3_bucket.logs in def:output.id",
+            "Read aws_s3_bucket.logs.id in def:output.id",
             "Read var.region in def:aws_s3_bucket.logs",
             "Write module.net.cidr in def:module.net",
             "Read var.region in def:module.net",
@@ -145,6 +146,7 @@ fn every_form_of_traversal_names_what_it_reads() {
     let source = "resource \"aws_instance\" \"web\" {\n  ami       = data.aws_ami.base.id\n  subnet_id = module.net.subnet_ids[0]\n  tags      = merge(local.tags, { Name = var.name, (var.key) = module.net })\n  count     = length(var.zones)\n  zone      = var.zones[count.index]\n  ids       = [for z in var.zones : z.id if z.up]\n  cidr      = path.module\n  bucket    = aws_s3_bucket.logs[*].id\n\n  dynamic \"rule\" {\n    for_each = var.rules\n    content {\n      port = rule.value.port\n    }\n  }\n}\n";
     let expected: Vec<String> = [
         "Read data.aws_ami.base",
+        "Read data.aws_ami.base.id",
         "Read module.net.subnet_ids",
         "Read local.tags",
         "Read var.name",

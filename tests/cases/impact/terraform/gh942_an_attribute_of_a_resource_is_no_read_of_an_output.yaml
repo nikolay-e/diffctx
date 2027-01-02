@@ -1,0 +1,40 @@
+name: gh942_an_attribute_of_a_resource_is_no_read_of_an_output
+mode: impact
+source: gh#942
+issue_state: open
+tags: [terraform, root-module]
+repo:
+  initial_files:
+    main.tf: |
+      module "vpc" {
+        source = "./modules/vpc"
+      }
+
+      output "network" {
+        value = module.vpc.id
+      }
+    modules/vpc/main.tf: |
+      resource "null_resource" "this" {}
+
+      data "aws_region" "here" {}
+
+      locals {
+        region = data.aws_region.here.id
+      }
+    modules/vpc/outputs.tf: |
+      output "id" {
+        value = null_resource.this.id
+      }
+  changed_files:
+    modules/vpc/outputs.tf: |
+      output "id" {
+        value = "${null_resource.this.id}-main"
+      }
+  commit_message: "rename the id"
+expect:
+  # `.id` of a resource or a data source is its provider's, in the output's own body too.
+  exact: true
+  changed: [modules/vpc/outputs.tf::output.id]
+  relations:
+    - {from: "main.tf::output.network", to: "modules/vpc/outputs.tf::output.id", kind: reads, resolution: resolved}
+  discloses: false

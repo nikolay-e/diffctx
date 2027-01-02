@@ -47,7 +47,7 @@ use std::rc::Rc;
 use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
-use super::{Hugs, join_tokens, read_tree, span, through_errors, unread_lines};
+use super::{Hugs, join_tokens, leaves, read_tree, span, through_errors, unread_lines};
 use crate::facts::{
     BlobFacts, Def, DefKind, Disambig, EntryKind, EntryPoint, Export, Extractor, Fact, Import,
     ImportKind, Language, Local, LocalKey, LocalKind, ModulePath, Name, Namespace, Receiver, Ref,
@@ -157,7 +157,7 @@ struct Walker<'t> {
     too_deep: bool,
     facts: Vec<Fact>,
     /// How many definitions each key has had, for twins.
-    twins: HashMap<LocalKey, u16>,
+    twins: super::Twins,
     /// The locals of the function, block and closure scopes around, innermost
     /// last, with the type their declaration states and, for a slice, array,
     /// `Vec`, set or `Option`, the type of its element.
@@ -175,7 +175,7 @@ impl<'t> Walker<'t> {
             halted: false,
             too_deep: false,
             facts: Vec::new(),
-            twins: HashMap::new(),
+            twins: super::Twins::default(),
             locals: Vec::new(),
             defining_macro: false,
         }
@@ -335,9 +335,7 @@ impl<'t> Walker<'t> {
         if let Some(tr) = &cx.impl_trait {
             key = key.with_disambig(Disambig::ImplOf(TypeName::new(tr.as_str())));
         }
-        let seen = self.twins.entry(key.clone()).or_insert(0);
-        let nth = *seen;
-        *seen += 1;
+        let nth = self.twins.nth(&key);
         if nth == 0 {
             return key;
         }
@@ -391,28 +389,16 @@ impl<'t> Walker<'t> {
 
     /// The declaration without its body, comments and attributes.
     fn signature(&self, node: Node<'t>, members: &[Node<'t>]) -> String {
-        let mut tokens: Vec<&'t str> = Vec::new();
-        let mut stack = vec![node];
-        let body = node.child_by_field_name("body");
-        let value = node.child_by_field_name("value");
-        while let Some(n) = stack.pop() {
-            if n.kind().ends_with("comment") || n.kind() == "attribute_item" {
-                continue;
-            }
-            let held = Some(n.id()) == body.map(|b| b.id())
-                || Some(n.id()) == value.map(|v| v.id())
-                || members.iter().any(|m| m.id() == n.id());
-            if held {
-                continue;
-            }
-            if n.child_count() == 0 {
-                tokens.push(self.text(n));
-            } else {
-                let mut cursor = n.walk();
-                let kids: Vec<Node<'t>> = n.children(&mut cursor).collect();
-                stack.extend(kids.into_iter().rev());
-            }
-        }
+        let body = node.child_by_field_name("body").map(|b| b.id());
+        let value = node.child_by_field_name("value").map(|v| v.id());
+        let held = |n: Node<'t>| {
+            n.kind().ends_with("comment")
+                || n.kind() == "attribute_item"
+                || [body, value].contains(&Some(n.id()))
+                || members.iter().any(|m| m.id() == n.id())
+        };
+        let leaves = leaves(node, held, |_| false).into_iter();
+        let tokens: Vec<&'t str> = leaves.map(|n| self.text(n)).collect();
         join_tokens(&tokens, &HUGS)
     }
 

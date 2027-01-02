@@ -80,8 +80,8 @@ pub struct Changed {
     /// Defined inside a function: named only there, so a file elsewhere that
     /// spells the name is no hedge on it (#546).
     pub local: bool,
-    /// Was part of the module's public surface and no longer is, removed or
-    /// kept without its `export` or `pub`: a contract that moved.
+    /// Was part of the module's public surface at the base, and its place there
+    /// moved: removed, kept without its `export` or `pub`, or with another signature.
     pub public: bool,
     /// What the range did to the definition, for the folding table; none when
     /// it was removed, renamed, moved, re-scoped, ambiguously paired or added.

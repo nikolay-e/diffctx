@@ -28,10 +28,11 @@ use diffctx_graph::discovery::{
     BM25Discovery, DefaultDiscovery, DiscoveryContext, DiscoveryStrategy, EnsembleDiscovery,
     ReverseReferenceDiscovery, TestFileDiscovery,
 };
-use diffctx_graph::fragmentation::process_files_for_fragments;
+use diffctx_graph::fragmentation::{is_generated_file, process_files_for_fragments};
 use diffctx_graph::scoring::{ScoringResult, create_scoring_strategy};
 use diffctx_select::postpass;
-use diffctx_select::utility::InformationNeed;
+use diffctx_select::utility::needs::needs_from_diff;
+use diffctx_select::utility::{InformationNeed, compute_file_importance};
 use diffctx_snapshot::candidate_files;
 use diffctx_snapshot::resource::reason_for;
 use diffctx_snapshot::snapshot;
@@ -289,33 +290,6 @@ fn sibling_locals(
     local_uses(&state.root_dir, symbol_files, name, &state.run)
 }
 
-/// Line count for an untracked file, or `None` when it is binary — the same
-/// NUL test the fragment reader applies, so a Latin-1 source file counts
-/// (and is later decoded lossily, with disclosure) exactly as it does once
-/// committed, while a real binary stays excluded.
-///
-/// Untracked files are scanned before any size filter applies
-/// (`max_changed_file_size` is enforced later, in fragmentation); the reader
-/// refuses a blob past its read cap, so a dirty tree holding one multi-GB log
-/// is not allocated here, and the refusal is noted on the run.
-///
-/// The count matches `str::lines` (both split on `\n` and neither counts a
-/// trailing newline as a line).
-fn count_text_lines(source: &Source, path: &Path) -> Option<u32> {
-    const CHUNK: usize = 64 * 1024;
-
-    let bytes = source.read_bytes(path)?;
-    if diffctx_snapshot::resource::looks_binary(&bytes[..bytes.len().min(CHUNK)]) {
-        return None;
-    }
-    let newlines = bytes.iter().filter(|b| **b == b'\n').count() as u32;
-    Some(match bytes.last() {
-        None => 0,
-        Some(b'\n') => newlines,
-        Some(_) => newlines.saturating_add(1),
-    })
-}
-
 /// Everything `compute_scored_state` decides BEFORE any parsing: the hunk
 /// set after the disclosure policy ran, the changed-file list after every
 /// exclusion, and the display/count lists those policies owe the output.
@@ -392,7 +366,7 @@ pub(crate) fn collect_hunks_with_untracked(
     // files nobody meant to commit and diffctx cannot read (#423).
     let mut text_files = Vec::with_capacity(untracked_files.len());
     for f in untracked_files {
-        let Some(line_count) = count_text_lines(source, &f) else {
+        let Some(line_count) = hunks::count_text_lines(source, &f) else {
             continue;
         };
         if line_count > 0 {
@@ -1159,9 +1133,7 @@ fn resolve_symbol_change_set(
     }
 
     let mut seen: FxHashSet<FragmentId> = FxHashSet::default();
-    let mut fragments = diffctx_graph::fragmentation::process_files_for_fragments(
-        &files, root_dir, &mut seen, true, run,
-    );
+    let mut fragments = process_files_for_fragments(&files, root_dir, &mut seen, true, run);
     diffctx_facts::overlay::overlay_definitions(&mut fragments, &run.source());
     let indent = |f: &Fragment| {
         f.content
@@ -1195,38 +1167,28 @@ fn resolve_symbol_change_set(
     // guessed from indentation. An extension's receiver is the last of its
     // container, set apart by the `ImplOf` disambiguator.
     let kotlin_owned = |def: &Fragment, owner: &str| -> Option<bool> {
-        use diffctx_facts::facts::lang::kotlin::KotlinExtractor;
-        use diffctx_facts::facts::{Disambig, Extractor as _, Fact};
+        use diffctx_facts::facts::{Disambig, Fact, Name, local_facts};
         if diffctx_base::languages::get_language_for_file(def.path()) != Some("kotlin") {
             return None;
         }
         let text = run.source().read_to_string(Path::new(def.path()))?;
-        let blob = KotlinExtractor.extract(
-            text.as_bytes(),
-            &diffctx_snapshot::snapshot::RunBudget::default(),
-        );
         let (name, line) = (def.symbol_name.as_deref()?, def.start_line());
-        let decl = blob
-            .facts
-            .iter()
+        let blob = local_facts(def.path(), &text)?;
+        let stated = (blob.facts.iter())
             .filter_map(|fact| match fact {
-                Fact::Definition(d)
-                    if d.local.name.as_str() == name
-                        && d.span.lines.0 <= line
-                        && line <= d.span.lines.1 =>
-                {
-                    Some(d)
-                }
+                Fact::Definition(d) => Some(d),
                 _ => None,
             })
+            .filter(|d| d.local.name.as_str() == name)
+            .filter(|d| d.span.lines.0 <= line && line <= d.span.lines.1)
             .min_by_key(|d| d.span.bytes.len())?;
-        let container = &decl.local.container;
-        let receiver = match &decl.local.disambig {
+        let receiver = match &stated.local.disambig {
             Some(Disambig::ImplOf(receiver)) => Some(receiver.as_str()),
             _ => None,
         };
-        let owners = &container[..container.len() - usize::from(receiver.is_some())];
-        Some(owners.last().map(|o| o.as_str()) == Some(owner) || receiver == Some(owner))
+        let mut owners =
+            (stated.local.container.iter().rev()).skip(usize::from(receiver.is_some()));
+        Some(owners.next().map(Name::as_str) == Some(owner) || receiver == Some(owner))
     };
     let owned_by = |def: &Fragment, owner: &str| {
         if let Some(owned) = kotlin_owned(def, owner).or_else(|| {
@@ -1276,6 +1238,12 @@ fn resolve_symbol_change_set(
             }
         }
     }
+    // A declaration file types the source beside it: the two are one definition.
+    let paths: Vec<&str> = definitions.iter().map(|d| d.path()).collect();
+    definitions.retain(|d| {
+        let source = |module: &str| paths.contains(&format!("{module}.js").as_str());
+        !d.path().strip_suffix(".d.ts").is_some_and(source)
+    });
     let container = segments[..segments.len() - 1].join(".");
     for stand_in in shadowed_definitions(&fragments, &definitions, name, &container, run) {
         definitions.push(stand_in);
@@ -1473,28 +1441,7 @@ fn resolve_anchor(
             Some(query),
         ),
     };
-    let analysis = match opened {
-        Ok(analysis) => analysis,
-        // The deadline or a cancellation cut the snapshot's listing
-        // short: nothing was read, so the answer is the partial one
-        // that names the limit, never a clean tree (a `--symbol` run
-        // included: no definition was looked for, none is absent).
-        Err(e) if e.is_interruption() => {
-            run.note(diffctx_snapshot::resource::reason_for(&e));
-            return Ok((
-                None,
-                None,
-                ChangeSet::Empty {
-                    changed_files: Vec::new(),
-                    untracked_files: Vec::new(),
-                    lockfile_changes: Vec::new(),
-                    ignored_changes: Vec::new(),
-                    policy_excluded_count: 0,
-                },
-            ));
-        }
-        Err(e) => return Err(e.into()),
-    };
+    let analysis = opened?;
     run.set_source(analysis.head());
     if let Some(query) = symbol {
         return Ok((
@@ -1547,7 +1494,27 @@ pub fn compute_scored_state_anchored(
     }
 
     let (resolved_range, staged, change_set) =
-        resolve_anchor(&root_dir, anchor, &scope, &run, t_entry)?;
+        match resolve_anchor(&root_dir, anchor, &scope, &run, t_entry) {
+            Ok(anchored) => anchored,
+            // The deadline or a cancellation cut a read of the change short,
+            // whichever read it was: the answer is the partial one that names
+            // the limit, never an error and never a clean tree (a `--symbol`
+            // run included: no definition was looked for, none is absent).
+            Err(e) => match e.downcast_ref::<snapshot::SnapshotError>() {
+                Some(cut) if cut.is_interruption() => {
+                    run.note(diffctx_snapshot::resource::reason_for(cut));
+                    let unread = ChangeSet::Empty {
+                        changed_files: Vec::new(),
+                        untracked_files: Vec::new(),
+                        lockfile_changes: Vec::new(),
+                        ignored_changes: Vec::new(),
+                        policy_excluded_count: 0,
+                    };
+                    (None, None, unread)
+                }
+                _ => return Err(e),
+            },
+        };
     let index_tree = staged.map(|s| s.tree);
     let diff_range = resolved_range.as_deref();
 
@@ -1908,7 +1875,7 @@ pub fn classify_changes(
                 .collect();
             let generated = head_by_path
                 .get(key.as_ref())
-                .is_some_and(|f| diffctx_graph::fragmentation::is_generated_file(path, &f.content));
+                .is_some_and(|f| is_generated_file(root_dir, path, &f.content));
             let (removed, added, runs_layout) = sides_by_file
                 .get(display.as_str())
                 .map_or((&[][..], &[][..], false), |(r, a, l)| {
@@ -1984,7 +1951,8 @@ pub fn score_from_fragments(
         run,
     );
 
-    let mut needs = diffctx_select::utility::needs::needs_from_diff(fragments, core_ids, diff_text);
+    let root = repo_root.unwrap_or(Path::new(""));
+    let mut needs = needs_from_diff(root, fragments, core_ids, diff_text);
     if needs.len() > run.budget().max_needs {
         // Highest priority first, then a total order, so the cap keeps the
         // same needs on every machine.
@@ -1999,6 +1967,11 @@ pub fn score_from_fragments(
     }
     scored.needs = needs;
     scored
+}
+
+fn displayed<'a>(root: &Path, paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<String> {
+    let shown = |p: &PathBuf| diffctx_base::paths::display_rel_or_abs(root, p);
+    paths.into_iter().map(shown).collect()
 }
 
 /// Tokens one inventory row (`changes[]`) costs beyond its path.
@@ -2067,6 +2040,7 @@ pub struct PostpassOutcome {
 /// construction (#149).
 #[expect(clippy::too_many_arguments)]
 pub fn select_and_postpass(
+    root_dir: &Path,
     scoring_result: &ScoringResult,
     all_fragments: &[Fragment],
     core_ids: &FxHashSet<FragmentId>,
@@ -2117,9 +2091,8 @@ pub fn select_and_postpass(
             )
         }
         diffctx_config::mode::ObjectiveMode::Submodular => {
-            let file_importance = diffctx_select::utility::compute_file_importance(
-                &scoring_result.filtered_fragments,
-            );
+            let file_importance =
+                compute_file_importance(root_dir, &scoring_result.filtered_fragments);
             diffctx_select::select::lazy_greedy_select(
                 scoring_result.filtered_fragments.clone(),
                 core_ids,
@@ -2190,11 +2163,7 @@ pub fn select_and_postpass(
 /// first and selection spends the rest. Shared with the corpus harness so a
 /// budget is spent the same way in both (#149, #241).
 pub fn envelope_tokens_of(state: &ScoredState) -> u32 {
-    let mut listed: Vec<String> = state
-        .changed_files
-        .iter()
-        .map(|p| diffctx_base::paths::display_rel_or_abs(&state.root_dir, p))
-        .collect();
+    let mut listed: Vec<String> = displayed(&state.root_dir, &state.changed_files);
     listed.extend(state.deleted_files.iter().cloned());
     listed.extend(state.lockfile_changes.iter().cloned());
     listed.extend(state.ignored_changes.iter().cloned());
@@ -2267,6 +2236,7 @@ pub fn run_selection(
         tau: tau_effective,
         gated,
     } = select_and_postpass(
+        &state.root_dir,
         &state.scoring_result,
         &state.all_fragments,
         &state.core_ids,
@@ -2387,11 +2357,7 @@ pub fn select_with_params(
             &state.changed_files,
             &state.all_fragments,
         ),
-        changed_files: state
-            .changed_files
-            .iter()
-            .map(|p| diffctx_base::paths::display_rel_or_abs(&state.root_dir, p))
-            .collect(),
+        changed_files: displayed(&state.root_dir, &state.changed_files),
         deleted_files: state.deleted_files.clone(),
         renamed_files: state.renamed_files.clone(),
         lockfile_changes: state.lockfile_changes.clone(),
@@ -2795,10 +2761,7 @@ fn build_diff_context_full(
         commit_messages: Vec::new(),
         changes: classify_changes(&root_dir, &changed_files, &hunks, &[], &all_fragments),
         fragmentless: fragmentless_changed_files(&root_dir, &changed_files, &all_fragments),
-        changed_files: changed_files
-            .iter()
-            .map(|p| diffctx_base::paths::display_rel_or_abs(&root_dir, p))
-            .collect(),
+        changed_files: displayed(&root_dir, &changed_files),
         deleted_files: deleted_display,
         renamed_files: renamed_display,
         // `--full` is the escape hatch that promises every fragment of the
@@ -2829,11 +2792,7 @@ fn deletion_rename_displays(
     source: &Source,
     names: &diff_parse::DiffNames,
 ) -> (Vec<String>, Vec<(String, String)>) {
-    let mut deleted: Vec<String> = names
-        .deleted
-        .iter()
-        .map(|p| diffctx_base::paths::display_rel_or_abs(root_dir, p))
-        .collect();
+    let mut deleted: Vec<String> = displayed(root_dir, &names.deleted);
     deleted.sort();
     let mut renamed = names.rename_pairs();
     // A deletion or rename of a withheld file is no exception to withholding

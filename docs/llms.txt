@@ -1,7 +1,7 @@
 # diffctx
 
 > Selects the minimum set of code fragments an LLM needs to understand a git
-> diff, under a hard token budget. Deterministic, runs locally, makes no model
+> diff, under a token budget. Deterministic, runs locally, makes no model
 > calls. Ships a Model Context Protocol (MCP) server so AI coding agents can
 > fetch diff context in one call instead of exploring a repository by hand.
 
@@ -30,7 +30,11 @@ current package, CLI, and repository are all `diffctx`.
   `pipx install 'diffctx[mcp]'`)
 - `uvx diffctx . --diff HEAD~1` (zero-install)
 - `cargo install diffctx` / `npx diffctx` / `docker run ghcr.io/nikolay-e/diffctx`
-  (native binary: diff mode, YAML/JSON output)
+  (native binary: diff mode, YAML/JSON output); on Windows also Scoop:
+  `scoop bucket add diffctx https://github.com/nikolay-e/diffctx`, then
+  `scoop install diffctx/diffctx`
+- GitHub Action: hands the context of a pull request's diff to the next step, see
+  https://diffctx.com/product/github-action.html
 
 ## MCP server
 
@@ -54,7 +58,8 @@ tools `get_tree_map` / `get_file_context` are removed (see MIGRATION.md).
 
 Diff-aware context selection is formulated as budgeted submodular maximization
 over multi-resolution fragments on a typed dependency graph, with lazy-greedy
-selection under a partition matroid. Evaluated on 1500 instances across
+selection under a partition matroid. The paper's engine was evaluated on 1500
+instances across
 SWE-bench Verified, PolyBench-500, and ContextBench Verified.
 
 At an 8000-token budget: pooled file recall 0.919 [0.908, 0.929]. Against

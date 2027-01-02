@@ -71,6 +71,8 @@ repo:
               return REGISTRY.getOrDefault(key, alpha()).build();
           }
       }
+# The registry's row names the test, so the builder is not said to have none beside it:
+# the judge holds every case to that (a row's tests are tests of its definition).
 expect:
   exact: false
   changed: [src/main/java/a/Builder.java::beta]

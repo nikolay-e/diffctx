@@ -1,0 +1,67 @@
+name: java_what_only_an_unused_test_helper_calls_is_untested
+mode: impact
+source: synthetic
+issue_state: open
+tags: [java, tests-reach]
+repo:
+  initial_files:
+    pom.xml: |
+      <project><modelVersion>4.0.0</modelVersion><groupId>demo</groupId><artifactId>demo</artifactId><version>1</version></project>
+    src/main/java/demo/Shop.java: |
+      package demo;
+
+      public class Shop {
+          public static int price(int x) {
+              return x * 2;
+          }
+
+          public static int fee(int x) {
+              return x * 4;
+          }
+      }
+    src/test/java/demo/Helpers.java: |
+      package demo;
+
+      class Helpers {
+          static int unusedHelper() {
+              return Shop.price(1);
+          }
+
+          static int usedHelper() {
+              return Shop.fee(1);
+          }
+      }
+    src/test/java/demo/FeeTest.java: |
+      package demo;
+
+      import org.junit.jupiter.api.Test;
+      import static org.junit.jupiter.api.Assertions.assertEquals;
+
+      class FeeTest {
+          @Test
+          void aFeeIsTaken() {
+              assertEquals(4, Helpers.usedHelper());
+          }
+      }
+  changed_files:
+    src/main/java/demo/Shop.java: |
+      package demo;
+
+      public class Shop {
+          public static int price(int x) {
+              return x * 3;
+          }
+
+          public static int fee(int x) {
+              return x * 5;
+          }
+      }
+  commit_message: "price and fee"
+# fj#598: `price` is used by a helper no test calls, `fee` by one a test does.
+expect:
+  changed: [price, fee]
+  callers:
+    price: [src/test/java/demo/Helpers.java::unusedHelper]
+    fee: [src/test/java/demo/Helpers.java::usedHelper]
+  untested: [price]
+  not_untested: [fee]

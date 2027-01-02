@@ -1496,7 +1496,8 @@ repo:
     - pkg/schema.py
   commit_message: "pkg: drop the unused schema module"
 expect:
-  removed: [Model0, Model9]
+  removed: [pkg/schema.py]
+  not_removed: [Model0, Model9]
   # no file imports pkg.schema, so no instance of its classes can exist and the
   # removed fields owe no word-count hedge ("`type` is a whole word on N lines").
   # A file that spells a field name reaches nothing: only a file that names the

@@ -64,10 +64,6 @@ fn extract_requires(content: &str) -> FxHashSet<String> {
     refs
 }
 
-fn extract_ns(content: &str) -> Option<String> {
-    NS_RE.captures(content).map(|c| c[1].to_string())
-}
-
 fn extract_defs(content: &str) -> FxHashSet<String> {
     base::captures1(&DEFN_RE, content).collect()
 }
@@ -89,7 +85,7 @@ impl EdgeBuilder for ClojureEdgeBuilder {
         let mut ns_to_frags: FxHashMap<String, Vec<_>> = FxHashMap::default();
         let defs = base::DefIndex::new(&frags, reverse_factor, extract_defs);
         for f in &frags {
-            if let Some(ns) = extract_ns(&f.content) {
+            if let Some(ns) = NS_RE.captures(&f.content).map(|c| c[1].to_string()) {
                 let leaf = ns.split('.').next_back().unwrap_or(&ns).to_lowercase();
                 ns_to_frags.entry(leaf).or_default().push(f.id.clone());
                 ns_to_frags

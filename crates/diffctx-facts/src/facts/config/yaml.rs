@@ -53,7 +53,7 @@ pub(super) fn read(text: &str, options: Options, budget: &RunBudget, out: &mut R
         out.errors = syntax::error_lines(root);
     }
     if masked.is_none() {
-        if let Some(found) = lexical::of(Language::Config, root) {
+        if let Some(found) = lexical::of(Language::Config, root, source.as_bytes()) {
             out.lexical = found;
         }
     }
@@ -108,14 +108,6 @@ impl Reader<'_> {
         documents
     }
 
-    /// The text of a node as written. Tree-sitter offsets of a UTF-8 text are
-    /// char boundaries, so the slice always exists.
-    fn slice(&self, node: TsNode) -> &str {
-        self.text
-            .get(node.start_byte()..node.end_byte())
-            .unwrap_or("")
-    }
-
     fn touched(&self, span: &Span) -> bool {
         template::touches(self.templates, &span.bytes)
     }
@@ -143,7 +135,7 @@ impl Reader<'_> {
             for child in syntax::children(wrapper) {
                 match child.kind() {
                     "anchor" => anchor = Some(self.anchor_name(child)),
-                    "tag" => tag = Some(self.slice(child).to_string()),
+                    "tag" => tag = Some(syntax::text(self.text, child).to_string()),
                     _ if content.is_none() => content = Some(child),
                     _ => {}
                 }
@@ -194,7 +186,10 @@ impl Reader<'_> {
         let named = syntax::children(node)
             .into_iter()
             .find(|child| matches!(child.kind(), "anchor_name" | "alias_name"));
-        let text = named.map_or_else(|| self.slice(node), |name| self.slice(name));
+        let text = named.map_or_else(
+            || syntax::text(self.text, node),
+            |name| syntax::text(self.text, name),
+        );
         text.trim_start_matches(['&', '*']).to_string()
     }
 
@@ -266,7 +261,7 @@ impl Reader<'_> {
                 self.scalar(at, folded.replace("''", "'"), ScalarKind::Str, true)
             }
             "block_scalar" => {
-                let text = block_scalar(self.slice(at), indent);
+                let text = block_scalar(syntax::text(self.text, at), indent);
                 self.scalar(at, text, ScalarKind::Str, false)
             }
             "alias" => self.alias(at),
@@ -284,12 +279,12 @@ impl Reader<'_> {
 
     /// A quoted scalar without its quotes.
     fn inner(&self, at: TsNode) -> &str {
-        let raw = self.slice(at);
+        let raw = syntax::text(self.text, at);
         raw.get(1..raw.len().saturating_sub(1)).unwrap_or(raw)
     }
 
     fn plain(&self, at: TsNode) -> Node {
-        let text = fold_flow(self.slice(at), false);
+        let text = fold_flow(syntax::text(self.text, at), false);
         let kind = at.named_child(0).map(|child| child.kind());
         match kind {
             Some("null_scalar") => Node::null(syntax::span(at)),
@@ -340,7 +335,7 @@ impl Reader<'_> {
         let node = self.node(at, indent, depth + 1);
         let text = match &node.value {
             Value::Scalar(scalar) => scalar.text.clone(),
-            _ => self.slice(at).trim().to_string(),
+            _ => syntax::text(self.text, at).trim().to_string(),
         };
         Key {
             text,

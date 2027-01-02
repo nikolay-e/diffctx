@@ -1,10 +1,12 @@
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::utility::needs::{InformationNeed, match_strength_typed};
-use diffctx_base::types::Fragment;
+use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::limits::UTILITY;
 use diffctx_config::config::needs::NEEDS;
 
@@ -19,6 +21,21 @@ pub(crate) struct UtilityState {
     pub changed_dirs: FxHashSet<PathBuf>,
     pub proximity_decay: f64,
     pub file_importance: FxHashMap<Arc<str>, f64>,
+    /// What `max_rel` covers of the run's needs: only a selection moves it.
+    pub covered: f64,
+    /// Which of the run's needs a fragment meets, and how strongly: no selection moves it.
+    pub matches: RefCell<FxHashMap<FragmentId, Matches>>,
+}
+
+type Matches = Rc<[(usize, f64)]>;
+
+fn matches_of(frag: &Fragment, needs: &[InformationNeed]) -> Matches {
+    (needs
+        .iter()
+        .map(|need| match_strength_typed(frag, need))
+        .enumerate())
+    .filter(|(_, strength)| *strength > 0.0)
+    .collect()
 }
 
 impl Default for UtilityState {
@@ -33,6 +50,8 @@ impl Default for UtilityState {
             changed_dirs: FxHashSet::default(),
             proximity_decay: UTILITY.proximity_decay,
             file_importance: FxHashMap::default(),
+            covered: 0.0,
+            matches: RefCell::default(),
         }
     }
 }
@@ -41,23 +60,25 @@ fn phi(x: f64) -> f64 {
     if x > 0.0 { x.sqrt() } else { 0.0 }
 }
 
-fn augmented_score(m: f64, rel_score: f64, state: &UtilityState) -> f64 {
-    let r_norm = if state.r_cap > 0.0 {
+/// The relevance as a share of the cap.
+fn capped(rel_score: f64, state: &UtilityState) -> f64 {
+    if state.r_cap > 0.0 {
         (rel_score / state.r_cap).min(1.0)
     } else {
         0.0
-    };
-    m + state.eta * r_norm
+    }
 }
 
 fn needs_from_identifiers(frag: &Fragment) -> Vec<InformationNeed> {
     frag.identifiers
         .iter()
-        .map(|c| InformationNeed {
-            need_type: "definition".to_string(),
-            symbol: c.clone(),
-            scope: None,
-            priority: NEEDS.identifier_default_priority,
+        .map(|c| {
+            InformationNeed::new(
+                "definition",
+                c.clone(),
+                None,
+                NEEDS.identifier_default_priority,
+            )
         })
         .collect()
 }
@@ -76,24 +97,10 @@ fn diversity_bonus(
     gain: f64,
     state: &UtilityState,
 ) -> f64 {
-    if needs.is_empty() || rel_score < NEEDS.min_rel_for_bonus {
+    if needs.is_empty() || rel_score < NEEDS.min_rel_for_bonus || gain <= 0.0 {
         return 0.0;
     }
-    if gain <= 0.0 {
-        return 0.0;
-    }
-    let total_covered: f64 = needs
-        .iter()
-        .map(|n| {
-            state
-                .max_rel
-                .get(&(n.need_type.clone(), n.symbol.clone()))
-                .copied()
-                .unwrap_or(0.0)
-                .min(1.0)
-        })
-        .sum();
-    let unsatisfied = (1.0 - total_covered / needs.len().max(1) as f64).max(0.0);
+    let unsatisfied = (1.0 - state.covered / needs.len().max(1) as f64).max(0.0);
     rel_score * NEEDS.relatedness_bonus * unsatisfied
 }
 
@@ -105,11 +112,13 @@ fn compute_gain_core(
     use_state_priorities: bool,
 ) -> GainResult {
     let effective: Vec<InformationNeed>;
-    let needs_slice = if needs.is_empty() {
+    let (needs_slice, matches) = if needs.is_empty() {
         effective = needs_from_identifiers(frag);
-        &effective
+        (&effective[..], matches_of(frag, &effective))
     } else {
-        needs
+        let mut met = state.matches.borrow_mut();
+        let met = (met.entry(frag.id.clone())).or_insert_with(|| matches_of(frag, needs));
+        (needs, Rc::clone(met))
     };
 
     let mut result = GainResult {
@@ -120,22 +129,15 @@ fn compute_gain_core(
         structural_bonus: 0.0,
     };
 
-    if needs_slice.is_empty() {
-        return result;
-    }
-
-    for need in needs_slice {
-        let m = match_strength_typed(frag, need);
-        if m <= 0.0 {
-            continue;
-        }
+    for &(at, m) in matches.iter() {
+        let need = &needs_slice[at];
         let mut m_eff = m;
         if need.need_type == "impact" && !state.file_importance.is_empty() {
             let path_arc: Arc<str> = Arc::from(frag.path());
             m_eff *= state.file_importance.get(&path_arc).copied().unwrap_or(1.0);
         }
         result.has_match = true;
-        let a_fz = augmented_score(m_eff, rel_score, state);
+        let a_fz = m_eff + state.eta * capped(rel_score, state);
         let nkey = (need.need_type.clone(), need.symbol.clone());
         let old_max = state.max_rel.get(&nkey).copied().unwrap_or(0.0);
         let new_max = old_max.max(a_fz);
@@ -155,12 +157,7 @@ fn compute_gain_core(
     result.diversity_bonus = diversity_bonus(needs, rel_score, result.gain, state);
 
     if result.has_match {
-        let r_norm = if state.r_cap > 0.0 {
-            (rel_score / state.r_cap).min(1.0)
-        } else {
-            0.0
-        };
-        result.structural_bonus = state.structural_bonus_weight * r_norm;
+        result.structural_bonus = state.structural_bonus_weight * capped(rel_score, state);
     }
 
     result
@@ -189,6 +186,10 @@ pub(crate) fn apply_fragment(
         state.priorities.insert(nkey, current.max(priority));
     }
     state.structural_sum += result.diversity_bonus + result.structural_bonus;
+    state.covered = (needs.iter())
+        .map(|need| (need.need_type.clone(), need.symbol.clone()))
+        .map(|key| state.max_rel.get(&key).copied().unwrap_or(0.0).min(1.0))
+        .sum();
 }
 
 fn dir_distance(d1: &std::path::Path, d2: &std::path::Path) -> usize {
@@ -271,12 +272,7 @@ mod paper_claim_tests {
     }
 
     fn need(symbol: &str, priority: f64) -> InformationNeed {
-        InformationNeed {
-            need_type: "definition".to_string(),
-            symbol: symbol.to_lowercase(),
-            scope: None,
-            priority,
-        }
+        InformationNeed::new("definition", symbol.to_lowercase(), None, priority)
     }
 
     use diffctx_base::test_rng::{random_subset as random_subset_indices, xorshift};
@@ -526,12 +522,12 @@ mod paper_claim_tests {
         for f in &mut fragments {
             f.identifiers.insert("service".to_string());
         }
-        let needs = vec![InformationNeed {
-            need_type: "impact".to_string(),
-            symbol: "service".to_string(),
-            scope: None,
-            priority: 1.0,
-        }];
+        let needs = vec![InformationNeed::new(
+            "impact",
+            "service".to_string(),
+            None,
+            1.0,
+        )];
         let rels = [0.9, 0.7, 0.5, 0.3];
 
         let mut file_importance = FxHashMap::default();

@@ -4,8 +4,9 @@ use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::decide::{self};
+use crate::decide::{self, changed::Changed};
 
+use diffctx_base::changed_lines::HunkText;
 use diffctx_base::types::{Fragment, FragmentId};
 
 use diffctx_facts::facts::{EntryKind, Framework, Name};
@@ -23,6 +24,18 @@ use super::super::runs::route_requests;
 
 use super::context::{Findings, Impact};
 use super::targets::Targets;
+
+/// Whether every line of the removed definition is among the lines its file gained, at
+/// any indentation.
+fn moved_as_it_was(entry: &Changed, hunks: &[HunkText]) -> bool {
+    let of_file = || hunks.iter().filter(|h| h.path == entry.file);
+    let gained: FxHashSet<&str> = of_file().flat_map(|h| &h.added).map(|l| l.trim()).collect();
+    let mut lines = of_file()
+        .flat_map(|h| (h.old_start..).zip(&h.removed))
+        .filter(|(at, l)| (entry.lines.0..=entry.lines.1).contains(at) && !l.trim().is_empty())
+        .peekable();
+    lines.peek().is_some() && lines.all(|(_, l)| gained.contains(l.trim()))
+}
 
 pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
     let (state, query, cells, tests, by_id, analysed) = (
@@ -69,6 +82,17 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
                     }
                 }
                 request_rows(cx, entry, &mut sym);
+                // A member that went with its holder is the holder's row, and a private
+                // definition moved as it was, into a function say, is not gone: unless
+                // something may still use it.
+                if sym.callers.is_empty()
+                    && sym.missed_in.is_empty()
+                    && matches!(sym.unresolved, None | Some(Unknown::CommonWord { .. }))
+                    && (cell_removed.iter().any(|holder| holder.holds(entry))
+                        || !entry.public && moved_as_it_was(entry, &state.hunk_texts))
+                {
+                    return None;
+                }
                 // Every removed definition of a cell language is reported, private
                 // ones too: with the readers the head still has, or as one nothing
                 // references.
@@ -147,7 +171,7 @@ pub(super) fn read(cx: &Impact<'_>, t: &Targets<'_>, found: &mut Findings) {
 /// A removed route handler is reached over HTTP by clients no import or name ties to
 /// it: the lines of code that request its route are its possible callers, unless
 /// another handler of the range serves the route now.
-fn request_rows(cx: &Impact<'_>, entry: &decide::changed::Changed, sym: &mut ChangedSymbol) {
+fn request_rows(cx: &Impact<'_>, entry: &Changed, sym: &mut ChangedSymbol) {
     let state = cx.state;
     let Some(cell) = cx.cells.of(&entry.file) else {
         return;

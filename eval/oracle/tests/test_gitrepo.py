@@ -162,3 +162,14 @@ def test_removing_a_tree_that_is_not_there_is_nothing_and_a_removed_one_leaves_n
     gitrepo.remove_tree(tmp_path / "t")
 
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_git_step_that_never_returns_fails_its_commit(tmp_path, monkeypatch):
+    stuck = tmp_path / "git"
+    stuck.write_text("#!/bin/sh\nexec sleep 30\n")
+    stuck.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(gitrepo, "GIT_SECONDS", 1)
+
+    with pytest.raises(RuntimeError, match="git checkout main failed: timeout"):
+        gitrepo.git("checkout", "main")

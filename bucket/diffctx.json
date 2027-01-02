@@ -1,5 +1,5 @@
 {
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "Selects the minimum code an LLM needs to review a git diff",
     "homepage": "https://diffctx.com/",
     "license": {
@@ -8,12 +8,12 @@
     },
     "architecture": {
         "64bit": {
-            "url": "https://github.com/nikolay-e/diffctx/releases/download/v2.0.0/diffctx-2.0.0-x86_64-pc-windows-msvc.zip",
-            "hash": "1f53fedcf64b949c84f7098b3c78c9ddefceca2a73311d6f3344ed7576599dca"
+            "url": "https://github.com/nikolay-e/diffctx/releases/download/v2.0.1/diffctx-2.0.1-x86_64-pc-windows-msvc.zip",
+            "hash": "3d5034b87484587131d60c6ee77bb8bb3b0632061c203be2fc75a1ad13a8fe3f"
         },
         "arm64": {
-            "url": "https://github.com/nikolay-e/diffctx/releases/download/v2.0.0/diffctx-2.0.0-aarch64-pc-windows-msvc.zip",
-            "hash": "3b8e5c26ed1a85f384822b0f91e1267454b87a1c372adf93f2e4fac488aab4a2"
+            "url": "https://github.com/nikolay-e/diffctx/releases/download/v2.0.1/diffctx-2.0.1-aarch64-pc-windows-msvc.zip",
+            "hash": "1e7363ee57d4c00c9336d21423703c5586dedef94b58a7511189fb97025e1a49"
         }
     },
     "bin": "diffctx.exe",

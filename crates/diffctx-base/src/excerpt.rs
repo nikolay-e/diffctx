@@ -74,14 +74,18 @@ fn excerpt_from(parent: &Fragment, hunks: &[DiffHunk]) -> Option<Fragment> {
         return None;
     }
 
-    Some(Fragment {
+    Some(excerpt_of(parent, start, end, content))
+}
+
+fn excerpt_of(parent: &Fragment, start: u32, end: u32, content: String) -> Fragment {
+    Fragment {
         id: FragmentId::new(parent.id.path.clone(), start, end),
         kind: FragmentKind::Excerpt,
         identifiers: extract_identifiers(&content, 3),
         content: Arc::from(content),
         token_count: 0,
         symbol_name: parent.symbol_name.clone(),
-    })
+    }
 }
 
 /// The changed windows of a core whose changes lie far apart — each hunk with
@@ -135,14 +139,7 @@ fn sparse_excerpt(parent: &Fragment, hunks: &[DiffHunk]) -> Option<Fragment> {
         }
     }
     content.pop();
-    Some(Fragment {
-        id: FragmentId::new(parent.id.path.clone(), start, end),
-        kind: FragmentKind::Excerpt,
-        identifiers: extract_identifiers(&content, 3),
-        content: Arc::from(content),
-        token_count: 0,
-        symbol_name: parent.symbol_name.clone(),
-    })
+    Some(excerpt_of(parent, start, end, content))
 }
 
 /// Whether a core should be rendered as its excerpt rather than in full.

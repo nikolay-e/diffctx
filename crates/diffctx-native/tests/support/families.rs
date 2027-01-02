@@ -980,6 +980,12 @@ pub(crate) fn discloses(doc: &Value) -> bool {
         // reaches is not traced)": where no definition is listed beside it, that
         // listing is the whole answer, and it says its reach is open.
         || (listed(&doc["inventory"]["lockfiles"]["items"]) && !listed(&doc["definitions"]))
+        // A deleted module that says none was found, not that there is none.
+        || doc["deleted_modules"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|module| module["dynamic_import"] == true)
         || doc["definitions"]
             .as_array()
             .into_iter()

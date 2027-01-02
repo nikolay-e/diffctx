@@ -1433,7 +1433,7 @@
           "minimum": 0
         },
         "incomplete": {
-          "description": "Of the shed definitions, named or not, those whose search for calls was not\ncomplete: the counts that include their rows are the least there are.",
+          "description": "Of the shed definitions, named or not, those whose search was not\ncomplete: the counts that include their rows are the least there are.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
@@ -1477,7 +1477,7 @@
           "$ref": "#/$defs/ShedRows"
         },
         "incomplete": {
-          "description": "Its search for calls was not complete when it was shed.",
+          "description": "Its search was not complete when it was shed.",
           "type": "boolean"
         }
       },
@@ -1984,7 +1984,7 @@
           "minimum": 0
         },
         "dynamic_import": {
-          "description": "No importer was found and an import whose name is computed at run time\ncould reach it: \"no importers\" is what was found, not a proof.",
+          "description": "No importer was found and an import computed at run time could reach it, or\na file spells one of its names: \"no importers\" is what was found, not a proof.",
           "type": "boolean"
         }
       },
@@ -2055,6 +2055,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "keys_left_out": {
+          "description": "How many keys and values that search left out of those files.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
         }
       },
       "required": [

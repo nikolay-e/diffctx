@@ -350,6 +350,8 @@ fn script_language(content: &str) -> Option<&'static str> {
             "fish" => "fish",
             "python" | "uv" => "python",
             "ruby" => "ruby",
+            "swift" => "swift",
+            "php" => "php",
             "perl" => "perl",
             "node" | "nodejs" | "bun" | "deno" => "javascript",
             "ts-node" | "tsx" => "typescript",

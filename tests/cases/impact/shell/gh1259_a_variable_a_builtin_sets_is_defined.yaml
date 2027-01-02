@@ -1,0 +1,33 @@
+name: gh1259_a_variable_a_builtin_sets_is_defined
+mode: impact
+source: gh#1259
+tags: [shell, variables, false-removed]
+repo:
+  initial_files:
+    lib/settings.sh: |
+      # shellcheck shell=bash
+      region=$1
+      rows=$2
+      choice=$3
+      stamp=$4
+    bin/report.sh: |
+      #!/usr/bin/env bash
+      . "$(dirname "$0")/../lib/settings.sh"
+      echo "$region"
+      echo "${rows[0]}"
+      echo "$choice"
+      echo "$stamp"
+  changed_files:
+    lib/settings.sh: |
+      # shellcheck shell=bash
+      IFS=, read -r -p "where? " region
+      mapfile -t rows
+      getopts ab choice
+      printf -v stamp '%s' now
+  commit_message: read the settings from the terminal
+expect:
+  relations:
+    - {from: bin/report.sh, to: "lib/settings.sh::region", kind: reads, resolution: resolved, site: 3}
+    - {from: bin/report.sh, to: "lib/settings.sh::rows", kind: reads, resolution: resolved, site: 4}
+    - {from: bin/report.sh, to: "lib/settings.sh::choice", kind: reads, resolution: resolved, site: 5}
+    - {from: bin/report.sh, to: "lib/settings.sh::stamp", kind: reads, resolution: resolved, site: 6}

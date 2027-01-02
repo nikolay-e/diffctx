@@ -38,6 +38,7 @@ expect:
     resolution: resolved
     site: 4
   exact: true
+  # Both shell files spell `helper`: one that did not parse would leave the search open.
   coverage:
     lib.mjs::helper:
       calls: complete

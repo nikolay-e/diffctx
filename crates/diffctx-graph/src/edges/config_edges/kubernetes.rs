@@ -195,10 +195,6 @@ fn extract_labels(content: &str) -> LabelMap {
     extract_labels_by_pattern(content, &LABELS_RE)
 }
 
-fn extract_selector_labels(content: &str) -> LabelMap {
-    extract_labels_by_pattern(content, &SELECTOR_MATCH_LABELS_RE)
-}
-
 /// `Some(span)` when every selector pair is present with the same value; the
 /// span covers the label blocks that matched, which is where the edge is
 /// anchored. Matching semantics are unchanged — only the anchor is new.
@@ -528,10 +524,6 @@ fn build_service_edges(view: &ManifestView, idx: &K8sIndex, edges: &mut EdgeDict
     );
 }
 
-fn build_volume_edges(view: &ManifestView, idx: &K8sIndex, edges: &mut EdgeDict) {
-    link_by_patterns(view, &[&VOLUME_PVC_RE], &idx.pvcs, edges, KUBERNETES.weight);
-}
-
 /// The Service's selector labels and the span of the selector block.
 fn get_service_selector(content: &str) -> (FxHashMap<String, String>, Span) {
     let flatten = |labels: LabelMap| {
@@ -544,7 +536,7 @@ fn get_service_selector(content: &str) -> (FxHashMap<String, String>, Span) {
         (map, (start, end))
     };
 
-    let selector = extract_selector_labels(content);
+    let selector = extract_labels_by_pattern(content, &SELECTOR_MATCH_LABELS_RE);
     if !selector.is_empty() {
         return flatten(selector);
     }
@@ -609,7 +601,13 @@ impl EdgeBuilder for KubernetesEdgeBuilder {
             build_configmap_edges(view, &idx, &mut edges);
             build_secret_edges(view, &idx, &mut edges);
             build_service_edges(view, &idx, &mut edges);
-            build_volume_edges(view, &idx, &mut edges);
+            link_by_patterns(
+                view,
+                &[&VOLUME_PVC_RE],
+                &idx.pvcs,
+                &mut edges,
+                KUBERNETES.weight,
+            );
             build_selector_edges(&views, view, &idx.pods_with_labels, &mut edges);
         }
 

@@ -15,8 +15,11 @@
 //! An Astro file's template expressions (`{…}` between tags) are code too, kept
 //! whole as the blocks they are to the parser, which reads their JSX as TSX.
 //!
-//! Not read: attribute values (`onclick="…"`, `href={…}`) and every other part of
-//! the markup. A name spelled only there is not found by the cell, except in a
+//! So is what the attributes of its tags evaluate (`href={…}`, `{...rest}`), each
+//! a statement of its own.
+//!
+//! Not read: quoted attribute values (`onclick="…"`) and every other part of the
+//! markup. A name spelled only there is not found by the cell, except in a
 //! comment or a text node without `{` or a stray `<`, which are prose and
 //! recorded as comments.
 
@@ -146,7 +149,14 @@ pub(crate) fn scan(text: &[u8], astro: bool) -> Page {
             match text.get(at + 1) {
                 Some(next) if next.is_ascii_alphabetic() || matches!(next, b'/' | b'!') => {
                     text_node(text, text_from..at, astro, &mut prose);
-                    at = tag_end(text, at).unwrap_or(at + 1);
+                    if let Some(tag) = astro.then(|| evaluated(text, at)).flatten() {
+                        for range in tag.held {
+                            state(text, &mut masked, range);
+                        }
+                        at = tag.end;
+                    } else {
+                        at = tag_end(text, at).unwrap_or(at + 1);
+                    }
                     text_from = at;
                 }
                 _ => at += 1,
@@ -224,48 +234,74 @@ fn close_void_tags(code: &mut [u8]) -> Vec<Range<usize>> {
         {
             continue;
         }
-        let mut held: Vec<Range<usize>> = Vec::new();
-        let mut strings: Vec<Range<usize>> = Vec::new();
-        let mut end = at;
-        while end < code.len() && code[end] != b'>' {
-            end = match code[end] {
-                b'{' => {
-                    let close = expression_end(code, end).unwrap_or(code.len());
-                    held.push(end..close);
-                    close
-                }
-                quote @ (b'"' | b'\'') => {
-                    let close = find(code, end + 1, &[quote]).map_or(code.len(), |close| close + 1);
-                    strings.push(end..close);
-                    close
-                }
-                _ => end + 1,
-            };
-        }
-        if end >= code.len() || code[end - 1] == b'/' {
+        let Some(mut tag) = evaluated(code, open).filter(|tag| code[tag.end - 2] != b'/') else {
             continue;
-        }
-        quoted.append(&mut strings);
+        };
+        quoted.append(&mut tag.strings);
         let before = code[..open].trim_ascii_end();
         let value = before.ends_with(b"=>")
             || matches!(
                 before.last(),
                 Some(b'{' | b'(' | b'[' | b'?' | b':' | b'&' | b'|' | b',')
             );
-        for i in open..=end {
-            if code[i] != b'\n' && !held.iter().any(|range| range.contains(&i)) {
+        for i in open..tag.end {
+            if code[i] != b'\n' && !tag.held.iter().any(|range| range.contains(&i)) {
                 code[i] = b' ';
             }
         }
         if value {
-            (code[open], code[end]) = (b'[', b']');
-            for range in held {
+            (code[open], code[tag.end - 1]) = (b'[', b']');
+            for range in tag.held {
                 (code[range.start], code[range.end - 1]) = (b' ', b',');
             }
         }
-        at = end;
+        at = tag.end;
     }
     quoted
+}
+
+/// A tag of an Astro file: the index past its `>`, the `{…}` its attributes
+/// evaluate, where a `>` or a quote ends nothing, and its quoted values.
+struct Tag {
+    end: usize,
+    held: Vec<Range<usize>>,
+    strings: Vec<Range<usize>>,
+}
+
+fn evaluated(text: &[u8], at: usize) -> Option<Tag> {
+    let (mut held, mut strings) = (Vec::new(), Vec::new());
+    let mut end = at + 1;
+    while *text.get(end)? != b'>' {
+        let from = end;
+        end = match text[from] {
+            quote @ (b'"' | b'\'' | b'`') => find(text, from + 1, &[quote])? + 1,
+            b'{' => expression_end(text, from)?,
+            _ => from + 1,
+        };
+        match text[from] {
+            b'{' => held.push(from..end),
+            b'"' | b'\'' | b'`' => strings.push(from..end),
+            _ => {}
+        }
+    }
+    end += 1;
+    Some(Tag { end, held, strings })
+}
+
+/// Writes the `{…}` of an attribute into the code as a statement: `;[value]` after
+/// its `=`, which an object literal is too, and `;   rest;` for `{...rest}`.
+fn state(text: &[u8], masked: &mut [u8], range: Range<usize>) {
+    let (open, close) = (range.start, range.end - 1);
+    masked[range.clone()].copy_from_slice(&text[range]);
+    if text[open + 1..].starts_with(b"...") {
+        masked[open..open + 4].copy_from_slice(b";   ");
+        masked[close] = b';';
+    } else {
+        if text[open - 1] == b'=' {
+            masked[open - 1] = b';';
+        }
+        (masked[open], masked[close]) = (b'[', b']');
+    }
 }
 
 /// The index past the `}` that closes the expression opened at `at`: strings,

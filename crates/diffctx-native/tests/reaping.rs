@@ -9,7 +9,6 @@
 // reparents to us, and is ours to reap. A clean run leaves no such child.
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -106,8 +105,7 @@ fn a_run_leaves_no_git_child_behind() {
     assert_eq!(set, 0, "this kernel has no child subreaper");
     let bin = tmp.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("git"), FAKE_GIT).unwrap();
-    std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    support::fake_git::install(&bin.join("git"), FAKE_GIT);
     let real = Command::new("sh")
         .args(["-c", "command -v git"])
         .output()

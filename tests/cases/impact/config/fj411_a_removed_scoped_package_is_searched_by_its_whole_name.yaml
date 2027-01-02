@@ -1,0 +1,37 @@
+name: fj411_a_removed_scoped_package_is_searched_by_its_whole_name
+mode: impact
+source: fj#411
+issue_state: open
+tags:
+- config
+- package
+repo:
+  initial_files:
+    package.json: |
+      {
+        "name": "site",
+        "devDependencies": {
+          "@types/mdx": "2",
+          "typescript": "5"
+        }
+      }
+    README.md: |
+      # Site
+
+      The mdx compiler runs first. Its types come from `@types/mdx`.
+    build/mdx.ts: |
+      export const mdx = 1;
+    knip.json: |
+      {"ignoreDependencies": ["@types/mdx"]}
+  changed_files:
+    package.json: |
+      {
+        "name": "site",
+        "devDependencies": {
+          "typescript": "5"
+        }
+      }
+  commit_message: 'types: drop the ambient mdx types'
+expect:
+  named_by: [knip.json]
+  not_named_by: [build/mdx.ts]

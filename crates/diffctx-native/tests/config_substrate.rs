@@ -285,6 +285,11 @@ fn an_alias_to_nothing_is_named_and_the_read_is_not_whole() {
     assert!(root(&reading).get("x").is_some_and(Node::is_null));
 }
 
+fn written(node: &Node, key: &str) -> usize {
+    let entries = node.entries().iter();
+    entries.filter(|entry| entry.key.text == key).count()
+}
+
 #[test]
 fn the_last_of_two_equal_keys_wins_and_both_are_listed() {
     let reading = yaml("a: 1\na: 2\n");
@@ -295,7 +300,7 @@ fn the_last_of_two_equal_keys_wins_and_both_are_listed() {
             .map(|s| s.text.as_str()),
         Some("2")
     );
-    assert_eq!(doc.get_all("a").count(), 2);
+    assert_eq!(written(doc, "a"), 2);
 }
 
 #[test]
@@ -553,9 +558,9 @@ fn ini_sections_delimiters_continuations_and_keys_without_values() {
 fn an_ini_section_that_stands_twice_is_two_entries_and_an_open_header_is_an_error() {
     let reading = load(Dialect::Ini, "[a]\nx=1\nx=2\n[a]\ny=3\n");
     let doc = root(&reading);
-    assert_eq!(doc.get_all("a").count(), 2);
+    assert_eq!(written(doc, "a"), 2);
     let first = doc.entries()[0].value.clone();
-    assert_eq!(first.get_all("x").count(), 2);
+    assert_eq!(written(&first, "x"), 2);
     assert_eq!(str_at(&first, "x"), Some("2"));
     let broken = load(Dialect::Ini, "[core\nk=v\n");
     assert_eq!(broken.errors, [(1, 1)]);

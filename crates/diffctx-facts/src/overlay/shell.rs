@@ -44,13 +44,10 @@ fn by_path(path: &str) -> Option<bool> {
     }
 }
 
-fn by_shebang(path: &str, text: &str) -> bool {
-    diffctx_base::languages::sniff_language(path, text) == Some("bash")
-}
-
 /// Whether `path`, whose text is `text`, is a script.
 fn is_script(path: &str, text: &str) -> bool {
-    by_path(path).unwrap_or_else(|| by_shebang(path, text))
+    by_path(path)
+        .unwrap_or_else(|| diffctx_base::languages::sniff_language(path, text) == Some("bash"))
 }
 
 /// Whether the name or the extension leaves `path` possibly a script: a file

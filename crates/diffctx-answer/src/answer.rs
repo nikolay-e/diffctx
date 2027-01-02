@@ -328,7 +328,7 @@ impl Tally {
                 .saturating_sub(outside_definitions)
             + doc.named.key_searches.len();
         let whole = doc.coverage.scope.complete()
-            && defs.iter().all(|d| d.coverage.calls.complete())
+            && defs.iter().all(Definition::complete)
             && doc.omitted.as_ref().is_none_or(|o| o.incomplete == 0)
             && untraced == 0;
         let bound = bound_of(doc);
