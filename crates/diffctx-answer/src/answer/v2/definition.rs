@@ -2,8 +2,8 @@ use crate::decide::gap::{Gap::Candidates, Site};
 use crate::impact::output::{ChangedSymbol, Unknown};
 
 use super::{
-    Basis, Change, ChangeKind, Count, Definition, Fold, Gap, Guard, LocalOf, Row, Search, Searched,
-    refs,
+    Basis, Change, ChangeKind, Class, Count, Definition, Fold, Gap, Guard, LocalOf, Row, Search,
+    Searched, refs,
 };
 
 pub(super) fn definition(c: &ChangedSymbol, tests_known: bool, symbol_query: bool) -> Definition {
@@ -92,6 +92,23 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool, symbol_query: boo
         });
         gaps.push(gap);
     }
+    // A caller that also hands the name on is a reader beside the gap that names
+    // the line: whether that line calls is not settled.
+    let handed_on = |path: &str, line: u32| {
+        (c.coverage.calls().gaps().iter()).any(|gap| match gap {
+            Candidates { sites, .. } => sites.iter().any(|s| s.path == path && s.line == line),
+            _ => false,
+        })
+    };
+    let mut rows: Vec<Row> = c.callers.iter().map(|r| Row::of(r, tests_known)).collect();
+    for row in rows
+        .iter_mut()
+        .filter(|r| r.class == Class::Call && r.sites.len() > 1)
+    {
+        if row.sites.iter().any(|&line| handed_on(&row.path, line)) {
+            row.class = Class::Reference;
+        }
+    }
     let mut folded: Vec<Fold> = c
         .folded
         .iter()
@@ -147,7 +164,7 @@ pub(super) fn definition(c: &ChangedSymbol, tests_known: bool, symbol_query: boo
         commits: c.commits,
         entry: c.entry.clone(),
         guard: c.untested.map(Guard::bare),
-        rows: c.callers.iter().map(|r| Row::of(r, tests_known)).collect(),
+        rows,
         folded,
         also_changed: refs(&c.also_changed),
         possibly_also_changed: refs(&c.possibly_also_changed),

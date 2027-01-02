@@ -7,7 +7,6 @@ mod support;
 
 use std::ffi::OsString;
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -23,7 +22,7 @@ const STALLING_GIT: &str = r#"#!/bin/sh
 case "$*" in
   *"$STALL_MATCH"*)
     n=1
-    until mkdir "$SLOTS/$n" 2>/dev/null; do n=$((n + 1)); done
+    until (set -C; : > "$SLOTS/$n") 2>/dev/null; do n=$((n + 1)); done
     if [ "$n" = "$STALL_NTH" ]; then
       echo stalled >> "$STALLED"
       exec sleep 60
@@ -139,8 +138,7 @@ fn stalled_at(read: &str, nth: usize) -> Option<Answer> {
     let repo = tmp.path();
     let tools = TempDir::new().expect("tempdir");
     let shim = tools.path().join("git");
-    std::fs::write(&shim, STALLING_GIT).expect("write shim");
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    support::fake_git::install(&shim, STALLING_GIT);
     let slots = tools.path().join("slots");
     std::fs::create_dir(&slots).expect("mkdir");
     let stalled = tools.path().join("stalled");

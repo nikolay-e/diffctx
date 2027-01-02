@@ -1,4 +1,4 @@
-name: py_a_definition_only_an_unused_test_helper_calls_reads_as_tested
+name: py_a_definition_only_an_unused_test_helper_calls_is_untested
 mode: impact
 source: synthetic
 issue_state: open
@@ -53,13 +53,10 @@ repo:
       def unused_tool():
           return 2
   commit_message: "shop: total adds two"
-# A limit (docs/limits.md): the file decides a test link, so a helper nothing
-# calls still links what it uses. The edited unused helper is listed with the
-# role of its file, which claims no runner; outside a test path the same is an
-# ordinary definition with no test link.
+# fj#598: a helper no test calls runs in no test. What it uses has no test link,
+# and edited itself it is listed with its file's role, which claims no runner.
 expect:
   changed: [shop.py::total, tests/helpers.py::spare_helper, tools.py::unused_tool]
   callers: {total: [tests/helpers.py::unused_helper]}
-  not_untested: [total]
+  untested: [total, tools.py::unused_tool]
   entry_not_tested: [tests/helpers.py::spare_helper]
-  untested: [tools.py::unused_tool]

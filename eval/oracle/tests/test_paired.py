@@ -88,7 +88,8 @@ def test_the_result_does_not_depend_on_anything_but_the_inputs(tmp_path: Path):
     base = write_run(tmp_path / "base", commits, [cell(c, tp=3, truth=4, fp=i % 3) for i, c in enumerate(commits)])
     head = write_run(tmp_path / "head", commits, [cell(c, tp=4 - i % 2, truth=4, fp=1) for i, c in enumerate(commits)])
 
-    assert paired.compare_runs(base, head, RULE) == paired.compare_runs(base, head, RULE)
+    first, second = (paired.compare_runs(base, head, RULE) for _ in range(2))
+    assert first == second
 
 
 def test_a_commit_the_engine_failed_on_leaves_the_pairing_and_is_counted_as_dropped(tmp_path: Path):

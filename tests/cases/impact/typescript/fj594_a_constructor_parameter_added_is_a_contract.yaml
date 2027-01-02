@@ -1,0 +1,24 @@
+name: fj594_a_constructor_parameter_added_is_a_contract
+mode: impact
+source: fj#594
+issue_state: open
+tags: [typescript, constructor, contract]
+repo:
+  initial_files:
+    src/store.ts: |
+      export class Store {
+        constructor(readonly name: string) {}
+      }
+    src/app.ts: |
+      import { Store } from './store';
+      export function run() {
+        return new Store('a');
+      }
+  changed_files:
+    src/store.ts: |
+      export class Store {
+        constructor(readonly name: string, readonly size: number) {}
+      }
+  commit_message: "store: a size"
+expect:
+  contracts: [src/store.ts]

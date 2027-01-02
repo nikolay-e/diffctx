@@ -53,10 +53,6 @@ fn extract_mixins(content: &str) -> FxHashSet<String> {
         .collect()
 }
 
-fn extract_const_refs(content: &str) -> FxHashSet<String> {
-    base::captures1(&CONST_REF_RE, content).collect()
-}
-
 pub(crate) struct RubyEdgeBuilder;
 
 impl EdgeBuilder for RubyEdgeBuilder {
@@ -94,8 +90,7 @@ impl EdgeBuilder for RubyEdgeBuilder {
                 }
             }
             defs.link(&mut edges, &f.id, extract_mixins(&f.content), include_w);
-            let leaves = extract_const_refs(&f.content)
-                .into_iter()
+            let leaves = base::captures1(&CONST_REF_RE, &f.content)
                 .map(|cref| cref.rsplit("::").next().unwrap_or(&cref).to_string());
             defs.link_except(&mut edges, &f.id, leaves, &self_defs, const_w);
         }

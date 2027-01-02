@@ -54,7 +54,7 @@ impl IntervalIndex {
         for i in 0..upper {
             let (start, end) = intervals[i];
             if start == frag.start_line() && end == frag.end_line() {
-                continue;
+                return true;
             }
             // Strict `>`: a fragment starting on the very last line of an
             // already-selected fragment shares exactly one boundary line. We

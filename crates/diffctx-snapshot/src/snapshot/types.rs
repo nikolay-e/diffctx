@@ -155,28 +155,6 @@ pub struct Remote(pub String);
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct RefName(pub String);
 
-/// A position in a reflog: the byte length already read. Serialises as a
-/// number, so a hook can keep it between two of its runs.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Cursor(pub u64);
-
-impl fmt::Display for Cursor {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-impl std::str::FromStr for Cursor {
-    type Err = SnapshotError;
-
-    fn from_str(s: &str) -> Result<Self> {
-        s.trim()
-            .parse()
-            .map(Self)
-            .map_err(|_| SnapshotError::Range(format!("'{s}' is not a reflog cursor")))
-    }
-}
-
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ReflogEntry {
     pub old: Oid,

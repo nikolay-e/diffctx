@@ -15,6 +15,7 @@ must keep rejecting the file outright rather than reporting a partial count.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -122,8 +123,7 @@ def test_a_binary_untracked_file_is_rejected_not_partially_counted(repo_with_unt
 def test_an_untracked_file_past_the_size_cap_is_listed_and_contributes_no_fragments(repo_with_untracked):
     """`max_changed_file_size` is 5 MB and applies downstream, so the file is
     still counted by the untracked scan and listed as changed, yet renders no
-    fragment. Sized just past the cap. Peak memory of the scan is not asserted
-    here: a test process cannot observe it."""
+    fragment. Sized just past the cap."""
     big = "filler line of text\n" * 400_000
     repo = repo_with_untracked({"huge.log": big})
 
@@ -135,3 +135,41 @@ def test_an_untracked_file_past_the_size_cap_is_listed_and_contributes_no_fragme
     assert not [f for f in result["fragments"] if f["path"].endswith("huge.log")], (
         "a file past max_changed_file_size contributed fragments"
     )
+
+
+@pytest.mark.parametrize(("name", "listed"), [("generated.py", True), ("data.db", False)])
+def test_a_file_past_the_read_cap_is_a_change_unless_it_is_binary(tmp_path: Path, name: str, listed: bool) -> None:
+    """Dropped with the binaries, it left "the working tree matches HEAD" over a
+    tree whose one change was a new source file."""
+    repo = _history_with_untracked(tmp_path / "repo", 1)
+    (repo.path / "helper.py").unlink()
+    (repo.path / name).write_bytes((b"x = 1  # filler\n" if listed else b"SQLite\0") * 2_500_000)
+    run = subprocess.run(
+        [sys.executable, "-m", "diffctx", str(repo.path), "--diff", "--mode", "impact", "-f", "md"],
+        capture_output=True,
+        text=True,
+    )
+    assert ("The working tree matches HEAD" in run.stdout) is not listed, run.stdout
+    assert ("over the size cap): generated.py" in run.stdout) is listed, run.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no getrusage on Windows")
+def test_a_huge_untracked_file_is_never_held_in_memory(tmp_path: Path) -> None:
+    """The peak of a run of its own, against the same run without the file."""
+    repo = _history_with_untracked(tmp_path / "repo", 1)
+    run = (
+        "import resource, sys\n"
+        "from diffctx._native.pipeline import build_diff_context\n"
+        "build_diff_context(sys.argv[1], 'HEAD', budget_tokens=8000)\n"
+        "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == 'darwin' else 1024))\n"
+    )
+
+    def peak() -> int:
+        out = subprocess.run([sys.executable, "-c", run, str(repo.path)], check=True, capture_output=True, text=True)
+        return int(out.stdout)
+
+    without = peak()
+    size = 512 * 2**20
+    with (repo.path / "huge.log").open("wb") as huge:
+        huge.truncate(size)
+    assert peak() < without + size // 4

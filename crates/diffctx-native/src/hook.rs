@@ -129,13 +129,17 @@ pub enum Trigger {
     /// text took fifteen parser commits in nine days and still reviewed another
     /// session's staged file for `--pathspec-from-file` (#508). `refs` names
     /// the refs one push moved, the reviewed one first, the rest unreviewed;
-    /// `late` is a background line's, answered at a later event (#617).
+    /// `late` is a background line's, answered at a later event (#617): whether
+    /// its text says it records this, or another session may have (gh#1266).
     Landed {
         verb: &'static str,
         refs: Vec<String>,
-        late: bool,
-        /// Commits a push published that this session's calls did not make.
+        late: Option<bool>,
+        /// Commits a push published that this session's calls did not make,
+        /// `<abbreviated id> '<subject>'` each (gh#669).
         unmade: Vec<String>,
+        /// Older commits of a push, reviewed when they landed: left out.
+        reviewed: usize,
     },
     /// `gh pr create`: `head` (the current branch unless `--head` names
     /// one) against `base` (the remote's default unless `--base` names one).
@@ -191,13 +195,13 @@ fn git_checked(root: &Path, args: &[&str]) -> Result<Option<String>, Silence> {
     }
 }
 
-fn first_reachable(root: &Path, revs: &[&str]) -> Result<Option<String>, Silence> {
+fn first_reachable(root: &Path, revs: &[&str]) -> Result<String, Silence> {
     for rev in revs {
         if git_checked(root, &["rev-parse", "--verify", "--quiet", rev])?.is_some() {
-            return Ok(Some(rev.to_string()));
+            return Ok(rev.to_string());
         }
     }
-    Ok(None)
+    Err("unresolved-ref")
 }
 
 /// The index captured as a tree against `base`, or against the snapshot's
@@ -214,13 +218,17 @@ fn staged_range(root: &Path, base: Option<&str>) -> Result<String, Silence> {
 /// sessions left in the same checkout, captured on a copy of the index.
 fn own_range(root: &Path, staged: bool, files: &[String]) -> Result<String, Silence> {
     let step = |args: &[&str], magic: &str| -> snap::PlanStep {
-        let paths = files.iter().map(|f| format!(":({magic}){f}"));
+        // `add` refuses a path neither on disk nor in the index, as `git mv` leaves one.
+        let paths = (files.iter())
+            .filter(|f| magic != "literal" || root.join(f).symlink_metadata().is_ok())
+            .map(|f| format!(":({magic}){f}"));
         let args = args.iter().map(|a| a.to_string()).chain(paths).collect();
         (root.to_path_buf(), args)
     };
     let mut plan = Vec::new();
     if !staged {
-        plan.push(step(&["add", "-A", "--"], "literal"));
+        plan.push((root.to_path_buf(), vec!["add".into(), "-u".into()]));
+        plan.push(step(&["add", "--"], "literal"));
     }
     plan.push(step(&["reset", "-q", "--", ":/"], "exclude,literal"));
     let snapshot = snap::capture_planned(root, &plan).map_err(unanswered::git)?;
@@ -257,34 +265,24 @@ fn range_for(root: &Path, trigger: &Trigger) -> Result<String, Silence> {
             ..
         } => own_range(root, false, &narrowed.files)?,
         Trigger::Inspect { staged: false, .. } => "HEAD".to_string(),
-        Trigger::Inspect { staged: true, .. } => staged_range(root, None)?,
-        Trigger::Commit { amend, .. } => {
-            let base = if *amend {
-                Some(
-                    git_checked(root, &["rev-parse", "--verify", "--quiet", "HEAD~1"])?
-                        .ok_or("no-range")?,
-                )
-            } else {
-                None
-            };
-            staged_range(root, base.as_deref())?
+        Trigger::Commit { amend: true, .. } => {
+            let parent = git_checked(root, &["rev-parse", "--verify", "--quiet", "HEAD~1"])?
+                .ok_or("no-range")?;
+            staged_range(root, Some(&parent))?
         }
+        Trigger::Inspect { staged: true, .. } | Trigger::Commit { .. } => staged_range(root, None)?,
         Trigger::PullRequest { base, head } => {
+            let pushed = |name: &String| format!("refs/remotes/origin/{name}");
             // `--head` opens the PR from the branch as pushed.
             let head = match head {
-                Some(h) => {
-                    first_reachable(root, &[format!("refs/remotes/origin/{h}").as_str(), h])?
-                        .ok_or("unresolved-ref")?
-                }
-                None => first_reachable(root, &["HEAD"])?.ok_or("unresolved-ref")?,
+                Some(h) => first_reachable(root, &[&pushed(h), h])?,
+                None => first_reachable(root, &["HEAD"])?,
             };
             // `merge-base` of a ref nothing resolves is a refusal, not an
             // absence: the refs are asked first.
             let base = match base {
-                Some(b) => first_reachable(root, &[format!("refs/remotes/origin/{b}").as_str()])?
-                    .ok_or("unresolved-ref")?,
-                None => first_reachable(root, &["origin/HEAD", "origin/main", "origin/master"])?
-                    .ok_or("unresolved-ref")?,
+                Some(b) => first_reachable(root, &[&pushed(b)])?,
+                None => first_reachable(root, &["origin/HEAD", "origin/main", "origin/master"])?,
             };
             let merge_base =
                 git_checked(root, &["merge-base", &base, &head])?.ok_or("unresolved-ref")?;
@@ -482,9 +480,9 @@ fn head_moves(before: &Before, repo: &snap::RepoRoot) -> Result<Vec<snap::Reflog
     snap::reflog_since(
         repo,
         &snap::RefName("HEAD".to_string()),
-        &snap::Cursor(before.head_cursor),
+        before.head_cursor,
+        &before.head,
     )
-    .map(|(entries, _)| entries)
     .map_err(unanswered::git)
 }
 
@@ -508,13 +506,7 @@ struct Landing {
     /// The range as the engine opens it, for a push: the two ids git's
     /// record gave, not the text above read again.
     spec: Option<snap::RangeSpec>,
-    verb: &'static str,
-    /// The refs a push moved, one entry per range, the reviewed one first:
-    /// the rest are named, not reviewed.
-    refs: Vec<String>,
-    /// Commits a push published that no call of this session was seen to
-    /// make, `<abbreviated id> '<subject>'` each (gh#669).
-    unmade: Vec<String>,
+    trigger: Trigger,
 }
 
 /// The verb a `HEAD` reflog action is reviewed under. `None` for the moves
@@ -574,7 +566,7 @@ fn landed(
         Ok(Vec::new())
     };
     let others = match &entries {
-        Ok(entries) => foreign(record, &before.root, entries, late, trace),
+        Ok(entries) => foreign(record, &before.root, entries, output, late, trace),
         Err(_) => FxHashSet::default(),
     };
     // Each range a push moved, with the refs it moved over it.
@@ -622,13 +614,19 @@ fn landed(
             | snap::RangeSpec::Review { head: new, .. } => Some(new.to_string()),
             _ => None,
         };
+        let (reviewed, range, spec) = left_to_review(root, (range, spec), trace.session.as_deref())
+            .unwrap_or_else(|| (0, range.clone(), spec.clone()));
         found.push(Landing {
             root: live.clone(),
-            range: range.clone(),
-            spec: Some(spec.clone()),
-            verb: if rewritten { "force-push" } else { "push" },
-            refs: pushed.iter().map(|(names, ..)| names.join(", ")).collect(),
-            unmade,
+            range,
+            spec: Some(spec),
+            trigger: Trigger::Landed {
+                verb: if rewritten { "force-push" } else { "push" },
+                refs: pushed.iter().map(|(names, ..)| names.join(", ")).collect(),
+                late: late.then_some(record.pushed.is_some()),
+                unmade,
+                reviewed,
+            },
         });
     }
     // Every move the line made, not its last: a reset, switch or stash after
@@ -688,7 +686,7 @@ fn landed(
         }
         let amend = action == "commit (amend)";
         if others.contains(&new) {
-            if amend {
+            if amend || old == anchor {
                 anchor = new;
             }
             continue;
@@ -733,15 +731,22 @@ fn landed(
         root: live,
         range: format!("{start}..{end}"),
         spec: None,
-        verb,
-        refs: Vec::new(),
-        unmade: Vec::new(),
+        trigger: Trigger::Landed {
+            verb,
+            refs: Vec::new(),
+            late: late.then(|| record.commits.contains(&before.root)),
+            unmade: Vec::new(),
+            reviewed: 0,
+        },
     });
     Ok(found)
 }
 
 mod push;
-use push::{Output, note_reviewed, pushed_ranges, pushes_only_reviewed, unmade_commits};
+use push::{
+    Output, beside_the_range, left_to_review, note_reviewed, pushed_ranges, pushes_only_reviewed,
+    unmade_commits,
+};
 
 /// FNV-1a, 64-bit: no dependency, and no collision that matters at the
 /// scale of one user's markers.
@@ -974,11 +979,7 @@ fn marker(key: &str) -> Option<PathBuf> {
 }
 
 pub fn is_seen(key: &str) -> bool {
-    is_seen_within(key, SEEN_TTL)
-}
-
-fn is_seen_within(key: &str, ttl: Duration) -> bool {
-    marker(key).is_some_and(|marker| is_fresh(&marker, ttl))
+    marker(key).is_some_and(|marker| is_fresh(&marker, SEEN_TTL))
 }
 
 #[expect(
@@ -1003,11 +1004,10 @@ fn session_key(key: &str, session: Option<&str>) -> String {
     }
 }
 
-fn file_safe(session: Option<&str>) -> String {
-    session
-        .unwrap_or("")
+fn file_safe(id: Option<&str>) -> String {
+    id.unwrap_or("")
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
         .take(64)
         .collect()
 }
@@ -1175,8 +1175,6 @@ struct Trace {
     range: Option<String>,
     /// Why a one-line answer was given in place of a review, for the log.
     noted: Option<Silence>,
-    /// What landed during the call and was left to the call whose text commits it.
-    left: Option<String>,
     /// The commits this call took as its own: the same id in another work tree is its too.
     claimed: FxHashSet<String>,
     /// The call's `PreToolUse` record was found.
@@ -1243,8 +1241,14 @@ fn prepare(
     let intent = intent::of(post, command, payload_cwd(payload).as_deref())
         .ok_or_else(|| scope::unlanded(post, payload, command, trace.recorded))?;
     let mut pathspecs = Vec::new();
+    let mut moved = payload.clone();
     let mut trigger = match intent {
-        Intent::Commit { amend, paths } => {
+        Intent::Commit { amend, paths, at } => {
+            if let intent::Place::Dir(dir) = at {
+                let there = resolve_dir(&payload_cwd(payload).ok_or("not-git")?, Some(&dir));
+                let there = there.is_dir().then_some(there).ok_or("not-git")?;
+                moved["cwd"] = there.to_string_lossy().into();
+            }
             pathspecs.extend(paths.into_iter().flatten());
             Trigger::Commit {
                 amend,
@@ -1267,6 +1271,7 @@ fn prepare(
         Trigger::PullRequest { .. } => "pr",
         Trigger::Inspect { .. } => "inspect",
     });
+    let payload = &moved;
     let root = repo_root_checked(payload, None)?.ok_or("not-git")?;
     trace.root = Some(root.clone());
     if let Trigger::Inspect {
@@ -1365,24 +1370,18 @@ fn landed_in(
                 root,
                 range,
                 spec,
-                verb,
-                refs,
-                unmade,
+                trigger,
             } = landing;
             if found.is_empty() {
-                trace.verb = Some(verb);
+                if let Trigger::Landed { verb, .. } = trigger {
+                    trace.verb = Some(verb);
+                }
                 trace.root = Some(root.clone());
             }
             if !trace.roots.contains(&root) {
                 trace.roots.push(root.clone());
             }
             ranges.push(range.clone());
-            let trigger = Trigger::Landed {
-                verb,
-                refs,
-                late,
-                unmade,
-            };
             match prepared(root, range, spec, trigger, trace) {
                 Ok(p) => found.push(p),
                 Err(why) => unreadable = unreadable.or(Some(why)),
@@ -1448,20 +1447,26 @@ impl Answered {
     }
 }
 
-/// The answers of one call's ranges under one budget (#741): the first in
-/// full, every other as the line naming its work tree and what it found, so
-/// that a call committing in several work trees costs one cap, not one each.
-fn one_budget(mut answers: Vec<(PathBuf, Answered)>) -> Option<String> {
-    if answers.is_empty() {
-        return None;
-    }
-    let (_, first) = answers.remove(0);
+/// The answers of one call's ranges under one budget (#741): the first with
+/// something to say in full, every other as the line naming its work tree and
+/// what it found. The log names the run by it, unless another was left
+/// unreviewed (fj#605).
+fn one_budget(
+    mut answers: Vec<(Option<Silence>, PathBuf, Answered)>,
+    trace: &mut Trace,
+) -> Option<String> {
+    let said = |n: &Option<Silence>| !matches!(n, Some("empty" | "reminder"));
+    answers.sort_by_key(|(noted, ..)| !said(noted));
+    let unreviewed = answers.iter().map(|(noted, ..)| *noted);
+    let unreviewed = unreviewed.flatten().find(|n| said(&Some(n)));
+    let (noted, _, first) = (!answers.is_empty()).then(|| answers.remove(0))?;
+    trace.noted = unreviewed.or(noted);
     if answers.is_empty() {
         return Some(first.json);
     }
     let lines: Vec<String> = answers
         .into_iter()
-        .map(|(root, answered)| format!("- {}: {}", root.display(), answered.headline))
+        .map(|(_, root, answered)| format!("- {}: {}", root.display(), answered.headline))
         .collect();
     let note = format!(
         "diffctx also reviewed {} other range(s) this call changed, one line each; `diffctx <repo> --diff <range> --mode impact` gives the whole review:\n{}",
@@ -1940,6 +1945,7 @@ mod transcript;
 mod unanswered;
 mod without_engine;
 use transcript::session_writes;
+use unanswered::not_reviewed;
 
 /// One line pointing at a review already shown: what it asked to check still
 /// applies, and nothing it did not ask is claimed (a review with no caller
@@ -2017,47 +2023,34 @@ fn lead_of(event: Event, trigger: &Trigger, range: &str) -> String {
         (
             _,
             Trigger::Landed {
-                verb,
-                refs,
-                late,
-                unmade,
+                verb, refs, late, ..
             },
         ) => {
-            let which = if *late {
-                "an earlier background"
-            } else {
-                "this"
-            };
             let mut lead = if *verb == "force-push" {
                 format!(
                     "diffctx reviewed what this push changed on the remote ({range}): the ref was rewritten, so this is the tree delta from the old tip to the new one, not the whole rewritten commit."
                 )
-            } else if refs.len() < 2 {
-                format!("diffctx reviewed what {which} {verb} recorded.")
-            } else {
+            } else if refs.len() > 1 {
                 format!("diffctx reviewed the push to {}.", refs[0])
+            } else {
+                match late {
+                    None => format!("diffctx reviewed what this {verb} recorded."),
+                    Some(true) => {
+                        format!("diffctx reviewed what an earlier background {verb} recorded.")
+                    }
+                    Some(false) => format!(
+                        "diffctx reviewed a {verb} made while an earlier background call ran. That call does not say it makes one, so it may be another session's."
+                    ),
+                }
             };
-            if let Some(rest) = refs.get(1..).filter(|rest| !rest.is_empty()) {
-                lead = format!(
-                    "{lead} {} other pushed ref(s) are not analysed: {}.",
-                    rest.len(),
-                    some_of(rest)
-                );
-            }
             // Git alone cannot tell a commit another session makes in the
             // same checkout meanwhile from this call's own.
-            lead.push_str(if *late {
+            lead.push_str(if late.is_some() {
                 " It covers what changed in this repository since that call began."
             } else {
                 " It covers what changed in this repository during this call."
             });
-            if !unmade.is_empty() {
-                lead.push_str(&format!(
-                    " This push also publishes {} commit(s) this session did not make (none was seen committed by one of its calls): {}. Confirm they are meant to leave.",
-                    unmade.len(),
-                    some_of(unmade)
-                ));
-            }
+            lead.push_str(&beside_the_range(trigger));
             return lead;
         }
         (Event::PreToolUse, _) => "diffctx reviewed the commits this pull request proposes.",
@@ -3071,7 +3064,7 @@ fn within_budget<T: Send + 'static>(
     if left == 0 || spent {
         return Err("timeout");
     }
-    let engine_secs = (left.saturating_mul(PIPELINE_SECS) / secs).clamp(1, left);
+    let engine_secs = (left.saturating_mul(PIPELINE_SECS) / HOOK_DEADLINE_SECS).clamp(1, left);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(diffctx_base::profile::carry(move || {
         let _ = tx.send(work(engine_secs));
@@ -3169,15 +3162,13 @@ fn decide(
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(stdin_json) else {
         return answer;
     };
-    let left = trace.left.take().filter(|_| trace.roots.is_empty());
-    let why = if left.is_some() { "left" } else { "elsewhere" };
-    let Some(note) = left.or_else(|| scope::unread_note(&payload)) else {
+    let Some(note) = scope::unread_note(&payload) else {
         return answer;
     };
     match answer {
         Ok(text) => Ok(with_notice(&text, &note)),
         Err(_) => {
-            trace.noted = Some(why);
+            trace.noted = Some("elsewhere");
             Ok(hook_json(event, &note, false))
         }
     }
@@ -3194,25 +3185,14 @@ fn review(
         serde_json::from_str(stdin_json).map_err(|_| "error:payload")?;
     trace.session = payload["session_id"].as_str().map(str::to_string);
     trace.transcript = payload["transcript_path"].as_str().map(PathBuf::from);
-    trace.call = payload["tool_use_id"]
-        .as_str()
-        .map(|id| {
-            id.chars()
-                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
-                .take(64)
-                .collect::<String>()
-        })
-        .filter(|id| !id.is_empty());
+    trace.call = Some(file_safe(payload["tool_use_id"].as_str())).filter(|id| !id.is_empty());
     if matches!(event, Event::PostToolUse { .. }) {
         bracket_after(&payload);
     }
     let command = payload["tool_input"]["command"].as_str().unwrap_or("");
     let recording = !command.is_empty();
-    let search = if matches!(event, Event::PostToolUse { .. }) {
-        searched(&payload)
-    } else {
-        None
-    };
+    let post = matches!(event, Event::PostToolUse { .. });
+    let search = post.then(|| searched(&payload)).flatten();
     // What a line recorded outranks a search on the same line: `git commit
     // … ; grep … log` is a commit to review, not a lookup (#527).
     let answer_search = |search: &Searched, trace: &mut Trace| {
@@ -3225,21 +3205,22 @@ fn review(
     if event == Event::PreToolUse && recording {
         let recorded = scope::record_before(&payload, command, trace);
         let intent = intent::of(false, command, payload_cwd(&payload).as_deref());
-        let gated_commit = gate && matches!(intent, Some(Intent::Commit { .. }));
         let opens_pr = matches!(intent, Some(Intent::PullRequest { .. }));
+        let gated = intent.filter(|i| gate && matches!(i, Intent::Commit { .. }));
         match recorded {
-            Ok(()) if !gated_commit && !opens_pr => {
-                return Err("recorded");
-            }
+            Ok(()) if gated.is_none() && !opens_pr => return Err("recorded"),
             Err("no-landing") if !opens_pr => return Err("no-landing"),
             Ok(()) | Err("not-git" | "no-landing") => {}
             Err(why) => return Ok(not_analysed(event, why, trace)),
         }
-    }
-    if gate && event == Event::PreToolUse {
-        if let Some(Intent::Commit { paths: None, .. }) =
-            intent::of(false, command, payload_cwd(&payload).as_deref())
+        if let Some(Intent::Commit {
+            at: intent::Place::Unknown,
+            ..
+        }) = gated
         {
+            return Ok(not_analysed(event, "elsewhere", trace));
+        }
+        if let Some(Intent::Commit { paths: None, .. }) = gated {
             trace.noted = Some("denied");
             return Ok(serde_json::json!({ "hookSpecificOutput": {
                 "hookEventName": event.name(),
@@ -3249,7 +3230,7 @@ fn review(
             .to_string());
         }
     }
-    let prepared = if matches!(event, Event::PostToolUse { .. }) && recording {
+    let prepared = if post && recording {
         match prepare_landed(&payload, command, trace) {
             Err("no-record" | "error:record" | "nothing-landed") => match &search {
                 Some(search) => return answer_search(search, trace),
@@ -3258,7 +3239,10 @@ fn review(
             Err(w @ ("error:git" | "error:deadline")) => return Ok(not_analysed(event, w, trace)),
             // What landed changes no file (an empty commit): said, so that
             // silence does not read as a clean review.
-            Err("clean") => return Ok(nothing_reached(event, true, true, trace).json),
+            Err("clean") => {
+                let range = trace.range.clone().unwrap_or_else(|| "this change".into());
+                return Ok(nothing_reached(event, &range, Some(String::new()), true, trace).json);
+            }
             landed => landed,
         }
     } else {
@@ -3266,7 +3250,7 @@ fn review(
     };
     let prepared = match prepared {
         Ok(prepared) => prepared,
-        Err("unbracketed") => return Ok(not_attributed(event, trace)),
+        Err("unbracketed") => return Ok(not_analysed(event, "unbracketed", trace)),
         // A read git refused or did not finish is no clean change: said, with what is known.
         Err(why @ ("error:git" | "error:deadline")) => {
             let range = trace
@@ -3284,11 +3268,11 @@ fn review(
     for p in prepared {
         let root = p.root.clone();
         match answer(event, p, gate, started, trace) {
-            Ok(a) => answers.push((root, a)),
+            Ok(a) => answers.push((trace.noted.take(), root, a)),
             Err(why) => silence = silence.or(Some(why)),
         }
     }
-    one_budget(answers).ok_or_else(|| silence.unwrap_or("empty"))
+    one_budget(answers, trace).ok_or_else(|| silence.unwrap_or("empty"))
 }
 
 /// The answer for one prepared range: a reminder of what was delivered
@@ -3304,6 +3288,7 @@ fn answer(
         return Err("seen");
     }
     let landed = matches!(prepared.trigger, Trigger::Landed { .. });
+    let beside = landed.then(|| beside_the_range(&prepared.trigger));
     // The commits a call made, whose complete review is marked below.
     let made = match (&prepared.trigger, &prepared.spec) {
         (Trigger::Landed { .. }, None) => Some((prepared.root.clone(), prepared.range.clone())),
@@ -3340,7 +3325,8 @@ fn answer(
             }
             note_reviewed(made.as_ref(), trace);
             if landed {
-                return Ok(nothing_reached(event, landed, false, trace));
+                let range = &prepared.range;
+                return Ok(nothing_reached(event, range, beside, false, trace));
             }
             return Err("empty");
         }
@@ -3450,7 +3436,7 @@ fn answer(
     }
     match answer {
         Err("empty") if event == Event::PreToolUse || landed => {
-            Ok(nothing_reached(event, landed, false, trace))
+            Ok(nothing_reached(event, &reviewed, beside, false, trace))
         }
         answer => answer.map(|a| {
             let deny = gate && a.stop.is_none();
@@ -3516,9 +3502,14 @@ fn with_unread(answer: Result<Reply, Silence>, unread: &[String]) -> Result<Repl
 
 /// For a line that records or publishes commits, where silence would read as a
 /// clean review: one line, so that no block means the hook did not run (#464).
-fn nothing_reached(event: Event, landed: bool, empty: bool, trace: &mut Trace) -> Answered {
+fn nothing_reached(
+    event: Event,
+    range: &str,
+    beside: Option<String>,
+    empty: bool,
+    trace: &mut Trace,
+) -> Answered {
     trace.noted = Some("empty");
-    let range = trace.range.as_deref().unwrap_or("this change");
     // What a call landed is what changed in the repository during it: git
     // cannot tell a commit another session made meanwhile from its own.
     let why = if range.split(',').all(|r| r.contains("...")) {
@@ -3526,77 +3517,40 @@ fn nothing_reached(event: Event, landed: bool, empty: bool, trace: &mut Trace) -
         "pushes no new patch: each commit it adds repeats one of the old tip on another base, or was on the remote already. What it now rests on was not reviewed"
     } else if empty {
         "changes no file, so nothing reaches outside it (it covers what changed in this repository during this call)"
-    } else if landed {
+    } else if beside.is_some() {
         "reaches nothing outside the diff, covering what changed in this repository during this call"
     } else {
         "reaches nothing outside the diff"
     };
-    Answered::note(event, &format!("diffctx: {range} {why}."))
+    let beside = beside.as_deref().unwrap_or("");
+    Answered::note(event, &format!("diffctx: {range} {why}.{beside}"))
 }
 
-fn not_reviewed(
-    event: Event,
-    range: &str,
-    why: Silence,
-    paths: Option<&snap::NamedChanges>,
-    trace: &mut Trace,
-) -> Answered {
-    trace.noted = Some(why);
-    trace.review = true;
-    let how = match why {
-        "timeout" => "the review ran past the hook's deadline",
-        "retry-exhausted" => "earlier attempts at this change stopped at a limit",
-        "too-wide" => "it changes more files than a hook reviews in its time",
-        "error:deadline" => "the engine's deadline passed before it had an answer to give",
-        "error:git" => "git refused a read the review needs (exit 3 on the command line)",
-        "error:range" => "the range could not be resolved (exit 2 on the command line)",
-        _ => "the review failed",
-    };
-    let how = format!("{how}{}", unanswered::said());
-    let unread = match paths {
-        None => " Its changed files could not be listed.".to_string(),
-        Some(paths) if paths.named.is_empty() => withheld_clause(paths),
-        Some(paths) => format!(
-            " It changes {} file(s), none of them reviewed: {}.{}",
-            paths.named.len(),
-            some_of(&paths.named),
-            withheld_clause(paths)
-        ),
-    };
-    Answered::note(
-        event,
-        &format!(
-            "diffctx did not review {range}: {how}.{unread} Run `diffctx <repo> --diff {range} --mode impact` in that repository before going on."
-        ),
-    )
-}
-
-/// An inspection whose changed files no edit tool or bracketed call of the
-/// session is known to have written, while some of its Bash calls could not
-/// be bracketed: whether it wrote them is unknown, so nothing is reviewed.
-fn not_attributed(event: Event, trace: &mut Trace) -> String {
-    trace.noted = Some("unbracketed");
-    hook_json(
-        event,
-        "diffctx did not review the pending change you just inspected: no edit tool or bracketed Bash call of this session is known to have written the changed files, and some Bash calls of this session could not be bracketed, so whether it wrote them is unknown. Run `diffctx <repo> --diff --mode impact` in that repository before going on.",
-        false,
-    )
-}
-
+/// Said for a call nothing could be read or attributed of. An inspection whose changed
+/// files no edit tool or bracketed call is known to have written, beside calls that
+/// could not be bracketed, is reviewed for nothing: whether it wrote them is unknown.
 fn not_analysed(event: Event, why: Silence, trace: &mut Trace) -> String {
     trace.noted = Some(why);
     trace.review = true;
     let because = match why {
         "error:git" => "git refused a read of the repository (its refs, reflogs or changed files)",
         "error:deadline" => "git did not answer in time (its refs, reflogs or changed files)",
+        "unbracketed" => {
+            "no edit tool or bracketed Bash call of this session is known to have written the changed files, and some Bash calls of this session could not be bracketed, so whether it wrote them is unknown"
+        }
+        "elsewhere" => "it commits in a directory only the shell could name",
         "error:record" => "what it was about to do could not be recorded for the review after it",
         _ => "git's record of it could not be read",
     };
     let because = format!("{because}{}", unanswered::said());
+    let what = match why {
+        "unbracketed" => "review the pending change you just inspected",
+        _ => "analyse this command",
+    };
     hook_json(
         event,
         &format!(
-            "diffctx did not analyse this command: {because}. Run `diffctx <repo> --diff --mode impact` in that repository before going on."
+            "diffctx did not {what}: {because}. Run `diffctx <repo> --diff --mode impact` in that repository before going on."
         ),
         false,
     )
@@ -3771,7 +3725,7 @@ fn upgrade_notice(session: Option<&str>) -> Option<String> {
         return None;
     }
     let key = session_key(&format!("upgrade-{newest}"), session);
-    if is_seen_within(&key, UPGRADE_NOTICE_TTL) {
+    if seen_headline(&key, UPGRADE_NOTICE_TTL).is_some() {
         return None;
     }
     mark_seen(&key);

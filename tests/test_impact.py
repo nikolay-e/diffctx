@@ -106,7 +106,7 @@ class TestImpactCli:
         assert result.returncode == 2
 
 
-mcp = pytest.importorskip("mcp", reason="mcp package not installed")
+mcp = pytest.importorskip("mcp")
 
 
 @pytest.fixture

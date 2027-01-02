@@ -68,5 +68,5 @@ fn what_was_read_once_is_answered_again_as_read() {
     let again = reader.read(&path("a.py")).expect("read").expect("present");
     assert_eq!(&*first, b"A = 1\n");
     assert_eq!(&*again, &*first);
-    assert!(!reader.has_losses());
+    assert!(reader.losses().is_empty());
 }

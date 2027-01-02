@@ -1,0 +1,34 @@
+name: fj622_a_helper_a_test_calls_is_a_step_to_it
+mode: impact
+source: fj#622
+issue_state: open
+tags: [python, tests-reach]
+repo:
+  initial_files:
+    shop.py: |
+      def price(n):
+          return n
+    tests/helpers.py: |
+      from shop import price
+
+
+      def made(n):
+          return price(n)
+    tests/test_shop.py: |
+      from tests.helpers import made
+
+
+      def test_made():
+          assert made(1) == 2
+  changed_files:
+    shop.py: |
+      def price(n):
+          return n * 2
+  commit_message: "price: twice"
+# `made` is no test: the answer names the one that calls it.
+expect:
+  changed: [price]
+  callers: {price: [tests/helpers.py::made]}
+  not_untested: [price]
+  tested_by:
+    tests/helpers.py::made: [tests/test_shop.py::test_made]

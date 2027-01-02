@@ -1,0 +1,41 @@
+name: fj611_a_new_record_reaches_the_switch_over_its_sealed_type
+mode: impact
+source: fj#611
+issue_state: open
+tags:
+- java
+repo:
+  initial_files:
+    src/main/java/shop/Command.java: |
+      package shop;
+
+      public sealed interface Command {
+          record Place(String id) implements Command {}
+      }
+    src/main/java/shop/Desk.java: |
+      package shop;
+
+      class Desk {
+          String label(Command command) {
+              return switch (command) {
+                  case Command.Place p -> "place";
+              };
+          }
+      }
+  changed_files:
+    src/main/java/shop/Command.java: |
+      package shop;
+
+      public sealed interface Command {
+          record Place(String id) implements Command {}
+
+          record Refund(String id) implements Command {}
+      }
+  commit_message: "commands: a refund"
+expect:
+  changed: [Refund, src/main/java/shop/Command.java::Refund.id]
+  relations:
+  - from: src/main/java/shop/Desk.java::label
+    to: src/main/java/shop/Command.java::Refund
+    kind: reads
+    resolution: candidate

@@ -4,8 +4,8 @@ source: gh#1041
 issue_state: open
 tags: [dockerfile, stage, binding-limit]
 # Named limit (docs/limits.md, Dockerfile): stages are bound inside one Dockerfile only. The
-# `COPY --from=build` of web/Dockerfile, a stage of its own, is named as a textual match (a file whose
-# references are not traced), never as a reader, and the stage's coverage stays open.
+# `COPY --from=build` of web/Dockerfile, a stage of its own, is named as a textual match, never as a
+# reader, and the stage's coverage stays open.
 repo:
   initial_files:
     api/Dockerfile: |

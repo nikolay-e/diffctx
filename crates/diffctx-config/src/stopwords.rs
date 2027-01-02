@@ -86,10 +86,7 @@ pub fn profile_from_path(path: &str) -> &'static str {
     PROFILE_GENERIC
 }
 
-fn is_reasonable_ident(ident: &str, min_len: usize, profile: &str) -> bool {
-    if ident.is_empty() || ident.len() < min_len {
-        return false;
-    }
+fn is_reasonable_ident(ident: &str, profile: &str) -> bool {
     let low = ident.to_lowercase();
     let stopwords = get_stopwords(profile);
     if stopwords.contains(&low) {
@@ -101,10 +98,10 @@ fn is_reasonable_ident(ident: &str, min_len: usize, profile: &str) -> bool {
     true
 }
 
-pub fn filter_idents(idents: &[String], min_len: usize, profile: &str) -> Vec<String> {
+pub fn filter_idents(idents: &[String], profile: &str) -> Vec<String> {
     idents
         .iter()
-        .filter(|s| is_reasonable_ident(s, min_len, profile))
+        .filter(|s| is_reasonable_ident(s, profile))
         .cloned()
         .collect()
 }

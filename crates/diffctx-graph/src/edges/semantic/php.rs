@@ -46,10 +46,6 @@ fn extract_requires(content: &str) -> FxHashSet<String> {
     base::captures1(&REQUIRE_RE, content).collect()
 }
 
-fn extract_namespace(content: &str) -> Option<String> {
-    NAMESPACE_RE.captures(content).map(|c| c[1].to_string())
-}
-
 fn extract_defs(content: &str) -> FxHashSet<String> {
     let mut defs: FxHashSet<String> = base::captures1(&DEF_RE, content).collect();
     defs.extend(base::captures1(&FUNC_DEF_RE, content));
@@ -87,7 +83,7 @@ impl EdgeBuilder for PhpEdgeBuilder {
         let defs = base::DefIndex::new(&frags, reverse_factor, extract_defs);
         let mut ns_to_frags: FxHashMap<String, Vec<_>> = FxHashMap::default();
         for f in &frags {
-            if let Some(ns) = extract_namespace(&f.content) {
+            if let Some(ns) = NAMESPACE_RE.captures(&f.content).map(|c| c[1].to_string()) {
                 ns_to_frags.entry(ns).or_default().push(f.id.clone());
             }
         }

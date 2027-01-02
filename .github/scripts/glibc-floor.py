@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import sys
 
-_REFERENCE = re.compile(r"(\S+?)@+GLIBC_(\d+(?:\.\d+)+)")
+_REFERENCE = re.compile(r"([^\s@]+)@+GLIBC_(\d+(?:\.\d+)+)")
 
 
 def _release(version: str) -> tuple[int, ...]:

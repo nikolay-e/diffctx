@@ -1,6 +1,7 @@
 //! What implicitly calls a changed definition and what the trace could not resolve of it: its entry
 //! role, the route a framework dispatches it by, and the unknown it leaves.
 
+use crate::decide::losses::hides_no_caller;
 use crate::decide::{self};
 
 use diffctx_base::types::Fragment;
@@ -9,6 +10,7 @@ use diffctx_facts::facts::framework;
 
 use super::super::callers::is_code_file;
 use super::super::cells::{cell_unknown, in_typescript};
+use super::super::changes::rel;
 use super::super::dispatch::{base_symbol, dispatch_route, enclosing_class};
 use super::super::entry::{Entered, http_handler_base, is_program_main};
 use super::super::output::{Caller, Unknown};
@@ -77,7 +79,7 @@ pub(super) fn of(
     };
     let mut linkless_role = false;
     // A test helper the range's own tests call is traced like any definition.
-    let entry: Option<String> = if tests.is_test(core) && also_changed.is_empty() {
+    let entry: Option<String> = if tests.among_tests(core) && also_changed.is_empty() {
         Some(TEST_FILE_ROLE.to_string())
     } else if matches!(entered, Some(Entered::Script)) {
         let by = "run as a script (if __name__ == \"__main__\")";
@@ -184,9 +186,10 @@ pub(super) fn of(
     // began, leaves its callers a lower bound. A file the run could not read that
     // the search's own verdict names is its gap's to say, not a stop of it.
     let unread = decide::verdict::Verdict::unread_files(verdict.as_ref());
+    let at = rel(state, core.path());
     let stops = state
         .run
-        .stops(|lost| unread.iter().any(|file| file == lost));
+        .stops(|lost| unread.iter().any(|file| file == lost) || hides_no_caller(&at, lost));
     let unresolved = if stops.is_empty() {
         unresolved
     } else {

@@ -1,0 +1,43 @@
+name: fj630_a_removed_string_that_names_nobody_leaves_no_test_stale
+mode: impact
+source: fj#630
+issue_state: open
+# A plain word, a string other code still holds, one that four files spell, one only a comment repeats.
+tags: [typescript, tests-reach, asserted-literal, decoy]
+repo:
+  initial_files:
+    src/base.ts: |
+      export const MODE = 'production';
+      export const LABEL = 'save-indicator';
+      export const CODE = 'malformed_hlc';
+      export const TITLE = 'Saving favorites';
+      export const home = () => '/home';
+    src/other.ts: |
+      export const KEPT = 'save-indicator';
+    tests/mode.test.ts: |
+      test('mode', () => expect(process.env.MODE).toBe('production'));
+    tests/label.test.ts: |
+      test('label', () => expect(document.title).toBe('save-indicator'));
+    tests/one.test.ts: |
+      test('one', () => expect(read(1)).toBe('malformed_hlc'));
+    tests/two.test.ts: |
+      test('two', () => expect(read(2)).toBe('malformed_hlc'));
+    tests/three.test.ts: |
+      test('three', () => expect(read(3)).toBe('malformed_hlc'));
+    tests/four.test.ts: |
+      test('four', () => expect(read(4)).toBe('malformed_hlc'));
+    tests/note.test.ts: |
+      // Once read 'Saving favorites'.
+      test('note', () => expect(read(5)).toBe(5));
+  changed_files:
+    src/base.ts: |
+      export const home = () => '/home';
+expect:
+  not_stale:
+    - tests/mode.test.ts
+    - tests/label.test.ts
+    - tests/one.test.ts
+    - tests/two.test.ts
+    - tests/three.test.ts
+    - tests/four.test.ts
+    - tests/note.test.ts

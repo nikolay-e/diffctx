@@ -1,7 +1,8 @@
-// An answer that lost a read says of no definition, unhedged, that nothing calls
-// it, nor that it names every caller, whichever read of the run failed: those after the definition's own search
-// included, which in this repository are the reads a removed module and a
-// second language ask for.
+// An answer that lost a read says of no definition of that file's language, unhedged,
+// that nothing calls it, nor that it names every caller, whichever read of the run
+// failed: those after the definition's own search included, which in this repository
+// are the reads a removed module and a second language ask for. The other language,
+// whose uses the lost file cannot hold, is answered in full.
 
 use std::path::Path;
 use std::process::Output;
@@ -106,41 +107,58 @@ fn lost(doc: &Value) -> bool {
         .is_some_and(|limits| !limits.is_empty())
 }
 
-// Every claim with no gap beside it: that nothing calls a definition, or that
-// every caller of one is in view.
-fn unhedged(doc: &Value) -> Vec<String> {
+// Every claim about a definition of a `language` file (its extension) with no gap
+// beside it: that nothing calls it, or that every caller of it is in view.
+fn unhedged(doc: &Value, language: &str) -> Vec<String> {
+    let of = |item: &&Value| item["path"].as_str().is_some_and(|p| p.ends_with(language));
     let listed = UNCALLED.iter().flat_map(|key| {
         doc["unlisted"][key]["items"]
             .as_array()
             .into_iter()
             .flatten()
+            .filter(of)
             .map(move |item| format!("unlisted.{key}: {}", item["symbol"]))
     });
     let complete = doc["definitions"]
         .as_array()
         .into_iter()
         .flatten()
+        .filter(of)
         .filter(|d| d["coverage"]["calls"]["complete"] == true)
         .map(|d| format!("definitions: {} with complete calls", d["symbol"]));
     listed.chain(complete).collect()
 }
 
+struct Lost {
+    n: usize,
+    // The extension of the file whose read failed.
+    language: String,
+    doc: Value,
+}
+
 // The answers that lost a read, over runs that each fail one more read of the repository.
-fn lost_answers(repo: &Path, caches: &Path) -> Vec<(usize, Value)> {
+fn lost_answers(repo: &Path, caches: &Path) -> Vec<Lost> {
     let mut answers = Vec::new();
     for n in 0.. {
         assert!(n < MOST_READS, "the sweep found no end of the reads");
         let out = run(repo, &caches.join(format!("cache-{n}")), Some(n));
         let stderr = String::from_utf8_lossy(&out.stderr);
-        if !stderr.contains(&format!("blob read {n} failed on purpose")) {
+        let struck = format!("blob read {n} failed on purpose: ");
+        let Some((_, path)) = stderr.split_once(&struck) else {
             break;
-        }
+        };
+        let path = path.lines().next().expect("the file it names");
+        let (_, language) = path.rsplit_once('.').expect("a file with an extension");
         if !out.status.success() {
             continue;
         }
         let doc = parsed(&out);
         if lost(&doc) {
-            answers.push((n, doc));
+            answers.push(Lost {
+                n,
+                language: language.to_string(),
+                doc,
+            });
         }
     }
     answers
@@ -171,21 +189,28 @@ fn a_read_lost_after_the_search_leaves_no_unhedged_claim_about_callers() {
     let clean = parsed(&clean);
     assert!(!lost(&clean), "the clean run lost nothing\n{clean:#}");
     assert_eq!(
-        unhedged(&clean),
+        ["py", "ts"].map(|language| unhedged(&clean, language)),
         [
-            "unlisted.no_caller: \"orphan_total\"",
-            "definitions: \"price\" with complete calls",
-            "definitions: \"old_fn\" with complete calls",
+            vec![
+                "unlisted.no_caller: \"orphan_total\"".to_string(),
+                "definitions: \"old_fn\" with complete calls".to_string(),
+            ],
+            vec!["definitions: \"price\" with complete calls".to_string()],
         ],
         "without a loss every claim is made\n{clean:#}"
     );
 
     let answers = lost_answers(&repo, tmp.path());
-    assert!(!answers.is_empty(), "no failed read reached an answer");
+    for (language, other) in [("py", "ts"), ("ts", "py")] {
+        assert!(
+            (answers.iter()).any(|a| a.language == language && !unhedged(&a.doc, other).is_empty()),
+            "no lost {language} read left a claim about {other} standing"
+        );
+    }
     let broken: Vec<String> = answers
         .iter()
-        .filter_map(|(n, doc)| {
-            let claims = unhedged(doc);
+        .filter_map(|Lost { n, language, doc }| {
+            let claims = unhedged(doc, language);
             (!claims.is_empty()).then(|| format!("DIFFCTX_TEST_READ_FAULT={n}: {claims:?}"))
         })
         .collect();
@@ -213,7 +238,7 @@ fn a_removed_definition_found_by_name_says_that_a_read_was_lost() {
 
     let listed: Vec<(usize, bool)> = lost_answers(&repo, tmp.path())
         .iter()
-        .filter_map(|(n, doc)| {
+        .filter_map(|Lost { n, doc, .. }| {
             call_gaps(doc, "old_total").map(|gaps| (*n, gaps.contains(&"stopped")))
         })
         .collect();
@@ -248,8 +273,8 @@ fn a_definition_folded_into_a_deleted_module_keeps_its_row_when_a_read_is_lost()
 
     let listed: Vec<(usize, bool)> = lost_answers(&repo, tmp.path())
         .iter()
-        .filter(|(_, doc)| deleted_module(doc, "zz/lonely.py").is_some())
-        .map(|(n, doc)| {
+        .filter(|a| a.language == "py" && deleted_module(&a.doc, "zz/lonely.py").is_some())
+        .map(|Lost { n, doc, .. }| {
             let gaps = call_gaps(doc, "lonely_total");
             (*n, gaps.is_some_and(|gaps| gaps.contains(&"stopped")))
         })

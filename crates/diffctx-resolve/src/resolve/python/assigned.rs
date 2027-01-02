@@ -542,6 +542,7 @@ impl Engine<'_> {
             .any(|import| import.scope == scope && import.local.as_ref() == Some(name))
             || !scope.is_empty()
                 && file
+                    .placed
                     .by_path
                     .contains_key(&[scope, std::slice::from_ref(name)].concat())
     }

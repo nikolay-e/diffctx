@@ -16,6 +16,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tree_sitter::{Language as Grammar, Node, ParseOptions, ParseState, Parser, Tree};
 
 use super::merge_ranges;
+use crate::facts::config::syntax::text;
 use crate::facts::framework;
 use crate::facts::{
     BlobFacts, ComputedImport, Def, DefKind, Disambig, Export, Extractor, Fact, Import, ImportKind,
@@ -23,6 +24,7 @@ use crate::facts::{
     Receiver, Ref, Scope, Span, Star, TypeName, UseKind, Visibility, expired, hash_text,
     hash_tokens,
 };
+use crate::parsers::respell::or_respelled;
 use diffctx_snapshot::snapshot::RunBudget;
 mod blocks;
 mod dynamic;
@@ -145,61 +147,6 @@ fn parse_dialect(dialect: Dialect, source: &str, budget: &RunBudget) -> Parsed {
     }
 }
 
-/// JSX text may hold a bare `&`, which the grammar reads as a broken character
-/// reference, and its recovery can misread the element around it (#531). `|`
-/// stands where `&` does in text, in code and in a type, so a parse with it in
-/// place reads what the language does, at the same bytes; it is kept when it
-/// reads the whole file.
-fn spelled_without_bare_ampersands(
-    dialect: Dialect,
-    source: &str,
-    budget: &RunBudget,
-    tree: Tree,
-) -> Tree {
-    if !tree.root_node().has_error() {
-        return tree;
-    }
-    let Some(spelled) = without_bare_ampersands(source) else {
-        return tree;
-    };
-    match parse_dialect(dialect, &spelled, budget) {
-        Parsed::Tree(clean) if !clean.root_node().has_error() => clean,
-        _ => tree,
-    }
-}
-
-/// `source` with each `&` that is neither `&&`, `&=` nor a character reference
-/// (`&amp;`, `&#38;`) spelled `|`, at the same byte; `None` when there is none.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the only edit swaps one ASCII byte for another, so the text stays UTF-8 and the conversion cannot fail"
-)]
-fn without_bare_ampersands(source: &str) -> Option<String> {
-    let bytes = source.as_bytes();
-    let reference = |rest: &[u8]| {
-        let body = rest.strip_prefix(b"#").unwrap_or(rest);
-        let len = body
-            .iter()
-            .take(32)
-            .position(|b| !b.is_ascii_alphanumeric())
-            .unwrap_or(body.len());
-        len > 0 && body.get(len) == Some(&b';')
-    };
-    let mut out = bytes.to_vec();
-    let mut changed = false;
-    for (at, &b) in bytes.iter().enumerate() {
-        let bare = b == b'&'
-            && at.checked_sub(1).is_none_or(|p| bytes[p] != b'&')
-            && !matches!(bytes.get(at + 1), Some(b'&' | b'='))
-            && !reference(&bytes[at + 1..]);
-        if bare {
-            out[at] = b'|';
-            changed = true;
-        }
-    }
-    changed.then(|| String::from_utf8(out).ok()).flatten()
-}
-
 fn error_lines(root: Node<'_>) -> Vec<(u32, u32)> {
     if !root.has_error() {
         return Vec::new();
@@ -253,7 +200,12 @@ pub(super) fn extract_as(
 ) -> BlobFacts {
     let source = String::from_utf8_lossy(text);
     let tree = match parse_dialect(dialect, &source, budget) {
-        Parsed::Tree(tree) => spelled_without_bare_ampersands(dialect, &source, budget, tree),
+        Parsed::Tree(tree) => or_respelled("typescript", &source, tree, |spelled| {
+            match parse_dialect(dialect, spelled, budget) {
+                Parsed::Tree(tree) => Some(tree),
+                Parsed::Missing | Parsed::Aborted => None,
+            }
+        }),
         Parsed::Missing => {
             let mut blob = BlobFacts::new(language);
             blob.unsupported();
@@ -303,7 +255,7 @@ pub(super) fn extract_as(
     }
     blob.facts = facts;
     framework::derive(&mut blob);
-    blob.record_lexical(root);
+    blob.record_lexical(root, text);
     blob.in_source_order();
     blob
 }
@@ -318,10 +270,6 @@ fn kids(node: Node<'_>) -> Vec<Node<'_>> {
 
 fn field<'t>(node: Node<'t>, name: &str) -> Option<Node<'t>> {
     node.child_by_field_name(name)
-}
-
-fn text<'a>(src: &'a str, node: Node<'_>) -> &'a str {
-    src.get(node.start_byte()..node.end_byte()).unwrap_or("")
 }
 
 fn first_named(node: Node<'_>) -> Option<Node<'_>> {
@@ -724,10 +672,6 @@ fn signature(src: &str, nodes: &[Node<'_>]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 
-fn is_doc_comment(src: &str, node: Node<'_>) -> bool {
-    node.kind() == "comment" && text(src, node).starts_with("/**")
-}
-
 fn doc_hash(raw: &str) -> Option<u64> {
     let inner = raw.trim_start_matches("/**").trim_end_matches("*/");
     hash_tokens(
@@ -780,7 +724,7 @@ fn leading(src: &str, outer: Node<'_>, node: Node<'_>) -> Leading {
                 current = sibling.prev_sibling();
             }
             "comment" => {
-                if is_doc_comment(src, sibling) {
+                if text(src, sibling).starts_with("/**") {
                     if sibling.end_position().row + 1 >= next_row {
                         doc = doc_hash(text(src, sibling));
                     }

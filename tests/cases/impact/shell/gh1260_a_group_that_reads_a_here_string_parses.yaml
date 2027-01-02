@@ -1,0 +1,36 @@
+name: gh1260_a_group_that_reads_a_here_string_parses
+mode: impact
+source: gh#1260
+issue_state: open
+tags:
+- shell
+- parse
+- coverage
+repo:
+  initial_files:
+    lib.sh: |
+      #!/usr/bin/env bash
+      make_pair() { echo one; }
+    a.sh: |
+      #!/usr/bin/env bash
+      . ./lib.sh
+      pair=$(make_pair)
+      { IFS= read -r first; IFS= read -r second; } <<<"$pair"
+      ( read -r third ) <<< "$pair"
+      for i in 1 2; do read -r last; done <<<"$pair"
+      echo "$first" "$second"
+  changed_files:
+    lib.sh: |
+      #!/usr/bin/env bash
+      make_pair() { echo two; }
+  commit_message: Change the pair
+expect:
+  changed:
+  - lib.sh::make_pair
+  relations:
+  - from: a.sh
+    to: lib.sh::make_pair
+    kind: calls
+    resolution: resolved
+    site: 3
+  exact: true

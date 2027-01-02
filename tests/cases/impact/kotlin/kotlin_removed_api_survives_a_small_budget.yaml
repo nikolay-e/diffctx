@@ -247,5 +247,5 @@ query:
   args: ["--budget", "600"]
 expect:
   exact: false
-  removed: [Coupon, applies]
+  removed: [src/main/kotlin/shop/Coupon.kt]
   contracts: [src/main/kotlin/shop/Coupon.kt]

@@ -1,0 +1,39 @@
+name: fj270_a_plain_value_read_as_a_sentence_names_no_function
+mode: impact
+source: fj#270
+issue_state: open
+# The words of an unquoted sentence name nobody, added or removed; a command's word does.
+tags: [config, value-grammar, prose]
+repo:
+  initial_files:
+    deploy/worker.yaml: |
+      name: worker
+      note: Drains deliveries before shutdown
+      command: run the pool_report for everyone
+    app/stop.py: |
+      def shutdown():
+          return deliveries()
+
+
+      def deliveries():
+          return 0
+
+
+      def parcels():
+          return 1
+    app/report.py: |
+      def pool_digest():
+          return 2
+    README.md: |
+      Use `deliveries` and `shutdown`.
+  changed_files:
+    deploy/worker.yaml: |
+      name: worker
+      note: Drops parcels at close
+      command: run the pool_digest for everyone
+expect:
+  exact: false
+  relations: []
+  named_by: [app/report.py]
+  not_named_by: [app/stop.py, README.md]
+  not_stale: [README.md]

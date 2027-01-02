@@ -293,9 +293,10 @@ fn function_and_class_imports_do_not_share_a_table() {
 fn a_require_binds_a_file_and_an_adapted_trait_hides_members() {
     let fx = snapshot(&[
         ("lib/a.php", "<?php\nfunction a() {}\n"),
+        ("src/b.php", "<?php\nfunction b() {}\n"),
         (
             "src/main.php",
-            "<?php\nrequire_once __DIR__ . '/../lib/a.php';\nrequire 'missing.php';\n",
+            "<?php\nrequire_once __DIR__ . '/../lib/a.php';\nrequire 'missing.php';\nrequire './b.php';\n",
         ),
         (
             "src/T.php",
@@ -315,7 +316,14 @@ fn a_require_binds_a_file_and_an_adapted_trait_hides_members() {
         .into_iter()
         .map(|b| fx.lands(b))
         .collect();
-    assert_eq!(imports, ["module lib/a.php", "unresolved(External)"]);
+    assert_eq!(
+        imports,
+        [
+            "module lib/a.php",
+            "unresolved(External)",
+            "module src/b.php"
+        ]
+    );
     assert_eq!(fx.lands_at("src/C.php", "two", 8), "unresolved(Opaque)");
 }
 

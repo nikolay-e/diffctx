@@ -53,12 +53,6 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn slice(&self, node: TsNode) -> &str {
-        self.text
-            .get(node.start_byte()..node.end_byte())
-            .unwrap_or("")
-    }
-
     fn scalar(&self, at: TsNode, text: String, kind: ScalarKind, quoted: bool) -> Node {
         Node {
             span: syntax::span(at),
@@ -116,7 +110,7 @@ impl Reader<'_> {
                 self.scalar(at, text, ScalarKind::Str, true)
             }
             "number" => {
-                let text = self.slice(at).to_string();
+                let text = syntax::text(self.text, at).to_string();
                 let float = text.contains(['.', 'e', 'E']);
                 let kind = if float {
                     ScalarKind::Float
@@ -126,7 +120,7 @@ impl Reader<'_> {
                 self.scalar(at, text, kind, false)
             }
             "true" | "false" => {
-                let text = self.slice(at).to_string();
+                let text = syntax::text(self.text, at).to_string();
                 self.scalar(at, text, ScalarKind::Bool, false)
             }
             _ => Node::null(syntax::span(at)),
@@ -136,7 +130,7 @@ impl Reader<'_> {
     /// A string with its escapes decoded; one the escapes of JSON do not read
     /// (a raw control character, a bad `\u`) is its text between the quotes.
     fn string(&self, at: TsNode) -> String {
-        let raw = self.slice(at);
+        let raw = syntax::text(self.text, at);
         match serde_json::from_str::<String>(raw) {
             Ok(text) => text,
             Err(_) => raw

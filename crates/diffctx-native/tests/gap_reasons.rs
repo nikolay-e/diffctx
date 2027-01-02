@@ -320,12 +320,20 @@ fn a_run_asked_about_a_subtree_counts_a_file_outside_it_only_when_it_spells_ever
             ("other/a.yaml", "labels: 1\n"),
             ("other/b.yaml", "ref: pod-labels\n"),
             ("other/c.yaml", "pod: 1\n"),
+            ("other/d.yaml", "ref: POD-LABELS\n"),
+            ("other/e.yaml", "ref: $pod$labels\n"),
             ("pkg/values.yaml", "pod-labels: a\n"),
         ],
         &[("pkg/values.yaml", "pod-labels: b\n")],
     );
+    // A cache of its own: a token set outlives the build that stored it.
+    let cache = TempDir::new().expect("tempdir");
+    let env = [(
+        "DIFFCTX_CACHE_DIR",
+        cache.path().to_str().expect("utf-8 path"),
+    )];
     let doc: serde_json::Value =
-        serde_json::from_slice(&impact_in(tmp.path(), Some("pkg"), "json", &[]).stdout)
+        serde_json::from_slice(&impact_in(tmp.path(), Some("pkg"), "json", &env).stdout)
             .expect("impact JSON");
     let outside: Vec<&serde_json::Value> = doc["definitions"][0]["gaps"]
         .as_array()
@@ -335,7 +343,7 @@ fn a_run_asked_about_a_subtree_counts_a_file_outside_it_only_when_it_spells_ever
         .collect();
     assert_eq!(
         outside,
-        [&serde_json::json!({"kind": "outside_scope", "files": 1})],
+        [&serde_json::json!({"kind": "outside_scope", "files": 3})],
         "{doc:#}"
     );
 }
@@ -806,6 +814,7 @@ fn locked_repo() -> TempDir {
                 "from a import beta\n\n\ndef ub():\n    return beta()\n",
             ),
             ("locked.py", "x = 1\n"),
+            ("locked.tsx", "export const x = 1;\n"),
         ]],
     );
     write(
@@ -816,21 +825,26 @@ fn locked_repo() -> TempDir {
     tmp
 }
 
-/// The impact answer of the working tree with `locked.py` unreadable, `None` where the run can read
-/// it anyway (root).
+/// What the binary answers with the file `name` unreadable. Root reads it anyway and proves nothing.
 #[cfg(unix)]
-fn impact_with_locked_file(repo: &std::path::Path) -> Option<serde_json::Value> {
+fn run_with_locked_file(repo: &std::path::Path, name: &str, args: &[&str]) -> std::process::Output {
     use std::os::unix::fs::PermissionsExt;
-    let locked = repo.join("locked.py");
+    let locked = repo.join(name);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
     let readable = std::fs::read(&locked).is_ok();
-    let out = diffctx_unclocked()
-        .current_dir(repo)
-        .args(["--diff", "--mode", "impact", "-q", "-f", "json"])
-        .output()
-        .expect("run diffctx");
+    let out = diffctx_unclocked().current_dir(repo).args(args).output();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).expect("chmod");
-    (!readable).then(|| serde_json::from_slice(&out.stdout).expect("impact JSON"))
+    assert!(
+        !readable,
+        "{name} is read whatever its mode: run as a user that is not root"
+    );
+    out.expect("run diffctx")
+}
+
+#[cfg(unix)]
+fn impact_with_locked_file(repo: &std::path::Path, name: &str) -> serde_json::Value {
+    let args = ["--diff", "--mode", "impact", "-q", "-f", "json"];
+    serde_json::from_slice(&run_with_locked_file(repo, name, &args).stdout).expect("impact JSON")
 }
 
 #[cfg(unix)]
@@ -853,9 +867,7 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
         tmp.path(),
         &["update-index", "--assume-unchanged", "locked.py"],
     );
-    let Some(doc) = impact_with_locked_file(tmp.path()) else {
-        return;
-    };
+    let doc = impact_with_locked_file(tmp.path(), "locked.py");
     for (name, caller) in [("alpha", "ua.py"), ("beta", "ub.py")] {
         let definition = definition_of(&doc, name);
         let rows = definition["rows"].as_array().expect("rows");
@@ -874,6 +886,73 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
     }
 }
 
+/// A changed file the run cannot read costs what it may hold: the searches of its own language name
+/// it, those of another language are answered in full, and the callers the other files hold are
+/// found for both.
+#[cfg(unix)]
+#[test]
+fn a_changed_file_nobody_can_read_stops_no_definition_beside_it() {
+    for (locked, named) in [("locked.py", true), ("locked.tsx", false)] {
+        let tmp = locked_repo();
+        // git cannot read the file to compare it, so it lists the file as changed.
+        let doc = impact_with_locked_file(tmp.path(), locked);
+        for (name, caller) in [("alpha", "ua.py"), ("beta", "ub.py")] {
+            let definition = definition_of(&doc, name);
+            let rows = definition["rows"].as_array().expect("rows");
+            assert!(rows.iter().any(|r| r["path"] == caller), "{doc:#}");
+            let gaps = definition["gaps"].as_array().cloned().unwrap_or_default();
+            assert!(
+                !gaps.iter().any(|g| g["kind"] == "stopped"),
+                "{name} stopped by {locked}: {doc:#}"
+            );
+            assert_eq!(
+                gaps.iter().any(|g| g.to_string().contains(locked)),
+                named,
+                "{name} beside {locked}: {doc:#}"
+            );
+        }
+    }
+}
+
+/// A file over the cap is unread only for what it spells: a binary and a table that holds none of
+/// the changed keys hide no reader, one that spells a key may.
+#[test]
+fn a_file_over_the_cap_is_unread_only_where_it_spells_a_changed_key() {
+    let long = "x".repeat(1_100_000);
+    let binary = format!("\0OTTO{long}\nAPI_URL\n");
+    let other = format!("{long}\nNOTHING\n");
+    let spelling = format!("{long}\nAPI_URL\n");
+    let tmp = support::repo(
+        &[
+            ("settings.yaml", "API_URL: http://a\n"),
+            ("app.py", "import os\n\nURL = os.environ[\"API_URL\"]\n"),
+            ("assets/face.ttf", &binary),
+            ("assets/other.xyz", &other),
+            ("assets/spelling.xyz", &spelling),
+        ],
+        &[("settings.yaml", "API_URL: http://b\n")],
+    );
+    let out = diffctx_unclocked()
+        .current_dir(tmp.path())
+        .args([
+            "--diff",
+            "HEAD~1..HEAD",
+            "--mode",
+            "impact",
+            "-q",
+            "-f",
+            "json",
+        ])
+        .output()
+        .expect("run diffctx");
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("impact JSON");
+    assert_eq!(
+        doc["coverage"]["unanalysed"]["items"],
+        serde_json::json!([{"path": "assets/spelling.xyz", "reason": "too_large"}]),
+        "{doc:#}"
+    );
+}
+
 /// `git grep` keeps searching the other files when it cannot read one, and exits 0 on a match or 1
 /// on none: the search answers either way, from the files it could read. A grep that took the
 /// unreadable file for a failed search would answer "no match" with an error, so the caller of a
@@ -881,31 +960,22 @@ fn an_unreadable_file_is_named_by_the_searches_it_may_hold_a_caller_of_and_stops
 #[cfg(unix)]
 #[test]
 fn a_search_meeting_an_unreadable_file_answers_whether_it_matched_elsewhere_or_not() {
-    use diffctx_snapshot::snapshot::files_with_word;
-    use std::os::unix::fs::PermissionsExt;
     let tmp = locked_repo();
-    let locked = tmp.path().join("locked.py");
-    let lock = |mode| {
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    let asked = |name: &str| {
+        let out = run_with_locked_file(tmp.path(), "locked.py", &["--symbol", name, "-f", "md"]);
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned(),
+        )
     };
-    lock(0o000);
-    let readable = std::fs::read(&locked).is_ok();
-    if readable {
-        lock(0o644);
-        return;
-    }
-    let searched: Vec<_> = [("alpha", vec!["a.py", "ua.py"]), ("absent", Vec::new())]
-        .into_iter()
-        .map(|(word, found)| (word, found, files_with_word(tmp.path(), word, &[])))
-        .collect();
-    lock(0o644);
-    for (word, found, files) in searched {
-        assert_eq!(
-            files.as_ref().ok(),
-            Some(&found.iter().map(ToString::to_string).collect::<Vec<_>>()),
-            "{word}: {files:?}"
-        );
-    }
+    let (found, text) = asked("alpha");
+    assert_eq!(found, Some(0), "{text}");
+    assert!(text.contains("called from ua.py"), "{text}");
+    assert!(text.contains("locked.py (could not be read)"), "{text}");
+    let (absent, text) = asked("absent");
+    assert_eq!(absent, Some(1), "{text}");
+    assert!(text.contains("no definition of \"absent\" found"), "{text}");
+    assert!(text.contains("read_failed"), "{text}");
 }
 
 /// A changed file the run cannot read is an honest stop of the whole answer: no definition reads
@@ -914,9 +984,7 @@ fn a_search_meeting_an_unreadable_file_answers_whether_it_matched_elsewhere_or_n
 #[test]
 fn a_changed_file_the_run_cannot_read_leaves_no_definition_complete() {
     let tmp = locked_repo();
-    let Some(doc) = impact_with_locked_file(tmp.path()) else {
-        return;
-    };
+    let doc = impact_with_locked_file(tmp.path(), "locked.py");
     for name in ["alpha", "beta"] {
         let definition = definition_of(&doc, name);
         assert_eq!(
@@ -1270,12 +1338,10 @@ fn fj397_a_group_file_read_no_search_names_leaves_no_definition_complete() {
 /// read the answer depends on that no path records, so only the run's own note carries it.
 #[cfg(unix)]
 fn git_that_fails_grep(dir: &std::path::Path) -> Vec<(String, String)> {
-    use std::os::unix::fs::PermissionsExt;
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).expect("mkdir");
     let fake = bin.join("git");
-    std::fs::write(&fake, support::fake_git::FAKE_GIT).expect("write");
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    support::fake_git::install(&fake, support::fake_git::FAKE_GIT);
     let real = std::process::Command::new("sh")
         .args(["-c", "command -v git"])
         .output()

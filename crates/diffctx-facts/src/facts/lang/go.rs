@@ -49,7 +49,7 @@ use std::collections::HashMap;
 use tree_sitter::Node;
 
 use super::walker::{hash_outside, hash_tree, is_member};
-use super::{children, read_tree, span, unread_lines};
+use super::{children, leaves, read_tree, span, through_errors, unread_lines};
 use crate::facts::lexical::listed;
 use crate::facts::{
     BlobFacts, Def, DefKind, EntryKind, EntryPoint, Export, Extractor, Fact, Hasher, HeldAs,
@@ -138,28 +138,12 @@ fn holds_specs(kind: &str, among_declarations: bool) -> bool {
         )
 }
 
-/// The file's constructs in source order, with the ones the grammar parked
-/// under an error node: a stray token after a function leaves the function
-/// whole inside the error, and its definition and uses are still the file's.
-fn top_level<'t>(root: Node<'t>) -> Vec<Node<'t>> {
-    let mut out = Vec::new();
-    let mut stack: Vec<Node<'t>> = children(root).into_iter().rev().collect();
-    while let Some(node) = stack.pop() {
-        if node.is_error() {
-            stack.extend(children(node).into_iter().rev());
-        } else {
-            out.push(node);
-        }
-    }
-    out
-}
-
 /// The specs of an `import`, `var` or `const` declaration, its list's included.
 fn specs(node: Node<'_>) -> Vec<Node<'_>> {
-    top_level(node)
+    through_errors(node)
         .into_iter()
         .flat_map(|child| match child.kind() {
-            "import_spec_list" | "var_spec_list" => top_level(child),
+            "import_spec_list" | "var_spec_list" => through_errors(child),
             _ => vec![child],
         })
         .filter(|child| matches!(child.kind(), "import_spec" | "var_spec" | "const_spec"))
@@ -192,7 +176,7 @@ struct Walker<'t> {
     /// The package's name, which makes a `main` the program's.
     package: String,
     /// How many definitions each key has had, for twins (`init`).
-    twins: HashMap<LocalKey, u16>,
+    twins: super::Twins,
     /// The locals of the function, block and literal scopes around, innermost
     /// last, with the type their declaration states.
     locals: Vec<HashMap<String, Option<Ty>>>,
@@ -208,7 +192,7 @@ impl<'t> Walker<'t> {
             too_deep: false,
             facts: Vec::new(),
             package: String::new(),
-            twins: HashMap::new(),
+            twins: super::Twins::default(),
             locals: Vec::new(),
         }
     }
@@ -251,7 +235,7 @@ impl<'t> Walker<'t> {
             scope: Scope::Module,
         };
         let mut docs: Vec<&'t str> = Vec::new();
-        for child in top_level(root) {
+        for child in through_errors(root) {
             if !self.deeper(1) {
                 return;
             }
@@ -284,6 +268,7 @@ impl<'t> Walker<'t> {
 
     /// `//go:linkname local path/pkg.name` makes the bodiless `local` the function `name` of
     /// the package at the import path: a call of it, named by the path and sited at the directive.
+    /// A method's path ends in its type, `path/pkg.(*Type)`.
     fn linkname(&mut self, comment: Node<'t>, cx: &Cx) {
         let mut words = self
             .text(comment)
@@ -297,14 +282,6 @@ impl<'t> Walker<'t> {
         let Some((path, name)) = target.rsplit_once('.') else {
             return;
         };
-        // `path/pkg.Type.method` names a method, which this does not bind.
-        if path
-            .rsplit('/')
-            .next()
-            .is_some_and(|last| last.contains('.'))
-        {
-            return;
-        }
         let receiver = Receiver::Module(ModulePath::new(path));
         self.emit(comment, cx, receiver, UseKind::Call, name, Vec::new());
     }
@@ -363,14 +340,7 @@ impl<'t> Walker<'t> {
             name,
             ns,
         );
-        let seen = self.twins.entry(key.clone()).or_insert(0);
-        let nth = *seen;
-        *seen += 1;
-        if nth == 0 {
-            key
-        } else {
-            key.with_disambig(crate::facts::Disambig::Overload(nth))
-        }
+        self.twins.apart(key)
     }
 
     /// Emits one definition. `span_node` is its lines, `root` what its hashes
@@ -434,28 +404,17 @@ impl<'t> Walker<'t> {
 
     /// The declaration's tokens without its body, comments and members.
     fn signature(&self, node: Node<'t>, members: &[Node<'t>], body: Option<Node<'t>>) -> String {
-        let mut tokens: Vec<&'t str> = Vec::new();
-        let mut stack = vec![node];
         let body_id = body.map(|b| b.id());
         let named_body = node.child_by_field_name("body").map(|b| b.id());
         let value = node.child_by_field_name("value").map(|v| v.id());
-        while let Some(n) = stack.pop() {
-            let held = n.kind() == "comment"
-                || Some(n.id()) == body_id
-                || Some(n.id()) == named_body
-                || Some(n.id()) == value
-                || members.iter().any(|m| m.id() == n.id());
-            if held && n.id() != node.id() {
-                continue;
-            }
-            if n.child_count() == 0 {
-                tokens.push(self.text(n));
-            } else {
-                let mut cursor = n.walk();
-                let kids: Vec<Node<'t>> = n.children(&mut cursor).collect();
-                stack.extend(kids.into_iter().rev());
-            }
-        }
+        let held = |n: Node<'t>| {
+            n.id() != node.id()
+                && (n.kind() == "comment"
+                    || [body_id, named_body, value].contains(&Some(n.id()))
+                    || members.iter().any(|m| m.id() == n.id()))
+        };
+        let leaves = leaves(node, held, |_| false).into_iter();
+        let tokens: Vec<&'t str> = leaves.map(|n| self.text(n)).collect();
         tokens.join(" ")
     }
 

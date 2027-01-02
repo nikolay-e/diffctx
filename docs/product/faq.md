@@ -17,8 +17,8 @@ It degrades with metaprogramming and dynamic dispatch, more in dynamic
 languages than in annotated static ones. What is guaranteed is the selection
 step: lazy-greedy budgeted maximisation of a monotone submodular objective
 under a partition matroid, so given the scores, the packing is near-optimal.
-The scores themselves are measured, not proven — pooled file recall 0.919 at
-8000 tokens over 1500 instances, with the decomposition that shows where the
+The scores themselves are measured, not proven — in the paper's evaluation,
+pooled file recall 0.919 at 8000 tokens over 1500 instances, with the decomposition that shows where the
 headline number comes from.
 
 ## Do I need the `tree-sitter` extra?

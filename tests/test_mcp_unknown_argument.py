@@ -10,7 +10,7 @@ import pytest
 
 import diffctx
 
-pytest.importorskip("mcp", reason="mcp package not installed")
+pytest.importorskip("mcp")
 
 
 def _git(repo: Path, *args: str) -> None:

@@ -25,6 +25,12 @@ repo:
 
       def test_total():
           assert total(2) == 4
+    tests/test_helpers.py: |
+      from shop.helpers import helper
+
+
+      def test_helper():
+          assert helper(1) == 2
   changed_files:
     shop/helpers.py: |
       def other(x):
@@ -35,3 +41,9 @@ expect:
   relations:
     - {from: "shop/cart.py::total", to: "shop/helpers.py::helper", kind: calls, resolution: resolved, site: 5}
     - {from: "tests/test_cart.py", to: "shop/cart.py::total", kind: tests_reach, resolution: resolved}
+    - from: "tests/test_helpers.py::test_helper"
+      to: "shop/helpers.py::helper"
+      kind: calls
+      resolution: resolved
+      site: 5
+  exact: true

@@ -26,6 +26,7 @@ pub(crate) struct World {
 }
 
 /// What a repository holds, as git reports it.
+#[derive(Clone)]
 pub(crate) struct RepoState {
     /// Every commit reachable from a ref.
     pub all: BTreeSet<String>,
@@ -315,15 +316,13 @@ impl World {
         self.git(&work, &["branch", "-q", "-D", "patch-src"]);
 
         let script = self.script(repo);
-        std::fs::write(
-            &script,
-            format!(
+        crate::fake_git::install(
+            Path::new(&script),
+            &format!(
                 "#!/bin/bash\nset -e\ncd '{}'\nprintf 'def scripted():\\n    return 1\\n' >> tracked.py\ngit add -A\ngit commit -q -m scripted\n",
                 work.display()
             ),
-        )
-        .expect("HARNESS: write script");
-        make_executable(&script);
+        );
     }
 }
 
@@ -334,9 +333,4 @@ fn append(path: &Path, text: &str) {
         .open(path)
         .and_then(|mut f| f.write_all(text.as_bytes()))
         .expect("HARNESS: append");
-}
-
-fn make_executable(path: &str) {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("HARNESS: chmod");
 }

@@ -1,5 +1,6 @@
 import json
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -129,14 +130,23 @@ def test_every_rust_suite_runs_on_linux_and_windows():
         assert covered[os_name] == _suites(), f"{os_name} never runs {sorted(_suites() - covered[os_name])}"
 
 
-def test_macos_runs_the_platform_suites_and_the_corpora_in_a_pull_request_into_main():
+def test_macos_runs_the_platform_suites_and_the_corpora_in_the_nightly():
     """macOS has five slots: it runs what the operating system decides, and the
-    two corpora when a PR into main or the nightly asks for the full set."""
+    two corpora when the nightly or a release asks for the full set."""
     covered = _covered_by_os(push=False)["macos-latest"]
     assert covered == _platform_suites() | {CLASS_CORPUS, "yaml_cases"}, sorted(covered)
 
 
-def test_a_push_runs_one_macos_rust_job_of_the_platform_suites():
+def test_only_the_full_set_holds_the_legs_that_let_the_nightly_rest():
+    """A leg a pull request also runs made the nightly skip every landed epoch,
+    while the Windows corpora ran in neither."""
+    full_only = runpy.run_path(str(PROJECT_ROOT / ".github/scripts/ci-plan.py"))["FULL_ONLY_JOBS"]
+    assert full_only
+    names = {push: {_expanded(job["name"], cell) for job in _rust_jobs() for cell in _cells(job, push)} for push in (False, True)}
+    assert full_only <= names[False] - names[True]
+
+
+def test_a_push_or_a_pull_request_runs_one_macos_rust_job_of_the_platform_suites():
     cells = [cell for job in _rust_jobs() for cell in _cells(job, push=True) if "macos" in _expanded(job["runs-on"], cell)]
     assert len(cells) == 1, cells
     assert _covered_by_os(push=True)["macos-latest"] == _platform_suites()

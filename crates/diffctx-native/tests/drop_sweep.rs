@@ -660,7 +660,6 @@ const FAULT_SCENARIOS: [&str; 7] = [
 #[cfg(unix)]
 mod faults {
     use std::collections::BTreeSet;
-    use std::os::unix::fs::PermissionsExt as _;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};
 
@@ -736,8 +735,7 @@ mod faults {
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
         let fake = bin.join("git");
-        std::fs::write(&fake, FAKE_GIT).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::support::fake_git::install(&fake, FAKE_GIT);
         // A file where the cache directory belongs: no blob is served from disk, so every
         // read of the run is counted.
         std::fs::write(tmp.path().join("no-cache"), "").unwrap();

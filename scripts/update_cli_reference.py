@@ -87,7 +87,7 @@ def render() -> str:
         f"{INTRO}\n{_section('diffctx', main)}\n{_section('diffctx graph', graph)}\n"
         "## `diffctx mcp`\n\n"
         "Runs the MCP server over stdio — the same entry point as `diffctx-mcp` —\n"
-        "and takes no flags. It needs the `mcp` extra (`pip install 'diffctx[mcp]'`);\n"
+        "and takes only `--help` and `--version`. It needs the `mcp` extra (`pip install 'diffctx[mcp]'`);\n"
         "the tool it exposes, its arguments and its read-only guarantees are\n"
         "described in the [security policy](https://github.com/nikolay-e/diffctx/blob/main/SECURITY.md) and\n"
         "[integrations](integrations.md).\n"

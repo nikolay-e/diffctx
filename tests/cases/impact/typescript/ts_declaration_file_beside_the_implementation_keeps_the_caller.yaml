@@ -2,7 +2,7 @@ name: ts_declaration_file_beside_the_implementation_keeps_the_caller
 mode: impact
 source: synthetic
 issue_state: closed
-tags: [typescript, declaration-file, candidate]
+tags: [typescript, declaration-file]
 repo:
   initial_files:
     package.json: |
@@ -28,4 +28,4 @@ repo:
 expect:
   changed: [lib/math.js::compute]
   relations:
-    - {from: "src/use.ts::useIt", to: "lib/math.js::compute", kind: calls, resolution: candidate, site: 2}
+    - {from: "src/use.ts::useIt", to: "lib/math.js::compute", kind: calls, resolution: resolved, site: 2}

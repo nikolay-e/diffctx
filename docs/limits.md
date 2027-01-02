@@ -22,7 +22,7 @@ proof, so that an empty list is not read as "nothing uses it".
 | `possibly called from F:L` | the call at `F:L` has the name; which definition it reaches is not proved | open the line |
 | `N use(s) of X that may be of another X` | the name is used, and more than one definition can be meant | search the name when the change is breaking |
 | `named only textually`, `a textual match` | the word is there, in a string, a comment or a file that is not analysed | usually nothing |
-| `name:lines (N caller(s))` in a list of omitted definitions | the answer's budget ended: that many callers were found and are not shown | ask with a larger budget (`--budget`, `budget_tokens`) |
+| `name:lines (N caller(s) + M possible + K textual match(es))` in a list of omitted definitions | the answer's budget ended: that many rows of each kind were found and are not shown; only the first are callers | ask with a larger budget (`--budget`, `budget_tokens`) |
 
 ## Python
 
@@ -73,9 +73,6 @@ proof, so that an empty list is not read as "nothing uses it".
 - **A fixture that calls the changed function** is named as the test the function is reachable from
   ("reachable from tests: test_client.py::result"), though pytest collects the test that requests it. The
   file does reach the function (`s3_py_fixture_calling_the_changed_function_is_named_as_the_test`).
-- **A link to tests is decided by the file**, not by the function, in every language: a definition that
-  only an unused helper under a test path calls reads as reachable from tests, and the counts "without a
-  static test link" leave it out (`py_a_definition_only_an_unused_test_helper_calls_reads_as_tested`).
 - **A local decorator** that only wraps and calls its argument is still read as a framework registration:
   the entry role says "reached through the framework, not traced". Over-cautious, never a false clear
   (`s3_py_local_decorator_is_reported_as_a_framework_registration`).
@@ -111,10 +108,6 @@ proof, so that an empty list is not read as "nothing uses it".
   `@Builder` on a constructor or method, and every other processor are not: such a call stays a possible one.
 - **A constructor reference** (`Supplier<Class> s = Class::new; s.get()`) is not an instantiation:
   the constructor keeps an open `calls` gap.
-- **A sole implementor called through a sub-interface of its interface** (`Sub extends Price`, the test
-  calls `sub.price()`) leaves the call a gap (`unlanded`, `not_traced`), named "possibly called from" the
-  test file, not a caller and not a test link
-  (`gh704_sole_implementor_called_through_a_subinterface_is_an_unlanded_gap`, gh#704).
 - **A class method that wins over an interface default** is still listed with the default: the answer
   names the default as a resolved caller although the class method is what runs. An extra row, never a
   missing one; no case pins it.
@@ -135,9 +128,6 @@ proof, so that an empty list is not read as "nothing uses it".
   caller row and a line of "Not read, so a use of a changed definition there is not seen: <file> (parse
   failed)", under the header "at least N caller(s)": the two are not reconciled and the count is a lower
   bound (fj#208).
-- **A `//go:linkname` that names a method** (`example.com/app/lib.(*T).Run`) is not bound: the method keeps
-  the interface-set hedge and the directive is not named
-  (`s3_fj215_go_linkname_to_a_method_is_not_bound`).
 
 ## Swift
 

@@ -1,14 +1,13 @@
 use std::path::Path;
 
 use regex::Regex;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
-use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
-use super::super::base::{self, EdgeBuilder, discover_by_refs};
+use super::super::base::{self, EdgeBuilder, discover_by_refs, named_edges};
 
 fn is_r_file(path: &Path) -> bool {
     base::has_ext(path, &[".r", ".rmd"])
@@ -52,38 +51,25 @@ pub(crate) struct RLangEdgeBuilder;
 
 impl EdgeBuilder for RLangEdgeBuilder {
     fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
-        let Some(frags) = base::frags_where(fragments, |f| is_r_file(Path::new(f.path()))) else {
-            return FxHashMap::default();
-        };
-
-        let source_w = EDGE_WEIGHTS["r_source"].forward;
-        let fn_w = EDGE_WEIGHTS["r_fn"].forward;
-        let s4_w = EDGE_WEIGHTS["r_s4"].forward;
-        let reverse_factor = EDGE_WEIGHTS["r_source"].reverse_factor;
-
-        let idx = base::FragmentIndex::new(fragments, repo_root);
-        let defs = base::DefIndex::new(&frags, reverse_factor, extract_defs);
-
-        let mut edges: EdgeDict = FxHashMap::default();
-
-        for f in &frags {
-            let self_defs = extract_defs(&f.content);
-            for src in extract_sources(&f.content) {
-                base::link_by_name(&f.id, &src, &idx, &mut edges, source_w, reverse_factor);
-            }
-            for call in extract_calls(&f.content) {
-                if self_defs.contains(&call) {
-                    continue;
+        named_edges(
+            fragments,
+            repo_root,
+            is_r_file,
+            extract_defs,
+            "r_source",
+            |n, f, own| {
+                for name in extract_sources(&f.content) {
+                    n.import(f, &name, "r_source");
                 }
-                let w = if S4_CLASS_RE.is_match(&f.content) || S4_METHOD_RE.is_match(&f.content) {
-                    s4_w
-                } else {
-                    fn_w
-                };
-                defs.link_one(&mut edges, &f.id, &call, w);
-            }
-        }
-        edges
+                let s4 = S4_CLASS_RE.is_match(&f.content) || S4_METHOD_RE.is_match(&f.content);
+                n.uses(
+                    f,
+                    extract_calls(&f.content),
+                    own,
+                    if s4 { "r_s4" } else { "r_fn" },
+                );
+            },
+        )
     }
 
     discover_by_refs!(is_r_file, extract_sources);

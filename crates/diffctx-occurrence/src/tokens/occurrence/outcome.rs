@@ -12,8 +12,8 @@ use super::implicit::C_EXPORTS;
 use super::rows::{
     BARE_HEADS, COMMAND_ARGUMENTS, DECLARING_LOCALS, ENUMERATED_CANDIDATES, FOREIGN_TEXT,
     LOCAL_CALLS, MEMBER_OBJECTS, MODULE_PATHS, NAMED_LOCALS, OFFERING_MODULES, PACKAGE_HEADS,
-    PAIRED_PROTOTYPES, PATH_SEPARATORS, SCHEMA_OBJECTS, SCOPED_LOCALS, STATEMENT_NAMES,
-    STRUCTURAL_TYPES,
+    PAIRED_PROTOTYPES, PATH_SEPARATORS, SCHEMA_OBJECTS, SCOPED_LOCALS, SPELLED_HOLDERS,
+    STATEMENT_NAMES, STRUCTURAL_TYPES,
 };
 use super::scanner::dollar_joins;
 use super::{
@@ -642,7 +642,7 @@ impl<'a> Reading<'a> {
         relation: Option<Relation>,
     ) -> Claim {
         let subject = &self.subject.key;
-        if reason == CandidateReason::Declared && targets.first() == Some(subject) {
+        if reason == CandidateReason::Declared && subject.is_declared_by(targets) {
             return Claim::new(relation, Outcome::Ours, Basis::Resolved);
         }
         let enumerated = ENUMERATED_CANDIDATES
@@ -843,7 +843,13 @@ impl<'a> Reading<'a> {
         let local = bound_elsewhere
             .then(|| self.plain_read(occurrence, self.spelled(occurrence)))
             .flatten();
-        local.map_or_else(|| settle(claims), |witness| Claim::not_ours(None, witness))
+        let member = (self.spells_holder(occurrence))
+            .then(|| self.member_object(occurrence))
+            .flatten();
+        local
+            .map(|witness| Claim::not_ours(None, witness))
+            .or(member)
+            .unwrap_or_else(|| settle(claims))
     }
 
     /// No binding at the span: a basis shows it is no use of the subject, a wider
@@ -1097,10 +1103,21 @@ impl<'a> Reading<'a> {
         self.shadowed(at, spelled, at).map(Witness::Local)
     }
 
+    /// Whether the occurrence spells the type a member is reached through: not the subject's name,
+    /// nor a property its accessor is read as (`node.next`).
+    fn spells_holder(&self, occurrence: &Occurrence) -> bool {
+        let spelled = self.spelled(occurrence);
+        SPELLED_HOLDERS.iter().any(|f| f.has(self.file.language()))
+            && spelled.first().is_some_and(u8::is_ascii_uppercase)
+            && spelled != self.subject.key.local.name.as_str().as_bytes()
+    }
+
     /// The object of `name.member` or `name.a.member` whose binding resolves to the subject: the
-    /// object is the read that binding states, never a second, unplaced use.
+    /// object is the read that binding states, never a second, unplaced use. The holder a member is
+    /// reached through (`OtherKt.plain()`, `INSTANCE`) is the use of whichever member resolves.
     fn member_object(&self, occurrence: &Occurrence) -> Option<Claim> {
-        if !MEMBER_OBJECTS.iter().any(|f| f.has(self.file.language())) {
+        let holder = self.spells_holder(occurrence);
+        if !holder && !MEMBER_OBJECTS.iter().any(|f| f.has(self.file.language())) {
             return None;
         }
         let mut end = occurrence.bytes.end as usize;
@@ -1118,13 +1135,13 @@ impl<'a> Reading<'a> {
                 u32::try_from(start).ok()?,
                 u32::try_from(end).ok()?,
             );
-            let ours = self.view.at(&at).find(|binding| {
-                matches!(&binding.resolution,
-                    Resolution::Resolved { target, .. } if *target == self.subject.key)
-            });
-            if let Some(binding) = ours {
-                let relation = Some(binding.relation);
-                return Some(Claim::new(relation, Outcome::Ours, Basis::Resolved));
+            for binding in self.view.at(&at) {
+                if let Resolution::Resolved { target, .. } = &binding.resolution {
+                    let claim = self.resolved(target, binding);
+                    if *target == self.subject.key || holder && claim.other_definition() {
+                        return Some(claim);
+                    }
+                }
             }
         }
     }
@@ -1163,16 +1180,19 @@ impl<'a> Reading<'a> {
             .map(|local| Witness::Local(local.site.clone()))
     }
 
-    /// A segment of the module path an import names is a module, never a definition.
+    /// A segment of the module path an import names is a module, never a definition, and so is
+    /// the word before a quoted path (`import { a } from "./b"`).
     fn module_path(&self, occurrence: &Occurrence) -> Option<Witness> {
-        let (_, opens, closes) = MODULE_PATHS
-            .iter()
-            .find(|row| row.0.has(self.file.language()))?;
         let at = occurrence.bytes.start;
         let import = (self.imports.iter()).find(|import| import.site.bytes.contains(&at))?;
-        let site = &import.site.bytes;
-        let words = split_words(&self.text[site.start as usize..at as usize]);
-        (words.first() == Some(&opens.as_bytes()) && !words.contains(&closes.as_bytes()))
+        let words = split_words(&self.text[import.site.bytes.start as usize..at as usize]);
+        let after = self.text[occurrence.bytes.end as usize..].trim_ascii_start();
+        let segment = MODULE_PATHS.iter().any(|(family, opens, closes)| {
+            family.has(self.file.language())
+                && words.first() == Some(&opens.as_bytes())
+                && !words.contains(&closes.as_bytes())
+        });
+        (segment || after.starts_with(b"\"") || after.starts_with(b"'"))
             .then(|| Witness::ModulePath(import.module.clone()))
     }
 

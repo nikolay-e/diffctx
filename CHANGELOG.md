@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `--timeout` that ran out while the change itself was being read ended the
+  run with exit 3 and an empty answer. It now answers `partial` and names the
+  limit, whichever read it stopped.
+- The hint on an empty answer names no command-line flag, so an MCP caller is
+  no longer told to pass `--budget` or `--diff`.
+- Java, Kotlin, PHP: a call through an interface the repository never
+  implements itself (a remote client that only extends the implemented one) is
+  a possible caller of the implementation, and its test a possible test link.
+- Hook: two calls that commit in one checkout at once are each answered with
+  the commit git printed for them, not with whatever landed meanwhile, and a
+  review starts past the commits of the others.
+- Hook: a commit is reviewed when `git gc` shortens the reflog in the same call.
+- Hook: the strict gate reviews a commit whose line names the repository
+  (`cd REPO && git commit`, `git -C REPO commit`), which it let through without
+  a word. Where only the shell could name the directory, it says so.
+- A deleted module is one `removed_api` line, not one per name it held; a name
+  something outside still uses keeps its own. A field or a method that went
+  with its type is not listed apart, and a shell script nothing sources is one
+  line.
+- TypeScript: the `from` of an import is not a read of a field named `from`.
+- Rust: a word in a macro's message string (`println!("send: {n}")`) is no
+  longer named as a possible call of `send`; what stands in `{}` still counts.
+- A function in a test file that no test calls and no runner takes by its name
+  is not a test, so code only it uses reads as untested. The same holds for a
+  data file under a test directory and for a Java class named `*Spec`.
+- A definition is no longer said to have no known test, or its tests to be not
+  established, beside a caller whose row names one.
+- The first line of an impact answer says the same at every budget. With room to
+  list the definitions it said that no caller was found, with less room that their
+  callers are unresolved; now it says the second, as their rows do.
+- A call whose overload is not resolved is counted and listed once, not once per
+  overload.
+- A bare file name in code is no longer listed as naming a changed file by its
+  path because the same source file spells the last segment of that file's
+  directory somewhere else.
+- The line that names the definitions a budget left out counts callers, possible
+  callers and textual matches apart, and names the definitions with callers
+  first. It called every one of them a caller.
+- A checkout inside a directory named `tests`, `spec`, `generated`, `vendor` or
+  `examples` answers as it does anywhere else. Its code read as tests or as
+  generated files, so untested callers were reported as reached by tests.
+- A working tree whose only change was a new source file too large to read
+  answered that it matches `HEAD`. The file is now a change, and the answer says
+  why it was not read.
+- Terraform: an attribute of a resource is not a read of an output of the same
+  name.
+- Astro: a call in an attribute (`href={f()}`, `{...rest()}`) is a caller. A page
+  that binds a name itself is no longer listed as a file that may use another
+  definition of it.
+- TypeScript: a `.js` file and the `.d.ts` beside it are one definition, and the
+  calls of either are resolved on it.
+- Hook: a push of new commits over ones already reviewed in the session reviews
+  the new ones and says how many it left out.
+- Hook: a line that commits in two repositories shows the review that found
+  something in full. When the first reached nothing, the answer said so of both.
+- Hook: the answer that a push reaches nothing still names the commits it
+  publishes that the session did not make, and the other refs it moved.
+- Hook: a commit made while an earlier background call ran is said to be that
+  call's only when its text says it commits.
+- YAML: the words of an unquoted value that reads as a sentence are no longer
+  searched as names, as those of a quoted one are not.
+- Shell: an assignment in a nested function to a `local` of the function around
+  it is a write, not a new definition.
+- A change to comments outside every definition says so, where it read "No
+  resolved static callers".
+- Hook: a file moved or removed while another session has edits in the same
+  checkout is reviewed. Git refused the path that was gone, and no review ran.
+- Hook: a command that commits nothing is no longer told "did not review" of a
+  commit another session lands meanwhile. The other session gets that review.
+- A test that still spells a string the change took out of the code is listed as
+  stale, whether the constant changed its value or went.
+
 ## [2.0.1] - 2026-12-25
 
 ### Changed
@@ -235,9 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written while a call waited to run all landed on the wrong side. `PreToolUse`
   and `PostToolUse` of each Bash call now read what the checkout holds before
   and after it, and the paths that differ are the session's, kept for the rest
-  of the session ([#662](https://github.com/nikolay-e/diffctx/issues/662),
-  [#668](https://github.com/nikolay-e/diffctx/issues/668),
-  [#674](https://github.com/nikolay-e/diffctx/issues/674)). Calls the hook did
+  of the session. Calls the hook did
   not see keep the transcript's span.
 - A push review covered the range a remote-tracking ref moved over, so a
   push a peer made in the shared repository meanwhile, or a second remote
@@ -272,12 +344,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as a separate consumer when its source names the changed file too.
 - An unresolved receiver (`x.impact`, `w.write(...)`) in a sibling project that
   has its own manifest and never imports the module is no possible caller of a
-  definition in another project root
-  ([#649](https://github.com/nikolay-e/diffctx/issues/649)).
+  definition in another project root.
 - "Named by path": a sentence in a config's string (a JSON dump, a
   `description:`) is no consumer, and pages and templates rank behind scripts
-  and configs so the cap drops them first
-  ([#673](https://github.com/nikolay-e/diffctx/issues/673)).
+  and configs so the cap drops them first.
 - The readers of a changed key past the cap were counted under "Named by
   path", which then printed only `- and N more` while the key list showed no
   count. Each list now counts its own rows, in the Markdown answer and in
@@ -314,25 +384,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   searched.
 - A repository with very many Markdown files is slow to review.
 - A file that parses into one large error block takes quadratically longer with
-  its size ([#853](https://github.com/nikolay-e/diffctx/issues/853)), and a
-  changed file of several megabytes can take minutes
-  ([#854](https://github.com/nikolay-e/diffctx/issues/854)).
+  its size, and a
+  changed file of several megabytes can take minutes.
 - A change of more settings keys than are searched says the key search was
-  capped and names the file, not how many keys were left out
-  ([#915](https://github.com/nikolay-e/diffctx/issues/915)).
-- Parsing: some valid Bash is read as a parse error
-  ([#1150](https://github.com/nikolay-e/diffctx/issues/1150)), and a top-level
+  capped and names the file, not how many keys were left out.
+- Parsing: some valid Bash is read as a parse error, and a top-level
   variable read in a script that does not source its file is named as
   unresolved, not as a reader. A Swift file with a multi-pattern `catch` is not
   read. A Go file with a syntax error is read in part, as is one valid file we
-  know of ([#1237](https://github.com/nikolay-e/diffctx/issues/1237)); a
+  know of; a
   `//go:linkname` that names a method is not followed.
 - In a checkout shared by several agent sessions the hook can give a commit's
-  review to the wrong session
-  ([#1224](https://github.com/nikolay-e/diffctx/issues/1224)), and it can call a
-  session's own commit one it did not make after a resume
-  ([#1226](https://github.com/nikolay-e/diffctx/issues/1226)) or a push in the
-  same command ([#1203](https://github.com/nikolay-e/diffctx/issues/1203)).
+  review to the wrong session, and it can call a
+  session's own commit one it did not make after a resume or a push in the
+  same command.
 - Not measured for this release: a check of the answers against the code the
   tests of real projects run, a comparison with 1.20.0 on a set of reported
   issues, and the time within which 95 % of reviews answer.
@@ -2997,21 +3062,21 @@ Earlier releases shipped as `treemapper`; see
 release notes (`1.0.0` through `1.6.1`).
 
 [Unreleased]: https://github.com/nikolay-e/diffctx/compare/v2.0.1...HEAD
-[2.0.1]: https://github.com/nikolay-e/diffctx/compare/v2.0.0...v2.0.1
-[2.0.0]: https://github.com/nikolay-e/diffctx/compare/v1.20.0...v2.0.0
-[1.20.0]: https://github.com/nikolay-e/diffctx/compare/v1.19.1...v1.20.0
-[1.19.1]: https://github.com/nikolay-e/diffctx/compare/v1.19.0...v1.19.1
-[1.19.0]: https://github.com/nikolay-e/diffctx/compare/v1.18.4...v1.19.0
-[1.18.4]: https://github.com/nikolay-e/diffctx/compare/v1.18.3...v1.18.4
-[1.18.3]: https://github.com/nikolay-e/diffctx/compare/v1.18.2...v1.18.3
-[1.18.2]: https://github.com/nikolay-e/diffctx/compare/v1.18.1...v1.18.2
-[1.18.1]: https://github.com/nikolay-e/diffctx/compare/v1.18.0...v1.18.1
-[1.18.0]: https://github.com/nikolay-e/diffctx/compare/v1.17.0...v1.18.0
-[1.17.0]: https://github.com/nikolay-e/diffctx/compare/v1.16.0...v1.17.0
-[1.16.0]: https://github.com/nikolay-e/diffctx/compare/v1.15.0...v1.16.0
-[1.15.0]: https://github.com/nikolay-e/diffctx/compare/v1.14.0...v1.15.0
-[1.14.0]: https://github.com/nikolay-e/diffctx/compare/v1.13.0...v1.14.0
-[1.13.0]: https://github.com/nikolay-e/diffctx/compare/v1.12.3...v1.13.0
-[1.12.3]: https://github.com/nikolay-e/diffctx/compare/v1.12.2...v1.12.3
-[1.12.2]: https://github.com/nikolay-e/diffctx/compare/v1.12.1...v1.12.2
-[1.7.0]: https://github.com/nikolay-e/diffctx/compare/v1.6.1...v1.7.0
+[2.0.1]: https://pypi.org/project/diffctx/2.0.1/
+[2.0.0]: https://pypi.org/project/diffctx/2.0.0/
+[1.20.0]: https://pypi.org/project/diffctx/1.20.0/
+[1.19.1]: https://pypi.org/project/diffctx/1.19.1/
+[1.19.0]: https://pypi.org/project/diffctx/1.19.0/
+[1.18.4]: https://pypi.org/project/diffctx/1.18.4/
+[1.18.3]: https://pypi.org/project/diffctx/1.18.3/
+[1.18.2]: https://pypi.org/project/diffctx/1.18.2/
+[1.18.1]: https://pypi.org/project/diffctx/1.18.1/
+[1.18.0]: https://pypi.org/project/diffctx/1.18.0/
+[1.17.0]: https://pypi.org/project/diffctx/1.17.0/
+[1.16.0]: https://pypi.org/project/diffctx/1.16.0/
+[1.15.0]: https://pypi.org/project/diffctx/1.15.0/
+[1.14.0]: https://pypi.org/project/diffctx/1.14.0/
+[1.13.0]: https://pypi.org/project/diffctx/1.13.0/
+[1.12.3]: https://pypi.org/project/diffctx/1.12.3/
+[1.12.2]: https://pypi.org/project/diffctx/1.12.2/
+[1.7.0]: https://pypi.org/project/diffctx/1.7.0/

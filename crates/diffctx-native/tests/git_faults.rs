@@ -9,7 +9,6 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -279,8 +278,7 @@ fn scratch() -> TempDir {
     std::fs::create_dir_all(tmp.path().join("repo")).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
     let fake = bin.join("git");
-    std::fs::write(&fake, FAKE_GIT).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    support::fake_git::install(&fake, FAKE_GIT);
     tmp
 }
 
@@ -888,14 +886,19 @@ impl Query {
     }
 }
 
+/// The fake git's knobs for the numbered call: refused, or never answered.
+const FAIL_INDEX: &str = "FAKE_GIT_FAIL_INDEX";
+const STALL_INDEX: &str = "FAKE_GIT_STALL_INDEX";
+
 impl Fixture {
-    /// The query, with the call numbered `fail_at` failed (none: a clean run),
-    /// and the directory the fake git logged the calls it saw in, in order.
-    fn query_failing(
+    /// The query, with the numbered call failed or stalled (none: a clean
+    /// run), and the directory the fake git logged the calls it saw in, in
+    /// order.
+    fn query_faulted(
         &self,
         query: Query,
         symbol: &str,
-        fail_at: Option<usize>,
+        fault: Option<(&str, usize)>,
     ) -> (Output, PathBuf) {
         let slots = self
             .tmp
@@ -903,7 +906,9 @@ impl Fixture {
             .join(format!("slots-{}", SWEEPS.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&slots).unwrap();
         std::fs::write(slots.join("next"), "0\n").unwrap();
-        let fail = fail_at.map_or_else(|| "none".to_string(), |n| n.to_string());
+        let (knob, at) = fault.map_or((FAIL_INDEX, "none".to_string()), |(k, n)| {
+            (k, n.to_string())
+        });
         let args = query.args(&self.range, symbol);
         let out = self.run_with(
             "no-such-verb",
@@ -911,7 +916,11 @@ impl Fixture {
             &args,
             &[
                 ("FAKE_GIT_SLOTS", slots.to_str().expect("utf-8 path")),
-                ("FAKE_GIT_FAIL_INDEX", &fail),
+                (knob, &at),
+                (
+                    STALL_KNOB,
+                    self.stalled_file().to_str().expect("utf-8 path"),
+                ),
             ],
         );
         (out, slots)
@@ -943,9 +952,12 @@ fn verdict(query: Query, truth: &BTreeSet<String>, out: &Output) -> Result<(), S
     ))
 }
 
-/// Every git call the clean run makes, failed in turn, for one language's
-/// seed and one kind of query (#623, #443, #505).
-fn sweep(lang: Lang, query: Query) {
+/// Every git call the clean run makes, failed or stalled in turn, for one
+/// language's seed and one kind of query (#623, #443, #505). A stall is the
+/// deadline: once the repository is open it costs the answer what the run
+/// left unread, never the answer — the reads of the change and the lookup of
+/// a `--symbol` ended the run on it instead (exit 3, nothing on stdout).
+fn sweep(lang: Lang, query: Query, fault: &str) {
     let knobs = Knobs {
         stale: true,
         extra_callers: 2,
@@ -959,7 +971,7 @@ fn sweep(lang: Lang, query: Query) {
         range: RANGE.to_string(),
     };
     let symbol = format!("{}:{}", planted.target_path, planted.target);
-    let (clean, slots) = fx.query_failing(query, &symbol, None);
+    let (clean, slots) = fx.query_faulted(query, &symbol, None);
     assert!(
         clean.status.success(),
         "{lang:?} {query:?}: the clean run failed: {}",
@@ -977,15 +989,26 @@ fn sweep(lang: Lang, query: Query) {
         .iter()
         .enumerate()
         .filter_map(|(index, call)| {
-            let (out, _) = fx.query_failing(query, &symbol, Some(index));
-            verdict(query, &truth, &out)
-                .err()
+            let (out, slots) = fx.query_faulted(query, &symbol, Some((fault, index)));
+            let log = std::fs::read_to_string(slots.join("calls")).unwrap_or_default();
+            let call = log.lines().nth(index).unwrap_or(call);
+            // `HEAD` is asked for before the read that opens the repository.
+            let opened = log
+                .lines()
+                .take(index)
+                .any(|earlier| earlier.contains("--is-bare-repository"));
+            let unanswered = (fault == STALL_INDEX && opened && !out.status.success()).then(|| {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                format!("exit {:?} with stderr {stderr:?}", out.status.code())
+            });
+            unanswered
+                .or_else(|| verdict(query, &truth, &out).err())
                 .map(|why| format!("call {index} (`git {call}`): {why}"))
         })
         .collect();
     assert!(
         broken.is_empty(),
-        "{lang:?} {query:?}: {} of {} failed calls left an answer that is neither an error nor a named loss\n{}",
+        "{lang:?} {query:?} {fault}: {} of {} calls left an answer that is neither an error nor a named loss\n{}",
         broken.len(),
         calls.len(),
         broken.join("\n")
@@ -994,14 +1017,14 @@ fn sweep(lang: Lang, query: Query) {
 }
 
 macro_rules! sweeps {
-    ($($name:ident: $lang:ident, $query:ident;)+) => {
-        mod every_git_call_failed_in_turn {
+    ($module:ident, $fault:ident; $($name:ident: $lang:ident, $query:ident;)+) => {
+        mod $module {
             use super::{Lang, Query, sweep};
 
             $(
                 #[test]
                 fn $name() {
-                    sweep(Lang::$lang, Query::$query);
+                    sweep(Lang::$lang, Query::$query, super::$fault);
                 }
             )+
         }
@@ -1009,6 +1032,15 @@ macro_rules! sweeps {
 }
 
 sweeps! {
+    every_git_call_stalled_in_turn, STALL_INDEX;
+    python_impact: Python, Impact;
+    python_symbol: Python, Symbol;
+    python_pack: Python, Pack;
+    python_locate: Python, Locate;
+}
+
+sweeps! {
+    every_git_call_failed_in_turn, FAIL_INDEX;
     python_impact: Python, Impact;
     python_symbol: Python, Symbol;
     python_pack: Python, Pack;

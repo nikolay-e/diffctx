@@ -1039,7 +1039,6 @@ haskell alternatives
 haskell annotated
 haskell apply
 haskell arithmetic_sequence
-haskell as
 haskell associated_type
 haskell bind
 haskell binding_list
@@ -1988,6 +1987,7 @@ ruby exception_variable
 ruby exceptions
 ruby expression_reference_pattern
 ruby false
+ruby file
 ruby find_pattern
 ruby float
 ruby for

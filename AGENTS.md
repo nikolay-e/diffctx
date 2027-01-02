@@ -33,8 +33,10 @@ listed case that starts passing also fails) are in `CONTRIBUTING.md`.
 - A fix on the integration branch labels its issue `fixed-unreleased` and
   comments `Fixed on main in <sha>; gate: <case path or test name>`. A part left
   open gets its own issue before the label is set.
-- Commits reference issues as `gh#N` or `fj#N`, never a bare `#N` and never a
-  closing keyword; nothing closes an issue but a release.
+- Commits reference issues as `gh#N` or `fj#N` on a `Refs` line, never a bare
+  `#N` and never a closing keyword; nothing closes an issue but a release. A
+  `gh#N` up to 1277 is a number of the public tracker that ended on 2 January
+  2027, not of today's: our tracker holds the ticket, its first line the number.
 - A release closes every issue carrying the label, after the published artifacts
   pass the smoke (`scripts/release/close-released.py`).
 - The tree carries the next development version; every user pin (plugin, Action,
@@ -67,19 +69,21 @@ agent commits. The maintainers' work reaches `main` one epoch at a time; until
 then it is a single commit on `next` above `main`. `scripts/epoch-push.sh` folds
 local commits into it and pushes `next` (the open epoch PR runs CI and the
 review context); `scripts/epoch-push.sh land` fast-forwards `main` once the
-epoch is done. Maintainer commits that reached `main` one by one are squashed
-into one epoch there: a bundle backup first, a force-push with a lease to both
-remotes. The squash stops at the last release tag and at any commit that
-carries someone else's work, as its author or a `Co-authored-by` trailer: it
-lands on `main` as itself — never folded, amended or restamped, keeping its
-author and dates — and release tags name what the published wheels were built
-from. Dependency bumps land on `main`; the next fold takes them in first
-(`git fetch origin main:main`, then `git mux land main`).
+epoch is done. A remote whose `main` shares no history with ours gets the epoch
+as a commit on its own `main`, without the `Refs` lines, so a `next` or `main`
+of ours is never pushed to it by hand. Maintainer commits that reached `main`
+one by one are squashed into one epoch there: a bundle backup first, a
+force-push with a lease to both remotes. The squash stops at the last release
+tag and at any commit that carries someone else's work, as its author or a
+`Co-authored-by` trailer: it lands on `main` as itself — never folded, amended
+or restamped, keeping its author and dates — and release tags name what the
+published wheels were built from. Dependency bumps land on `main`; the next fold
+takes them in first (`git fetch origin main:main`, then `git mux land main`).
 
 ## One checkout, no worktrees
 
 The maintainers' sessions share one checkout of `next`, enrolled in
-[git-mux](https://github.com/nikolay-e/gitmux): commit with
+git-mux (in-house, not published): commit with
 `git mux commit -m MSG -- PATH...`; never a worktree, a clone or a branch of
 your own for maintainer work, so no session's work is stranded where another
 cannot see it. Another session's uncommitted file is theirs: git-mux leases it,

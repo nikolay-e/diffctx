@@ -160,6 +160,10 @@ fn selector_matches_file(
     content: &str,
     symbols: &[String],
 ) -> bool {
+    assert!(
+        !(accept.kind_must_match && selector.kind.is_some()),
+        "a file has no kind: a key case cannot set `kind_must_match`"
+    );
     if let Some(any) = &selector.any_of {
         return any
             .iter()

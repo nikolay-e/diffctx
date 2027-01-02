@@ -1,0 +1,27 @@
+name: fj284_an_unexported_constant_is_one_symbol
+mode: impact
+source: fj#284
+issue_state: open
+tags: [typescript, exports, contracts]
+# Dropping `export` changes the visibility of one constant: it is not removed, and its
+# reader in the same file is no line outside the diff.
+repo:
+  initial_files:
+    mod.ts: |
+      export const LIMIT_MS = 60_000;
+      export function isActive(elapsed: number): boolean {
+        return elapsed < LIMIT_MS;
+      }
+  changed_files:
+    mod.ts: |
+      const LIMIT_MS = 60_000;
+      export function isActive(elapsed: number): boolean {
+        return elapsed < LIMIT_MS;
+      }
+  commit_message: unexport LIMIT_MS
+expect:
+  changed: [mod.ts::LIMIT_MS]
+  not_removed: [LIMIT_MS]
+  relations:
+    - {from: mod.ts::isActive, to: mod.ts::LIMIT_MS, kind: reads, site: 3}
+  exact: true

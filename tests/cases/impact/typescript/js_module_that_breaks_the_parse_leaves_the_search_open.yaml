@@ -1,0 +1,26 @@
+name: js_module_that_breaks_the_parse_leaves_the_search_open
+mode: impact
+source: gh#521
+issue_state: closed
+tags: [javascript, parse, coverage]
+repo:
+  initial_files:
+    lib.mjs: |
+      export function helper() { return 1; }
+    broken.mjs: |
+      import { helper } from "./lib.mjs";
+      export function use( {
+        return helper();
+      }
+  changed_files:
+    lib.mjs: |
+      export function helper() { return 2; }
+  commit_message: Change what a broken script calls
+expect:
+  changed:
+  - lib.mjs::helper
+  relations: []
+  coverage:
+    lib.mjs::helper: {calls: partial}
+  partial:
+    lib.mjs::helper: {calls: unaccounted, reads: unaccounted}

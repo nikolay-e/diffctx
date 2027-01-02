@@ -7,7 +7,6 @@
 use std::path::Path;
 use std::process::Stdio;
 
-use super::drive::hook_bin;
 use super::world::World;
 
 pub(crate) struct Session<'a> {
@@ -72,24 +71,7 @@ impl<'a> Session<'a> {
         if let Some(response) = response {
             payload["tool_response"] = response;
         }
-        let mut child = self
-            .world
-            .command(hook_bin())
-            .args(["hook", event])
-            .current_dir(call.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("HARNESS: spawn the hook");
-        std::io::Write::write_all(
-            &mut child.stdin.take().expect("HARNESS: hook stdin"),
-            payload.to_string().as_bytes(),
-        )
-        .expect("HARNESS: feed the hook");
-        let out = child
-            .wait_with_output()
-            .expect("HARNESS: wait for the hook");
+        let out = super::drive::fed(self.world, event, call.cwd, &payload);
         assert_eq!(out.status.code(), Some(0), "{event} of `{}`", call.command);
         context_of(&String::from_utf8_lossy(&out.stdout))
     }

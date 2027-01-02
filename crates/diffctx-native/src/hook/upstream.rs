@@ -5,7 +5,8 @@
 
 use std::path::Path;
 
-use super::{Silence, Tracked, commit_move, git_checked, refs_of, snap, unanswered};
+use super::push::moves_since;
+use super::{Silence, Tracked, commit_move, git_checked, refs_of, snap};
 
 /// The tips of everything upstream held that this call did not publish.
 #[derive(Default)]
@@ -24,16 +25,11 @@ impl Upstream {
         }
         let mut tips: Vec<String> = started.iter().map(|t| t.oid.clone()).collect();
         for now in refs_of(repo)?.tracking {
-            let from = started
-                .iter()
-                .find(|t| t.name == now.name)
-                .map_or(0, |t| t.log);
-            if now.log == from {
+            let began = started.iter().find(|t| t.name == now.name);
+            if now.log == began.map_or(0, |t| t.log) {
                 continue;
             }
-            let name = snap::RefName(now.name);
-            let (moves, _) =
-                snap::reflog_since(repo, &name, &snap::Cursor(from)).map_err(unanswered::git)?;
+            let moves = moves_since(repo, &now.name, began)?;
             let taken = moves
                 .iter()
                 .filter(|m| !m.action.starts_with("update by push") && !m.new.is_zero());

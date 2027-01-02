@@ -1,8 +1,11 @@
 //! The definitions, scopes and imports of every Python file of a snapshot,
 //! indexed for the questions the resolver asks.
 
+use super::twins::Placed;
+use std::borrow::Borrow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{BuildHasher, Hash};
 use std::ops::Range;
 
 use diffctx_facts::facts::{
@@ -65,10 +68,7 @@ pub(super) struct FileRec {
     pub dir: String,
     pub is_init: bool,
     pub project: Option<ProjectId>,
-    /// Definitions by the path of the scope that holds them.
-    pub children: HashMap<Path, Vec<usize>>,
-    /// Definitions by their own path (twins share one).
-    pub by_path: HashMap<Path, Vec<usize>>,
+    pub placed: Placed,
     /// The names bound as locals in a scope, parameters included.
     pub locals: HashMap<Path, HashSet<Name>>,
     /// The first parameter of each function-like scope.
@@ -107,6 +107,14 @@ pub(super) struct Index {
     /// The directories some file's `sys.path` edit or test suite puts on the
     /// path for the files that rule covers, found once.
     pub placed_roots: OnceCell<HashSet<String>>,
+}
+
+/// The definitions a table holds under `key`.
+pub(super) fn ids_of<'a, K: Eq + Hash + Borrow<Q>, Q: Eq + Hash + ?Sized, S: BuildHasher>(
+    table: &'a HashMap<K, Vec<usize>, S>,
+    key: &Q,
+) -> impl Iterator<Item = usize> + use<'a, K, Q, S> {
+    table.get(key).into_iter().flatten().copied()
 }
 
 pub(super) fn dir_of(path: &str) -> &str {
@@ -165,8 +173,7 @@ impl Index {
                 is_init,
                 project,
                 facts,
-                children: HashMap::new(),
-                by_path: HashMap::new(),
+                placed: Placed::default(),
                 locals: HashMap::new(),
                 first_param: HashMap::new(),
                 variables: HashMap::new(),
@@ -278,7 +285,7 @@ impl Index {
                 continue;
             }
             path.push(name.clone());
-            if let Some(ids) = file.by_path.get(&path) {
+            if let Some(ids) = file.placed.by_path.get(&path) {
                 file.global_defs.entry(name).or_default().extend(ids);
             }
         }
@@ -296,14 +303,16 @@ impl Index {
                 continue;
             }
             let owner_path = &rec.path[..rec.path.len() - 1];
-            let owner_is_class = self.files[at]
-                .by_path
-                .get(owner_path)
-                .is_some_and(|owners| {
-                    owners
-                        .iter()
-                        .any(|o| self.defs[*o].def.kind == DefKind::Class)
-                });
+            let owner_is_class =
+                self.files[at]
+                    .placed
+                    .by_path
+                    .get(owner_path)
+                    .is_some_and(|owners| {
+                        owners
+                            .iter()
+                            .any(|o| self.defs[*o].def.kind == DefKind::Class)
+                    });
             if owner_is_class && matches!(rec.def.kind, DefKind::Method | DefKind::Class) {
                 let name = rec.def.local.name.clone();
                 self.members.entry(name).or_default().push(id);
@@ -313,13 +322,11 @@ impl Index {
 
     fn add_def(&mut self, at: usize, fact_at: usize, def: &Def) {
         let key = self.files[at].facts.key(&def.local);
-        let mut path = def.local.container.clone();
-        path.push(def.local.name.clone());
         let id = self.defs.len();
         self.defs.push(DefRec {
             file: at,
             def: def.clone(),
-            path: path.clone(),
+            path: self.files[at].placed.place(def, id),
             key,
             fact: fact_at,
         });
@@ -327,12 +334,6 @@ impl Index {
             let named = self.classes.entry(def.local.name.clone());
             named.or_default().push(id);
         }
-        let file = &mut self.files[at];
-        file.children
-            .entry(def.local.container.clone())
-            .or_default()
-            .push(id);
-        file.by_path.entry(path).or_default().push(id);
     }
 
     fn add_import(&mut self, at: usize, import: &Import) {
@@ -387,7 +388,7 @@ impl Index {
 
     /// The definition a path names: the primary of its twins.
     pub(super) fn owner(&self, file: usize, path: &[Name]) -> Option<usize> {
-        let ids = self.files[file].by_path.get(path)?;
+        let ids = self.files[file].placed.by_path.get(path)?;
         self.primary(ids)
     }
 

@@ -25,8 +25,8 @@ repo:
 # too common to search as text where the Dockerfile and package.json could spell it: it
 # keeps `name_unsearched`.
 expect:
-  changed: ['src/conf.ts::default', 'src/getter.ts::get']
-  removed: ['src/conf.ts::default', 'src/getter.ts::get']
+  changed: ['src/conf.ts', 'src/getter.ts::get']
+  removed: ['src/conf.ts', 'src/getter.ts::get']
   partial:
     src/getter.ts::get:
       calls: name_unsearched

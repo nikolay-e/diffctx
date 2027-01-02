@@ -84,9 +84,10 @@ fn includes_land_on_files_or_say_why_not() {
     let fx = snapshot(&[
         ("src/a.h", "int a(void);\n"),
         ("other/a.h", "int a(void);\n"),
+        ("src/b.h", "int b(void);\n"),
         (
             "src/main.c",
-            "#include \"a.h\"\n#include <stdio.h>\n#include \"gone.h\"\n\nint main(void)\n{\n    return a();\n}\n",
+            "#include \"a.h\"\n#include <stdio.h>\n#include \"gone.h\"\n#include \"./b.h\"\nint main(void)\n{\n    return a();\n}\n",
         ),
     ]);
     let imports: Vec<String> = fx
@@ -99,7 +100,8 @@ fn includes_land_on_files_or_say_why_not() {
         [
             "module src/a.h",
             "unresolved(External)",
-            "unresolved(MissingModule)"
+            "unresolved(MissingModule)",
+            "module src/b.h"
         ]
     );
     assert_eq!(fx.lands_at("src/main.c", "a", 7), "src/a.h::a");

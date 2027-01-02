@@ -185,32 +185,35 @@ impl Walk {
         let (before, after) = sides(change);
         let old = match before {
             Some(path) => self.items(ctx, cache, SideTag::Base, path)?,
-            None => Vec::new(),
+            None => Some(Vec::new()),
         };
-        let mut new = match after {
+        let new = match after {
             Some(path) => self.items(ctx, cache, SideTag::Head, path)?,
-            None => Vec::new(),
+            None => Some(Vec::new()),
+        };
+        // A file read on one side only would read as added or removed.
+        let (Some(old), Some(mut new)) = (old, new) else {
+            return Ok(());
         };
         if change.kind == ChangeKind::Renamed {
             for item in &mut new {
                 item.renamed_from.clone_from(&change.from);
             }
         }
-        // A file read on one side only would read as added or removed.
-        if !self.stopped {
-            self.base.extend(old);
-            self.head.extend(new);
-        }
+        self.base.extend(old);
+        self.head.extend(new);
         Ok(())
     }
 
+    /// The definitions of one side of a file; none when that side was not read, which is a loss
+    /// of the file and not of the languages beside it.
     fn items(
         &mut self,
         ctx: &AnalysisContext,
         cache: &FactsCache,
         side: SideTag,
         path: &RepoPath,
-    ) -> Result<Vec<Item>> {
+    ) -> Result<Option<Vec<Item>>> {
         let read = self.ahead.remove(&(side, path.clone()));
         match read.unwrap_or_else(|| facts_of(ctx, side, cache, path)) {
             Ok(Some(file)) => {
@@ -226,15 +229,16 @@ impl Walk {
                     }
                     self.lose(loss);
                 }
-                Ok(file
-                    .defs()
-                    .map(|def| Item {
-                        path: path.clone(),
-                        key: file.key(&def.local),
-                        def: def.clone(),
-                        renamed_from: None,
-                    })
-                    .collect())
+                Ok(Some(
+                    file.defs()
+                        .map(|def| Item {
+                            path: path.clone(),
+                            key: file.key(&def.local),
+                            def: def.clone(),
+                            renamed_from: None,
+                        })
+                        .collect(),
+                ))
             }
             Ok(None) => {
                 let unsupported = Language::from_path(path)
@@ -242,18 +246,25 @@ impl Walk {
                 if unsupported {
                     self.lose(Loss::Unsupported { path: path.clone() });
                 }
-                Ok(Vec::new())
+                Ok(Some(Vec::new()))
             }
             Err(error) if error.is_interruption() => {
                 self.stopped = true;
-                Ok(Vec::new())
+                Ok(None)
             }
             Err(SnapshotError::TooLarge { size, .. }) => {
                 self.lose(Loss::TooLarge {
                     path: path.clone(),
                     size,
                 });
-                Ok(Vec::new())
+                Ok(None)
+            }
+            Err(SnapshotError::Io(_)) if side == SideTag::Head => {
+                self.lose(Loss::ReadFailed {
+                    path: path.clone(),
+                    side,
+                });
+                Ok(None)
             }
             Err(error) => Err(error),
         }

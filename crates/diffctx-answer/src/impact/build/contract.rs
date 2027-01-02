@@ -6,6 +6,7 @@ use regex::Regex;
 use rustc_hash::FxHashMap;
 use std::sync::LazyLock;
 
+use diffctx_base::changed_lines::HunkText;
 use diffctx_base::types::{Fragment, FragmentKind, names_word};
 use diffctx_facts::facts::DefKind;
 
@@ -45,11 +46,14 @@ pub(super) fn note_public_api(
     // an unchanged head: a contract of its own kind, never a body edit's. A
     // definition added only by convention has no reader that can break. A Java
     // interface's member states no `public`, and its cell says it is.
-    let kind = match py
-        .filter(|c| diffctx_base::languages::get_language_for_file(&c.file) == Some("kotlin"))
-    {
-        // What left the public surface is judged by the side that had it.
-        _ if py.is_some_and(|def| def.public) => Some("public_api"),
+    let language = py.and_then(|def| diffctx_base::languages::get_language_for_file(&def.file));
+    // What was public at the base is judged by the side that had it; a Python module private
+    // by its name alone is known to the text rules only.
+    let was_public = py.is_some_and(|def| {
+        def.public && (language != Some("python") || def.delta.is_some_and(|d| d.visibility))
+    });
+    let kind = match py.filter(|_| language == Some("kotlin")) {
+        _ if was_public => Some("public_api"),
         Some(changed) => changed.api.then_some("public_api"),
         // A tool states no visibility: it is published to every agent that
         // lists it, whatever the language spells.
@@ -58,7 +62,13 @@ pub(super) fn note_public_api(
         }
         None => {
             let text = without_decorators(&core.content);
+            // Nothing of the base is known of it but the hunk: the line it was public on.
+            let public_line = |h: &&HunkText| {
+                let named = |l: &&String| symbol.is_some_and(|s| names_word(l, s, &[]));
+                (h.removed.iter().filter(named)).any(|l| is_public(core.path(), symbol, l))
+            };
             let public = (is_public(core.path(), symbol, text)
+                || py.is_none() && cx.hunks_in(core).iter().any(public_line)
                 || (!py.is_some_and(|def| def.local || def.how == decide::changed::How::Added)
                     && {
                         let owner = enclosing_class(core, cx.file_of(core))
@@ -82,9 +92,7 @@ pub(super) fn note_public_api(
                 ),
                 None => matches!(core.kind, FragmentKind::Variable | FragmentKind::Property),
             };
-            let cell_public = py.is_some_and(|def| {
-                def.api && diffctx_base::languages::get_language_for_file(&def.file) == Some("java")
-            });
+            let cell_public = py.is_some_and(|def| def.api && language == Some("java"));
             if !public && !cell_public {
                 None
             } else if cell_public || moved() {
@@ -99,7 +107,7 @@ pub(super) fn note_public_api(
     // A test's declarations are no API: nothing but its runner calls
     // them (#517). A row without a name says nothing a reader could check.
     if let Some(kind) =
-        kind.filter(|_| query.is_none() && !tests.is_test(core) && symbol != Some(""))
+        kind.filter(|_| query.is_none() && !tests.among_tests(core) && symbol != Some(""))
     {
         found.public_api.push((
             callers.is_empty(),
@@ -136,7 +144,8 @@ pub(super) fn generated_sources(
                 .is_some_and(|text| {
                     // By what the file says alone: a directory named `codegen` holds
                     // the generator as often as its output.
-                    diffctx_graph::fragmentation::is_generated_file(Path::new(""), &text)
+                    let nowhere = Path::new("");
+                    diffctx_graph::fragmentation::is_generated_file(nowhere, nowhere, &text)
                         || ANNOTATED.is_match(&text)
                 })
     };

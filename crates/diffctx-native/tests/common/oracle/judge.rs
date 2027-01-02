@@ -553,6 +553,11 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
+    for denied in &answer.guard_denied {
+        failures.push(format!(
+            "`{denied}` is said to have no known test beside a caller whose row names one"
+        ));
+    }
     for name in &expect.tests_open {
         let node = Node::target(name);
         if !answer.tests_open.iter().any(|a| node.covers(a)) {
@@ -648,6 +653,12 @@ fn check_lists(case: &Case, answer: &Answer, failures: &mut Vec<String>) {
                 "expected no removed definition; the answer names {}",
                 named.join(", ")
             ));
+        }
+    }
+    for name in &expect.not_removed {
+        let node = Node::target(name);
+        if answer.removed.iter().any(|r| node.covers(r)) {
+            failures.push(format!("`{name}` is reported as a removed definition"));
         }
     }
     if expect.never_empty && answer.empty {
@@ -791,8 +802,7 @@ fn check_text(answer: &Answer, failures: &mut Vec<String>) {
             ));
         }
     }
-    let omitted =
-        markdown.contains("caller(s) omitted") || markdown.contains("caller(s) are not listed");
+    let omitted = markdown.contains("caller(s) omitted") || markdown.contains(" are not listed)");
     let mut listed: Vec<&str> = Vec::new();
     for line in markdown.lines() {
         let line = line.trim_start();

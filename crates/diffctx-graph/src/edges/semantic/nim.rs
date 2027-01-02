@@ -1,14 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use regex::Regex;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
-use super::super::base::{self, EdgeBuilder};
+use super::super::base::{self, EdgeBuilder, named_edges};
 
 fn is_nim_file(path: &Path) -> bool {
     base::has_ext(path, &[".nim", ".nims"])
@@ -91,64 +91,39 @@ pub(crate) struct NimEdgeBuilder;
 
 impl EdgeBuilder for NimEdgeBuilder {
     fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
-        let Some(frags) = base::frags_where(fragments, |f| is_nim_file(Path::new(f.path()))) else {
-            return FxHashMap::default();
-        };
-
-        let import_w = EDGE_WEIGHTS["nim_import"].forward;
-        let type_w = EDGE_WEIGHTS["nim_type"].forward;
-        let fn_w = EDGE_WEIGHTS["nim_fn"].forward;
-        let reverse_factor = EDGE_WEIGHTS["nim_import"].reverse_factor;
-
-        let idx = base::FragmentIndex::new(fragments, repo_root);
-        let defs = base::DefIndex::new(&frags, reverse_factor, extract_defs);
-
-        let mut edges: EdgeDict = FxHashMap::default();
-
-        for f in &frags {
-            let self_defs = extract_defs(&f.content);
-            for imp in extract_imports(&f.content) {
-                base::link_module_path(
-                    &f.id,
-                    &imp,
-                    NIM_SUFFIXES,
-                    &idx,
-                    &mut edges,
-                    import_w,
-                    reverse_factor,
-                );
-            }
-            for cap in CALL_RE.captures_iter(&f.content) {
-                let name = &cap[1];
-                if self_defs.contains(name) || NIM_KEYWORDS.contains(name) {
-                    continue;
-                }
-                let w = if name.starts_with(|c: char| c.is_uppercase()) {
-                    type_w
-                } else {
-                    fn_w
-                };
-                defs.link_one(&mut edges, &f.id, name, w);
-            }
-        }
-        edges
-    }
-
-    fn discover_related_files(
-        &self,
-        changed: &[PathBuf],
-        candidates: &[PathBuf],
-        repo_root: Option<&Path>,
-        file_cache: Option<&FxHashMap<PathBuf, String>>,
-    ) -> Vec<PathBuf> {
-        base::discover_by_module_paths(
-            changed,
-            candidates,
+        named_edges(
+            fragments,
             repo_root,
-            file_cache,
             is_nim_file,
-            extract_imports,
-            NIM_SUFFIXES,
+            extract_defs,
+            "nim_import",
+            |n, f, own| {
+                let import = EDGE_WEIGHTS["nim_import"];
+                for imp in extract_imports(&f.content) {
+                    base::link_module_path(
+                        &f.id,
+                        &imp,
+                        NIM_SUFFIXES,
+                        &n.idx,
+                        &mut n.edges,
+                        import.forward,
+                        import.reverse_factor,
+                    );
+                }
+                let calls = base::captures1(&CALL_RE, &f.content)
+                    .filter(|name| !NIM_KEYWORDS.contains(name.as_str()));
+                let (types, calls): (Vec<_>, Vec<_>) =
+                    calls.partition(|name| name.starts_with(char::is_uppercase));
+                n.uses(f, types, own, "nim_type");
+                n.uses(f, calls, own, "nim_fn");
+            },
         )
     }
+
+    base::discover_by_refs!(
+        discover_by_module_paths,
+        is_nim_file,
+        extract_imports,
+        NIM_SUFFIXES
+    );
 }

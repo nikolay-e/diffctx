@@ -39,7 +39,7 @@ use crate::fold::UNTYPED_RECEIVER;
 
 use super::changed::{Changed, How, Hunks};
 use super::gap::{Gap, Reason};
-use super::losses::{Losses, stopped_by};
+use super::losses::{Losses, foreign_code, stopped_by};
 use super::verdict::{Accounting, Subject, Use};
 
 mod account;
@@ -226,8 +226,8 @@ fn standing_of(resolution: &Resolution, subject: Option<&DefKey>) -> Option<Stan
         Resolution::Resolved { .. } => Some(Standing::Resolved),
         Resolution::Candidate {
             reason: CandidateReason::Declared,
-            ..
-        } if subject.is_some() && landing(resolution) == subject => Some(Standing::Resolved),
+            targets,
+        } if subject.is_some_and(|key| key.is_declared_by(targets)) => Some(Standing::Resolved),
         Resolution::Candidate { reason, .. } => Some(Standing::Candidate(match reason {
             CandidateReason::UntypedReceiver | CandidateReason::AnyReceiver => UNTYPED_RECEIVER,
             CandidateReason::AmbiguousModule => AMBIGUOUS_MODULE,
@@ -629,13 +629,14 @@ impl Cell {
 
     /// What the cell could not read, for the run's limits and for every search of
     /// it: a read that failed or a deadline, less the source files of the family
-    /// the run could not read. The unaccounted gap of a search whose candidates
+    /// the run could not read and those of a language that names nothing of it. The unaccounted gap of a search whose candidates
     /// include such a file names it; the others are answered in full. Files read
     /// in part are said by the answer's own unanalysed list.
     pub(super) fn stops(&self) -> Vec<LimitReason> {
         let group = self.family.group();
+        let own = |path: &str| group.has_path(path) || foreign_code(group, path);
         let whole: Vec<Loss> = (self.losses.iter())
-            .filter(|loss| !matches!(loss, Loss::ReadFailed { path, .. } if group.has_path(path.as_str())))
+            .filter(|loss| !matches!(loss, Loss::ReadFailed { path, .. } if own(path.as_str())))
             .cloned()
             .collect();
         stopped_by(&whole)

@@ -158,7 +158,7 @@ snapshot use range::{ RangeSpec, commits, duration_base, is_staged_keyword, reso
 snapshot use reader::{Entry, Listing, Side, SnapshotReader}
 snapshot use repo::{ PlanStep, Refs, RepoRoot, StagedSnapshot, capture_planned, empty_tree_id, find_toplevel, index_tree, is_ancestor, is_git_repo, open, reflog_since, refs, rev_oid, }
 snapshot use run::{ commit_count, commit_message, commit_messages, hash_object_paths, run_git, run_git_or_none, run_git_z, }
-snapshot use types::{Bytes, ContentId, Cursor, Mode, Oid, RefName, ReflogEntry, Remote, RepoPath}
+snapshot use types::{Bytes, ContentId, Mode, Oid, RefName, ReflogEntry, Remote, RepoPath}
 snapshot use untracked::{Untracked, untracked}
 snapshot use workspace::WorkspaceModel
 snapshot::MAX_BLOB_READ_BYTES const u64

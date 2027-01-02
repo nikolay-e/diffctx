@@ -4,12 +4,12 @@ use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::LazyLock;
 
-use diffctx_base::types::{Fragment, FragmentId};
+use diffctx_base::types::Fragment;
 use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
 use super::super::base::{
-    self, EdgeBuilder, FragmentIndex, add_edges_from_ids, discover_by_refs, link_by_name,
+    self, DefIndex, EdgeBuilder, FragmentIndex, discover_by_refs, link_by_name,
 };
 
 fn is_dart_file(path: &Path) -> bool {
@@ -95,64 +95,23 @@ impl EdgeBuilder for DartEdgeBuilder {
 
         let idx = FragmentIndex::new(fragments, repo_root);
 
-        let mut name_to_defs: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
-        let mut frag_defines: FxHashMap<FragmentId, FxHashSet<String>> = FxHashMap::default();
-
-        for f in &dart_frags {
-            let defs = extract_defines(&f.content);
-            for name in &defs {
-                name_to_defs
-                    .entry(name.clone())
-                    .or_default()
-                    .push(f.id.clone());
-            }
-            frag_defines.insert(f.id.clone(), defs);
-        }
-
+        let defs = DefIndex::keyed(str::to_string, &dart_frags, reverse_factor, extract_defines);
         let mut edges: EdgeDict = FxHashMap::default();
 
         for f in &dart_frags {
-            let self_defs = frag_defines.get(&f.id).cloned().unwrap_or_default();
+            let self_defs = extract_defines(&f.content);
 
             let file_refs = extract_refs(&f.content);
             for r in &file_refs {
                 link_by_name(&f.id, r, &idx, &mut edges, import_weight, reverse_factor);
             }
 
-            let type_refs = extract_type_refs(&f.content);
-            for name in &type_refs {
-                if self_defs.contains(name) {
-                    continue;
-                }
-                if let Some(dst_ids) = name_to_defs.get(name) {
-                    add_edges_from_ids(&mut edges, &f.id, dst_ids, type_weight, reverse_factor);
-                }
-            }
-
+            let types = extract_type_refs(&f.content);
+            defs.link_except(&mut edges, &f.id, types, &self_defs, type_weight);
             let calls = extract_calls(&f.content);
-            for name in &calls {
-                if self_defs.contains(name) {
-                    continue;
-                }
-                if let Some(dst_ids) = name_to_defs.get(name) {
-                    add_edges_from_ids(&mut edges, &f.id, dst_ids, fn_weight, reverse_factor);
-                }
-            }
-
-            for ident in &f.identifiers {
-                if self_defs.contains(ident) {
-                    continue;
-                }
-                if let Some(dst_ids) = name_to_defs.get(ident) {
-                    add_edges_from_ids(
-                        &mut edges,
-                        &f.id,
-                        dst_ids,
-                        inheritance_weight,
-                        reverse_factor,
-                    );
-                }
-            }
+            defs.link_except(&mut edges, &f.id, calls, &self_defs, fn_weight);
+            let named = &f.identifiers;
+            defs.link_except(&mut edges, &f.id, named, &self_defs, inheritance_weight);
         }
 
         edges

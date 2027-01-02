@@ -257,7 +257,7 @@ fn a_changed_file_of_no_family_opens_no_cell_so_a_deleted_module_blames_no_compu
         md.contains("deleted module old/legacy.py: 2 definition(s), no importers"),
         "{md}"
     );
-    assert!(!md.contains("computed at run time"), "{md}");
+    assert!(!md.contains("no importer found"), "{md}");
 }
 
 /// A deleted module is imported by computed paths wherever a head file of its family holds one,
@@ -303,7 +303,8 @@ fn a_computed_import_in_a_file_the_cell_reads_by_its_bindings_hedges_a_deleted_m
             .output()
             .expect("run diffctx");
         let md = String::from_utf8(out.stdout).expect("utf8");
-        if !md.contains("no importer found; imports computed at run time are not read") {
+        if !md.contains("no importer found; computed imports and uses of its names are not traced")
+        {
             failures.push(format!("fixture {at} ({path}):\n{md}"));
         }
     }
@@ -336,7 +337,7 @@ fn a_file_that_only_computes_an_import_hedges_a_deleted_module() {
         .expect("run diffctx");
     let md = String::from_utf8(out.stdout).expect("utf8");
     assert!(
-        md.contains("no importer found; imports computed at run time are not read"),
+        md.contains("no importer found; computed imports and uses of its names are not traced"),
         "{md}"
     );
 }

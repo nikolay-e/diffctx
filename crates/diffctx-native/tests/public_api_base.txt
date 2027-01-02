@@ -115,7 +115,7 @@ testfiles::in_source_markers fn (path: &Path) -> &'static [&'static str]
 testfiles::in_source_test_scopes fn (path: &Path, text: &str) -> Vec<(u32, u32)>
 testfiles::is_test_file fn (path: &Path) -> bool
 testfiles::is_test_path fn (path: &Path) -> bool
-testfiles::naming_links fn <'a>(paths: &[&'a str]) -> Vec<(&'a str, &'a str)>
+testfiles::naming_links fn <'a>(root: &Path, paths: &[&'a str]) -> Vec<(&'a str, &'a str)>
 testfiles::rust_doc_example_calls fn (text: &str) -> Vec<(usize, Vec<&str>)>
 testfiles::target_name_of_test fn (test_name: &str) -> Option<String>
 tokenizer mod

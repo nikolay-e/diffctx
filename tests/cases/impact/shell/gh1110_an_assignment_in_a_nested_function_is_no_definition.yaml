@@ -1,0 +1,37 @@
+name: gh1110_an_assignment_in_a_nested_function_is_no_definition
+mode: impact
+source: gh#1110
+issue_state: open
+# `fail=1` in `probe` writes the local of `probe_all`; `out=` is a global of the script.
+tags: [shell, variables, scope]
+repo:
+  initial_files:
+    bin/run: |
+      #!/bin/bash
+      set -euo pipefail
+      check() { echo "$1"; }
+      case "${1:-}" in
+        go) check a ;;
+      esac
+  changed_files:
+    bin/run: |
+      #!/bin/bash
+      set -euo pipefail
+      check() { echo "$1"; }
+      probe_all() {
+        local fail=0
+        s3() { echo "aws $*"; }
+        probe() { out=$(s3 put "$1") || true; case "$out" in *x*) ;; *) fail=1 ;; esac; }
+        probe a
+        [ "$fail" -eq 0 ] || echo bad
+        return "$fail"
+      }
+      case "${1:-}" in
+        go) check a ;;
+      esac
+expect:
+  changed: [bin/run::probe_all, bin/run::s3, bin/run::probe, bin/run::out]
+  exact: true
+  relations: []
+  partial:
+    "bin/run::out": {calls: name_unsearched, reads: name_unsearched}

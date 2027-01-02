@@ -26,7 +26,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::solved::{Gathered, gather};
+use super::solved::{Gathered, gather, may_hold};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, Relation, Resolution, Solved,
     UnresolvedReason, unresolved,
@@ -278,6 +278,7 @@ fn resolutions(
 impl ShellResolver {
     /// Resolves every shell script of `side`.
     pub fn open(ctx: &AnalysisContext, side: SideTag, cache: &FactsCache) -> Result<Self> {
+        let reads = |l| matches!(l, Language::Shell | Language::ShellUnread);
         let Gathered {
             losses,
             files,
@@ -288,12 +289,8 @@ impl ShellResolver {
             ctx,
             side,
             cache,
-            |entry, _| {
-                let language = Language::from_path(&entry.path);
-                matches!(language, Some(Language::Shell | Language::ShellUnread))
-                    || (language.is_none() && Language::needs_shebang(&entry.path))
-            },
-            |file| matches!(file.language(), Language::Shell | Language::ShellUnread),
+            |entry, _| may_hold(&entry.path, reads),
+            |file| reads(file.language()),
         )?;
 
         let mut index = Index {

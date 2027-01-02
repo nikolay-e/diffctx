@@ -46,10 +46,6 @@ fn extract_refs(content: &str) -> FxHashSet<String> {
     refs
 }
 
-fn extract_module_defs(content: &str) -> FxHashSet<String> {
-    base::captures1(&DEFMODULE_RE, content).collect()
-}
-
 fn extract_func_defs(content: &str) -> FxHashSet<String> {
     base::captures1(&DEF_RE, content).collect()
 }
@@ -72,7 +68,7 @@ impl EdgeBuilder for ElixirEdgeBuilder {
         let mut module_to_frags: FxHashMap<String, Vec<_>> = FxHashMap::default();
         let fns = base::DefIndex::new(&frags, reverse_factor, extract_func_defs);
         for f in &frags {
-            for m in extract_module_defs(&f.content) {
+            for m in base::captures1(&DEFMODULE_RE, &f.content).collect::<FxHashSet<_>>() {
                 let leaf = m.split('.').next_back().unwrap_or(&m).to_lowercase();
                 module_to_frags.entry(leaf).or_default().push(f.id.clone());
                 module_to_frags

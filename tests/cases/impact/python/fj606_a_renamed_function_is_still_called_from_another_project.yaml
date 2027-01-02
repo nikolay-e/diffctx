@@ -1,0 +1,70 @@
+name: fj606_a_renamed_function_is_still_called_from_another_project
+mode: impact
+source: fj#606
+issue_state: open
+tags:
+- python
+- project-boundary
+- rename
+repo:
+  initial_files:
+    service/pyproject.toml: |
+      [project]
+      name = "service"
+    service/src/app/__init__.py: ''
+    service/src/app/settings.py: |
+      def set_zone(db, user, zone):
+          db[user] = zone
+
+
+      def get_zone(db, user):
+          return db[user]
+    service/tests/test_settings.py: |
+      from src.app import settings
+
+
+      def test_zone():
+          db = {}
+          settings.set_zone(db, 1, "UTC")
+          assert settings.get_zone(db, 1) == "UTC"
+    tools/pyproject.toml: |
+      [project]
+      name = "tools"
+    tools/scripts/seed.py: |
+      from src.app import settings
+
+
+      def seed(db, zone):
+          for user in range(3):
+              settings.set_zone(db, user, zone)
+    tools/scripts/own.py: |
+      from settings import set_zone
+
+
+      def own(db):
+          set_zone(db, 1, "UTC")
+    tools/scripts/settings.py: |
+      def set_zone(db, user, zone):
+          db[user] = [zone]
+  changed_files:
+    service/src/app/settings.py: |
+      def record_zone(db, user, zone, since):
+          db[user] = zone
+
+
+      def get_zone(db, user):
+          return db[user]
+    service/tests/test_settings.py: |
+      from src.app import settings
+
+
+      def test_zone():
+          db = {}
+          settings.record_zone(db, 1, "UTC", 0)
+          assert settings.get_zone(db, 1) == "UTC"
+  commit_message: 'zones: record since when'
+expect:
+  callers:
+    record_zone:
+    - tools/scripts/seed.py::seed
+  exact: true

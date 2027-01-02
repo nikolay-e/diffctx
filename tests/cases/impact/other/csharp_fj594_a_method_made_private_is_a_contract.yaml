@@ -1,0 +1,41 @@
+name: csharp_fj594_a_method_made_private_is_a_contract
+mode: impact
+source: fj#594
+issue_state: open
+tags: [csharp, visibility, contract]
+repo:
+  initial_files:
+    Store.cs: |
+      namespace Demo;
+
+      public class Store
+      {
+          public string Load(string id)
+          {
+              return id;
+          }
+      }
+    App.cs: |
+      namespace Demo;
+
+      public class App
+      {
+          public string Run(Store store)
+          {
+              return store.Load("a");
+          }
+      }
+  changed_files:
+    Store.cs: |
+      namespace Demo;
+
+      public class Store
+      {
+          private string Load(string id)
+          {
+              return id;
+          }
+      }
+  commit_message: "store: load is internal"
+expect:
+  contracts: [Store.cs]

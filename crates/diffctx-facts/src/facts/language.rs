@@ -123,6 +123,8 @@ impl Language {
             "javascript" => Some(Self::JavaScript),
             "typescript" => Some(Self::TypeScript),
             "bash" => Some(Self::Shell),
+            "swift" => Some(Self::Swift),
+            "php" => Some(Self::Php),
             "zsh" | "ksh" | "fish" => Some(Self::ShellUnread),
             _ => None,
         }

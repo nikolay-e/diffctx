@@ -230,24 +230,15 @@ fn index_definitions(f: &Fragment, idx: &mut TFIndex) {
             .push(f.id.clone());
     }
 
-    for cap in RESOURCE_RE.captures_iter(&f.content) {
-        let full = format!("{}.{}", &cap[1], &cap[2]);
-        let name = cap[2].to_string();
-        idx.resource_defs
-            .entry(full)
-            .or_default()
-            .push(f.id.clone());
-        idx.resource_defs
-            .entry(name)
-            .or_default()
-            .push(f.id.clone());
-    }
-
-    for cap in DATA_RE.captures_iter(&f.content) {
-        let full = format!("{}.{}", &cap[1], &cap[2]);
-        let name = cap[2].to_string();
-        idx.data_defs.entry(full).or_default().push(f.id.clone());
-        idx.data_defs.entry(name).or_default().push(f.id.clone());
+    for (declares, defs) in [
+        (&*RESOURCE_RE, &mut idx.resource_defs),
+        (&*DATA_RE, &mut idx.data_defs),
+    ] {
+        for cap in declares.captures_iter(&f.content) {
+            for name in [format!("{}.{}", &cap[1], &cap[2]), cap[2].to_string()] {
+                defs.entry(name).or_default().push(f.id.clone());
+            }
+        }
     }
 
     for local_key in extract_locals(&f.content) {
@@ -290,59 +281,32 @@ fn link_defs(
     }
 }
 
-fn add_var_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
-    for cap in VAR_REF_RE.captures_iter(&f.content) {
-        link_defs(f, &idx.var_defs, &cap[1], edges);
-    }
-}
-
-fn add_local_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
-    for cap in LOCAL_REF_RE.captures_iter(&f.content) {
-        link_defs(f, &idx.local_defs, &cap[1], edges);
-    }
-}
-
-fn add_data_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
-    for cap in DATA_REF_RE.captures_iter(&f.content) {
-        link_defs(
-            f,
-            &idx.data_defs,
-            &format!("{}.{}", &cap[1], &cap[2]),
-            edges,
-        );
-        link_defs(f, &idx.data_defs, &cap[2], edges);
-    }
-}
-
-fn add_module_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
-    for cap in MODULE_REF_RE.captures_iter(&f.content) {
-        link_defs(f, &idx.module_defs, &cap[1], edges);
-    }
-}
-
-fn add_resource_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
-    for cap in RESOURCE_REF_RE.captures_iter(&f.content) {
-        let res_type = &cap[1];
-        if RESOURCE_SKIP_TYPES.contains(res_type) {
-            continue;
-        }
-        let res_name = &cap[2];
-        link_defs(
-            f,
-            &idx.resource_defs,
-            &format!("{res_type}.{res_name}"),
-            edges,
-        );
-        link_defs(f, &idx.resource_defs, res_name, edges);
-    }
-}
-
 fn add_ref_edges(f: &Fragment, idx: &TFIndex, edges: &mut EdgeDict) {
-    add_var_edges(f, idx, edges);
-    add_local_edges(f, idx, edges);
-    add_data_edges(f, idx, edges);
-    add_module_edges(f, idx, edges);
-    add_resource_edges(f, idx, edges);
+    for (named, defs) in [
+        (&VAR_REF_RE, &idx.var_defs),
+        (&LOCAL_REF_RE, &idx.local_defs),
+        (&MODULE_REF_RE, &idx.module_defs),
+    ] {
+        for cap in named.captures_iter(&f.content) {
+            link_defs(f, defs, &cap[1], edges);
+        }
+    }
+    for (typed, defs, skipped) in [
+        (&DATA_REF_RE, &idx.data_defs, None),
+        (
+            &RESOURCE_REF_RE,
+            &idx.resource_defs,
+            Some(&RESOURCE_SKIP_TYPES),
+        ),
+    ] {
+        for cap in typed.captures_iter(&f.content) {
+            if skipped.is_some_and(|types| types.contains(&cap[1])) {
+                continue;
+            }
+            link_defs(f, defs, &format!("{}.{}", &cap[1], &cap[2]), edges);
+            link_defs(f, defs, &cap[2], edges);
+        }
+    }
 }
 
 fn build_path_to_frags(

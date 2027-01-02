@@ -260,6 +260,23 @@ class TestDiffModeJourneys:
         assert doc["type"] == "diff_context"
         assert len(doc["fragments"]) >= 1
 
+    @pytest.mark.parametrize("limit", [["--", "src"], ["src"], ["src/calc.py"]], ids=["pathspec", "directory", "file"])
+    def test_a_path_after_the_options_limits_the_review_to_it(self, tmp_path, limit):
+        repo = Pygit2Repo(tmp_path / "repo")
+        for value in (1, 2):
+            repo.add_file("src/calc.py", f"def add(a, b):\n    return a + b + {value}\n")
+            repo.add_file("other/tax.py", f"def tax(a):\n    return a * {value}\n")
+            repo.add_file("main.py", "from src.calc import add\n\n\ndef total():\n    return add(1, 2)\n")
+            repo.commit(f"v{value}")
+        args = [".", "--diff", "HEAD~1..HEAD", "--mode", "impact", "-f", "md", *limit]
+        result = run_diffctx_subprocess(args, cwd=repo.path)
+        assert result.returncode == EXIT_OK, result.stderr
+        assert "skipped" not in result.stderr
+        assert "1 changed file(s)" in result.stdout
+        assert "src/calc.py::add" in result.stdout
+        assert "outside the run's pathspecs were left out" in result.stdout
+        assert "tax" not in result.stdout
+
     def test_bare_diff_defaults_to_head(self, diff_repo):
         result = run_diffctx_subprocess([".", "--diff"], cwd=diff_repo.path)
         assert result.returncode == EXIT_EMPTY_DIFF

@@ -34,10 +34,6 @@ fn is_cargo_toml(path: &Path) -> bool {
         .is_some_and(|n| n.to_string_lossy().to_lowercase() == "cargo.toml")
 }
 
-fn is_rust_source(path: &Path) -> bool {
-    diffctx_base::languages::file_ext(path) == ".rs"
-}
-
 fn extract_workspace_members(content: &str) -> Vec<String> {
     WORKSPACE_MEMBERS_RE
         .captures(content)
@@ -114,7 +110,7 @@ impl EdgeBuilder for CargoEdgeBuilder {
         // gap chunk).
         let rs_by_path: FxHashMap<String, FragmentId> = base::file_representatives(fragments)
             .into_iter()
-            .filter(|(path, _)| is_rust_source(Path::new(path)))
+            .filter(|(path, _)| diffctx_base::languages::file_ext(Path::new(path)) == ".rs")
             .collect();
 
         for cf in &cargo_frags {

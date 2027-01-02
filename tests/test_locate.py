@@ -249,3 +249,20 @@ class TestCoverageAndOverflow:
         assert first.stdout == second.stdout
         assert "coverage" not in first.stdout
         assert "overflow" not in first.stdout
+
+    @pytest.mark.parametrize("budget", ["500", "650", "700", "800"])
+    def test_a_line_range_is_listed_once_at_any_budget(self, tmp_path, budget):
+        def module(factor: int) -> str:
+            body = "".join(f"    ctx.append(items[{i}] * {factor})\n" for i in range(16))
+            limits = "".join(f"LIMIT_{i} = {factor * 100 + i}\n" for i in range(30))
+            return limits + "".join(f"\n\ndef {name}(ctx, items):\n{body}    return ctx\n" for name in ("step", "push"))
+
+        repo = Pygit2Repo(tmp_path / "worker_repo")
+        repo.add_file("worker.py", module(2))
+        base = repo.commit("initial")
+        repo.add_file("worker.py", module(3))
+        head = repo.commit("raise the factor")
+
+        args = [".", "--diff", f"{base}..{head}", "--mode", "locate", "-q", "--budget", budget]
+        ranges = [(item["path"], item["lines"]) for item in json.loads(_run(repo.path, args).stdout)["items"]]
+        assert ranges and len(ranges) == len(set(ranges))

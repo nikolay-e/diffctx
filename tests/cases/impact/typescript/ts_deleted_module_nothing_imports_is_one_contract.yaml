@@ -1,0 +1,34 @@
+name: ts_deleted_module_nothing_imports_is_one_contract
+mode: impact
+source: fj#607
+issue_state: open
+tags: [typescript, removed-definition, contracts]
+repo:
+  initial_files:
+    src/area.ts: |
+      export function circle(radius: number): number {
+        return 3 * radius * radius;
+      }
+      export function square(side: number): number {
+        return side * side;
+      }
+    src/length.ts: |
+      export function perimeter(side: number): number {
+        return 4 * side;
+      }
+      export function diagonal(side: number): number {
+        return side * 1.4;
+      }
+    src/view.ts: |
+      import { perimeter } from "./length";
+      export function show(): number {
+        return perimeter(2);
+      }
+  deleted_files:
+    - src/area.ts
+    - src/length.ts
+  commit_message: Drop both modules and forget the view
+expect:
+  contracts: [src/area.ts, src/length.ts]
+  removed: [perimeter]
+  not_removed: [circle, square, diagonal]

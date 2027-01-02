@@ -202,6 +202,17 @@ def test_aggregate_test_set_averages_metrics():
     assert report.used_tokens_mean == pytest.approx(2000.0)
 
 
+def test_a_row_the_harness_could_not_run_moves_no_metric_and_is_counted_only_when_nothing_ran():
+    ok = EvalResult("x::1", "x", file_recall=0.6, file_precision=0.5, used_tokens=1000)
+    lost = [
+        EvalResult(f"x::{status}", "x", file_recall=0.0, file_precision=0.0, extra={"status": status})
+        for status in ("clone_fail", "apply_fail", "error")
+    ]
+    assert aggregate_test_set("x", [ok, *lost]) == aggregate_test_set("x", [ok])
+    assert aggregate_test_set("x", lost).n == 3
+    assert "| x | 3 | 0.000 | 0.000 | — | — | 0 |" in render_paper_table([aggregate_test_set("x", lost)])
+
+
 def test_render_paper_table_includes_per_benchmark_and_aggregate():
     rs = [
         aggregate_test_set("a", [EvalResult("a::1", "a", file_recall=0.8, file_precision=0.6)]),

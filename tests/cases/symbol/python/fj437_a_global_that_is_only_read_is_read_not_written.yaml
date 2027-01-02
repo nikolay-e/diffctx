@@ -1,0 +1,28 @@
+name: fj437_a_global_that_is_only_read_is_read_not_written
+mode: symbol
+source: fj#437
+issue_state: open
+tags: [python, symbol, global, reads]
+# `global counter` only says which scope the name belongs to: `show` reads it, `bump` writes it.
+repo:
+  initial_files:
+    mod.py: |
+      counter = 0
+
+
+      def show():
+          global counter
+          return counter
+
+
+      def bump():
+          global counter
+          counter = 5
+  commit_message: init
+query:
+  symbol: counter
+expect:
+  definitions: [mod.py::counter]
+  relations:
+    - {from: mod.py::show, to: mod.py::counter, kind: reads, site: 6}
+    - {from: mod.py::bump, to: mod.py::counter, kind: writes}

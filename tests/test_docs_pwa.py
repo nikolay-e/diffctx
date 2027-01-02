@@ -15,7 +15,7 @@ from typing import ClassVar
 
 import pytest
 
-playwright = pytest.importorskip("playwright")
+playwright = pytest.importorskip("playwright", reason="a job of its own installs the browser")
 from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 

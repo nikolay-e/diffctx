@@ -23,24 +23,26 @@ struct Row {
     /// out of `text` only widens what an occurrence can be.
     strings: &'static str,
     text: &'static str,
-    /// Ancestors whose literals are code: a Rust macro takes `{name}` in them.
+    /// Ancestors whose literals are code: `#[serde(default = "f")]` names a function.
     code_in: &'static str,
+    /// Parents whose literals hold code in `{}`: a Rust macro takes `{name}` in them.
+    holes_in: &'static str,
 }
 
 #[rustfmt::skip]
 const TABLE: &[Row] = &[
-    Row { languages: &[Language::Python], comments: "comment", strings: "string", text: "string_start string_content string_end", code_in: "" },
-    Row { languages: &[Language::JavaScript, Language::TypeScript, Language::Html, Language::Astro], comments: "comment html_comment jsx_closing_element", strings: "string template_string template_literal_type", text: "string_fragment escape_sequence html_character_reference", code_in: "" },
-    Row { languages: &[Language::Rust], comments: "line_comment block_comment", strings: "string_literal raw_string_literal char_literal", text: "string_content escape_sequence", code_in: "token_tree" },
-    Row { languages: &[Language::Kotlin], comments: "line_comment multiline_comment", strings: "string_literal character_literal", text: "string_content character_escape_seq", code_in: "" },
-    Row { languages: &[Language::Java], comments: "line_comment block_comment", strings: "string_literal character_literal", text: "string_fragment multiline_string_fragment escape_sequence", code_in: "" },
-    Row { languages: &[Language::Go], comments: "comment", strings: "interpreted_string_literal raw_string_literal rune_literal", text: "interpreted_string_literal_content raw_string_literal_content escape_sequence", code_in: "" },
-    Row { languages: &[Language::Php], comments: "comment", strings: "string encapsed_string heredoc_body nowdoc_body", text: "string_content escape_sequence nowdoc_string", code_in: "" },
-    Row { languages: &[Language::C, Language::Cpp], comments: "comment", strings: "string_literal raw_string_literal system_lib_string char_literal", text: "string_content raw_string_content raw_string_delimiter character escape_sequence", code_in: "" },
-    Row { languages: &[Language::Swift], comments: "comment multiline_comment", strings: "line_string_literal multi_line_string_literal raw_string_literal", text: "line_str_text multi_line_str_text str_escaped_char raw_str_part raw_str_end_part raw_str_continuing_indicator", code_in: "" },
-    Row { languages: &[Language::Shell], comments: "comment", strings: "heredoc_body", text: "heredoc_content", code_in: "" },
-    Row { languages: &[Language::Terraform], comments: "comment", strings: "quoted_template", text: "template_literal quoted_template_start quoted_template_end", code_in: "" },
-    Row { languages: &[Language::Config], comments: "comment", strings: "", text: "", code_in: "" },
+    Row { languages: &[Language::Python], comments: "comment", strings: "string", text: "string_start string_content string_end", code_in: "", holes_in: "" },
+    Row { languages: &[Language::JavaScript, Language::TypeScript, Language::Html, Language::Astro], comments: "comment html_comment jsx_closing_element", strings: "string template_string template_literal_type", text: "string_fragment escape_sequence html_character_reference", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Rust], comments: "line_comment block_comment", strings: "string_literal raw_string_literal char_literal", text: "string_content escape_sequence", code_in: "attribute_item inner_attribute_item", holes_in: "token_tree" },
+    Row { languages: &[Language::Kotlin], comments: "line_comment multiline_comment", strings: "string_literal character_literal", text: "string_content character_escape_seq", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Java], comments: "line_comment block_comment", strings: "string_literal character_literal", text: "string_fragment multiline_string_fragment escape_sequence", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Go], comments: "comment", strings: "interpreted_string_literal raw_string_literal rune_literal", text: "interpreted_string_literal_content raw_string_literal_content escape_sequence", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Php], comments: "comment", strings: "string encapsed_string heredoc_body nowdoc_body", text: "string_content escape_sequence nowdoc_string", code_in: "", holes_in: "" },
+    Row { languages: &[Language::C, Language::Cpp], comments: "comment", strings: "string_literal raw_string_literal system_lib_string char_literal", text: "string_content raw_string_content raw_string_delimiter character escape_sequence", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Swift], comments: "comment multiline_comment", strings: "line_string_literal multi_line_string_literal raw_string_literal", text: "line_str_text multi_line_str_text str_escaped_char raw_str_part raw_str_end_part raw_str_continuing_indicator", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Shell], comments: "comment", strings: "heredoc_body", text: "heredoc_content", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Terraform], comments: "comment", strings: "quoted_template", text: "template_literal quoted_template_start quoted_template_end", code_in: "", holes_in: "" },
+    Row { languages: &[Language::Config], comments: "comment", strings: "", text: "", code_in: "", holes_in: "" },
 ];
 
 pub(crate) fn listed(kinds: &str, kind: &str) -> bool {
@@ -50,8 +52,8 @@ pub(crate) fn listed(kinds: &str, kind: &str) -> bool {
 impl BlobFacts {
     /// Records the comments and strings of `root`, the tree this blob's language
     /// was parsed into.
-    pub(crate) fn record_lexical(&mut self, root: Node<'_>) {
-        if let Some(lexical) = of(self.language, root) {
+    pub(crate) fn record_lexical(&mut self, root: Node<'_>, text: &[u8]) {
+        if let Some(lexical) = of(self.language, root, text) {
             self.lexical = lexical;
         }
     }
@@ -59,15 +61,15 @@ impl BlobFacts {
 
 /// The comments and strings of `root`, a tree of `language`; none when every
 /// byte of the language is code.
-pub(crate) fn of(language: Language, root: Node<'_>) -> Option<Ranges> {
+pub(crate) fn of(language: Language, root: Node<'_>, text: &[u8]) -> Option<Ranges> {
     let kinds = TABLE.iter().find(|row| row.languages.contains(&language))?;
-    Some(scan(root, kinds))
+    Some(scan(root, kinds, text))
 }
 
-fn scan(root: Node<'_>, kinds: &Row) -> Ranges {
+fn scan(root: Node<'_>, kinds: &Row, text: &[u8]) -> Ranges {
     let mut found = Vec::new();
-    let mut stack = vec![(root, false)];
-    while let Some((node, in_code)) = stack.pop() {
+    let mut stack = vec![(root, "", false)];
+    while let Some((node, parent, in_code)) = stack.pop() {
         let kind = node.kind();
         if listed(kinds.comments, kind) {
             record(
@@ -78,12 +80,16 @@ fn scan(root: Node<'_>, kinds: &Row) -> Ranges {
             );
         } else if listed(kinds.strings, kind) {
             if !in_code {
-                pieces(node, kinds, &mut found, &mut stack);
+                let holed = listed(kinds.holes_in, parent).then_some(text);
+                pieces(node, kinds, holed, &mut found, &mut stack);
             }
         } else {
             let in_code = in_code || listed(kinds.code_in, kind);
             let mut cursor = node.walk();
-            stack.extend(node.children(&mut cursor).map(|child| (child, in_code)));
+            stack.extend(
+                node.children(&mut cursor)
+                    .map(|child| (child, kind, in_code)),
+            );
         }
     }
     found.sort_unstable_by_key(|(range, _)| range.start);
@@ -95,8 +101,9 @@ fn scan(root: Node<'_>, kinds: &Row) -> Ranges {
 fn pieces<'t>(
     literal: Node<'t>,
     kinds: &Row,
+    holed: Option<&[u8]>,
     found: &mut Ranges,
-    stack: &mut Vec<(Node<'t>, bool)>,
+    stack: &mut Vec<(Node<'t>, &'static str, bool)>,
 ) {
     let mut from = literal.start_byte();
     let mut cursor = literal.walk();
@@ -106,9 +113,20 @@ fn pieces<'t>(
     {
         record(found, from, code.start_byte(), Lexical::String);
         from = code.end_byte();
-        stack.push((code, false));
+        stack.push((code, "", false));
+    }
+    while let Some((open, close)) = holed.and_then(|text| hole(&text[from..literal.end_byte()])) {
+        record(found, from, from + open, Lexical::String);
+        from += close;
     }
     record(found, from, literal.end_byte(), Lexical::String);
+}
+
+/// The first `{..}` of `text`: what is no format argument there is read as one.
+fn hole(text: &[u8]) -> Option<(usize, usize)> {
+    let open = text.iter().position(|b| *b == b'{')?;
+    let length = text[open..].iter().position(|b| *b == b'}')?;
+    Some((open, open + length + 1))
 }
 
 fn record(found: &mut Ranges, from: usize, to: usize, kind: Lexical) {

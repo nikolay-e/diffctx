@@ -1,0 +1,28 @@
+name: fj420_a_member_of_an_object_read_from_java_is_no_read_of_another
+mode: symbol
+source: fj#420
+issue_state: open
+tags: [kotlin, java, symbol, object, decoy]
+# `INSTANCE` is how Java reaches every member of the object: the use is of the member
+# that follows it.
+repo:
+  initial_files:
+    src/Use.java: |
+      class Use {
+          String run() {
+              return Greeter.INSTANCE.plain();
+          }
+      }
+    src/Greeter.kt: |
+      object Greeter {
+          fun plain(): String = "x"
+
+          fun shout(s: String): String = s
+      }
+  commit_message: init
+query:
+  symbol: shout
+expect:
+  definitions: [src/Greeter.kt::Greeter.shout]
+  relations: []
+  exact: true

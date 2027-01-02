@@ -51,7 +51,7 @@ fn is_generated(path: &Path) -> bool {
 /// Returns a map from path string to importance ∈ {`GENERATED_CAP`,
 /// `PERIPHERAL_CAP`, `DEFAULT_IMPORTANCE`}. Generated takes precedence over
 /// peripheral when both apply (a more conservative downweight).
-pub fn compute_file_importance(fragments: &[Fragment]) -> FxHashMap<Arc<str>, f64> {
+pub fn compute_file_importance(root: &Path, fragments: &[Fragment]) -> FxHashMap<Arc<str>, f64> {
     let mut seen: FxHashSet<Arc<str>> = FxHashSet::default();
     let mut out: FxHashMap<Arc<str>, f64> = FxHashMap::default();
     for f in fragments {
@@ -61,6 +61,7 @@ pub fn compute_file_importance(fragments: &[Fragment]) -> FxHashMap<Arc<str>, f6
             continue;
         }
         let path = Path::new(path_str);
+        let path = path.strip_prefix(root).unwrap_or(path);
         let imp = if is_generated(path) {
             GENERATED_CAP
         } else if is_peripheral(path) {
@@ -87,7 +88,7 @@ mod tests {
             token_count: 1,
             symbol_name: None,
         };
-        compute_file_importance(&[fragment])[path]
+        compute_file_importance(Path::new(""), &[fragment])[path]
     }
 
     #[test]

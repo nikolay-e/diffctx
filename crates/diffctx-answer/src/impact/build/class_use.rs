@@ -7,7 +7,7 @@ use diffctx_base::types::{Fragment, whole_word_at};
 use crate::decide::{self};
 
 use super::super::callers::{extension, is_document};
-use super::super::changes::head_of;
+use super::super::changes::{head_of, rel};
 use super::super::mentions::commented_in;
 use super::super::output::Caller;
 use super::super::removed::read_or_note;
@@ -75,26 +75,42 @@ pub(super) fn of(cx: &Impact<'_>, core: &Fragment) -> Option<ClassUse> {
         state.run.note_withheld(found.withheld);
         found.rows
     };
-    let mut readers = Vec::new();
+    let mut marked = Vec::new();
+    let mut styled = Vec::new();
+    let rule = format!(".{class}");
     let mut open = false;
     let token = r"(^|[^[:alnum:]_-])";
     for (path, line, text) in search(&format!("{token}{class}([^[:alnum:]_-]|$)"), &[]) {
         let ext = extension(&path);
-        if STYLESHEETS.contains(&ext.as_str()) || is_document(&path) || commented_in(&path, &text) {
+        if STYLESHEETS.contains(&ext.as_str()) {
+            if whole_word_at(&text, &rule, &['-']).next().is_some() {
+                styled.push(path);
+            }
+            continue;
+        }
+        if is_document(&path) || commented_in(&path, &text) {
             continue;
         }
         if MARKUP.contains(&ext.as_str()) && in_class_value(&text, class) {
-            readers.push(Caller::at_line(
-                path,
-                None,
-                format!("{line}-{line}"),
-                "resolved",
-                "reference",
-                line,
-            ));
+            marked.push((path, line));
         } else {
             open = true;
         }
+    }
+    let own = rel(state, core.path());
+    let source = state.run.source();
+    let mut readers = Vec::new();
+    for (path, line) in marked {
+        // A page of a project that cannot reference the changed sheet and styles the class
+        // in one it can: the changed rule is not known to reach it.
+        let apart = !source.may_reference(&path, &own)
+            && styled
+                .iter()
+                .any(|sheet| source.may_reference(&path, sheet));
+        open |= apart;
+        let known = if apart { "candidate" } else { "resolved" };
+        let lines = format!("{line}-{line}");
+        readers.push(Caller::at_line(path, None, lines, known, "reference", line));
     }
     open = open
         || *cx.composed.get_or_init(|| {
@@ -104,10 +120,6 @@ pub(super) fn of(cx: &Impact<'_>, core: &Fragment) -> Option<ClassUse> {
                 .any(|(_, _, text)| composes(text))
         });
     Some(ClassUse { readers, open })
-}
-
-fn token_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '-'
 }
 
 /// Whether `line` holds `class` as a token of the value of a `class` or `className` attribute.
@@ -128,7 +140,9 @@ fn in_class_value(line: &str, class: &str) -> bool {
                 name.strip_suffix("className")
                     .or_else(|| name.strip_suffix("class"))
             })
-            .is_some_and(|rest| !rest.ends_with(|c: char| token_char(c) || c == ':' || c == '.'))
+            .is_some_and(|rest| {
+                !rest.ends_with(|c: char| c.is_alphanumeric() || "_-:.".contains(c))
+            })
     })
 }
 

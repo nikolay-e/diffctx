@@ -77,7 +77,8 @@ report() {
 trap report EXIT
 
 # Seconds per suite, one column per OS (linux, macos, windows), from the runs of
-# 2026-11-24, Linux and Windows re-measured on 2026-12-15 (`lib` is the library's inline tests; the class corpus is also split
+# 2026-11-24, Windows re-measured on 2026-12-15 and Linux on 2027-01-01 (a suite new
+# that day carries its Linux seconds in every column; `lib` is the library's inline tests; the class corpus is also split
 # by case, DIFFCTX_CLASS_SHARD). Suites under five seconds on every OS are not
 # listed: they weigh `default_weight`. The shards balance the seconds of the OS
 # that runs them: a suite is slow on one OS and cheap on another (loss_sweep,
@@ -90,56 +91,60 @@ Windows | MINGW* | MSYS* | CYGWIN*) column=4 ;;
 *) column=2 ;;
 esac
 weights="
-impact 1298 1527 1676
+impact 1229 1527 1676
 class_completeness_corpus 1222 2064 5968
-loss_sweep 565 525 635
-unknowns 561 454 530
-deadline_answer 510 48 710
-drop_sweep 458 700 709
-metamorphic 375 436 581
-class_completeness 301 319 425
-git_faults 293 481 0
+deadline_answer 585 48 710
+drop_sweep 457 700 709
+loss_sweep 455 525 635
+unknowns 433 454 530
+metamorphic 369 436 581
 yaml_cases 266 957 1304
-lane_f 139 97 122
-occurrence_classes 127 170 153
-hook_property 92 171 0
-budget_contract 76 82 89
-hook 63 184 121
-untraced_setup 60 60 60
-native_cli 35 30 36
-gap_reasons 32 4 28
-fragment_invariants 25 13 24
-definition_account 25 30 60
-facts_cache 18 19 215
-lane_ts 16 17 15
-bindings 14 24 30
-resolve_python 11 52 86
-kotlin 11 12 14
+class_completeness 263 319 425
+git_faults 230 481 0
+grep_waves 158 158 158
+hook_property 141 171 0
+lane_f 128 97 122
+hook 104 184 121
+occurrence_classes 90 170 153
+budget_contract 51 82 89
+impact_redaction 51 51 51
+definition_account 44 30 60
+gap_reasons 35 4 28
+definition_cap 34 34 34
+native_cli 32 30 36
+facts_cache 21 19 215
+resolve_python 21 52 86
+fragment_invariants 20 13 24
+lane_ts 17 17 15
+claim_isolation 14 14 14
+occurrence_debug 13 5 14
+untraced_setup 12 60 60
+lane_py 12 15 12
+bindings 11 24 30
 lane_e1 11 14 12
-occurrence_debug 10 5 14
-lane_py 9 15 12
-staged 8 12 14
-lane_rs 8 10 9
-tests_same_file 7 13 13
-data_file_added 7 6 6
+test_claim 11 9 12
+kotlin 10 12 14
+staged 10 12 14
+resolve_typescript 9 19 65
 absence_bound 7 6 7
+lane_rs 6 10 9
+tests_same_file 6 13 13
 untracked_budget 6 23 59
-test_claim 6 9 12
-resolve_typescript 4 19 65
-lane_sh 3 6 6
+orphan_children 6 340 0
+edge_precision 5 5 11
+data_file_added 4 6 6
+lane_sh 4 6 6
+lane_swift 4 5 7
+resolve_java 4 11 25
+resolve_rust 4 7 22
+module_graph 4 4 3
+resolve_kotlin 4 10 23
 lib 3 9 3
-lane_swift 3 5 7
-resolve_java 3 11 25
-resolve_rust 3 7 22
-module_graph 3 4 3
-resolve_kotlin 3 10 23
-orphan_children 3 340 0
 occurrence_outcome 2 6 16
 git_processes 2 3 4
-resolve_go 1 6 16
-resolve_php 1 5 10
-edge_precision 1 5 11
-resolve_c 1 3 8
+resolve_go 2 6 16
+resolve_php 2 5 10
+resolve_c 2 3 8
 resolve_cpp 1 3 5
 resolve_terraform 1 2 5
 facts_changes 1 5 5
@@ -207,6 +212,8 @@ if ((run_rest)); then
 fi
 
 if ((run_corpus)); then
+  # What only a release build does: the clamp of an inverted span (fj#422).
+  ((shard != 1)) || run cargo test --release --locked --package diffctx-base
   suites=()
   for name in $(printf '%s\n' "${corpus[@]}" | shard_of "$shard" "$shards"); do
     suites+=(--test "$name")

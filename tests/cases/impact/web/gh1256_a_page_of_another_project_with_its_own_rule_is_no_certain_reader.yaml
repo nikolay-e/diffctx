@@ -1,0 +1,40 @@
+name: gh1256_a_page_of_another_project_with_its_own_rule_is_no_certain_reader
+mode: impact
+source: gh#1256
+issue_state: open
+tags: [web, css, classes, monorepo]
+repo:
+  initial_files:
+    shop/package.json: |
+      {"name": "shop"}
+    blog/package.json: |
+      {"name": "blog"}
+    docs/package.json: |
+      {"name": "docs"}
+    shop/src/index.css: |
+      .sr-only { width: 1px; }
+    shop/src/page.html: |
+      <link rel="stylesheet" href="index.css"><p class="sr-only">shop</p>
+    blog/src/style.css: |
+      .sr-only { width: 1px; }
+    blog/src/page.html: |
+      <link rel="stylesheet" href="style.css"><p class="sr-only">blog</p>
+    docs/src/page.html: |
+      <link rel="stylesheet" href="../../shop/src/index.css"><p class="sr-only">docs</p>
+  changed_files:
+    shop/src/index.css: |
+      .sr-only { width: 2px; }
+  commit_message: Widen the hidden label
+# The blog styles the class itself, so its page is a match by name; the docs have no rule of
+# their own and read the shop's.
+expect:
+  changed:
+  - shop/src/index.css::sr-only
+  relations:
+  - {from: shop/src/page.html, to: "shop/src/index.css::sr-only", kind: reads, resolution: resolved, site: 1}
+  - {from: docs/src/page.html, to: "shop/src/index.css::sr-only", kind: reads, resolution: resolved, site: 1}
+  - {from: blog/src/page.html, to: "shop/src/index.css::sr-only", kind: reads, resolution: candidate, site: 1}
+  exact: true
+  partial:
+    shop/src/index.css::sr-only:
+      reads: not_traced

@@ -1,7 +1,7 @@
 name: gh704_sole_implementor_called_through_a_subinterface_has_a_test_link
 mode: impact
 source: gh#704
-issue_state: open
+issue_state: closed
 tags: [java, interface-dispatch, test-link]
 repo:
   initial_files:

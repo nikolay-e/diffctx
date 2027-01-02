@@ -441,6 +441,10 @@ def case_red(verdicts):  # noqa: C901
             return True
         if expect.get("exact", True) and any(not any(names(w, a) for w in wanted) for a in touched):
             return True
+    gone = [node_of(d) for d in n["defs"].values() if d["change"] == "removed"]
+    gone += [Node(path, symbol) for path, symbol, kind in n["contracts"] if kind in REMOVED_CONTRACTS]
+    if any(Node.target(kept).covers(found) for kept in expect.get("not_removed", ()) for found in gone):
+        return True
     for key_node, kinds in v.coverage.items():
         defs = [d for d in n["defs"].values() if key_node.covers(node_of(d))]
         if not defs:

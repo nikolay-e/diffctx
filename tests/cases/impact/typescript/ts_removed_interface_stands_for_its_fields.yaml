@@ -1,0 +1,40 @@
+name: ts_removed_interface_stands_for_its_fields
+mode: impact
+source: gh#1268
+issue_state: open
+tags: [typescript, removed-definition, contracts, fields]
+repo:
+  initial_files:
+    src/shape.ts: |
+      export interface Road {
+        from: string;
+        width: number;
+        walked: boolean;
+      }
+      export function lay(roads: Road[]): number {
+        return roads.length;
+      }
+    src/view.ts: |
+      import { lay, type Road } from "./shape";
+      export function view(roads: Road[]): number {
+        return lay(roads);
+      }
+    src/filter.ts: |
+      import type { Road } from "./shape";
+      export function seen(road: Road): boolean {
+        return road.walked;
+      }
+  changed_files:
+    src/shape.ts: |
+      export function lay(roads: string[]): number {
+        return roads.length;
+      }
+    src/view.ts: |
+      import { lay } from "./shape";
+      export function view(roads: string[]): number {
+        return lay(roads);
+      }
+  commit_message: Drop the road type and forget the filter
+expect:
+  removed: [Road, walked]
+  not_removed: [from, width]

@@ -49,7 +49,11 @@ impl Fixture {
 
 /// The cases the resolver cannot answer yet, each with the reason (held both ways by
 /// `resolve_corpus::run`).
-const RED: &[(&str, &str)] = &[];
+const RED: &[(&str, &str)] = &[(
+    "impact/kotlin/fj611_a_new_subtype_reaches_what_walks_its_sealed_type",
+    "fj#611: no resolver capability is missing: what walks a sealed type is stated by the answer \
+         layer, not a binding, so only the full pipeline judges it",
+)];
 
 #[test]
 fn the_kotlin_corpus_is_answered_as_the_list_says() {

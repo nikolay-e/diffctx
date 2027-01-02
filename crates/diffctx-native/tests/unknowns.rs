@@ -627,6 +627,10 @@ fn a_word_match_is_listed_as_text_never_as_a_caller() {
                 "core/cart.py",
                 "from core.tax import vat\n\n\ndef checkout(x):\n    return vat(x)\n",
             ),
+            (
+                "core/report.py",
+                "from operator import attrgetter\n\nby = attrgetter(\"vat\")\n",
+            ),
         ]],
     );
     std::fs::remove_file(tmp.path().join("bin/tool.sh")).unwrap();
@@ -671,6 +675,11 @@ fn a_word_match_is_listed_as_text_never_as_a_caller() {
     assert!(!md.contains("hooks/cap.sh"), "{md}");
     // The row cites the line that spells the name, not its function's start.
     assert!(text.contains("src/Invoice.cs:3 names Rate"), "{md}");
+    // gh#941: a string is not "a file whose references are not traced".
+    assert!(
+        text.contains("core/report.py:3 names vat (text, not traced as a reference)"),
+        "{md}"
+    );
     for shown_as_caller in ["hooks/cap.sh", "ops/run.sh.j2", "src/Invoice.cs"] {
         assert!(!head.contains(shown_as_caller), "{shown_as_caller}: {md}");
     }
@@ -3108,31 +3117,25 @@ fn a_stopped_run_names_the_definitions_it_did_not_finish_never_a_count_of_nothin
     }
 
     let symbol = ["--symbol", "f0"];
-    let sweep = support::sweep_polls(
-        |n| stopped_at(tmp.path(), &symbol, n),
-        |out| out.status.success() && finished(out),
-    );
+    let sweep = support::sweep_polls(|n| stopped_at(tmp.path(), &symbol, n), finished);
     for (n, out) in &sweep {
-        let (md, err) = (
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr),
+        assert!(
+            out.status.success(),
+            "poll {n}: {}",
+            String::from_utf8_lossy(&out.stderr)
         );
-        if out.status.success() && finished(out) {
+        let md = String::from_utf8_lossy(&out.stdout);
+        if finished(out) {
             assert!(
                 md.contains("called from app/use0.py::run0"),
                 "poll {n}: {md}"
             );
-        } else if out.status.success() {
+        } else {
             assert!(
                 md.lines()
                     .next()
                     .is_some_and(|header| header.contains("before the run stopped")),
                 "poll {n}: a stopped lookup says nothing of it:\n{md}"
-            );
-        } else {
-            assert!(
-                err.contains("the run stopped") || err.contains("deadline"),
-                "poll {n}: a lookup that ended in an error names why:\n{err}"
             );
         }
     }
@@ -3212,7 +3215,9 @@ fn a_nested_builder_naming_itself_in_nine_supertypes_is_answered_whole() {
         .map(|(p, c)| (p.as_str(), c.as_str()))
         .collect();
     let tmp = repo(&base, &[("README.md", "# demo\n")]);
-    let md = symbol_markdown(tmp.path(), "addX");
+    // Sixteen times the polls the walk takes with its memory: without it the run is cut.
+    let out = stopped_at(tmp.path(), &["--symbol", "addX"], 3200);
+    let md = String::from_utf8_lossy(&out.stdout);
     assert!(!md.contains("(partial:"), "{md}");
     assert!(md.contains("Other.kt::addX"), "{md}");
 }
@@ -3246,7 +3251,7 @@ fn a_definition_beside_a_withheld_file_is_never_one_nothing_calls() {
     let header = md.lines().next().unwrap_or_default();
     assert!(
         header.contains(
-            "1 file(s) withheld by ignore rules, no caller found outside the diff in the analysed scope"
+            "1 file(s) of the repository withheld by ignore rules, no caller found outside the diff in the analysed scope"
         ),
         "{md}"
     );

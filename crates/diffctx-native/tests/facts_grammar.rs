@@ -49,18 +49,24 @@ fn an_unwitnessed_blob_stays_a_plain_parse_error() {
 #[test]
 fn the_witness_file_holds_a_language_and_a_blob_id_per_line() {
     let witnesses = include_str!("../../diffctx-facts/src/facts/grammar_witnesses.txt");
+    let holds = |line: &str| {
+        line.split_once(' ').is_some_and(|(language, oid)| {
+            !language.is_empty()
+                && language.chars().all(|c| c.is_ascii_alphanumeric())
+                && oid.len() == 40
+                && oid.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    };
+    // The file is empty until the first bump writes a line, so the check is shown to hold here.
+    let oid = "0123456789abcdef0123456789abcdef01234567";
+    assert!(holds(&format!("Kotlin {oid}")));
+    for refused in [&format!("Kotlin {}", &oid[1..]), oid, &format!(" {oid}")] {
+        assert!(!holds(refused), "{refused}");
+    }
     for line in witnesses
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
     {
-        let (language, oid) = line.split_once(' ').expect("`<Language> <blob id>`");
-        assert!(
-            language.chars().all(|c| c.is_ascii_alphanumeric()),
-            "{line}"
-        );
-        assert!(
-            oid.len() == 40 && oid.bytes().all(|b| b.is_ascii_hexdigit()),
-            "{line}"
-        );
+        assert!(holds(line), "{line}");
     }
 }

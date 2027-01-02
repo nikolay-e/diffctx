@@ -89,6 +89,7 @@ expect:
   contracts: [api/schema.py]
   not_contracts: [tests/test_api.py]
   removed: [legacy]
+  not_removed: [Road.width]  # went with its module or type, not named apart
   never_empty: true
   discloses: true
   outside: ["m.py:1"]

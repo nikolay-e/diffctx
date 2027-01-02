@@ -1,0 +1,40 @@
+name: fj622_a_module_named_for_tests_holds_none
+mode: impact
+source: fj#622
+issue_state: open
+tags: [rust, tests-reach]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "shop"
+      version = "0.1.0"
+    src/lib.rs: |
+      pub mod tests_reach;
+      pub mod till;
+    src/tests_reach.rs: |
+      use crate::till::rate;
+
+      pub fn total(n: u32) -> u32 {
+          n * rate()
+      }
+    src/till.rs: |
+      pub fn rate() -> u32 {
+          1
+      }
+    tests/other.rs: |
+      #[test]
+      fn adds() {
+          assert_eq!(1 + 1, 2);
+      }
+  changed_files:
+    src/till.rs: |
+      pub fn rate() -> u32 {
+          2
+      }
+  commit_message: "rate: twice"
+# The word in the name of `total`'s file makes nothing in it a test, so `rate` has none.
+expect:
+  changed: [rate]
+  callers: {rate: [src/tests_reach.rs::total]}
+  untested: [rate]

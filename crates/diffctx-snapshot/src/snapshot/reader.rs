@@ -256,14 +256,6 @@ impl SnapshotReader {
         self.inner.role.get().copied().unwrap_or(SideTag::Head)
     }
 
-    /// Whether a read of this snapshot has failed, however its caller took it.
-    pub fn has_losses(&self) -> bool {
-        self.inner
-            .failures
-            .lock()
-            .map_or(true, |failures| !failures.is_empty())
-    }
-
     /// The untracked directories a collapsed read of the checkout did not
     /// enter, for a working-tree reader: what they hold was never listed.
     pub fn unread_directories(&self) -> &[String] {
@@ -575,7 +567,7 @@ impl SnapshotReader {
     }
 
     fn read_object(&self, path: &RepoPath, oid: &Oid) -> Result<Bytes> {
-        self.inner.exec.inject_read_fault(self.role())?;
+        self.inner.exec.inject_read_fault(self.role(), path)?;
         // A stream that went wrong twice on this object is an error: it is
         // never answered another way, so no read is quietly a different one.
         let cap = usize::try_from(self.inner.admission.policy().size_cap).unwrap_or(usize::MAX);
@@ -607,7 +599,7 @@ impl SnapshotReader {
     )]
     fn read_disk(&self, row: &Row) -> Result<Bytes> {
         let path = &row.path;
-        self.inner.exec.inject_read_fault(self.role())?;
+        self.inner.exec.inject_read_fault(self.role(), path)?;
         let changed = || SnapshotError::Changed {
             path: path.to_string(),
         };

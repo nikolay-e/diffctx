@@ -127,14 +127,6 @@ impl Node {
             })
     }
 
-    /// Every entry written with `key`, in source order, merges left out.
-    pub fn get_all<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a Self> + 'a {
-        self.entries()
-            .iter()
-            .filter(move |entry| entry.key.text == key)
-            .map(|entry| &entry.value)
-    }
-
     /// `get` along a dotted path of keys: `metadata.name`.
     pub fn at(&self, path: &str) -> Option<&Self> {
         path.split('.').try_fold(self, |node, key| node.get(key))

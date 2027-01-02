@@ -365,5 +365,5 @@ signatures mod
 signatures::generate_signature_variants fn (fragments: &[Fragment]) -> Vec<Fragment>
 stopwords mod
 stopwords::CODE_STOPWORDS static LazyLock<FxHashSet<String>>
-stopwords::filter_idents fn (idents: &[String], min_len: usize, profile: &str) -> Vec<String>
+stopwords::filter_idents fn (idents: &[String], profile: &str) -> Vec<String>
 stopwords::profile_from_path fn (path: &str) -> &'static str

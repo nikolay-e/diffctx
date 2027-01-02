@@ -52,16 +52,6 @@ impl Mode {
     }
 }
 
-/// How an impact answer is cut to size: for a reader asking, or for the hook
-/// that adds it to a session unasked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Profile {
-    Cli,
-    /// Candidates counted, not listed, and the whole text within
-    /// [`impact::deliver::AUTOMATIC_TOKEN_CAP`]; nothing is recorded as reviewed.
-    Hook,
-}
-
 /// One question to the engine, in the vocabulary every door shares.
 pub struct Request {
     pub root: PathBuf,
@@ -92,7 +82,6 @@ pub struct Request {
     /// Locate only: list the ranked candidates the budget left behind (their
     /// count is always stated), charged to the budget when listed.
     pub overflow: bool,
-    pub profile: Profile,
 }
 
 impl Request {
@@ -117,7 +106,6 @@ impl Request {
             full: false,
             with_raw_diff: false,
             overflow: false,
-            profile: Profile::Cli,
         }
     }
 }
@@ -200,7 +188,7 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
                 request.timeout,
             )?;
             // A scoped answer reviewed part of the change; the gate keys on all of it.
-            if request.profile == Profile::Cli && request.paths.is_empty() {
+            if request.paths.is_empty() {
                 crate::hook::mark_range_reviewed(
                     &request.root,
                     request.range.as_deref().unwrap_or("HEAD"),
@@ -218,18 +206,16 @@ fn impact_delivery(request: &Request) -> Result<Delivery> {
     }
     let mut redacted = output.redactions.as_ref().map_or(0, |r| r.count);
     // A shape the search's own withholding missed still leaves no text a person reads.
-    if request.profile == Profile::Hook || request.format == Format::Md {
+    if request.format == Format::Md {
         redacted += diffctx_base::sanitize::sanitize_in_place(&mut text).count;
     }
-    if request.profile == Profile::Cli {
-        text.insert_str(0, &request.envelope);
-    }
+    text.insert_str(0, &request.envelope);
     let mut notes = Vec::new();
     // A change with nothing outside it depending on it is the answer, and so is a
-    // hook's or a symbol's. Only a range that left nothing to analyse, listed or
+    // symbol's. Only a range that left nothing to analyse, listed or
     // withheld, exits 4 as pack and locate do.
     let exit = judge(
-        request.symbol.is_none() && request.profile == Profile::Cli && unanalysed,
+        request.symbol.is_none() && unanalysed,
         &output.limits,
         || nothing_changed(request),
         || empty_diff_hint(request, &output.changed_files),
@@ -257,9 +243,6 @@ fn nothing_analysed(output: &ImpactOutput) -> bool {
 
 /// The answer alone: the envelope, charged to the cap here, goes before it.
 fn render_impact(request: &Request, output: &mut ImpactOutput) -> String {
-    if request.profile == Profile::Hook {
-        return impact::deliver::render_automatic(output, impact::deliver::AUTOMATIC_TOKEN_CAP);
-    }
     let cap = within(
         Some(resolved(request.budget).unwrap_or(impact::IMPACT_TOKEN_CAP)),
         request.ceiling,
@@ -440,7 +423,7 @@ fn judge(
     if !stopped.is_empty() {
         notes.push(Note::Warning(format!(
             "the run stopped early ({}) before it found any context; the output is partial, \
-             not a clean tree: raise --timeout or narrow the range",
+             not a clean tree: raise the timeout or narrow the range",
             stopped.join(", ")
         )));
         return 0;
@@ -494,13 +477,13 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
     let diff_ref = request.range.as_deref().unwrap_or("HEAD");
     match request.budget {
         Some(0) if request.mode != Mode::Impact => {
-            "--budget 0 emits no fragments (changed files are listed as omitted); use --full \
-             for the changed code, or omit --budget for auto sizing"
+            "a budget of 0 emits no fragments (changed files are listed as omitted); omit it \
+             for auto sizing"
                 .to_string()
         }
         Some(n) if n > 0 && request.mode != Mode::Impact => {
             format!(
-                "--budget {n} may be too small to fit any fragment; raise it or omit for auto sizing"
+                "a budget of {n} may be too small to fit any fragment; raise it or omit it for auto sizing"
             )
         }
         _ if !changed_files.is_empty() => format!(
@@ -509,9 +492,9 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
              listed in inventory.changed",
             changed_files.len()
         ),
-        _ if diff_ref == "HEAD" => match working_tree_is_clean(root) {
+        _ if diff_ref == "HEAD" => match run_git(root, &["status", "--porcelain"]).map(|s| s.trim().is_empty()) {
             Ok(true) => {
-                "the working tree matches HEAD; try --diff HEAD~1 for the last commit".to_string()
+                "the working tree matches HEAD; the last commit is the range HEAD~1..HEAD".to_string()
             }
             Ok(false) => range_hint(diff_ref),
             Err(_) => "git refused to read the working tree's status, so whether it matches HEAD is unknown; check with: git status".to_string(),
@@ -521,7 +504,7 @@ fn empty_diff_hint(request: &Request, changed_files: &[String]) -> String {
         }
         _ => match is_duration_window(root, diff_ref) {
             Ok(true) => {
-                format!("nothing changed in the last {diff_ref}; widen the window (e.g. --diff 7d)")
+                format!("nothing changed in the last {diff_ref}; widen the window (e.g. 7d)")
             }
             Ok(false) => range_hint(diff_ref),
             Err(_) => format!(
@@ -545,10 +528,6 @@ fn fork_point_form(diff_ref: &str) -> String {
     } else {
         diff_ref.to_string()
     }
-}
-
-fn working_tree_is_clean(root: &Path) -> Result<bool, SnapshotError> {
-    Ok(run_git(root, &["status", "--porcelain"])?.trim().is_empty())
 }
 
 /// Whether `diff_ref` is a time window (`24h`); a spelling that only looks like

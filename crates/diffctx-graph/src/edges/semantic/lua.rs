@@ -1,14 +1,13 @@
 use std::path::Path;
 
 use regex::Regex;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::sync::LazyLock;
 
 use diffctx_base::types::Fragment;
-use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::super::EdgeDict;
-use super::super::base::{self, EdgeBuilder, discover_by_refs};
+use super::super::base::{self, EdgeBuilder, discover_by_refs, named_edges};
 
 fn is_lua_file(path: &Path) -> bool {
     base::has_ext(path, &[".lua"])
@@ -42,38 +41,29 @@ fn extract_defs(content: &str) -> FxHashSet<String> {
     defs
 }
 
-fn extract_method_targets(content: &str) -> FxHashSet<String> {
-    base::captures1(&METHOD_CALL_RE, content).collect()
-}
-
 pub(crate) struct LuaEdgeBuilder;
 
 impl EdgeBuilder for LuaEdgeBuilder {
     fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
-        let Some(frags) = base::frags_where(fragments, |f| is_lua_file(Path::new(f.path()))) else {
-            return FxHashMap::default();
-        };
-
-        let require_w = EDGE_WEIGHTS["lua_require"].forward;
-        let fn_w = EDGE_WEIGHTS["lua_fn"].forward;
-        let method_w = EDGE_WEIGHTS["lua_method"].forward;
-        let reverse_factor = EDGE_WEIGHTS["lua_require"].reverse_factor;
-
-        let idx = base::FragmentIndex::new(fragments, repo_root);
-        let defs = base::DefIndex::new(&frags, reverse_factor, extract_defs);
-
-        let mut edges: EdgeDict = FxHashMap::default();
-
-        for f in &frags {
-            let self_defs = extract_defs(&f.content);
-            for req in extract_requires(&f.content) {
-                base::link_by_name(&f.id, &req, &idx, &mut edges, require_w, reverse_factor);
-            }
-            let methods = extract_method_targets(&f.content);
-            defs.link_except(&mut edges, &f.id, methods, &self_defs, method_w);
-            defs.link_except(&mut edges, &f.id, &f.identifiers, &self_defs, fn_w);
-        }
-        edges
+        named_edges(
+            fragments,
+            repo_root,
+            is_lua_file,
+            extract_defs,
+            "lua_require",
+            |n, f, own| {
+                for name in extract_requires(&f.content) {
+                    n.import(f, &name, "lua_require");
+                }
+                n.uses(
+                    f,
+                    base::captures1(&METHOD_CALL_RE, &f.content).collect::<FxHashSet<_>>(),
+                    own,
+                    "lua_method",
+                );
+                n.uses(f, &f.identifiers, own, "lua_fn");
+            },
+        )
     }
 
     discover_by_refs!(is_lua_file, extract_requires);

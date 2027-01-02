@@ -48,4 +48,5 @@ repo:
       export const { article, articleGroups, relatedArticles } = catalog(ARTICLES);
   commit_message: "articles: build the accessors from one catalog"
 expect:
-  not_contracts: [src/articles.ts]
+  contracts: [src/articles.ts]
+  removed: []

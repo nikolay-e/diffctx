@@ -233,6 +233,9 @@ pub(crate) struct Expect {
     /// Present and empty: the change removes no definition.
     #[serde(default)]
     pub removed: Option<Vec<String>>,
+    /// Definitions that went with their module or type and are not named apart.
+    #[serde(default)]
+    pub not_removed: Vec<String>,
     #[serde(default)]
     pub never_empty: bool,
     #[serde(default)]

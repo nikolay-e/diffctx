@@ -287,13 +287,13 @@ impl ReadFault {
         }
     }
 
-    fn strikes(&self, reading: SideTag) -> bool {
+    fn strikes(&self, reading: SideTag, path: &super::RepoPath) -> bool {
         if self.side.is_some_and(|only| only != reading) {
             return false;
         }
         let n = self.seen.fetch_add(1, Ordering::Relaxed);
         if n == self.at {
-            eprintln!("diffctx: injected read fault: blob read {n} failed on purpose");
+            eprintln!("diffctx: injected read fault: blob read {n} failed on purpose: {path}");
         }
         n == self.at
     }
@@ -409,9 +409,9 @@ impl Exec {
     }
 
     /// The injected fault of a test run, when this read is the one it names.
-    pub(crate) fn inject_read_fault(&self, reading: SideTag) -> Result<()> {
+    pub(crate) fn inject_read_fault(&self, reading: SideTag, path: &super::RepoPath) -> Result<()> {
         match &self.budget.read_fault {
-            Some(fault) if fault.strikes(reading) => Err(SnapshotError::Git(
+            Some(fault) if fault.strikes(reading, path) => Err(SnapshotError::Git(
                 "injected read fault (DIFFCTX_TEST_READ_FAULT)".into(),
             )),
             _ => Ok(()),

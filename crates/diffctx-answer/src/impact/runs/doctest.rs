@@ -34,7 +34,7 @@ pub(in crate::impact) fn doctest_runs(state: &ScoredState) -> Vec<Run> {
     let mut python_read: FxHashSet<&str> = FxHashSet::default();
     for f in state.run.scan(&state.all_fragments) {
         let path = f.path();
-        if diffctx_base::testfiles::is_test_path(Path::new(path)) {
+        if diffctx_base::testfiles::is_test_path(Path::new(&rel(state, path))) {
             continue;
         }
         let shown = rel(state, path);

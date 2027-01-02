@@ -5,6 +5,8 @@ use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::answer::render::raw_place;
+use crate::decide::losses::hides_no_caller;
 use crate::decide::{self};
 
 use super::super::mentions::{named_by_path, stale_references, twin_references};
@@ -18,6 +20,7 @@ use super::super::output::{
     ChangedSymbol, Contract, ImpactOutput, UnanalysedFile, Unknown, is_unfinished,
 };
 use super::super::removed::{MAX_STALE_REFERENCES, dead_modules};
+use super::super::runs::stale_assertions;
 use super::super::symbol::directory_name;
 use super::super::unanalysed::{
     MAX_OUTSIDE_RUNS, OUTSIDE_DEFINITIONS, nameless_changes, outside_definitions, unanalysed_files,
@@ -39,12 +42,25 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         mut public_api,
         untested_definitions,
         listings,
-        layout_only,
+        mut layout_only,
         traced_definitions,
         traced_names,
     } = found;
     let changed_files: Vec<String> = changed_rels(state).collect();
     let layout_files = layout_files(state);
+    // A comment outside every definition is a change no caller sees too.
+    for h in state
+        .hunk_texts
+        .iter()
+        .filter(|h| traced_definitions == 0 && query.is_none() && h.layout)
+    {
+        if layout_files.contains(h.path.as_str())
+            && !layout_only.iter().any(|place| place.starts_with(&h.path))
+        {
+            let (first, last) = h.new_range();
+            layout_only.push(raw_place(&h.path, None, &format!("{first}-{last}")));
+        }
+    }
     // A queried symbol changes nothing: the file holding its definition is
     // no contract that moved.
     for path in changed_files.iter().filter(|_| query.is_none()) {
@@ -76,7 +92,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         (Vec::new(), 0)
     };
     let (mut deleted_modules, mut changed, folded) = if query.is_none() {
-        dead_modules(state, cells, changed, &stale, &contracts)
+        dead_modules(state, cells, changed, &stale, &mut contracts)
     } else {
         (Vec::new(), changed, Vec::new())
     };
@@ -215,9 +231,10 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
             .chain(changed_files.iter().filter(|p| is_schema_file(p)).cloned())
             .collect();
         let (refs, omitted, mut searches, unsearched, unread, removed) =
-            key_references(state, cells, &untraced, &nameless);
+            key_references(state, cells, diff_range, &untraced, &nameless);
         unanalysed.extend(unread);
         if query.is_none() {
+            let removed = [removed, stale_assertions(state, tests, diff_range)].concat();
             let room = MAX_STALE_REFERENCES.saturating_sub(stale.len());
             stale_omitted += removed.len().saturating_sub(room);
             stale.extend(removed.into_iter().take(room));
@@ -269,7 +286,8 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         let Some(unread) = &s.unread else {
             return false;
         };
-        let names = |lost: &str| unread.iter().any(|file| file == lost);
+        let names =
+            |lost: &str| unread.iter().any(|file| file == lost) || hides_no_caller(&s.path, lost);
         let mut stops = (state.run).stops(names);
         if late.iter().any(|lost| !lost.as_deref().is_some_and(names)) {
             stops.push(diffctx_snapshot::resource::LimitReason::ReadFailed);
@@ -359,7 +377,7 @@ pub(super) fn findings(cx: &Impact<'_>, t: &Targets<'_>, found: Findings) -> Imp
         named_by_key_omitted,
         key_searches,
         redactions,
-        key_files_unsearched: key_files_unsearched.into_iter().collect(),
+        key_files_unsearched,
         collection_reads,
         collection_reads_omitted,
         commit_count: state.commit_count,

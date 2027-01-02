@@ -32,4 +32,4 @@ utility::needs::InformationNeed.need_type field String
 utility::needs::InformationNeed.priority field f64
 utility::needs::InformationNeed.scope field Option<Arc<str>>
 utility::needs::InformationNeed.symbol field String
-utility::needs::needs_from_diff fn ( all_fragments: &[Fragment], core_ids: &FxHashSet<FragmentId>, diff_text: &str, ) -> Vec<InformationNeed>
+utility::needs::needs_from_diff fn ( root: &Path, all_fragments: &[Fragment], core_ids: &FxHashSet<FragmentId>, diff_text: &str, ) -> Vec<InformationNeed>

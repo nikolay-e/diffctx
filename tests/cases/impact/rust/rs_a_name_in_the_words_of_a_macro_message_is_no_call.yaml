@@ -1,0 +1,48 @@
+name: rs_a_name_in_the_words_of_a_macro_message_is_no_call
+mode: impact
+source: synthetic
+issue_state: open
+tags: [rust, macros]
+repo:
+  initial_files:
+    Cargo.toml: |
+      [package]
+      name = "demo"
+      version = "0.1.0"
+      edition = "2021"
+    src/main.rs: |
+      const LIMIT: u32 = 3;
+
+      fn send(n: u32) -> Result<u32, String> {
+          Ok(n)
+      }
+
+      fn main() {
+          match send(1) {
+              Ok(n) => println!("demo send: OK ({n})"),
+              Err(e) => eprintln!("demo send: {e}, at most {LIMIT}"),
+          }
+      }
+  changed_files:
+    src/main.rs: |
+      const LIMIT: u32 = 4;
+
+      fn send(n: u32) -> Result<u32, String> {
+          Ok(n + 1)
+      }
+
+      fn main() {
+          match send(1) {
+              Ok(n) => println!("demo send: OK ({n})"),
+              Err(e) => eprintln!("demo send: {e}, at most {LIMIT}"),
+          }
+      }
+  commit_message: "send counts from one"
+# `send` in a message is a word; `{LIMIT}` in one is a read.
+expect:
+  changed: [send, LIMIT]
+  callers:
+    send: [src/main.rs::main]
+    LIMIT: [src/main.rs::main]
+  coverage:
+    "src/main.rs::send": {calls: complete}

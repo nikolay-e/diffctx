@@ -35,21 +35,17 @@ static GENERATED_FILENAME_PATTERNS: LazyLock<FxHashSet<&'static str>> = LazyLock
 
 const GENERATED_FILENAME_SUFFIXES: &[&str] = &["_generated.", "OuterClass.java"];
 
-static GENERATED_PATH_SEGMENTS: LazyLock<FxHashSet<&'static str>> = LazyLock::new(|| {
-    [
-        "generated",
-        "gen-java",
-        "gen-go",
-        "gen-py",
-        "gen-cpp",
-        "gen-swift",
-        "__generated__",
-        "autogen",
-        "codegen",
-    ]
-    .into_iter()
-    .collect()
-});
+const GENERATED_PATH_SEGMENTS: &[&str] = &[
+    "generated",
+    "gen-java",
+    "gen-go",
+    "gen-py",
+    "gen-cpp",
+    "gen-swift",
+    "__generated__",
+    "autogen",
+    "codegen",
+];
 
 const GENERATED_CONTENT_MARKERS: &[&str] = &[
     "@generated",
@@ -86,7 +82,7 @@ fn has_generated_filename(name: &str) -> bool {
 fn has_generated_path_segment(path: &Path) -> bool {
     path.components().any(|c| {
         let s = c.as_os_str().to_string_lossy().to_lowercase();
-        GENERATED_PATH_SEGMENTS.contains(s.as_str())
+        GENERATED_PATH_SEGMENTS.contains(&s.as_str())
     })
 }
 
@@ -116,7 +112,8 @@ fn has_generated_content_marker(content: &str) -> bool {
     })
 }
 
-pub fn is_generated_file(path: &Path, content: &str) -> bool {
+pub fn is_generated_file(root: &Path, path: &Path, content: &str) -> bool {
+    let path = path.strip_prefix(root).unwrap_or(path);
     let name = path
         .file_name()
         .map_or_else(Default::default, |n| n.to_string_lossy());
@@ -425,7 +422,7 @@ fn fragment_one(
     {
         return truncate_generated_fragments(vec![whole_file_chunk(path_arc, content.to_owned())]);
     }
-    let generated = !is_changed && is_generated_file(file_path, content);
+    let generated = !is_changed && is_generated_file(root_dir, file_path, content);
     // Changed files also get 10x cap headroom: the biggest-N truncation below
     // keeps the LONGEST fragments, and the edited hunk is typically a small
     // leaf that would be dropped first (hunks are only known later, in core
@@ -526,7 +523,7 @@ pub fn create_whole_file_fragment(
         return None;
     }
 
-    let content = if is_generated_file(path, &content) {
+    let content = if is_generated_file(root_dir, path, &content) {
         let lines: Vec<&str> = content.lines().collect();
         let max_lines = LIMITS.max_generated_lines;
         if lines.len() > max_lines {

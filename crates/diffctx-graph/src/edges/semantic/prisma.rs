@@ -14,11 +14,6 @@ fn is_prisma_file(path: &Path) -> bool {
     base::has_ext(path, &[".prisma"])
 }
 
-fn is_prisma_consumer(path: &Path) -> bool {
-    let ext = diffctx_base::languages::file_ext(path);
-    matches!(ext.as_str(), ".ts" | ".js" | ".tsx" | ".jsx")
-}
-
 static MODEL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*model\s+(\w+)").unwrap());
 static ENUM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*enum\s+(\w+)").unwrap());
 static TYPE_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]\w+)\b").unwrap());
@@ -67,7 +62,10 @@ impl EdgeBuilder for PrismaEdgeBuilder {
 
         let consumer_frags: Vec<&Fragment> = fragments
             .iter()
-            .filter(|f| is_prisma_consumer(Path::new(f.path())) && CLIENT_RE.is_match(&f.content))
+            .filter(|f| {
+                base::has_ext(Path::new(f.path()), &[".ts", ".js", ".tsx", ".jsx"])
+                    && CLIENT_RE.is_match(&f.content)
+            })
             .collect();
         for cf in &consumer_frags {
             for sf in &schema_frags {

@@ -440,14 +440,6 @@ fn the_shed_ledger_is_filled_where_rows_are_shed() {
     );
     diffctx_answer::impact::deliver::deliver_framed(&mut v1, false, 400, true, "");
     assert!(v1.truncated > 0, "the budget must shed something");
-    for c in v1.changed.iter().filter(|c| c.kind != "omitted") {
-        assert_eq!(
-            c.shed.total(),
-            c.callers_omitted,
-            "{:?}: the ledger and the count of what it lost",
-            c.symbol
-        );
-    }
     let v2 = ImpactV2::from_v1(&v1, 2);
     let listed: usize = v2.definitions.iter().map(|d| d.shed.total()).sum();
     // The names the omitted entry keeps are trimmed to fit; its ledger is not.

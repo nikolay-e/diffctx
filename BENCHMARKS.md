@@ -71,10 +71,10 @@ datasets.
 
 | Dataset | Base run |
 |---|---|
-| Agent Retrieval Bench `edit2ripple` | [40734249322](https://github.com/nikolay-e/diffctx/actions/runs/40734249322), baselines [40737747910](https://github.com/nikolay-e/diffctx/actions/runs/40737747910) |
-| ContextBench Verified, nontrivial | [40734249322](https://github.com/nikolay-e/diffctx/actions/runs/40734249322) |
-| SWE-rebench V2 infrastructure slice | [40739040824](https://github.com/nikolay-e/diffctx/actions/runs/40739040824) |
-| CfgNet-500 | [40740458207](https://github.com/nikolay-e/diffctx/actions/runs/40740458207) |
+| Agent Retrieval Bench `edit2ripple` | 40734249322, baselines 40737747910 |
+| ContextBench Verified, nontrivial | 40734249322 |
+| SWE-rebench V2 infrastructure slice | 40739040824 |
+| CfgNet-500 | 40740458207 |
 
 ### Agent Retrieval Bench `edit2ripple`
 

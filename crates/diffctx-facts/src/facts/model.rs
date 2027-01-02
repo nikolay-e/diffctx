@@ -81,6 +81,25 @@ pub struct DefKey {
     pub local: LocalKey,
 }
 
+impl DefKey {
+    /// The module a declaration file (`m.d.ts`) types, whose source runs.
+    pub fn typed_module(&self) -> Option<&str> {
+        let typescript = self.language == Language::TypeScript;
+        (self.module.as_str().strip_suffix(".d")).filter(|_| typescript)
+    }
+
+    /// Whether a `Declared` call of `targets` is a call of this definition: the first of
+    /// them, or the declaration that types it.
+    pub fn is_declared_by(&self, targets: &[Self]) -> bool {
+        targets.first().is_some_and(|first| {
+            first == self
+                || (self.local == first.local
+                    && self.typed_module() == Some(first.module.as_str())
+                    && targets.contains(self))
+        })
+    }
+}
+
 #[derive(
     Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize, Default,
 )]

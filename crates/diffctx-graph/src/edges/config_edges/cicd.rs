@@ -203,13 +203,10 @@ pub(super) struct CICDEdgeBuilder;
 
 impl EdgeBuilder for CICDEdgeBuilder {
     fn build(&self, fragments: &[Fragment], repo_root: Option<&Path>) -> EdgeDict {
-        let ci_frags: Vec<&Fragment> = fragments
-            .iter()
-            .filter(|f| is_ci_file(Path::new(f.path())))
-            .collect();
-        if ci_frags.is_empty() {
+        let Some(ci_frags) = base::frags_where(fragments, |f| is_ci_file(Path::new(f.path())))
+        else {
             return EdgeDict::default();
-        }
+        };
 
         let idx = FragmentIndex::new(fragments, repo_root);
         let mut edges = EdgeDict::default();

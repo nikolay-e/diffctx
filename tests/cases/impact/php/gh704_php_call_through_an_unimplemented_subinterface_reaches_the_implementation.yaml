@@ -1,0 +1,60 @@
+name: gh704_php_call_through_an_unimplemented_subinterface_reaches_the_implementation
+mode: impact
+source: gh#704
+issue_state: closed
+tags: [php, interface-dispatch]
+repo:
+  initial_files:
+    src/Api.php: |
+      <?php
+
+      interface Api
+      {
+          public function price(int $qty): int;
+      }
+    src/Impl.php: |
+      <?php
+
+      class Impl implements Api
+      {
+          public function price(int $qty): int
+          {
+              return $qty * 2;
+          }
+      }
+    src/RemoteClient.php: |
+      <?php
+
+      interface RemoteClient extends Api
+      {
+      }
+    src/Till.php: |
+      <?php
+
+      class Till
+      {
+          public function total(RemoteClient $client): int
+          {
+              return $client->price(2);
+          }
+      }
+  changed_files:
+    src/Impl.php: |
+      <?php
+
+      class Impl implements Api
+      {
+          public function price(int $qty): int
+          {
+              return $qty * 3;
+          }
+      }
+expect:
+  exact: false
+  changed: [src/Impl.php::Impl.price]
+  relations:
+    - from: src/Till.php::Till.total
+      to: src/Impl.php::Impl.price
+      kind: calls
+      resolution: candidate
+      site: 7

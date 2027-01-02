@@ -350,7 +350,7 @@ fn check_markdown(shape: &Shape, whole: &Whole, text: &str, at: &str) {
     else {
         return;
     };
-    let carried = first_number(r"\(their (\d+) caller\(s\) are not listed\)", entry).unwrap_or(0);
+    let carried = first_number(r"\(their (\d+) caller\(s\)", entry).unwrap_or(0);
     assert!(
         carried + trailer <= whole.callers,
         "{at}: the entry's callers are counted again in the trailer\n{text}"

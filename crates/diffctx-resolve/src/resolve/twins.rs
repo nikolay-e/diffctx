@@ -3,7 +3,7 @@
 
 use super::index::{DefRec, Path};
 use super::{CandidateReason, Evidence, EvidenceKind, MAX_CANDIDATES, UnresolvedReason};
-use diffctx_facts::facts::{DefKey, DefKind, Name, Ref, Span, UseKind};
+use diffctx_facts::facts::{Def, DefKey, DefKind, Name, Ref, Span, UseKind};
 use std::collections::HashMap;
 
 /// A type a value has, for the engines that follow a value to its type's methods.
@@ -42,14 +42,34 @@ pub(super) fn qualifier_sites(text: Option<&[u8]>, r: &Ref) -> Vec<Span> {
     sites
 }
 
-pub(super) fn named_in(
-    defs: &[DefRec],
-    children: &HashMap<Path, Vec<usize>>,
-    container: &[Name],
-    name: &Name,
-) -> Vec<usize> {
-    let ids = children.get(container).into_iter().flatten().copied();
-    ids.filter(|id| defs[*id].def.local.name == *name).collect()
+/// A file's definitions by path.
+#[derive(Default)]
+pub(super) struct Placed {
+    /// By the path of the scope that holds them.
+    pub children: HashMap<Path, Vec<usize>>,
+    /// By their own path: twins, overloads and merged declarations share one.
+    pub by_path: HashMap<Path, Vec<usize>>,
+}
+
+impl Placed {
+    /// Files the definition `id` under its path.
+    pub(super) fn place(&mut self, def: &Def, id: usize) -> Path {
+        let mut path = def.local.container.clone();
+        self.children.entry(path.clone()).or_default().push(id);
+        path.push(def.local.name.clone());
+        self.by_path.entry(path.clone()).or_default().push(id);
+        path
+    }
+
+    /// The definitions the scope at `path` holds.
+    pub(super) fn under(&self, path: &[Name]) -> &[usize] {
+        self.children.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn named(&self, defs: &[DefRec], container: &[Name], name: &Name) -> Vec<usize> {
+        let ids = self.under(container).iter().copied();
+        ids.filter(|id| defs[*id].def.local.name == *name).collect()
+    }
 }
 
 /// A get/set pair is two properties sharing one path: a lookup reaches both, never one.
@@ -93,6 +113,17 @@ pub(super) enum EntityOutcome<E> {
         reason: CandidateReason,
     },
     Unresolved(UnresolvedReason),
+}
+
+impl<E> EntityOutcome<E> {
+    /// One of `ids`, while they are few enough to say something.
+    pub(super) fn one_of(ids: Vec<usize>, reason: CandidateReason) -> Self {
+        match ids.len() {
+            0 => Self::Unresolved(UnresolvedReason::NoCandidates),
+            n if n > MAX_CANDIDATES => Self::Unresolved(UnresolvedReason::TooManyCandidates),
+            _ => Self::Candidates { ids, reason },
+        }
+    }
 }
 
 /// A name's entity, how it was found and the modules it passed through.
@@ -309,7 +340,7 @@ macro_rules! path_index {
     () => {
         /// The definition a path names: the primary of its twins.
         fn owner(&self, file: usize, path: &[Name]) -> Option<usize> {
-            let ids = self.files[file].by_path.get(path)?;
+            let ids = self.files[file].placed.by_path.get(path)?;
             ids.iter()
                 .copied()
                 .find(|id| self.defs[*id].def.local.disambig.is_none())
@@ -336,6 +367,15 @@ macro_rules! through_declaration {
             }
         }
 
+        /// Whether a type below `class`, other than the one that declares `member`, holds `id`.
+        fn held_below(&self, class: usize, member: usize, id: usize) -> bool {
+            self.holder_of(id).is_some_and(|owner| {
+                owner != class
+                    && self.holder_of(member) != Some(owner)
+                    && self.is_subtype(owner, class, 0)
+            })
+        }
+
         fn through_declaration(
             &self,
             class: usize,
@@ -344,6 +384,17 @@ macro_rules! through_declaration {
         ) -> Resolution {
             let mut all = vec![member];
             all.extend(self.implementations(class, member));
+            // An interface the repository never implements (a remote client's) only passes the
+            // member on: what runs is an implementation of the type that declares it.
+            let interface = |id: usize| self.ix.defs[id].def.kind == DefKind::Interface;
+            if let [_] = all[..]
+                && interface(class)
+                && let Some(declares) = self.holder_of(member).filter(|h| *h != class)
+                && !(0..self.ix.defs.len())
+                    .any(|id| !interface(id) && self.is_subtype(id, class, 0))
+            {
+                all.extend(self.implementations(declares, member));
+            }
             if all.len() == 1 {
                 self.resolved(member, how)
             } else {
@@ -497,7 +548,7 @@ macro_rules! jvm_engine_methods {
 
         /// The type of the name in the innermost scope around that declares one.
         fn local_type(&self, f: usize, scope: &[Name], name: &Name) -> Option<Found> {
-            let children = &self.ix.files[f].children;
+            let children = &self.ix.files[f].placed.children;
             (0..=scope.len()).rev().find_map(|depth| {
                 let ids = self.types_named(children.get(&scope[..depth])?, name);
                 (!ids.is_empty()).then_some(Found::Defs(ids, EvidenceKind::SameScope))
@@ -537,18 +588,14 @@ macro_rules! jvm_engine_methods {
             let Some((first, nested)) = types.split_first() else {
                 return self.tops_named(&package, name).to_vec();
             };
-            let mut holders: Vec<usize> = self
-                .ix
-                .types
-                .get(&Name::new(first.as_str()))
-                .into_iter()
-                .flatten()
-                .copied()
-                .filter(|id| {
-                    let rec = &self.ix.defs[*id];
-                    rec.def.local.container.is_empty() && self.ix.files[rec.file].package == package
-                })
-                .collect();
+            let mut holders: Vec<usize> =
+                $crate::resolve::index::ids_of(&self.ix.types, &Name::new(first.as_str()))
+                    .filter(|id| {
+                        let rec = &self.ix.defs[*id];
+                        rec.def.local.container.is_empty()
+                            && self.ix.files[rec.file].package == package
+                    })
+                    .collect();
             for segment in nested {
                 holders = holders
                     .into_iter()
@@ -586,7 +633,7 @@ macro_rules! jvm_engine_methods {
                     self.pick(f, ids, EvidenceKind::ImportedName)
                 };
             }
-            let own = file.children.get(&Vec::new());
+            let own = file.placed.children.get(&Vec::new());
             let mut mine = own.map_or_else(Vec::new, |ids| fits(ids));
             mine.retain(|id| self.ix.defs[*id].def.local.name == *name);
             if !mine.is_empty() {
@@ -821,7 +868,7 @@ macro_rules! jvm_engine_methods {
             reason: CandidateReason,
             fits: impl Fn(usize) -> bool,
         ) -> Option<Resolution> {
-            let named = self.ix.members.get(&r.name).into_iter().flatten().copied();
+            let named = $crate::resolve::index::ids_of(&self.ix.members, &r.name);
             let pool: Vec<usize> = named
                 .filter(|id| self.reach(f, *id).is_ok() && fits(*id))
                 .collect();
@@ -930,7 +977,7 @@ macro_rules! jvm_engine_methods {
             }
             let file = &self.ix.files[f];
             (1..=scope.len()).rev().find_map(|depth| {
-                let ids = file.by_path.get(&scope[..depth])?;
+                let ids = file.placed.by_path.get(&scope[..depth])?;
                 bounds_in(ids)
             })
         }

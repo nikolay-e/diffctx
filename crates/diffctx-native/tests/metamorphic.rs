@@ -994,6 +994,168 @@ neighbours! {
     typescript_astro: TypeScript, Astro;
 }
 
+// The path rules (a test, a generated file, an example) judge the repository's own
+// paths: a checkout moved under directories they know answers as it did (fj#598).
+#[test]
+fn a_checkout_answers_the_same_wherever_it_stands() {
+    let shape = Shape::default();
+    for family in Family::ALL {
+        let seed = families::with_caller(family, &shape);
+        let tmp = TempDir::new().expect("tempdir");
+        let plain = tmp.path().join("plain");
+        std::fs::create_dir(&plain).expect("mkdir");
+        seed.commit_into(&plain);
+        let above = tmp
+            .path()
+            .join("tests/spec/generated/vendor/examples/docs/node_modules");
+        std::fs::create_dir_all(&above).expect("mkdir");
+        let ask = |dir: &std::path::Path, mode: &[&str]| {
+            let out = diffctx()
+                .current_dir(dir)
+                .args([".", "--diff", RANGE, "-f", "json", "-q"])
+                .args(mode)
+                .env("DIFFCTX_NO_MARKER", "1")
+                .env("DIFFCTX_CACHE_DIR", dir.with_extension("cache"))
+                .output()
+                .expect("spawn diffctx");
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(out.status.success() && !text.is_empty(), "{out:?}");
+            text
+        };
+        let both = |dir: &std::path::Path| [ask(dir, &["--mode", "impact"]), ask(dir, &[])];
+        let before = both(&plain);
+        let moved = above.join("plain");
+        std::fs::rename(&plain, &moved).expect("move the checkout");
+        assert_eq!(both(&moved), before, "{}", seed.symbol);
+    }
+}
+
+/// The first line of the answer about `base` edited into `head`, at five budgets. Which
+/// names stand for the open definitions is the cap's: they are read as a count.
+fn headlines(base: &[(&str, &str)], head: &[(&str, &str)]) -> BTreeSet<String> {
+    let tmp = support::repo(base, head);
+    let said = |budget: &&str| {
+        let out = diffctx()
+            .current_dir(tmp.path())
+            .args(["--diff", RANGE, "--mode", "impact", "-q", "-f", "md"])
+            .args(["--budget", budget])
+            .output()
+            .expect("spawn diffctx");
+        let text = String::from_utf8(out.stdout).expect("utf8");
+        let headline = text.lines().next().unwrap_or_default();
+        let Some((before, after)) = headline.split_once("callers unresolved for ") else {
+            return headline.to_string();
+        };
+        let (names, after) = after.split_at(after.rfind('`').map_or(0, |at| at + 1));
+        let more = after
+            .strip_prefix(" and ")
+            .and_then(|a| a.split_once(" more"));
+        let unnamed: usize = more.map_or(0, |(n, _)| n.parse().expect("a count"));
+        let open = names.matches('`').count() / 2 + unnamed;
+        format!(
+            "{before}{open} open{}",
+            more.map_or(after, |(_, rest)| rest)
+        )
+    };
+    ["200", "400", "800", "1600", "8000"]
+        .iter()
+        .map(said)
+        .collect()
+}
+
+/// Twelve functions a client names in strings, one of them called and one read, whose
+/// bodies all return `x + n`.
+fn store(n: usize) -> String {
+    (1..=12)
+        .map(|i| format!("def total_{i}(x):\n    return x + {n}\n\n\n"))
+        .collect()
+}
+
+fn store_and_users() -> Vec<(&'static str, String)> {
+    let named: String = (1..=12)
+        .map(|i| format!("  api.call(\"total_{i}\");\n"))
+        .collect();
+    let caller = "from store import total_3\n\n\ndef bill(x):\n    return total_3(x)\n";
+    let reader = "from store import total_5\n\nHANDLERS = {\"five\": total_5}\n";
+    vec![
+        ("store.py", store(1)),
+        (
+            "client.js",
+            format!("export function run(api) {{\n{named}}}\n"),
+        ),
+        ("bill.py", caller.to_string()),
+        ("table.py", reader.to_string()),
+    ]
+}
+
+// The cap decides what is listed, never what is claimed: a definition says as much of
+// its search shed as listed, so the first line says one thing at every budget (fj#593).
+#[test]
+fn the_headline_is_the_same_at_every_budget() {
+    let (files, after) = (store_and_users(), store(2));
+    let base: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    for files in 2..=base.len() {
+        let said = headlines(&base[..files], &[("store.py", &after)]);
+        assert_eq!(said.len(), 1, "{said:#?}");
+    }
+}
+
+// A word match is no caller, shed or listed: the omitted definitions are counted by the
+// kind of their rows, and one with a caller is named before the rest (fj#592).
+#[test]
+fn an_omitted_definition_counts_no_word_match_as_a_caller() {
+    let (files, after) = (store_and_users(), store(2));
+    let mut base: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    base.push(("other.js", base[1].1));
+    let tmp = support::repo(&base, &[("store.py", &after)]);
+    let out = diffctx()
+        .current_dir(tmp.path())
+        .args(["--diff", RANGE, "--mode", "impact", "-q", "-f", "md"])
+        .args(["--budget", "400"])
+        .output()
+        .expect("spawn diffctx");
+    let text = String::from_utf8(out.stdout).expect("utf8");
+    let (_, omitted) = text.split_once(" Omitted: ").expect("the cap omits some");
+    let names: Vec<&str> = (omitted.lines().next().unwrap_or_default().split(", "))
+        .filter(|name| name.contains("total_"))
+        .collect();
+    let used = |name: &str| ["total_3:", "total_5:"].iter().any(|u| name.contains(u));
+    let first_unused = (names.iter().position(|n| !used(n))).expect("an unused one is named");
+    assert!(names.iter().skip(first_unused).all(|n| !used(n)), "{text}");
+    for name in &names {
+        assert_eq!(name.contains("caller(s)"), used(name), "{text}");
+    }
+}
+
+// A call no overload is resolved for is one possible call, not one per overload (fj#595).
+#[test]
+fn a_call_no_overload_is_resolved_for_is_counted_once() {
+    let types = ["int", "long", "double", "boolean", "char", "short"];
+    let price = |mark: &str| {
+        let methods: String = types
+            .iter()
+            .map(|t| {
+                format!("    static String fmt({t} v) {{\n        return \"{mark}\" + v;\n    }}\n")
+            })
+            .collect();
+        format!("class Price {{\n{methods}}}\n")
+    };
+    let mut base = vec![("Price.java".to_string(), price("a"))];
+    base.extend(types.iter().enumerate().map(|(i, t)| {
+        let body = format!("    String run({t} v) {{\n        return Price.fmt(v);\n    }}\n");
+        (format!("C{i}.java"), format!("class C{i} {{\n{body}}}\n"))
+    }));
+    let base: Vec<(&str, &str)> = (base.iter())
+        .map(|(p, t)| (p.as_str(), t.as_str()))
+        .collect();
+    let said = headlines(&base, &[("Price.java", &price("b"))]);
+    assert_eq!(said.len(), 1, "{said:#?}");
+    assert!(
+        said.iter().all(|line| line.ends_with(" 6 possible")),
+        "{said:#?}"
+    );
+}
+
 // Every family has a seed whose caller is a file of the repository and whose
 // change touches the definition, and a control without a caller.
 #[test]

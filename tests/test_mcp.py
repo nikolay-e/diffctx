@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-mcp = pytest.importorskip("mcp", reason="mcp package not installed")
+mcp = pytest.importorskip("mcp")
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from tests.framework.pygit2_backend import Pygit2Repo  # noqa: E402

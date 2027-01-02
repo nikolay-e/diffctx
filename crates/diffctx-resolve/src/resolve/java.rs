@@ -207,7 +207,7 @@ impl Index {
         let sig = parse_sig(def.kind, def.signature.as_deref().unwrap_or(""));
         let id = self.defs.len();
         let at = self.files.len() - 1;
-        let path = self.files[at].place(&def, id);
+        let path = self.files[at].placed.place(&def, id);
         let name = def.local.name.clone();
         let container_empty = def.local.container.is_empty();
         if is_type(def.kind) {
@@ -302,7 +302,7 @@ impl<'w> Engine<'w> {
         let mut classes: HashSet<usize> = HashSet::new();
         for (id, rec) in defs.iter().enumerate() {
             if is_type(rec.def.kind) {
-                let members = self.ix.files[rec.file].children.get(&rec.path);
+                let members = self.ix.files[rec.file].placed.children.get(&rec.path);
                 let touched = std::iter::once(rec)
                     .chain(members.into_iter().flatten().map(|m| &defs[*m]))
                     .any(|r| {
@@ -448,17 +448,9 @@ impl<'w> Engine<'w> {
             .map_or_else(Vec::new, |(ids, _)| ids)
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a declaration with no row of members has no members"
-    )]
     fn children_of(&self, holder: usize) -> Vec<usize> {
         let rec = &self.ix.defs[holder];
-        self.ix.files[rec.file]
-            .children
-            .get(&rec.path)
-            .cloned()
-            .unwrap_or_default()
+        self.ix.files[rec.file].placed.under(&rec.path).to_vec()
     }
 
     // ---- the supertypes
@@ -976,7 +968,6 @@ impl<'w> Engine<'w> {
         {
             return Vec::new();
         }
-        let holder = self.holder_of(member);
         let Some(named) = self.ix.members.get(&rec.def.local.name) else {
             return Vec::new();
         };
@@ -984,16 +975,7 @@ impl<'w> Engine<'w> {
         let mut found: Vec<usize> = named
             .iter()
             .copied()
-            .filter(|id| *id != member)
-            .filter(|id| {
-                let Some(owner) = self.holder_of(*id) else {
-                    return false;
-                };
-                fits(*id)
-                    && owner != class
-                    && self.is_subtype(owner, class, 0)
-                    && holder.is_none_or(|h| h != owner)
-            })
+            .filter(|id| fits(*id) && self.held_below(class, member, *id))
             .collect();
         for sub in self.descendants(class) {
             let Some((inherited, true)) = self.members_of(sub, &rec.def.local.name, false, 0)

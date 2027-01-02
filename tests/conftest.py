@@ -19,8 +19,18 @@ SRC_DIR = PROJECT_ROOT / "src"
 # `pebble` / `rank-bm25` — paper-track deps that the CLI release no longer
 # pulls into [dev]. Skip collection when the deps aren't installed so the
 # CLI test run stays green; evaluation developers install the deps explicitly.
+# The CI cell that installs every extra sets DIFFCTX_REQUIRE_EXTRAS: a package
+# missing there fails the run. An importorskip with a reason= names an optional
+# package and still skips.
 collect_ignore_glob: list[str] = []
-if importlib.util.find_spec("pebble") is None:
+if os.environ.get("DIFFCTX_REQUIRE_EXTRAS"):
+    _importorskip = pytest.importorskip
+
+    def _required(modname, *args, reason=None, **kwargs):
+        return _importorskip(modname, *args, reason=reason, **kwargs) if reason else importlib.import_module(modname)
+
+    pytest.importorskip = _required
+elif importlib.util.find_spec("pebble") is None:
     collect_ignore_glob.extend(["eval/test_runner.py", "eval/test_splits.py", "eval/test_adapters.py"])
 
 GITIGNORE = ".gitignore"

@@ -1,0 +1,27 @@
+name: gh1016_a_member_of_a_one_line_interface_is_a_contract
+mode: impact
+source: gh#1016
+issue_state: open
+tags: [java, interface, contract]
+repo:
+  initial_files:
+    demo/Orders.java: |
+      package demo;
+
+      public interface Orders { String find(String id); }
+    demo/App.java: |
+      package demo;
+
+      class App {
+          Object run(Orders orders) {
+              return orders.find("a");
+          }
+      }
+  changed_files:
+    demo/Orders.java: |
+      package demo;
+
+      public interface Orders { Object find(String id); }
+  commit_message: "orders: a wider answer"
+expect:
+  contracts: [demo/Orders.java]

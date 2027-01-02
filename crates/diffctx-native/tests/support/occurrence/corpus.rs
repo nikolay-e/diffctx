@@ -49,7 +49,9 @@ const SKIP_ANCESTOR: [&str; 13] = [
     "param",
     "lifetime",
 ];
-const SKIP_PARENT: [&str; 11] = [
+const SKIP_PARENT: [&str; 12] = [
+    // `export * as NAME` declares the name.
+    "namespace_export",
     "type",
     "jsx_attribute",
     "field_initializer",

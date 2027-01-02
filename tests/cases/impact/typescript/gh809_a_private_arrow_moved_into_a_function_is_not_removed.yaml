@@ -1,0 +1,26 @@
+name: gh809_a_private_arrow_moved_into_a_function_is_not_removed
+mode: impact
+source: gh#809
+issue_state: open
+tags: [javascript, moved-definition, removed-definition]
+repo:
+  initial_files:
+    gate.mjs: |
+      const sizes = { a: 1 };
+      const metric = (id) => sizes[id];
+      const gone = (id) => id;
+      console.log(metric("a"), gone(1));
+  changed_files:
+    gate.mjs: |
+      const sizes = { a: 1 };
+
+      function measure() {
+        const metric = (id) => sizes[id];
+        return metric("a");
+      }
+
+      console.log(measure());
+  commit_message: "gate: measure in one place"
+expect:
+  removed: [gone]
+  not_removed: [metric]

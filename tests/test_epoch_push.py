@@ -214,3 +214,52 @@ def test_main_moved_underneath_is_folded_only_once_this_tree_carries_it(tmp_path
         assert "chore: bump" not in git("log", "-1", "--format=%B")
     else:
         assert not git("branch", "-r", "--list", "origin/next")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="epoch delivery runs under POSIX bash")
+@pytest.mark.parametrize("guarded", [False, True])
+def test_a_remote_begun_anew_receives_the_epoch_and_none_of_our_history(tmp_path, guarded):
+    git, work, env = _work_repo(tmp_path)
+    git("init", "--bare", "-b", "main", str(tmp_path / "public.git"))
+    git("remote", "add", "public", "../public.git")
+    reworded = git("mktree", input=f"100644 blob {git('hash-object', '-w', '--stdin', input='reworded')}\tREADME\n")
+    released = git("commit-tree", reworded, "-m", "release")
+    git("tag", "public-base", released)
+    git("push", "public", f"{released}:refs/heads/main")
+    if guarded:
+        _guarding_git_mux(tmp_path, env)
+
+    def epoch_push(*step):
+        return subprocess.run(["bash", str(SCRIPT), *step], cwd=work, env=env, text=True, capture_output=True)
+
+    def public(branch):
+        return git("--git-dir", "../public.git", "log", "--format=%s", branch).splitlines()
+
+    for name, landed in (("first", ["release"]), ("second", ["fix: first", "release"])):
+        for part in ("a", "b"):
+            (work / f"{name}-{part}.txt").write_text("1\n")
+            git("add", f"{name}-{part}.txt")
+            git("commit", "-m", f"fix: {name}", "-m", "Why it is so.", "-m", "Refs fj#1")
+            folded = epoch_push("last")
+            assert folded.returncode == 0, folded.stderr
+            assert "Refs fj#1" in git("log", "-1", "--format=%b")
+            assert git("--git-dir", "../public.git", "log", "-1", "--format=%b", "next") == "Why it is so."
+            assert public("main") == landed
+            assert public("next") == [f"fix: {name}", *landed]
+        done = epoch_push("land")
+        assert done.returncode == 0, done.stderr
+        assert public("main") == [f"fix: {name}", *landed]
+        for remote in ("origin", "public"):
+            assert git("rev-parse", f"{remote}/main^{{tree}}") == git("rev-parse", "HEAD^{tree}")
+    assert git("rev-parse", "origin/main") == git("rev-parse", "HEAD")
+
+    blob = git("hash-object", "-w", "--stdin", input="theirs")
+    tree = git("mktree", input=f"100644 blob {blob}\tbump.txt\n")
+    stray = git("commit-tree", tree, "-p", "public/main", "-m", "theirs")
+    git("push", "public", f"{stray}:refs/heads/main")
+    (work / "third.txt").write_text("1\n")
+    git("add", "third.txt")
+    git("commit", "-m", "fix: third")
+    refused = epoch_push()
+    assert refused.returncode != 0 and "never had" in refused.stderr
+    assert public("main")[0] == "theirs"

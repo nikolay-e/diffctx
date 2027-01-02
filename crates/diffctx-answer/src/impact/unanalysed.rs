@@ -13,7 +13,7 @@ use crate::run_provenance::state::ScoredState;
 
 use diffctx_base::types::Fragment;
 use diffctx_facts::facts::Language;
-use diffctx_snapshot::snapshot::RepoPath;
+use diffctx_snapshot::snapshot::{RepoPath, SnapshotError};
 
 use diffctx_occurrence::tokens::occurrence::{Hedge, Reason};
 
@@ -251,10 +251,10 @@ pub(super) fn unanalysed_files(state: &ScoredState, changed: &[String]) -> Vec<U
                 return Some(UnanalysedFile::new(path.clone(), "too_large", Vec::new()));
             }
             let Some(&has_definition) = fragmented.get(path) else {
-                let reason = if source.read_bytes(&state.root_dir.join(path)).is_none() {
-                    "unreadable"
-                } else {
-                    return None;
+                let reason = match source.read(&state.root_dir.join(path)) {
+                    Ok(Some(_)) => return None,
+                    Err(SnapshotError::TooLarge { .. }) => "too_large",
+                    _ => "unreadable",
                 };
                 return Some(UnanalysedFile::new(path.clone(), reason, Vec::new()));
             };
@@ -800,7 +800,7 @@ impl UntracedNamers {
         if searched_as_text(&word) {
             let named = |p: &str| spelled.iter().chain(&sym.missed_in).any(|f| f.path == p);
             let fresh: Vec<UnanalysedFile> = self
-                .named_in(&word, |p| unaccounted_reader(p, own))
+                .named_in(&word, |p, _| unaccounted_reader(p, own))
                 .into_iter()
                 .filter(|(p, _)| !named(p))
                 .map(|(path, line)| UnanalysedFile::new(path, "not_traced", vec![line]))
@@ -917,10 +917,10 @@ impl UntracedNamers {
     }
 
     /// The lines naming `word` in the files `admit` keeps, one per file.
-    fn named_in(&self, word: &str, admit: impl Fn(&str) -> bool) -> Vec<(String, u32)> {
+    fn named_in(&self, word: &str, admit: impl Fn(&str, u32) -> bool) -> Vec<(String, u32)> {
         let mut by_path: Vec<(String, u32)> = Vec::new();
         for (path, line) in self.rows.get(word).into_iter().flatten() {
-            if admit(path) && !by_path.iter().any(|(p, _)| p == path) {
+            if admit(path, *line) && !by_path.iter().any(|(p, _)| p == path) {
                 by_path.push((path.clone(), *line));
             }
         }
@@ -930,7 +930,7 @@ impl UntracedNamers {
 
     /// `named_in`, none when the word is too common to witness anything.
     fn naming(&self, word: &str, admit: impl Fn(&str) -> bool) -> Vec<(String, u32)> {
-        let named = self.named_in(word, admit);
+        let named = self.named_in(word, |p, _| admit(p));
         if named.len() > MAX_UNTRACED_NAMERS {
             return Vec::new();
         }
@@ -946,6 +946,7 @@ impl UntracedNamers {
         core: &'a Fragment,
         left: impl Iterator<Item = Cow<'a, str>>,
         linked: bool,
+        verdict: Option<&decide::verdict::Verdict>,
     ) -> Vec<UnanalysedFile> {
         let own = diffctx_resolve::vocabulary::family::Group::of_name(&rel(state, core.path()));
         let mut files: Vec<UnanalysedFile> = Vec::new();
@@ -954,10 +955,12 @@ impl UntracedNamers {
             .into_iter()
             .chain(left)
         {
-            let named = self.named_in(&name, |p| {
-                !is_code_file(p)
-                    || ((linked || unread_code(p) || self.foreign.contains(p))
-                        && diffctx_resolve::vocabulary::family::Group::of_name(p) != own)
+            let named = self.named_in(&name, |p, line| {
+                // A page's script may bind the name to a definition of its own.
+                !verdict.is_some_and(|v| v.names_another(p, line))
+                    && (!is_code_file(p)
+                        || ((linked || unread_code(p) || self.foreign.contains(p))
+                            && diffctx_resolve::vocabulary::family::Group::of_name(p) != own))
             });
             for (path, line) in named {
                 if !files.iter().any(|f| f.path == path) {

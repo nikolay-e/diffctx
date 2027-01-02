@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use diffctx_snapshot::snapshot as snap;
 
-use super::Silence;
+use super::{Answered, Event, Silence, Trace, some_of, withheld_clause};
 
 const MAX_NAMES: usize = 12;
 
@@ -50,4 +50,43 @@ pub(super) fn named_elsewhere(root: &Path, changed: &[String]) -> bool {
             !snap::files_with_word_any_case(root, name, &[])
                 .is_ok_and(|files| files.iter().all(|f| changed.contains(f)))
         })
+}
+
+pub(super) fn not_reviewed(
+    event: Event,
+    range: &str,
+    why: Silence,
+    paths: Option<&snap::NamedChanges>,
+    trace: &mut Trace,
+) -> Answered {
+    trace.noted = Some(why);
+    trace.review = true;
+    let how = match why {
+        "timeout" => "the review ran past the hook's deadline",
+        "retry-exhausted" => "earlier attempts at this change stopped at a limit",
+        "too-wide" => "it changes more files than a hook reviews in its time",
+        "error:deadline" => "the engine's deadline passed before it had an answer to give",
+        "error:git" => "git refused a read the review needs (exit 3 on the command line)",
+        "error:range" => "the range could not be resolved (exit 2 on the command line)",
+        _ => "the review failed",
+    };
+    let how = format!("{how}{}", said());
+    let unread = match paths {
+        None => " Its changed files could not be listed.".to_string(),
+        Some(paths) if paths.named.is_empty() => withheld_clause(paths),
+        Some(paths) => format!(
+            " It changes {} file(s), none of them reviewed: {}.{}",
+            paths.named.len(),
+            some_of(&paths.named),
+            withheld_clause(paths)
+        ),
+    };
+    // "the pending change" is words, not a range.
+    let asked = if range.contains(' ') { "HEAD" } else { range };
+    Answered::note(
+        event,
+        &format!(
+            "diffctx did not review {range}: {how}.{unread} Run `diffctx <repo> --diff {asked} --mode impact` in that repository before going on."
+        ),
+    )
 }

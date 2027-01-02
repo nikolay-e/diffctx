@@ -1391,11 +1391,7 @@ fn terraform(text: &str, lines: &Lines, out: &mut Vec<RawRecord>) {
 /// is dropped. `None` for a string that is not a path or names no static
 /// segment.
 pub(crate) fn route_key(raw: &str) -> Option<String> {
-    route_shape(raw).filter(|k| has_static_segment(k))
-}
-
-fn has_static_segment(key: &str) -> bool {
-    key.split('/').any(|p| p != "{}" && p.len() >= 2)
+    route_shape(raw).filter(|k| k.split('/').any(|p| p != "{}" && p.len() >= 2))
 }
 
 /// A path's key before it is known to name anything: a router's own `/{id}`

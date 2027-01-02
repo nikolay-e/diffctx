@@ -30,13 +30,14 @@
 //! Two projects are linked only through a declared dependency
 //! (`WorkspaceModel::may_reference`); a `private` member stops at its file.
 
+use super::twins::Placed;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
-use super::index::{self, Path, dir_of, normalise, scope_path};
-use super::solved::{Gathered, gather, reader_of};
+use super::index::{self, Path, dir_of, ids_of, normalise, scope_path};
+use super::solved::{Gathered, gather, may_hold, reader_of};
 use super::{
     Binding, CandidateReason, Definition, Evidence, EvidenceKind, MAX_CANDIDATES, Relation,
     Resolution, Solved, UnresolvedReason, is_callable, is_value, unresolved,
@@ -100,9 +101,9 @@ impl PhpResolver {
                     }
                     return false;
                 }
-                Language::from_path(&entry.path) == Some(Language::Php)
+                may_hold(&entry.path, |l| l == Language::Php)
             },
-            |_| true,
+            |file| file.language() == Language::Php,
         )?;
         let composer = Composer::read(&manifests, &mut losses);
         let engine = Engine::new(
@@ -425,8 +426,7 @@ struct FileRec {
     regions: Vec<(Range<u32>, String)>,
     imports: Vec<ImportRec>,
     requires: Vec<RequireRec>,
-    children: HashMap<Path, Vec<usize>>,
-    by_path: HashMap<Path, Vec<usize>>,
+    placed: Placed,
     /// Every name the file refers to.
     names: HashSet<String>,
 }
@@ -490,8 +490,7 @@ impl Index {
                 regions: Vec::new(),
                 imports: Vec::new(),
                 requires: Vec::new(),
-                children: HashMap::new(),
-                by_path: HashMap::new(),
+                placed: Placed::default(),
                 names: HashSet::new(),
             };
             for fact in &blob.facts {
@@ -571,8 +570,6 @@ impl Index {
 
     fn add_def(&mut self, at: usize, def: &Def) {
         let key = self.files[at].facts.key(&def.local);
-        let mut path = def.local.container.clone();
-        path.push(def.local.name.clone());
         let sig = parse_sig(def.kind, def.signature.as_deref().unwrap_or(""));
         let namespace = self.files[at]
             .namespace_at(def.span.bytes.start)
@@ -582,12 +579,6 @@ impl Index {
         let lower = name.to_ascii_lowercase();
         let top = def.local.container.is_empty();
         let fqn = qualified(&namespace, name).to_ascii_lowercase();
-        let file = &mut self.files[at];
-        file.children
-            .entry(def.local.container.clone())
-            .or_default()
-            .push(id);
-        file.by_path.entry(path.clone()).or_default().push(id);
         if top && is_type(def.kind) {
             self.types.entry(fqn).or_default().push(id);
             self.shorts.insert(lower);
@@ -605,7 +596,7 @@ impl Index {
         self.defs.push(DefRec {
             file: at,
             def: def.clone(),
-            path,
+            path: self.files[at].placed.place(def, id),
             key,
             sig,
             namespace,
@@ -833,15 +824,13 @@ impl<'w> Engine<'w> {
         if ids.is_empty() {
             // A file the maps put the class in, whatever its own `namespace` says.
             let short = fqn.rsplit('\\').next().unwrap_or(fqn).to_ascii_lowercase();
-            let top: Path = Vec::new();
             for path in self.composer.paths_for(fqn) {
                 if let Some(file) = self.ix.by_file.get(&path) {
                     ids.extend(
                         self.ix.files[*file]
-                            .children
-                            .get(&top)
-                            .into_iter()
-                            .flatten()
+                            .placed
+                            .under(&[])
+                            .iter()
                             .copied()
                             .filter(|i| {
                                 let d = &self.ix.defs[*i].def;
@@ -984,11 +973,7 @@ impl<'w> Engine<'w> {
 
     fn children_of(&self, holder: usize) -> Vec<usize> {
         let rec = &self.ix.defs[holder];
-        self.ix.files[rec.file]
-            .children
-            .get(&rec.path)
-            .cloned()
-            .unwrap_or_else(Vec::new)
+        self.ix.files[rec.file].placed.under(&rec.path).to_vec()
     }
 
     /// The members called `name` of the class, or of what it inherits, of the
@@ -1419,24 +1404,17 @@ impl<'w> Engine<'w> {
         {
             return Vec::new();
         }
-        let holder = self.holder_of(member);
         let Some(named) = self.ix.members.get(&lower(&rec.def.local.name)) else {
             return Vec::new();
         };
         named
             .iter()
             .copied()
-            .filter(|id| *id != member)
             .filter(|id| {
                 let other = &self.ix.defs[*id];
-                let Some(owner) = self.holder_of(*id) else {
-                    return false;
-                };
                 other.def.kind == DefKind::Method
                     && !other.sig.has("static")
-                    && owner != class
-                    && self.is_subtype(owner, class, 0)
-                    && holder.is_none_or(|h| h != owner)
+                    && self.held_below(class, member, *id)
             })
             .collect()
     }
@@ -1447,13 +1425,7 @@ impl<'w> Engine<'w> {
         if !call {
             return unresolved(UnresolvedReason::UntypedRead);
         }
-        let pool: Vec<usize> = self
-            .ix
-            .members
-            .get(&lower(&r.name))
-            .into_iter()
-            .flatten()
-            .copied()
+        let pool: Vec<usize> = ids_of(&self.ix.members, &lower(&r.name))
             .filter(|id| self.ix.defs[*id].def.kind == DefKind::Method)
             .filter(|id| self.reach(f, *id).is_ok() && self.may_hold(f, *id))
             .collect();
@@ -1575,22 +1547,21 @@ impl<'w> Engine<'w> {
         };
         let fqn = import.path.join("\\");
         let found = match import.kind {
-            ImportKind::FunctionOnly => match self.ix.functions.get(&fqn.to_ascii_lowercase()) {
-                Some(ids) => match self.reachable(f, ids.clone()) {
-                    Ok(ids) if !ids.is_empty() => Found::Defs(ids, EvidenceKind::ImportedName),
-                    Ok(_) => Found::Nothing,
-                    Err(reason) => Found::Blocked(reason),
-                },
-                None => Found::External,
-            },
-            ImportKind::ConstOnly => match self.ix.consts.get(&fqn) {
-                Some(ids) => match self.reachable(f, ids.clone()) {
-                    Ok(ids) if !ids.is_empty() => Found::Defs(ids, EvidenceKind::ImportedName),
-                    Ok(_) => Found::Nothing,
-                    Err(reason) => Found::Blocked(reason),
-                },
-                None => Found::External,
-            },
+            ImportKind::FunctionOnly | ImportKind::ConstOnly => {
+                let ids = if import.kind == ImportKind::ConstOnly {
+                    self.ix.consts.get(&fqn)
+                } else {
+                    self.ix.functions.get(&fqn.to_ascii_lowercase())
+                };
+                match ids.map(|ids| self.reachable(f, ids.clone())) {
+                    Some(Ok(ids)) if !ids.is_empty() => {
+                        Found::Defs(ids, EvidenceKind::ImportedName)
+                    }
+                    Some(Ok(_)) => Found::Nothing,
+                    Some(Err(reason)) => Found::Blocked(reason),
+                    None => Found::External,
+                }
+            }
             ImportKind::Dynamic => {
                 let Some((name, qualifier)) = import.path.split_last() else {
                     return;

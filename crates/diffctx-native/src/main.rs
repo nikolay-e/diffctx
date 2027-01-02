@@ -49,7 +49,7 @@ struct Cli {
     #[arg(default_value = ".")]
     path: PathBuf,
 
-    /// Print version. `-v` matches the Python CLI, `-V` the clap convention.
+    /// Print version
     #[arg(short = 'v', short_alias = 'V', long, action = clap::ArgAction::Version)]
     version: Option<bool>,
 
@@ -83,15 +83,15 @@ struct Cli {
     #[arg(long, value_name = "NAME", conflicts_with = "diff_ref")]
     symbol: Option<String>,
 
-    /// PPR damping: how tightly context clusters around changes, 0-1 exclusive
+    /// With --scoring ppr: how far from the change context is gathered, 0-1
+    /// exclusive; higher reaches further, lower stays closer
     #[arg(long, default_value_t = DEFAULT_PPR_ALPHA, value_parser = parse_alpha)]
     alpha: f64,
 
-    /// Relevance threshold for full fragment content; lower = more context.
-    /// Omitted resolves per scorer: the default for a gated one, the ungated
-    /// operating point for a scorer that builds no graph — which is why this
-    /// carries no clap default, so naming the default value explicitly is a
-    /// request the pipeline can still tell apart from silence.
+    /// How relevant a piece of code must be to be shown in full, >= 0; a less
+    /// relevant one is cut to its signature or dropped. Higher = leaner output,
+    /// lower = more surrounding code
+    // No clap default: omitted resolves per scorer, which a named default would hide.
     #[arg(long, value_parser = parse_tau)]
     tau: Option<f64>,
 
@@ -114,7 +114,10 @@ struct Cli {
     #[arg(long)]
     full: bool,
 
-    /// Relevance scoring mode
+    /// How related code is ranked: ego = structural neighbors of the change;
+    /// ppr = graph-wide relevance, for far-reaching
+    /// changes; bm25 = lexical similarity, for sparse cross-file structure;
+    /// rrf = ego and bm25 merged by rank; pit = the same merged by score
     #[arg(long, default_value = DEFAULT_SCORING, value_parser = diffctx_config::mode::SCORING_MODE_NAMES.to_vec())]
     scoring: String,
 

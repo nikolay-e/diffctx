@@ -5,9 +5,11 @@ use rustc_hash::FxHashMap;
 
 use diffctx_snapshot::resource::LimitReason;
 
+use diffctx_resolve::vocabulary::family::Group;
 use diffctx_snapshot::snapshot::{Loss, NotAnalysedReason, RepoPath, SideTag};
 
 use super::gap::{Gap, Reason};
+use crate::impact::callers::is_code_file;
 
 /// What a loss does to an answer: leaves one file unaccounted, the files under a
 /// directory, or the whole run.
@@ -51,6 +53,17 @@ pub(crate) fn effect_of(loss: &Loss) -> Effect {
 
 /// The reasons that leave a search a lower bound: a read that failed or a
 /// deadline.
+/// Whether `lost` is code of a language whose uses can name no definition of `group`: a read of
+/// it that failed hides no caller of them.
+pub(super) fn foreign_code(group: Group, lost: &str) -> bool {
+    is_code_file(lost) && Group::of_name(lost).is_some_and(|other| other != group)
+}
+
+/// The same for the definitions of the file `rel`.
+pub(crate) fn hides_no_caller(rel: &str, lost: &str) -> bool {
+    Group::of_name(rel).is_some_and(|group| foreign_code(group, lost))
+}
+
 pub(super) fn stopped_by(losses: &[Loss]) -> Vec<LimitReason> {
     let mut out = Vec::new();
     for loss in losses {

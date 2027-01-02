@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 
 use super::Shell;
 use super::line::{Cwd, Line, Peer, Repo};
@@ -81,7 +81,8 @@ fn payload(
     })
 }
 
-fn run_hook(world: &World, event: &'static str, cwd: &Path, stdin: &serde_json::Value) -> HookRun {
+/// The released hook run once on the payload `stdin`.
+pub(super) fn fed(world: &World, event: &str, cwd: &Path, stdin: &serde_json::Value) -> Output {
     let mut child = world
         .command(hook_bin())
         .args(["hook", event])
@@ -97,9 +98,13 @@ fn run_hook(world: &World, event: &'static str, cwd: &Path, stdin: &serde_json::
         .expect("HARNESS: hook stdin")
         .write_all(stdin.to_string().as_bytes())
         .expect("HARNESS: feed the hook");
-    let out = child
+    child
         .wait_with_output()
-        .expect("HARNESS: wait for the hook");
+        .expect("HARNESS: wait for the hook")
+}
+
+fn run_hook(world: &World, event: &'static str, cwd: &Path, stdin: &serde_json::Value) -> HookRun {
+    let out = fed(world, event, cwd, stdin);
     HookRun {
         event,
         code: out.status.code(),

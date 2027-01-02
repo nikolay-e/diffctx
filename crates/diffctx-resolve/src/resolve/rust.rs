@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use rustc_hash::FxHashMap;
 
-use super::index::scope_path;
+use super::index::{ids_of, scope_path};
 use super::solved::{Gathered, before_deadline, gather_of, reader_of};
 use super::twins::{self, Outcome, Typed};
 use super::{
@@ -963,7 +963,7 @@ impl<'a> Engine<'a> {
         if let Some(ent) = self.item_in(m, name, want, from) {
             return Some(ent);
         }
-        for f in self.ix.files_of.get(&m).into_iter().flatten().copied() {
+        for f in ids_of(&self.ix.files_of, &m) {
             let file = &self.ix.files[f];
             for import in file.imports_named(name.as_str()).filter(|i| i.module == m) {
                 if let Some(ent) = self.import_target(f, import, want, depth) {
@@ -1820,9 +1820,7 @@ impl<'a> Engine<'a> {
                 },
                 Some(Ent::Def(d)) => self.def_resolution(f, d, EvidenceKind::StarImport),
                 Some(Ent::External | Ent::Builtin) => unresolved(UnresolvedReason::External),
-                None => Resolution::Unresolved {
-                    reason: self.unresolved_head(&site, &head),
-                },
+                None => super::unresolved(self.unresolved_head(&site, &head)),
             };
             push(&name, resolution);
             return;
@@ -1840,9 +1838,7 @@ impl<'a> Engine<'a> {
                     None => unresolved(UnresolvedReason::MissingModule),
                 },
                 Some(Ent::External | Ent::Builtin) => unresolved(UnresolvedReason::External),
-                None => Resolution::Unresolved {
-                    reason: self.unresolved_head(&site, &segs),
-                },
+                None => super::unresolved(self.unresolved_head(&site, &segs)),
             };
             push(name, resolution);
         }

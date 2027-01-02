@@ -10,6 +10,7 @@
 # Enforced in both directions like known_below_threshold.txt: a case without an account
 # that is not listed fails, and a listed case that gains an account fails until its line
 # is removed.
+impact/config/gh1263_a_switched_value_is_no_stale_name_in_prose proven settings.json is one flat object with no apiVersion/kind/name: no definition
 impact/other/clojure_changed_defn_is_named_where_a_sibling_calls_it proven Clojure (.clj) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/csharp_changed_method_nothing_calls_is_not_modelled proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/csharp_record_method_has_a_caller proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
@@ -30,6 +31,7 @@ impact/other/scala_changed_method_nothing_calls_is_not_modelled proven Scala (.s
 impact/other/scala_same_file_caller_of_a_changed_method proven Scala (.scala) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/scala_same_file_call_of_a_changed_method_is_a_textual_match proven Scala (.scala) has no family in Family::ALL: no definition is read, so no account can hold one
 impact/other/unmodelled_range_is_not_reported_as_zero_callers proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/web/gh1256_a_page_of_another_project_with_its_own_rule_is_no_certain_reader proven only index.css changes: a CSS rule is no definition, index.css is no Language
 symbol/other/csharp_symbol_makes_no_absence_claim proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/erlang_symbol_module_qualified_call_is_a_caller proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
 symbol/other/erlang_symbol_module_qualified_call_is_a_textual_match proven Erlang (.erl) has no family in Family::ALL: no definition is read, so no account can hold one
@@ -150,3 +152,8 @@ impact/swift/swift_byte_identical_rename_into_another_module_changes_no_definiti
 impact/typescript/ts_a_named_reexport_replaced_by_a_star_is_no_removal proven only a re-export line changes and the star still hands the name out: no definition changed; the answer discloses the line
 impact/python/py_a_dropped_reexport_whose_importer_moved_to_the_source_is_no_removal proven only import lines change and the one importer moved to the source: no definition changed; the answer discloses the line
 impact/python/py_a_reexport_still_handed_out_by_another_line_is_no_removal proven only the spelling of a re-export line changes: no definition changed; the answer discloses the line
+impact/rust/fj591_a_directory_word_elsewhere_in_the_file_makes_a_bare_name_no_path proven the changed TASKS.md is Markdown, no Language: no definition
+impact/config/fj411_a_removed_scoped_package_is_searched_by_its_whole_name proven package.json is no Language: no definition; the removed package name is searched as text
+impact/other/csharp_fj594_a_method_made_private_is_a_contract proven C# (.cs) has no family in Family::ALL: no definition is read, so no account can hold one
+impact/config/fj270_a_plain_value_read_as_a_sentence_names_no_function proven worker.yaml has no apiVersion/kind/name object and no rule: no definition; the changed values are searched as text
+impact/python/fj334_a_comment_outside_every_definition_is_no_absence_claim proven only a comment outside every definition changes: no definition does, so no account can hold one; the answer names the line

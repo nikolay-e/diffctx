@@ -28,10 +28,6 @@ fn slugify(text: &str) -> String {
     result.trim_matches('-').to_string()
 }
 
-fn is_document_fragment(kind: FragmentKind) -> bool {
-    matches!(kind, FragmentKind::Section | FragmentKind::Chunk)
-}
-
 struct DocumentStructureEdgeBuilder;
 
 impl EdgeBuilder for DocumentStructureEdgeBuilder {
@@ -41,7 +37,7 @@ impl EdgeBuilder for DocumentStructureEdgeBuilder {
 
         let mut by_path: FxHashMap<&str, Vec<&Fragment>> = FxHashMap::default();
         for f in fragments {
-            if is_document_fragment(f.kind) {
+            if matches!(f.kind, FragmentKind::Section | FragmentKind::Chunk) {
                 by_path.entry(f.path()).or_default().push(f);
             }
         }

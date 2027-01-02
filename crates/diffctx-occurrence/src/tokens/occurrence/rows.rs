@@ -18,6 +18,10 @@ pub(super) const DECLARING_LOCALS: &[(Family, LocalKind)] = &[
 /// binds `exec`): the object is that read, not a use of its own.
 pub(super) const MEMBER_OBJECTS: &[Family] = &[Family::TypeScript];
 
+/// Families whose search spells the holder a member is reached through beside the member's name
+/// (`OtherKt`, `INSTANCE`).
+pub(super) const SPELLED_HOLDERS: &[Family] = &[Family::Kotlin, Family::Java];
+
 /// Families whose modules meet only through the imports their files state: no file reached by no
 /// import, entry or run-time load holds an object of a class the importer chain never touches.
 pub(super) const ISOLATED_MODULES: &[Family] = &[Family::Python];

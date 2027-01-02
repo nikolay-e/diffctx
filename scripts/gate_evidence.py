@@ -47,7 +47,7 @@ ORACLE_WORKFLOW = ("oracle", ".github/workflows/oracle.yml")
 REQUIRED_ORACLE_JOBS = ("Plan", "Build diffctx", "Report and gate")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 ATTEMPTS = 3
-RUN_LIMIT = 300
+RUN_LIMIT = 5000
 EVIDENCE_ROOT = Path("~/diffctx-evidence/evidence").expanduser()
 FAILED = {"failure", "cancelled", "timed_out", "startup_failure", "action_required", "stale"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m|\^\[\[[0-9;]*m")
@@ -886,19 +886,23 @@ def soak(fires: list[dict[str, Any]], home: Path) -> dict[str, Any]:
     reviews = once_per_call([f for f in fires if f["review"]])
     partial = [f for f in reviews if f["deadline"]]
     limited = [f for f in reviews if f["limit"]]
-    apps, worktrees = f"{home}/apps", f"{home}/.worktrees/apps"
     days = {datetime.fromtimestamp(f["ts"]).date() for f in reviews}
 
     def under(repo: str, root: str) -> bool:
         return repo == root or repo.startswith(root + "/")
 
+    def in_worktree(repo: str) -> bool:
+        return under(repo, f"{home}/.worktrees") or "/.claude/worktrees/" in repo
+
+    apps = Counter(
+        in_worktree(f["repo"]) for f in reviews if under(f["repo"], f"{home}/apps") or under(f["repo"], f"{home}/.worktrees/apps")
+    )
     per_repo: dict[str, Counter] = {}
     per_checkout: dict[str, Counter[str]] = {}
     for f in reviews:
         if f["repo"] == "-":
             continue
-        linked = under(f["repo"], f"{home}/.worktrees") or "/.claude/worktrees/" in f["repo"]
-        checkout = per_checkout.setdefault("worktree" if linked else "main", Counter())
+        checkout = per_checkout.setdefault("worktree" if in_worktree(f["repo"]) else "main", Counter())
         for group in (checkout, per_repo.setdefault(f["repo"], Counter())):
             group["reviews"] += 1
             group["partial_deadline"] += f["deadline"]
@@ -908,8 +912,8 @@ def soak(fires: list[dict[str, Any]], home: Path) -> dict[str, Any]:
         "fires": len(fires),
         **({"window": {"from": min(f["ts"] for f in fires), "to": max(f["ts"] for f in fires)}} if fires else {}),
         "reviews": len(reviews),
-        "apps_reviews": sum(under(f["repo"], apps) for f in reviews),
-        "apps_worktree_reviews": sum(under(f["repo"], worktrees) for f in reviews),
+        "apps_reviews": apps[False],
+        "apps_worktree_reviews": apps[True],
         "working_days": sum(day.weekday() < 5 and day.strftime("%m-%d") not in policy["uncounted_days"] for day in days),
         "days_with_reviews": len(days),
         "partial_deadline": len(partial),

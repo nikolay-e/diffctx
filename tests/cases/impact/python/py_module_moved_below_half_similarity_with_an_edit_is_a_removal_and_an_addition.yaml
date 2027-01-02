@@ -59,5 +59,5 @@ repo:
 expect:
   exact: false
   changed: ['pkg/g.py::area']
-  removed: [area]
+  removed: [pkg/shapes/g.py]
   contracts: [pkg/shapes/g.py]

@@ -28,15 +28,15 @@
 //! - A key of an object constructor that is a bare name is a string, not a
 //!   reference.
 
-use std::collections::HashMap;
-
 use tree_sitter::Node;
 
 use super::walker::hash_tree_into;
-use super::{ERROR_RANGES_KEPT, children, lines_of, merge_ranges, read_tree, span, through_errors};
+use super::{
+    ERROR_RANGES_KEPT, children, leaves, lines_of, merge_ranges, read_tree, span, through_errors,
+};
 use crate::facts::{
-    BlobFacts, Def, DefKind, Disambig, Extractor, Fact, Hasher, Language, Local, LocalKey,
-    LocalKind, Name, Namespace, Receiver, Ref, Scope, UseKind, Visibility, expired, hash_text,
+    BlobFacts, Def, DefKind, Extractor, Fact, Hasher, Language, Local, LocalKey, LocalKind, Name,
+    Namespace, Receiver, Ref, Scope, UseKind, Visibility, expired, hash_text,
 };
 use diffctx_snapshot::snapshot::RunBudget;
 
@@ -145,7 +145,7 @@ struct Walker<'t> {
     too_deep: bool,
     facts: Vec<Fact>,
     /// How many definitions each key has had, for twins in different files.
-    twins: HashMap<LocalKey, u16>,
+    twins: super::Twins,
 }
 
 impl<'t> Walker<'t> {
@@ -157,7 +157,7 @@ impl<'t> Walker<'t> {
             halted: false,
             too_deep: false,
             facts: Vec::new(),
-            twins: HashMap::new(),
+            twins: super::Twins::default(),
         }
     }
 
@@ -199,14 +199,7 @@ impl<'t> Walker<'t> {
         else {
             return;
         };
-        self.facts.push(Fact::Reference(Ref {
-            site: span(name),
-            enclosing: cx.scope.clone(),
-            receiver: Receiver::None,
-            use_kind: UseKind::Write,
-            name: Name::new(self.text(name)),
-            qualifier: vec![Name::new("var")],
-        }));
+        self.refer(name, UseKind::Write, vec![Name::new("var")], cx);
         if let Some(value) = Self::value_of(attribute) {
             self.walk(value, cx, 2);
         }
@@ -394,14 +387,8 @@ impl<'t> Walker<'t> {
             };
             let written = self.text(argument);
             if !MODULE_META.contains(&written) {
-                self.facts.push(Fact::Reference(Ref {
-                    site: span(argument),
-                    enclosing: cx.scope.clone(),
-                    receiver: Receiver::None,
-                    use_kind: UseKind::Write,
-                    name: Name::new(written),
-                    qualifier: vec![Name::new("module"), Name::new(name)],
-                }));
+                let call = vec![Name::new("module"), Name::new(name)];
+                self.refer(argument, UseKind::Write, call, &cx);
             }
             if let Some(value) = Self::value_of(entry) {
                 self.walk(value, &cx, 2);
@@ -417,14 +404,7 @@ impl<'t> Walker<'t> {
             name,
             Namespace::Value,
         );
-        let seen = self.twins.entry(key.clone()).or_insert(0);
-        let nth = *seen;
-        *seen += 1;
-        if nth == 0 {
-            key
-        } else {
-            key.with_disambig(Disambig::Overload(nth))
-        }
+        self.twins.apart(key)
     }
 
     /// Emits one definition; `body` is what its body hash reads.
@@ -466,20 +446,8 @@ impl<'t> Walker<'t> {
 
     /// The leaves of a node, a space between every two.
     fn tokens(&self, node: Node<'t>) -> String {
-        let mut tokens: Vec<&'t str> = Vec::new();
-        let mut stack = vec![node];
-        while let Some(n) = stack.pop() {
-            if n.kind() == "comment" {
-                continue;
-            }
-            if n.child_count() == 0 {
-                tokens.push(self.text(n));
-            } else {
-                let mut cursor = n.walk();
-                let kids: Vec<Node<'t>> = n.children(&mut cursor).collect();
-                stack.extend(kids.into_iter().rev());
-            }
-        }
+        let leaves = leaves(node, |n| n.kind() == "comment", |_| false).into_iter();
+        let tokens: Vec<&'t str> = leaves.map(|n| self.text(n)).collect();
         tokens.join(" ")
     }
 
@@ -657,23 +625,31 @@ impl<'t> Walker<'t> {
                 _ => break,
             }
         }
-        let name_at = |node: Node<'t>| Name::new(self.text(node));
-        let (qualifier, name) = match (root_name, attributes.as_slice()) {
-            ("var" | "local", [name, ..]) => (vec![Name::new(root_name)], *name),
-            ("module", [call, output, ..]) => (vec![Name::new("module"), name_at(*call)], *output),
-            ("module", [call]) => (vec![Name::new("module")], *call),
-            ("data", [ty, name, ..]) => (vec![Name::new("data"), name_at(*ty)], *name),
-            ("var" | "local" | "module" | "data", _) => return,
-            (ty, [name, ..]) => (vec![Name::new(ty)], *name),
-            _ => return,
+        let (named, held) = match (root_name, attributes.len()) {
+            (_, 0) | ("data", 1) => return,
+            ("module", 2..) => (1, 2),
+            ("var" | "local" | "module", _) => (0, 1),
+            // What follows the name of a resource is its provider's, no output spelled the same.
+            ("data", all) => (1, all),
+            (_, all) => (0, all),
         };
-        let written = name_at(name);
+        let mut qualifier = vec![Name::new(root_name)];
+        for (at, attribute) in attributes[..held].iter().enumerate() {
+            if at >= named {
+                self.refer(*attribute, UseKind::Read, qualifier.clone(), cx);
+            }
+            qualifier.push(Name::new(self.text(*attribute)));
+        }
+    }
+
+    fn refer(&mut self, node: Node<'t>, use_kind: UseKind, qualifier: Vec<Name>, cx: &Cx) {
+        let name = Name::new(self.text(node));
         self.facts.push(Fact::Reference(Ref {
-            site: span(name),
+            site: span(node),
             enclosing: cx.scope.clone(),
             receiver: Receiver::None,
-            use_kind: UseKind::Read,
-            name: written,
+            use_kind,
+            name,
             qualifier,
         }));
     }

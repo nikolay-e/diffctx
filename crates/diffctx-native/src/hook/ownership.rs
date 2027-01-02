@@ -10,6 +10,7 @@ use diffctx_snapshot::snapshot as snap;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::pending::PENDING_TTL;
+use super::push::Output;
 use super::transcript::successor;
 use super::{
     Fnv, Record, SEEN_TTL, Silence, Trace, commit_move, file_safe, git_checked, is_rebase_step,
@@ -46,23 +47,28 @@ fn is_own(by: &str, trace: &Trace) -> bool {
     true
 }
 
-/// The moves of `entries` in `tree` that another call made: one another
-/// session claimed and, when this call's own text commits nothing there, one
-/// any call claimed or a call still running says it commits (gh#1224, gh#926).
+/// The moves of `entries` in `tree` that another call made: never one git
+/// printed as this call's; one another session claimed and, when this call's
+/// text commits nothing there or git printed which commits it made, one any
+/// call claimed or a call still running says it commits (gh#1224, gh#926).
+/// The review of what the call made starts past them.
 /// Of two lines that both name a commit the first answered has it, but a
 /// background line waits for the other's answer.
 pub(super) fn foreign(
     record: &Record,
     tree: &Path,
     entries: &[snap::ReflogEntry],
+    output: &Output,
     late: bool,
-    trace: &mut Trace,
+    trace: &Trace,
 ) -> FxHashSet<String> {
-    let named = record.commits.iter().any(|t| t == tree);
+    let made = |entry: &snap::ReflogEntry| output.made(&entry.new.to_string());
+    let named = record.commits.iter().any(|t| t == tree) && !entries.iter().any(made);
     let mut left = None;
     let mut found = FxHashSet::default();
     for entry in entries {
-        if commit_move(&entry.action).is_none() && !is_rebase_step(&entry.action) {
+        let moved = commit_move(&entry.action).is_some() || is_rebase_step(&entry.action);
+        if !moved || made(entry) {
             continue;
         }
         let oid = entry.new.to_string();
@@ -73,12 +79,6 @@ pub(super) fn foreign(
         } else if (!named || late)
             && *left.get_or_insert_with(|| left_to_another(tree, named, late, trace))
         {
-            if !late {
-                let (old, tree) = (&entry.old, tree.display());
-                trace.left = Some(format!(
-                    "diffctx did not review {old}..{oid}, which landed in {tree} during this call: another call still running commits there by its own text, and is answered with it. If this call made it, run `diffctx {tree} --diff {old}..{oid} --mode impact`."
-                ));
-            }
             found.insert(oid);
         }
     }

@@ -21,7 +21,7 @@ use super::{
 };
 use crate::tokens::{Names, TokenIndex};
 use diffctx_facts::facts::{
-    DefKind, Fact, FactsCache, FileFacts, Name, Visibility, facts_of, text_of_facts,
+    DefKind, Fact, FactsCache, FileFacts, Language, Name, Visibility, facts_of, text_of_facts,
 };
 use diffctx_resolve::resolve::{Definition, Relation, USES, UnresolvedReason};
 use diffctx_resolve::vocabulary::family::{Family, Group};
@@ -445,13 +445,16 @@ impl Shadow<'_> {
                 if let Outcome::Alias(alias) = &entry.outcome {
                     aliases.push(alias.clone());
                 }
-                if matches!(
-                    entry.outcome,
+                // The answer also searches a page's markup as text.
+                let page = matches!(facts.language(), Language::Html | Language::Astro);
+                let other = match &entry.outcome {
                     Outcome::NotOurs {
                         witness: Witness::OtherDefinition(_),
-                    }
-                ) && quoted(&text, &entry.occurrence.bytes)
-                {
+                    } => page || quoted(&text, &entry.occurrence.bytes),
+                    Outcome::Declaration => page,
+                    _ => false,
+                };
+                if other {
                     found
                         .elsewhere
                         .insert((entry.occurrence.file.clone(), entry.occurrence.line));

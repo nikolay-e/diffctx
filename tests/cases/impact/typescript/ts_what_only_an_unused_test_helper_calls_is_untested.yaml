@@ -1,0 +1,54 @@
+name: ts_what_only_an_unused_test_helper_calls_is_untested
+mode: impact
+source: synthetic
+issue_state: open
+tags: [typescript, tests-reach]
+repo:
+  initial_files:
+    package.json: |
+      {"name": "demo", "devDependencies": {"vitest": "1.0.0"}}
+    src/shop.ts: |
+      export function price(x: number): number {
+        return x * 2;
+      }
+
+      export function fee(x: number): number {
+        return x * 4;
+      }
+    tests/helpers.ts: |
+      import { fee, price } from '../src/shop';
+
+      export function unusedHelper(): number {
+        return price(1);
+      }
+
+      export function usedHelper(): number {
+        return fee(1);
+      }
+    tests/fees.test.ts: |
+      import { expect, test } from 'vitest';
+      import { usedHelper } from './helpers';
+
+      test('a fee is taken', () => {
+        expect(usedHelper()).toBe(4);
+      });
+  changed_files:
+    src/shop.ts: |
+      export function price(x: number): number {
+        return x * 3;
+      }
+
+      export function fee(x: number): number {
+        return x * 5;
+      }
+  commit_message: "price and fee"
+# fj#598: `price` is used by a helper no test calls, `fee` by one a test does.
+expect:
+  changed: [price, fee]
+  callers:
+    price: [tests/helpers.ts::unusedHelper]
+    fee: [tests/helpers.ts::usedHelper]
+  untested: [price]
+  not_untested: [fee]
+  tested_by:
+    tests/helpers.ts::usedHelper: tests/fees.test.ts

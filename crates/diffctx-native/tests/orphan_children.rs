@@ -8,7 +8,6 @@
 
 use std::ffi::CString;
 use std::fmt::Write as _;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -68,8 +67,7 @@ impl Fixture {
             std::fs::create_dir_all(tmp.path().join(dir)).unwrap();
         }
         let shim = tmp.path().join("bin").join("git");
-        std::fs::write(&shim, GREP_SHIM).unwrap();
-        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        support::fake_git::install(&shim, GREP_SHIM);
         let repo = tmp.path().join("repo");
         init_repo(&repo);
         let mut module = String::new();

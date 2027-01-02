@@ -2,7 +2,7 @@
 
 `tau` gates the greedy loop: once a candidate's marginal density falls below
 `tau * peak_density` the loop stops instead of spending the rest of the budget.
-Every entry point — CLI, Python, MCP — ships `tau=0.12`, but the oracle corpus
+Every entry point — CLI, Python, MCP — leaves `tau` to the engine, but the corpus
 passed a hand-written `0.0`, which makes the predicate unreachable. So the rule
 that decides how much context real users get was gated by a corpus that never
 ran it: 103 corpus cases were recorded as broken while passing at the shipped
@@ -102,11 +102,11 @@ def test_the_shipped_default_is_the_greedy_loops_real_operating_point(stopping_r
     still represents those files — with a cheaper fragment. Same files, same
     count, a fraction of the tokens. Asserting on the count would pass with the
     rule deleted."""
-    shipped = _content_tokens(_run(stopping_repo.path, _shipped_tau()))
+    shipped = _content_tokens(_run(stopping_repo.path, None))
     disabled = _content_tokens(_run(stopping_repo.path, 0.0))
 
     assert shipped < disabled, (
-        f"tau={_shipped_tau()} emitted {shipped} content tokens, no fewer than "
+        f"an unspecified tau emitted {shipped} content tokens, no fewer than "
         f"tau=0.0 ({disabled}) — the shipped stopping rule is inert on a repo built "
         f"to trigger it, so no test distinguishes it from no rule at all"
     )
@@ -117,7 +117,7 @@ def test_the_stop_trades_resolution_on_peripheral_files_not_coverage(stopping_re
     never whether they appear. A file dropping out entirely is a different and
     worse trade than a file appearing at coarser resolution, so the two must not
     be allowed to blur into one 'fewer tokens' number."""
-    shipped = _run(stopping_repo.path, _shipped_tau())
+    shipped = _run(stopping_repo.path, None)
     disabled = _run(stopping_repo.path, 0.0)
 
     shipped_paths = {f["path"] for f in shipped["fragments"]}
@@ -133,7 +133,7 @@ def test_the_stop_trades_resolution_on_peripheral_files_not_coverage(stopping_re
 def test_the_stopping_certificate_only_exists_when_the_rule_fires(stopping_repo):
     """The certificate is `tau * peak_density`, the bound on utility the unspent
     budget could still have bought. At tau=0.0 there is nothing to certify."""
-    shipped = _run(stopping_repo.path, _shipped_tau())["latency"]
+    shipped = _run(stopping_repo.path, None)["latency"]
     disabled = _run(stopping_repo.path, 0.0)["latency"]
 
     assert shipped["stopping_certificate"] > 0.0, (
@@ -247,7 +247,7 @@ def test_contextbench_hands_an_unspecified_tau_to_the_engine():
 def test_the_shipped_tau_keeps_the_changed_file(stopping_repo):
     """The stop must never cost the change itself. Whatever it prunes, the
     fragments carrying the diff are the one thing the output cannot omit."""
-    result = _run(stopping_repo.path, _shipped_tau())
+    result = _run(stopping_repo.path, None)
     paths = {f["path"] for f in result["fragments"]}
     assert any(p.endswith("logger.py") for p in paths), (
         f"the changed file is absent from the output at the shipped tau: {sorted(paths)}"

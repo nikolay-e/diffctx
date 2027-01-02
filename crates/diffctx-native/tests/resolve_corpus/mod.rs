@@ -608,7 +608,7 @@ fn groups<R: Deref<Target = Solved>>(
                 Resolution::Candidate {
                     targets,
                     reason: CandidateReason::Declared,
-                } if declared && targets.first() == Some(&named.key) => "resolved",
+                } if declared && named.key.is_declared_by(targets) => "resolved",
                 Resolution::Candidate { .. } => "candidate",
                 _ => continue,
             };

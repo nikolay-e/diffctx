@@ -10,7 +10,7 @@ use std::path::Path;
 
 use rustc_hash::FxHashMap;
 
-/// What the line is about to do, in the call's own directory.
+/// What the line is about to do, in the call's own directory unless it says where.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Intent {
     /// `git commit` or `git mux commit`: the paths it takes from the working
@@ -20,6 +20,7 @@ pub(super) enum Intent {
     Commit {
         amend: bool,
         paths: Option<Vec<String>>,
+        at: Place,
     },
     /// `gh pr create`.
     PullRequest {
@@ -497,7 +498,7 @@ struct Statement {
 }
 
 /// Where a line points a git statement.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Place {
     /// A directory, as the line spells it: relative to the call's cwd unless
     /// absolute.
@@ -1087,19 +1088,17 @@ pub(super) fn of(after: bool, command: &str, here: Option<&Path>) -> Option<Inte
 }
 
 fn of_statement(after: bool, st: &Statement, here: Option<&Path>) -> Option<Intent> {
-    // A statement pointed at another place is not the call's own repository;
-    // `cd` to where the call already is names no other.
-    let stays = |place: &Place| match place {
-        Place::Dir(dir) => here.is_some_and(|h| super::resolve_dir(h, Some(dir)) == h),
-        Place::Unknown => false,
-    };
-    if !st.named.iter().all(stays) {
-        return None;
-    }
     let (verb, args) = match st.args.split_first() {
         Some((wrapped, rest)) if st.verb == "mux" && wrapped == "commit" => ("commit", rest),
         _ => (st.verb.as_str(), st.args.as_slice()),
     };
+    // A statement pointed at another place is not the call's own repository;
+    // `cd` to where the call already is names no other. A commit says its place.
+    let at_h = |h: &Path, dir: &str| super::resolve_dir(h, Some(dir)) == h;
+    let stays = |place: &Place| matches!(place, Place::Dir(d) if here.is_some_and(|h| at_h(h, d)));
+    if (after || verb != "commit") && !st.named.iter().all(stays) {
+        return None;
+    }
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let short_flag = |c: char| short_flags(args).contains(c);
     Some(match (after, verb) {
@@ -1111,18 +1110,19 @@ fn of_statement(after: bool, st: &Statement, here: Option<&Path>) -> Option<Inte
             let unsigned: Vec<String> = args.iter().filter(|a| *a != "-S").cloned().collect();
             let amend = has("--amend");
             let paths = pathspecs(&unsigned);
-            let stages = has("--all")
-                || short_flag('a')
-                || has("--include")
-                || short_flag('i')
-                || has("--only")
-                || short_flag('o')
+            let stages = ["--all", "--include", "--only"].into_iter().any(has)
+                || ['a', 'i', 'o'].into_iter().any(short_flag)
                 || args.iter().any(|a| a.starts_with("--pathspec-from-file"))
                 || paths.iter().any(|p| is_unresolvable(p))
                 || (amend && !paths.is_empty());
             Intent::Commit {
                 amend,
                 paths: (!stages).then_some(paths),
+                at: match st.named.split_first() {
+                    None => Place::Dir(".".into()),
+                    Some((place, rest)) if rest.iter().all(|p| p == place) => place.clone(),
+                    Some(_) => Place::Unknown,
+                },
             }
         }
         (false, "gh pr") => {
@@ -1147,8 +1147,9 @@ fn of_statement(after: bool, st: &Statement, here: Option<&Path>) -> Option<Inte
             let revs = positionals(args);
             let looks_like_path = |r: &str| r.contains('/') || r.starts_with('.');
             if revs.len() > 1
-                || revs.iter().any(|r| r.contains(".."))
-                || revs.iter().any(|r| *r != "HEAD" && !looks_like_path(r))
+                || revs
+                    .iter()
+                    .any(|r| r.contains("..") || (*r != "HEAD" && !looks_like_path(r)))
             {
                 return None;
             }
@@ -1253,31 +1254,30 @@ mod tests {
     }
 
     fn inspection(staged: bool) -> Option<Intent> {
-        Some(Intent::Inspect {
-            staged,
-            paths: Vec::new(),
-        })
+        let paths = Vec::new();
+        Some(Intent::Inspect { staged, paths })
     }
 
-    fn inspection_of(paths: &[&str]) -> Intent {
-        Intent::Inspect {
-            staged: false,
-            paths: paths.iter().map(|p| p.to_string()).collect(),
-        }
+    fn inspection_of(paths: &[&str]) -> Option<Intent> {
+        let paths = paths.iter().map(|p| p.to_string()).collect();
+        let staged = false;
+        Some(Intent::Inspect { staged, paths })
     }
 
     /// A commit the gate can review from the index, or one that stages on its
     /// own line or takes `-a`.
     fn commit(plain: bool, amend: bool) -> Option<Intent> {
         let paths = plain.then(Vec::new);
-        Some(Intent::Commit { amend, paths })
+        let at = Place::Dir(".".into());
+        Some(Intent::Commit { amend, paths, at })
     }
 
     fn commit_of(path: &str) -> Option<Intent> {
-        Some(Intent::Commit {
-            amend: false,
-            paths: Some(vec![path.to_string()]),
-        })
+        let mut named = commit(true, false);
+        if let Some(Intent::Commit { paths, .. }) = &mut named {
+            *paths = Some(vec![path.to_string()]);
+        }
+        named
     }
 
     #[test]
@@ -1296,8 +1296,6 @@ mod tests {
     #[test]
     fn a_commit_is_plain_unless_it_stages_or_names_paths() {
         assert_eq!(pre("git commit -m 'x'"), commit(true, false));
-        assert_eq!(pre("git commit -am x"), commit(false, false));
-        assert_eq!(pre("git commit --all -m x"), commit(false, false));
         for line in [
             "git commit -m x -- src/a.py",
             "git mux commit -m x -- src/a.py",
@@ -1305,14 +1303,9 @@ mod tests {
         ] {
             assert_eq!(pre(line), commit_of("src/a.py"), "{line}");
         }
-        assert_eq!(pre("git commit -m x -- $F"), commit(false, false));
         assert_eq!(
             pre("git commit --amend -m x -- src/a.py"),
             commit(false, true)
-        );
-        assert_eq!(
-            pre("git commit --pathspec-from-file=list.txt -m x"),
-            commit(false, false)
         );
         assert_eq!(pre("git commit -q --amend --no-edit"), commit(true, true));
         assert!(pre("git commit --dry-run").is_none());
@@ -1321,12 +1314,16 @@ mod tests {
             "git add a.py && git rm -r old && git commit -m x",
             "git mv a b && git commit -m x",
             "git add -p && git commit -m x",
+            "git commit -am x",
+            "git commit -qam x",
+            "git commit --all -m x",
+            "git commit -m x -i a.py",
+            "git commit -m x -- $F",
+            "git commit --pathspec-from-file=list.txt -m x",
         ] {
             assert_eq!(pre(line), commit(false, false), "{line}");
         }
-        assert_eq!(pre("git commit -qam x"), commit(false, false));
         assert_eq!(pre("git commit -S -m x"), commit(true, false));
-        assert_eq!(pre("git commit -m x -i a.py"), commit(false, false));
         assert_eq!(pre("git commit -m a -m b"), commit(true, false));
         assert_eq!(pre("git commit -F msg.txt"), commit(true, false));
         // An escaped quote inside the message is the message (#436): the
@@ -1367,21 +1364,28 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_the_line_changes_into_is_no_intent_of_the_call() {
-        for line in [
-            "cd repo && git -C /tmp/r commit -am x",
-            "cd sub/app && git commit -m x",
-            "cd /r && git -C sub commit -m x",
-            "cd ~/x && git commit -m x",
-            "git -C \"$REPO\" commit -m x",
-            "cd $R && git commit -qm init",
-            "cd ~other/x && git commit -m x",
-            "git --git-dir=/r/.git --work-tree=/r commit -m x",
-            "git --git-dir /r/.git commit -m x",
-            "(cd sub && git commit -m x)",
+    fn a_commit_says_the_directory_the_line_puts_it_in() {
+        for (line, place) in [
+            ("cd repo && git -C /tmp/r commit -am x", Some("/tmp/r")),
+            ("cd sub/app && git commit -m x", Some("sub/app")),
+            ("cd /r && git -C sub commit -m x", Some("/r/sub")),
+            ("(cd sub && git commit -m x)", Some("sub")),
+            ("git --git-dir=/r/.git --work-tree=/r commit", Some("/r")),
+            ("git --git-dir=/r/.git --work-tree=/x commit", None),
+            ("git -C \"$REPO\" commit -m x", None),
+            ("cd $R && git commit -qm init", None),
+            ("cd ~other/x && git commit -m x", None),
         ] {
+            let place = place.map_or(Place::Unknown, |d| Place::Dir(d.into()));
+            assert!(
+                matches!(pre(line), Some(Intent::Commit { at, .. }) if at == place),
+                "{line}"
+            );
+        }
+        for line in ["cd sub && gh pr create", "cd $R && gh pr create"] {
             assert!(pre(line).is_none(), "{line}");
         }
+        assert!(post("cd sub && git diff").is_none());
         // The subshell's directory ends with it.
         assert_eq!(
             pre("(cd sub && git add a.py); git commit -m x"),
@@ -1403,16 +1407,10 @@ mod tests {
         assert!(post("git diff HEAD~1 HEAD").is_none());
         assert!(post("git diff main").is_none());
         assert_eq!(post("git diff HEAD"), inspection(false));
-        assert_eq!(post("git diff -- src/"), Some(inspection_of(&["src/"])));
-        assert_eq!(
-            post("git diff src/a.py"),
-            Some(inspection_of(&["src/a.py"]))
-        );
-        assert_eq!(
-            post("git diff HEAD -- a b"),
-            Some(inspection_of(&["a", "b"]))
-        );
-        assert_eq!(post("git status -s -- ."), Some(inspection_of(&["."])));
+        assert_eq!(post("git diff -- src/"), inspection_of(&["src/"]));
+        assert_eq!(post("git diff src/a.py"), inspection_of(&["src/a.py"]));
+        assert_eq!(post("git diff HEAD -- a b"), inspection_of(&["a", "b"]));
+        assert_eq!(post("git status -s -- ."), inspection_of(&["."]));
         // What a commit recorded is read off the reflog, not detected.
         assert!(post("git commit -m x").is_none());
         assert!(pre("git diff").is_none());

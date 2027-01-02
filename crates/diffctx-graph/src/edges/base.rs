@@ -8,6 +8,7 @@ use diffctx_base::languages::file_ext;
 use diffctx_base::types::{Fragment, FragmentId};
 use diffctx_config::config::edge_weights::SEMANTIC_DISCOVERY;
 use diffctx_config::config::extensions::CODE_EXTENSIONS;
+use diffctx_config::config::weights::EDGE_WEIGHTS;
 
 use super::EdgeDict;
 
@@ -250,24 +251,10 @@ pub(crate) fn frags_where<'a>(
     (!mine.is_empty()).then_some(mine)
 }
 
-/// Register `id` under the lowercase of every name — the definition index
-/// twenty builders build the same way.
-pub(crate) fn index_lower(
-    index: &mut FxHashMap<String, Vec<FragmentId>>,
-    names: impl IntoIterator<Item = String>,
-    id: &FragmentId,
-) {
-    for name in names {
-        index
-            .entry(name.to_lowercase())
-            .or_default()
-            .push(id.clone());
-    }
-}
-
-/// A builder's definitions by lowercased name, and the reverse factor every
-/// edge to them carries.
+/// A builder's definitions by name, as `key` spells it (in lower case unless case tells two
+/// names apart), and the reverse factor every edge to them carries.
 pub(crate) struct DefIndex {
+    key: fn(&str) -> String,
     pub by_name: FxHashMap<String, Vec<FragmentId>>,
     pub reverse_factor: f64,
 }
@@ -278,18 +265,30 @@ impl DefIndex {
         reverse_factor: f64,
         defs: impl Fn(&str) -> I,
     ) -> Self {
-        let mut by_name = FxHashMap::default();
+        Self::keyed(str::to_lowercase, frags, reverse_factor, defs)
+    }
+
+    pub(crate) fn keyed<I: IntoIterator<Item = String>>(
+        key: fn(&str) -> String,
+        frags: &[&Fragment],
+        reverse_factor: f64,
+        defs: impl Fn(&str) -> I,
+    ) -> Self {
+        let mut by_name: FxHashMap<String, Vec<FragmentId>> = FxHashMap::default();
         for f in frags {
-            index_lower(&mut by_name, defs(&f.content), &f.id);
+            for name in defs(&f.content) {
+                by_name.entry(key(&name)).or_default().push(f.id.clone());
+            }
         }
         Self {
+            key,
             by_name,
             reverse_factor,
         }
     }
 
     pub(crate) fn link_one(&self, edges: &mut EdgeDict, src: &FragmentId, name: &str, weight: f64) {
-        if let Some(targets) = self.by_name.get(&name.to_lowercase()) {
+        if let Some(targets) = self.by_name.get(&(self.key)(name)) {
             add_edges_from_ids(edges, src, targets, weight, self.reverse_factor);
         }
     }
@@ -320,6 +319,58 @@ impl DefIndex {
             !self_defs.contains(name)
         });
         self.link(edges, src, foreign, weight);
+    }
+}
+
+/// A language whose files name each other by import and by definition: what its builder
+/// links with.
+pub(crate) struct Names {
+    pub idx: FragmentIndex,
+    pub edges: EdgeDict,
+    pub defs: DefIndex,
+}
+
+/// The edges of the files `mine` recognises: `link` draws those of one fragment, told the
+/// names it defines itself. Each carries the reverse factor of the weight row `import`.
+pub(crate) fn named_edges(
+    fragments: &[Fragment],
+    repo_root: Option<&Path>,
+    mine: fn(&Path) -> bool,
+    extract_defs: fn(&str) -> FxHashSet<String>,
+    import: &str,
+    link: impl Fn(&mut Names, &Fragment, &FxHashSet<String>),
+) -> EdgeDict {
+    let Some(frags) = frags_where(fragments, |f| mine(Path::new(f.path()))) else {
+        return FxHashMap::default();
+    };
+    let mut names = Names {
+        idx: FragmentIndex::new(fragments, repo_root),
+        edges: FxHashMap::default(),
+        defs: DefIndex::new(&frags, EDGE_WEIGHTS[import].reverse_factor, extract_defs),
+    };
+    for f in frags {
+        link(&mut names, f, &extract_defs(&f.content));
+    }
+    names.edges
+}
+
+impl Names {
+    pub(crate) fn import(&mut self, f: &Fragment, name: &str, row: &str) {
+        let (weight, reverse) = (EDGE_WEIGHTS[row].forward, self.defs.reverse_factor);
+        link_by_name(&f.id, name, &self.idx, &mut self.edges, weight, reverse);
+    }
+
+    /// The names `f` uses, without those it defines itself.
+    pub(crate) fn uses<S: AsRef<str>>(
+        &mut self,
+        f: &Fragment,
+        names: impl IntoIterator<Item = S>,
+        own: &FxHashSet<String>,
+        row: &str,
+    ) {
+        let weight = EDGE_WEIGHTS[row].forward;
+        self.defs
+            .link_except(&mut self.edges, &f.id, names, own, weight);
     }
 }
 
@@ -790,12 +841,13 @@ where
 
 /// The `discover_related_files` of a builder whose discovery is
 /// `discover_by_extracted_refs` over one recogniser and one extractor, or the
-/// named `discover_by_extracted_path_refs` for an extractor that reads the path too.
+/// named `discover_by_extracted_path_refs` for an extractor that reads the path too,
+/// or `discover_by_module_paths` with the suffixes a module path is tried under.
 macro_rules! discover_by_refs {
     ($recognises:expr, $extract:expr) => {
         $crate::edges::base::discover_by_refs!(discover_by_extracted_refs, $recognises, $extract);
     };
-    ($how:ident, $recognises:expr, $extract:expr) => {
+    ($how:ident, $recognises:expr, $extract:expr $(, $more:expr)*) => {
         fn discover_related_files(
             &self,
             changed: &[::std::path::PathBuf],
@@ -810,6 +862,7 @@ macro_rules! discover_by_refs {
                 file_cache,
                 $recognises,
                 $extract,
+                $($more,)*
             )
         }
     };

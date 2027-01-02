@@ -9,6 +9,7 @@ use tree_sitter::{Language, Node, ParseOptions, Parser, Tree};
 use diffctx_base::types::{Fragment, FragmentId, FragmentKind};
 use diffctx_config::config::parsers::PARSERS;
 
+use super::respell::or_respelled;
 use super::{FragmentationStrategy, create_code_gap_fragments, fragment_of};
 
 mod lang_config;
@@ -349,10 +350,6 @@ fn is_interpolation(kind: &str) -> bool {
     )
 }
 
-fn is_literal_text(kind: &str) -> bool {
-    kind.contains("string") || kind.contains("char_literal") || kind.contains("heredoc")
-}
-
 fn blank(out: &mut [u8], range: std::ops::Range<usize>) {
     for b in &mut out[range] {
         if *b != b'\n' {
@@ -369,7 +366,9 @@ fn blank_non_code(node: Node, original: &[u8], out: &mut [u8]) {
         blank(out, node.byte_range());
         return;
     }
-    if is_literal_text(kind) && !is_interpolation(kind) {
+    let literal =
+        kind.contains("string") || kind.contains("char_literal") || kind.contains("heredoc");
+    if literal && !is_interpolation(kind) {
         blank(out, node.byte_range());
         keep_interpolations(node, original, out);
         return;
@@ -507,50 +506,9 @@ fn parse_with_cached_parser(
     content: &str,
 ) -> Option<Tree> {
     let tree = parse_with_deadline(ts_name, language, content, PARSE_TIMEOUT)?;
-    if !matches!(ts_name, "javascript" | "jsx" | "tsx") || !tree.root_node().has_error() {
-        return Some(tree);
-    }
-    // JSX text may hold a bare `&`, which the grammar reads as a broken
-    // character reference, and its recovery can misread the element around
-    // it (#531). `|` stands where `&` does in text, in code and in a type,
-    // so a parse with it in place reads what the language does; it is kept
-    // when it reads the whole file.
-    let Some(spelled) = without_bare_ampersands(content) else {
-        return Some(tree);
-    };
-    match parse_with_deadline(ts_name, language, &spelled, PARSE_TIMEOUT) {
-        Some(clean) if !clean.root_node().has_error() => Some(clean),
-        _ => Some(tree),
-    }
-}
-
-/// `content` with each `&` that is neither `&&`, `&=` nor a character
-/// reference (`&amp;`, `&#38;`) spelled `|`, at the same byte; `None` when
-/// there is none.
-fn without_bare_ampersands(content: &str) -> Option<String> {
-    let bytes = content.as_bytes();
-    let reference = |rest: &[u8]| {
-        let body = rest.strip_prefix(b"#").unwrap_or(rest);
-        let len = body
-            .iter()
-            .take(32)
-            .position(|b| !b.is_ascii_alphanumeric())
-            .unwrap_or(body.len());
-        len > 0 && body.get(len) == Some(&b';')
-    };
-    let mut out = bytes.to_vec();
-    let mut changed = false;
-    for (i, &b) in bytes.iter().enumerate() {
-        let bare = b == b'&'
-            && i.checked_sub(1).is_none_or(|p| bytes[p] != b'&')
-            && !matches!(bytes.get(i + 1), Some(b'&' | b'='))
-            && !reference(&bytes[i + 1..]);
-        if bare {
-            out[i] = b'|';
-            changed = true;
-        }
-    }
-    changed.then(|| String::from_utf8(out).ok()).flatten()
+    Some(or_respelled(ts_name, content, tree, |spelled| {
+        parse_with_deadline(ts_name, language, spelled, PARSE_TIMEOUT)
+    }))
 }
 
 fn parse_with_deadline(
@@ -609,9 +567,15 @@ fn node_end_line(node: &Node) -> u32 {
     node.end_position().row as u32 + 1
 }
 
+/// By a cursor: `child(i)` walks from the first child each time, quadratic on a flat node.
 fn children<'a>(node: &Node<'a>) -> impl Iterator<Item = Node<'a>> + 'a {
-    let node = *node;
-    (0..node.child_count()).filter_map(move |i| node.child(i))
+    let mut cursor = node.walk();
+    let mut more = cursor.goto_first_child();
+    std::iter::from_fn(move || {
+        let child = more.then(|| cursor.node());
+        more = more && cursor.goto_next_sibling();
+        child
+    })
 }
 
 /// The class or function a `decorated_definition` wraps.
@@ -629,10 +593,6 @@ fn decorated_definition_kind(node: &Node) -> &'static str {
         Some("class_definition") => "class",
         _ => "function",
     }
-}
-
-fn is_container_kind(kind: &str) -> bool {
-    CONTAINER_KINDS.contains(&kind)
 }
 
 fn unwrap_decorated(node: Node<'_>) -> Node<'_> {
@@ -718,10 +678,6 @@ fn find_body_node<'a>(node: &Node<'a>) -> Option<Node<'a>> {
         .iter()
         .find_map(|field| node.child_by_field_name(field))
         .or_else(|| children(node).find(|c| BODY_NODE_TYPES.contains(&c.kind())))
-}
-
-fn has_function_child(node: &Node) -> bool {
-    children(node).any(|c| FUNCTION_CHILD_TYPES.contains(&c.kind()))
 }
 
 /// Kotlin through the fwcd grammar: names, scope and spans come from the
@@ -953,7 +909,7 @@ impl<'a, 't> Walk<'a, 't> {
         };
         let start = super::def_kinds::adjust_start_for_ancestor(parent, grandparent, start);
 
-        if is_container_kind(kind)
+        if CONTAINER_KINDS.contains(&kind)
             && self.try_container_split(node, depth, start, end, kind, sym_name.as_deref())
         {
             return;
@@ -969,7 +925,9 @@ impl<'a, 't> Walk<'a, 't> {
             self.create_sub_fragments(node, sym_name.as_deref(), 0);
         }
 
-        if node.kind() == "variable_declarator" && has_function_child(node) {
+        if node.kind() == "variable_declarator"
+            && children(node).any(|c| FUNCTION_CHILD_TYPES.contains(&c.kind()))
+        {
             return;
         }
 
@@ -1088,18 +1046,13 @@ fn inject_embedded_languages(
         _ => None,
     };
     if let Some(ts_name) = embedded {
-        for i in 0..node.child_count() {
-            let Some(child) = node.child(i) else { continue };
-            if child.kind() == "raw_text" {
-                fragment_embedded_source(&child, source, path, ts_name, fragments);
-            }
+        for child in children(node).filter(|c| c.kind() == "raw_text") {
+            fragment_embedded_source(&child, source, path, ts_name, fragments);
         }
         return;
     }
-    for i in 0..node.child_count() {
-        if let Some(child) = node.child(i) {
-            inject_embedded_languages(&child, source, path, fragments, depth + 1);
-        }
+    for child in children(node) {
+        inject_embedded_languages(&child, source, path, fragments, depth + 1);
     }
 }
 
@@ -1138,10 +1091,7 @@ pub fn inline_scripts(html: &str) -> Option<String> {
 /// the value may be single- or double-quoted, and `type = "..."` is legal
 /// HTML that a `find("type=")` never sees.
 fn script_is_javascript(node: &Node, source: &[u8]) -> bool {
-    let Some(start_tag) = node.child(0) else {
-        return true;
-    };
-    let Some(value) = script_type_attribute(&start_tag, source) else {
+    let Some(value) = (node.child(0)).and_then(|tag| script_type_attribute(&tag, source)) else {
         return true;
     };
     matches!(

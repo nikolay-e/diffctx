@@ -785,6 +785,24 @@ impl ShedRows {
         self.resolved + self.candidate + self.name
     }
 
+    /// The order definitions are named in: a caller outranks a guess, and a guess
+    /// a word match (fj#592).
+    pub(crate) fn strength(&self) -> (usize, usize, usize) {
+        (self.resolved, self.candidate, self.name)
+    }
+
+    /// The rows as the text counts them, or none.
+    pub(crate) fn phrase(&self) -> Option<String> {
+        let kinds = [
+            (self.resolved, "caller(s)"),
+            (self.candidate, "possible"),
+            (self.name, "textual match(es)"),
+        ];
+        let said = kinds.iter().filter(|(n, _)| *n > 0);
+        let said: Vec<String> = said.map(|(n, what)| format!("{n} {what}")).collect();
+        (!said.is_empty()).then(|| said.join(" + "))
+    }
+
     /// Adds another ledger.
     pub fn merge(&mut self, other: Self) {
         self.resolved += other.resolved;
@@ -978,7 +996,7 @@ impl Definition {
 pub struct OmittedDefinition {
     pub def: DefRef,
     pub shed: ShedRows,
-    /// Its search for calls was not complete when it was shed.
+    /// Its search was not complete when it was shed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
 }
@@ -992,7 +1010,7 @@ pub struct Omitted {
     /// not.
     pub shed: ShedRows,
     pub needs: u32,
-    /// Of the shed definitions, named or not, those whose search for calls was not
+    /// Of the shed definitions, named or not, those whose search was not
     /// complete: the counts that include their rows are the least there are.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub incomplete: usize,
@@ -1105,6 +1123,9 @@ pub struct RunCoverage {
     pub keys_unsearched: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) keys_unsearched_in: Vec<String>,
+    /// How many keys and values that search left out of those files.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) keys_left_out: usize,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1414,7 +1435,8 @@ impl ImpactV2 {
                 untraced_omitted: v1.untraced_omitted,
                 not_searched: v1.unfinished_omitted,
                 keys_unsearched: v1.key_files_unsearched.len(),
-                keys_unsearched_in: v1.key_files_unsearched.clone(),
+                keys_unsearched_in: v1.key_files_unsearched.keys().cloned().collect(),
+                keys_left_out: v1.key_files_unsearched.values().sum(),
             },
             empty: v1.empty,
             // Filled below from the document's own leaves.

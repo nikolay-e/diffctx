@@ -1,0 +1,32 @@
+name: fj420_a_facade_call_from_java_leaves_the_other_file_alone
+mode: symbol
+source: fj#420
+issue_state: open
+tags: [kotlin, java, symbol, jvmname, decoy]
+# `@file:JvmName("TextUtil")` names the facade of Text.kt: the Java call reaches that
+# `shout`, and the `shout` of Other.kt has no caller and no unresolved read.
+repo:
+  initial_files:
+    src/Checkout.java: |
+      class Checkout {
+          String run(String text) {
+              String a = OtherKt.plain();
+              return TextUtil.shout(a + text);
+          }
+      }
+    src/Text.kt: |
+      @file:JvmName("TextUtil")
+
+      fun shout(s: String): String = s.uppercase()
+    src/Other.kt: |
+      fun plain(): String = "x"
+
+      fun shout(s: String): String = s
+  commit_message: init
+query:
+  symbol: shout
+expect:
+  definitions: [src/Text.kt::shout, src/Other.kt::shout]
+  relations:
+    - {from: "src/Checkout.java::run", to: "src/Text.kt::shout", kind: calls, resolution: resolved, site: 4}
+  exact: true

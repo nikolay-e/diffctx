@@ -879,8 +879,8 @@ fn another_work_trees_move_in_the_window_is_not_the_calls() {
 }
 
 /// A commit made while two calls run is the one's whose text commits: the
-/// other, a program the hook cannot read, is told it was left out, whichever is
-/// answered first and whether or not it runs in the background (gh#1224).
+/// other, a program the hook cannot read, is told nothing, whichever is answered
+/// first and whether or not it runs in the background (gh#1224, Forgejo #629).
 #[test]
 fn a_commit_is_reviewed_in_the_call_whose_text_makes_it() {
     let world = hook::world::World::new();
@@ -910,8 +910,7 @@ fn a_commit_is_reviewed_in_the_call_whose_text_makes_it() {
         } else {
             peer.post(&other, "")
         };
-        assert!(!to_peer.contains("caller.py"), "{line}: {to_peer}");
-        assert_eq!(to_peer.is_empty(), background, "{line}: {to_peer}");
+        assert_eq!(to_peer, "", "{line}");
         let to_author = author.post(&commit, "");
         assert!(
             to_author.contains("caller.py::charge"),
@@ -919,6 +918,109 @@ fn a_commit_is_reviewed_in_the_call_whose_text_makes_it() {
         );
         let after = peer.line(&Call::new("last", &work, "echo done"));
         assert_eq!(after, "", "{line}: answered twice");
+    }
+}
+
+/// Two calls that commit in one checkout at once each get their own commit,
+/// whoever is answered first: git printed which one it made
+/// (Forgejo #604, #609, #612).
+#[test]
+fn calls_that_commit_at_once_are_each_answered_with_their_own() {
+    for author_lands_first in [true, false] {
+        for peer_answers_first in [true, false] {
+            let shape = format!("author first {author_lands_first}, peer {peer_answers_first}");
+            let world = hook::world::World::new();
+            let work = world.path(Repo::A);
+            let (author, peer) = (Session::new(&world, "a"), Session::new(&world, "b"));
+            pending_edit(&world, Repo::A, 1);
+            std::fs::write(work.join("peer.py"), "def of_the_peer():\n    return 1\n")
+                .expect("HARNESS: write");
+            world.git(&work, &["add", "-N", "peer.py"]);
+            let own = Call::new("t1", &work, "git commit -m own -- tracked.py");
+            let others = Call::new("t1", &work, "git commit -m others -- peer.py");
+            author.pre(&own);
+            peer.pre(&others);
+            let commit = |name: &str, path: &str| {
+                let printed = world.git(&work, &["commit", "-m", name, "--", path]);
+                (printed, world.git(&work, &["rev-parse", "HEAD"]))
+            };
+            let start = world.git(&work, &["rev-parse", "HEAD"]);
+            let first = author_lands_first.then(|| commit("own", "tracked.py"));
+            let (peers, theirs) = commit("others", "peer.py");
+            let (made, mine) = first.unwrap_or_else(|| commit("own", "tracked.py"));
+            let (before_mine, before_theirs) = if author_lands_first {
+                (&start, &mine)
+            } else {
+                (&theirs, &start)
+            };
+            let answer_peer = || peer.post(&others, &peers);
+            let early = peer_answers_first.then(answer_peer);
+            let to_author = author.post(&own, &made);
+            let to_peer = early.unwrap_or_else(answer_peer);
+            assert!(
+                to_author.contains("caller.py::charge"),
+                "{shape}: {to_author}"
+            );
+            assert!(
+                to_author.contains(&format!("{before_mine}..{mine}")),
+                "{shape}: {to_author}"
+            );
+            assert!(
+                to_peer.contains(&format!("{before_theirs}..{theirs}")),
+                "{shape}: {to_peer}"
+            );
+            let pushed = author.line(&Call::new("t2", &work, "git push -q origin HEAD:main"));
+            assert!(
+                pushed.contains("publishes 1 commit(s)"),
+                "{shape}: {pushed}"
+            );
+        }
+    }
+}
+
+/// A program that commits through git-mux names no commit in its line, but its
+/// output does: the commit is its own while a peer's line still says it commits.
+#[test]
+fn a_wrapper_whose_output_names_its_commit_is_answered_with_it() {
+    let world = hook::world::World::new();
+    let work = world.path(Repo::A);
+    let (author, peer) = (Session::new(&world, "a"), Session::new(&world, "b"));
+    pending_edit(&world, Repo::A, 1);
+    let own = Call::new("t1", &work, "ship -m own -- tracked.py");
+    author.pre(&own);
+    peer.pre(&Call::new("t1", &work, "git commit -m others -- peer.py"));
+    world.git(&work, &["commit", "-q", "-m", "own", "--", "tracked.py"]);
+    let made = world.git(&work, &["rev-parse", "HEAD"]);
+    let printed = format!("git-mux: {} on main \u{2014} own\nship: OK", &made[..10]);
+    let answer = author.post(&own, &printed);
+    assert!(answer.contains("caller.py::charge"), "{answer}");
+}
+
+/// `git gc` drops the old entries of a reflog, so the log is shorter than when
+/// the call began: what the call recorded still follows where it started (gh#1265).
+#[test]
+fn a_commit_whose_reflog_git_shortened_in_the_same_call_is_reviewed() {
+    for keep in [0, 1] {
+        let world = hook::world::World::new();
+        let work = world.path(Repo::A);
+        let session = Session::new(&world, "s1");
+        for step in 1..=3 {
+            pending_edit(&world, Repo::A, step);
+            world.git(&work, &["commit", "-q", "-am", "earlier"]);
+        }
+        pending_edit(&world, Repo::A, 4);
+        let commit = Call::new("t1", &work, "git commit -q -am bump && git gc -q");
+        session.pre(&commit);
+        world.git(&work, &["commit", "-q", "-am", "bump"]);
+        let log = work.join(".git/logs/HEAD");
+        let text = std::fs::read_to_string(&log).expect("HARNESS: read");
+        let lines: Vec<&str> = text.lines().collect();
+        let kept = lines[lines.len() - 1 - keep..].join("\n");
+        std::fs::write(&log, format!("{kept}\n")).expect("HARNESS: write");
+        let printed = session.post(&commit, "");
+        assert!(printed.contains("caller.py::charge"), "{keep}: {printed}");
+        let pushed = session.line(&Call::new("t2", &work, "git push -q origin HEAD:main"));
+        assert!(pushed.contains("publishes 3 commit(s)"), "{keep}: {pushed}");
     }
 }
 
@@ -1170,15 +1272,12 @@ fn event_with_failing_git(
     fail: Option<usize>,
 ) -> (String, usize) {
     use std::io::Write as _;
-    use std::os::unix::fs::PermissionsExt as _;
     use std::process::Stdio;
     let bin = world.root().join("bin");
     std::fs::create_dir_all(&bin).expect("HARNESS: mkdir");
     let shim = bin.join("git");
     if !shim.exists() {
-        std::fs::write(&shim, fake_git::FAKE_GIT).expect("HARNESS: write the shim");
-        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
-            .expect("HARNESS: chmod the shim");
+        fake_git::install(&shim, fake_git::FAKE_GIT);
     }
     let slots = world.root().join(format!("slots-{event}"));
     std::fs::create_dir_all(&slots).expect("HARNESS: mkdir");
@@ -1478,6 +1577,44 @@ fn a_stop_is_read_from_anywhere_in_the_partial_list() {
     assert!(a_review_or_not_reviewed(unnamed).is_err());
     assert!(a_review_or_not_reviewed("a deadline was mentioned, no list").is_err());
     assert!(a_review_or_not_reviewed("").is_err());
+}
+
+#[test]
+fn a_hedge_speaks_for_the_ranges_of_its_own_answer_only() {
+    const HEDGED: &str = "diffctx reviewed what this push recorded. It covers what changed in this repository during this call.";
+    const PLAIN: &str = "diffctx reviewed the commits this pull request proposes.";
+    let world = hook::world::World::new();
+    let before = world.states();
+    let foreign = world.peer_commit(Repo::A);
+    let after = world.states();
+    let other = &after[&Repo::B].head;
+    let verdict = |of_foreign: &str, of_other: &str| {
+        let printed = format!(
+            "{of_other}\ndiffctx impact for {other}..{other}: 0 changed file(s)\n\
+             {of_foreign}\ndiffctx impact for {}..{foreign}: 1 changed file(s)",
+            before[&Repo::A].head
+        );
+        let doc = serde_json::json!({"hookSpecificOutput": {"additionalContext": printed}});
+        hook::judge::judge(
+            &world,
+            &hook::drive::Driven {
+                shell: "bash".to_string(),
+                command: String::new(),
+                before: before.clone(),
+                after: after.clone(),
+                peer_commits: [(Repo::A, [foreign.clone()].into())].into(),
+                runs: vec![hook::drive::HookRun {
+                    event: "PostToolUse",
+                    code: Some(0),
+                    stdout: doc.to_string(),
+                }],
+                log: String::new(),
+            },
+        )
+    };
+    let wrong = verdict(PLAIN, HEDGED).expect_err("the hedge is the other range's");
+    assert!(wrong.starts_with("[own]"), "{wrong}");
+    assert_eq!(verdict(HEDGED, PLAIN), Ok(()));
 }
 
 /// What the agent was shown is a review of the change, or says in words that

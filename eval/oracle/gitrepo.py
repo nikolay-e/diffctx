@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HARDENING = ("-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always")
+GIT_SECONDS = 3600  # a clone of the largest repository takes minutes
 HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -29,7 +30,10 @@ def git(*args: str, cwd: Path | None = None, git_dir: Path | None = None, local:
     base = ["git", *HARDENING, *(("-c", "protocol.file.allow=always") if local else ())]
     if git_dir is not None:
         base += ["--git-dir", str(git_dir)]
-    result = subprocess.run([*base, *args], cwd=cwd, env=git_env(), capture_output=True, check=False)
+    try:
+        result = subprocess.run([*base, *args], cwd=cwd, env=git_env(), capture_output=True, check=False, timeout=GIT_SECONDS)
+    except subprocess.TimeoutExpired as expired:
+        raise RuntimeError(f"git {' '.join(args[:3])} failed: timeout after {GIT_SECONDS} s") from expired
     if result.returncode != 0:
         raise RuntimeError(f"git {' '.join(args[:3])} failed: {result.stderr.decode(errors='replace').strip()}")
     return result.stdout.decode(errors="replace")

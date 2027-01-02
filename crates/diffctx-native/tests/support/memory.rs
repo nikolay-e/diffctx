@@ -57,6 +57,9 @@ pub(crate) struct FileEdge {
     pub src: String,
     pub dst: String,
     pub weight: f64,
+    /// The lines of the fragment each end is attached to.
+    pub src_lines: (u32, u32),
+    pub dst_lines: (u32, u32),
 }
 
 /// The fragments of every file of the tree after the change.
@@ -148,12 +151,14 @@ pub(crate) fn final_state_edges(repo: &MemoryRepo) -> Vec<FileEdge> {
         .edges
         .iter()
         .filter_map(|e| {
-            let src = &capped.idx_to_node[e.src as usize].path;
-            let dst = &capped.idx_to_node[e.dst as usize].path;
-            (src != dst).then(|| FileEdge {
+            let src = &capped.idx_to_node[e.src as usize];
+            let dst = &capped.idx_to_node[e.dst as usize];
+            (src.path != dst.path).then(|| FileEdge {
                 category: e.category.as_str(),
-                src: src.to_string(),
-                dst: dst.to_string(),
+                src: src.path.to_string(),
+                dst: dst.path.to_string(),
+                src_lines: (src.start_line, src.end_line),
+                dst_lines: (dst.start_line, dst.end_line),
                 weight: e.weight,
             })
         })
@@ -341,6 +346,7 @@ pub(crate) fn build_diff_context_in_memory(
         stand_in_ids,
         ..
     } = _diffctx::pipeline::select_and_postpass(
+        std::path::Path::new(""),
         &scoring_result,
         &all_fragments,
         &core_ids,

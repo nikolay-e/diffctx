@@ -1,0 +1,33 @@
+name: gh1258_a_type_star_export_parses
+mode: impact
+source: gh#1258
+issue_state: open
+tags:
+- typescript
+- parse
+- coverage
+repo:
+  initial_files:
+    shapes.ts: |
+      export interface Shape { side: number }
+      export function area(s: Shape) { return s.side; }
+    use.ts: |
+      import { area } from "./shapes";
+      export type * from "./shapes";
+      export type * as shapes from "./shapes";
+      export const unit = () => area({ side: 1 });
+  changed_files:
+    shapes.ts: |
+      export interface Shape { side: number }
+      export function area(s: Shape) { return s.side * 2; }
+  commit_message: Double the area
+expect:
+  changed:
+  - shapes.ts::area
+  relations:
+  - from: use.ts::unit
+    to: shapes.ts::area
+    kind: calls
+    resolution: resolved
+    site: 4
+  exact: true

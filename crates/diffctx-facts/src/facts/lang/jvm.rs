@@ -177,7 +177,7 @@ macro_rules! shared_reader_methods {
             }
             blob.facts = self.facts;
             crate::facts::framework::derive_in(&mut blob, text);
-            blob.record_lexical(root);
+            blob.record_lexical(root, text);
             blob.in_source_order();
             blob
         }

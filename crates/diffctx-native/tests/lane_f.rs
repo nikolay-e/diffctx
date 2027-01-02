@@ -196,6 +196,11 @@ const IN_MEMORY_LISTING: &str = "a git listing already in memory; every git call
 /// cannot outlive the code it excuses.
 const NOT_OVER_THE_REPOSITORY: &[(&str, &str, &str)] = &[
     (
+        "../diffctx-answer/src/impact/deliver.rs",
+        "for sym in &mut output.changed",
+        "the definitions the answer already holds",
+    ),
+    (
         "../diffctx-graph/src/discovery.rs",
         "for f in rare_files",
         "rare_identifier_threshold files per identifier of the diff",

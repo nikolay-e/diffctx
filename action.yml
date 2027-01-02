@@ -40,14 +40,15 @@ inputs:
 
   tau:
     description: >-
-      Relevance threshold for full fragment content (`--tau`; defaults to the
+      How relevant code must be to be shown in full (`--tau`; defaults to the
       engine's calibrated value); lower keeps more surrounding context.
     required: false
     default: ''
 
   alpha:
     description: >-
-      PPR damping (`--alpha`, default 0.60); only affects `scoring: ppr`.
+      With `scoring: ppr`, how far from the change context is gathered
+      (`--alpha`, default 0.60); higher reaches further.
     required: false
     default: ''
 

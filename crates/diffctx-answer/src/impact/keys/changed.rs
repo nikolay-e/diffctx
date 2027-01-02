@@ -95,6 +95,10 @@ fn leaves(line: &str) -> FxHashSet<(&str, &str)> {
         }
     }
     let mut out = FxHashSet::default();
+    if let Some(key) = key_of_a_sentence(line) {
+        out.insert((key, line));
+        return out;
+    }
     collect(line.trim().trim_start_matches("- "), 0, "", &mut out);
     out
 }
@@ -128,6 +132,16 @@ pub(in crate::impact) fn prose_lines(state: &ScoredState, text: &str) -> FxHashS
         walk(document, &rows, &mut out);
     }
     out
+}
+
+/// The key of a line whose whole unquoted value is a sentence, unless it holds a command.
+pub(super) fn key_of_a_sentence(line: &str) -> Option<&str> {
+    let (key, value) = line.split_once(": ")?;
+    let key = key.trim().trim_start_matches("- ");
+    (value.trim_start().starts_with(char::is_alphanumeric)
+        && !mentions::takes_a_command(key)
+        && is_prose(&[value]))
+    .then_some(key)
 }
 
 /// Whether the rows of a text are sentences: no syntax of a program or a mapping, and

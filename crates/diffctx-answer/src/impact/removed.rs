@@ -552,8 +552,9 @@ pub(super) const MAX_NAMED_BY_PER_TARGET: usize = 3;
 /// can reach it uses it: a resolved caller, or a candidate in an importer. A name
 /// that other files merely spell is no way to reach a module nothing imports,
 /// unless the family's names are global: a shell function runs from wherever its
-/// file was loaded, so any candidate keeps it, and so does a definition no contract
-/// names (an unsourced script's function): the module's line holds no name.
+/// file was loaded, so any candidate keeps it, and a file nothing loads folds whole,
+/// its line saying "none found" when one of its names is spelled elsewhere.
+/// The contracts of what a module folded are one, the module's.
 /// Only a module of a cell language is read this way: its imports are the facts'.
 /// A computed import may reach a module nothing imports, so that claim says "none
 /// found" whenever the facts cannot rule one out (`Cells::computed_imports_possible`).
@@ -562,7 +563,7 @@ pub(super) fn dead_modules(
     cells: &Cells,
     changed: Vec<ChangedSymbol>,
     stale: &[StaleReference],
-    contracts: &[Contract],
+    contracts: &mut Vec<Contract>,
 ) -> (Vec<DeletedModule>, Vec<ChangedSymbol>, Vec<ChangedSymbol>) {
     let renamed: FxHashMap<&str, &str> = state
         .renamed_files
@@ -602,30 +603,23 @@ pub(super) fn dead_modules(
         // So does a route whose client requests it by key: that reaches the handler
         // without an import.
         let global = cell.names_are_global();
-        let unnamed = |c: &ChangedSymbol| {
-            global
-                && !contracts
-                    .iter()
-                    .any(|k| k.path == c.path && k.symbol == c.symbol)
-        };
-        let keeps_row = |c: &ChangedSymbol| {
-            unnamed(c)
-                || c.callers.iter().any(|k| {
-                    k.evidence != "candidate"
-                        || global
-                        || importers.contains(&k.path)
-                        || k.reason == Some(super::cells::KEY_MATCH)
-                })
-                || !c.missed_in.is_empty()
+        let loaded = !global || !importers.is_empty() || cell.computes_an_import();
+        let may_be_used = |&at: &usize| {
+            let c = &changed[at];
+            c.callers.iter().any(|k| {
+                k.evidence != "candidate"
+                    || global
+                    || importers.contains(&k.path)
+                    || k.reason == Some(super::cells::KEY_MATCH)
+            }) || !c.missed_in.is_empty()
                 || c.coverage.all().gaps().iter().any(|gap| {
                     *gap == decide::gap::Gap::NameUnsearched
                         || (global && matches!(gap, decide::gap::Gap::Candidates { .. }))
                 })
         };
-        let folding: Vec<usize> = held
-            .iter()
-            .copied()
-            .filter(|&at| !keeps_row(&changed[at]))
+        let spelled = !loaded && held.iter().any(may_be_used);
+        let folding: Vec<usize> = (held.iter().copied())
+            .filter(|at| !(loaded && may_be_used(at)))
             .collect();
         if folding.is_empty() {
             continue;
@@ -639,16 +633,25 @@ pub(super) fn dead_modules(
             listed: Some(held.len() - folding.len()).filter(|n| *n > 0),
             importers,
             more_importers,
-            dynamic_import: false,
+            dynamic_import: spelled,
         });
+        for contract in contracts.iter_mut().filter(|k| &k.path == file) {
+            if folding
+                .iter()
+                .any(|&at| changed[at].symbol == contract.symbol)
+            {
+                (contract.symbol, contract.overload) = (None, None);
+            }
+        }
         folded.extend(folding);
     }
+    contracts.dedup_by(|b, a| b.symbol.is_none() && b.path == a.path && a.symbol.is_none());
     if dead.is_empty() {
         return (dead, changed, Vec::new());
     }
     let dynamic_import = cells.computed_imports_possible();
     for module in &mut dead {
-        module.dynamic_import = dynamic_import && module.importers.is_empty();
+        module.dynamic_import |= dynamic_import && module.importers.is_empty();
     }
     let (gone, kept): (Vec<_>, Vec<_>) = changed
         .into_iter()

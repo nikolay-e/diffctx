@@ -509,7 +509,8 @@ class TestDistributionPins:
         assert not (package / "bin/diffctx").exists()
 
         good = hashlib.sha256(archive.read_bytes()).hexdigest()
-        assert [run(good).stdout, run(good).stdout] == ["ran --version\n"] * 2
+        for _ in range(2):
+            assert run(good).stdout == "ran --version\n"
         assert len((tmp_path / "asked").read_text(encoding="utf-8").splitlines()) == 2, "the second run downloads nothing"
 
     def test_every_workflow_rust_pin_is_the_toolchain_file(self):

@@ -95,7 +95,7 @@ def merge(shard_dirs: list[Path], engine_ref: str) -> dict:
     }
 
 
-def main() -> int:
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     prep = sub.add_parser("prepare", help="write one manifest directory per shard")
@@ -109,13 +109,12 @@ def main() -> int:
 
     if args.command == "prepare":
         print(json.dumps(prepare(args.shards, args.out)))
-        return 0
+        return
     summary = merge(args.shard_dirs, args.engine_ref)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(summary, indent=2, sort_keys=True, default=str) + "\n")
     print(json.dumps({k: summary[k] for k in ("rows", "ok", "statuses", "file_recall_ok", "nontrivial_file_recall_ok")}))
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

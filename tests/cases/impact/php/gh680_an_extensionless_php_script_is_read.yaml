@@ -1,0 +1,31 @@
+name: gh680_an_extensionless_php_script_is_read
+mode: impact
+source: gh#680
+issue_state: open
+tags:
+- php
+- shebang
+repo:
+  initial_files:
+    bin/shout: |
+      #!/usr/bin/env php
+      <?php
+      function shout($text) {
+          return strtoupper($text);
+      }
+
+      echo shout("a");
+  changed_files:
+    bin/shout: |
+      #!/usr/bin/env php
+      <?php
+      function shout($text) {
+          return strtolower($text);
+      }
+
+      echo shout("a");
+  commit_message: 'shout: in lower case'
+expect:
+  changed: [shout]
+  callers:
+    shout: [bin/shout]

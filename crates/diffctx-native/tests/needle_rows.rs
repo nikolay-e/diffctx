@@ -9,6 +9,14 @@ use std::process::Command;
 use diffctx_snapshot::snapshot::{Row, needle_lines, word_lines};
 use tempfile::TempDir;
 
+#[cfg(unix)]
+#[path = "support/fake_git.rs"]
+#[expect(
+    dead_code,
+    reason = "this suite writes its own shim and leaves the others to their suites"
+)]
+mod fake_git;
+
 const MAIN: &str = "fn {code_head()} {\naxb a.b\nxa.b a.bc\ndecoys x || y back/slash var i\na x|y b\n\
 back\\slash $var [i]\ncall(arg\ncall_me callable recall\n(call)\n^start *star 1+1\nwhy? # note\n\
 --  -leading -x\ncaf\u{e9} caf\u{e9}x\n(?i) \\d \\Qx\\E\na & b ~ c\n{ }\n\nplain text\ncall\ncall\n";
@@ -219,8 +227,6 @@ fn needle_rows_are_the_lines_that_hold_them() {
 #[cfg(unix)]
 #[test]
 fn a_git_without_pcre_gives_the_same_rows() {
-    use std::os::unix::fs::PermissionsExt;
-
     if std::env::var_os("GIT_SHIM_LOG").is_some() {
         let (dir, committed, now) = repository();
         return assert_rows_are_the_scan(dir.path(), &committed, &now);
@@ -228,14 +234,12 @@ fn a_git_without_pcre_gives_the_same_rows() {
     let shim = TempDir::new().expect("tempdir");
     let log = shim.path().join("refused");
     let script = shim.path().join("git");
-    std::fs::write(
+    fake_git::install(
         &script,
         "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = -P ]; then\n    echo refused >> \"$GIT_SHIM_LOG\"\n    \
 echo 'fatal: cannot use Perl-compatible regexes when not compiled with USE_LIBPCRE' >&2\n    exit 128\n  fi\n\
 done\nPATH=\"$GIT_SHIM_REAL_PATH\"\nexec git \"$@\"\n",
-    )
-    .expect("shim");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    );
     let real_path = std::env::var("PATH").expect("PATH");
     let out = Command::new(std::env::current_exe().expect("this test binary"))
         .args(["--exact", "a_git_without_pcre_gives_the_same_rows"])
